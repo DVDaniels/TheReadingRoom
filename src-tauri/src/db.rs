@@ -75,6 +75,10 @@ pub struct Item {
     pub tags: String,
     /// YouTube videos the post shows or links to (video ids, space-separated)
     pub videos: String,
+    /// Where its replies are, as a feed (source:comments — rss.chat and other source-namespace feeds)
+    pub thread: String,
+    /// What it answers (source:inReplyTo): the parent's permalink, its feed and the feed's name, tab-separated
+    pub reply: String,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -92,6 +96,7 @@ pub struct Cached {
     pub byline: String,
 }
 
+#[derive(Default)]
 pub struct NewItem {
     pub id: String,
     pub title: String,
@@ -106,6 +111,8 @@ pub struct NewItem {
     pub comments: i64,
     pub tags: String,
     pub videos: String,
+    pub thread: String,
+    pub reply: String,
 }
 
 fn has_column(conn: &Connection, table: &str, col: &str) -> rusqlite::Result<bool> {
@@ -198,6 +205,12 @@ pub fn open(path: &Path, seed_defaults: bool) -> rusqlite::Result<Connection> {
     // Version 1.2.5: a post's topics (feed categories)
     if !has_column(&conn, "items", "tags")? {
         conn.execute("ALTER TABLE items ADD COLUMN tags TEXT DEFAULT ''", [])?;
+    }
+    // Version 1.4: conversations in feeds (source:comments, source:inReplyTo — rss.chat)
+    for col in ["thread", "reply"] {
+        if !has_column(&conn, "items", col)? {
+            conn.execute(&format!("ALTER TABLE items ADD COLUMN {col} TEXT DEFAULT ''"), [])?;
+        }
     }
     if !has_column(&conn, "items", "videos")? {
         conn.execute("ALTER TABLE items ADD COLUMN videos TEXT DEFAULT ''", [])?;
@@ -491,7 +504,7 @@ pub fn items(conn: &Connection, limit: i64) -> rusqlite::Result<Vec<Item>> {
         "COALESCE(links, '')"
     };
     let mut st = conn.prepare(&format!(
-        "SELECT id, feed_id, title, link, date, summary, image, read, saved, read_at, COALESCE(audio, ''), COALESCE(shares, ''), COALESCE(byline, ''), COALESCE(paid, 0), {links}, COALESCE(comments, -1), COALESCE(tags, ''), COALESCE(videos, '')
+        "SELECT id, feed_id, title, link, date, summary, image, read, saved, read_at, COALESCE(audio, ''), COALESCE(shares, ''), COALESCE(byline, ''), COALESCE(paid, 0), {links}, COALESCE(comments, -1), COALESCE(tags, ''), COALESCE(videos, ''), COALESCE(thread, ''), COALESCE(reply, '')
          FROM items
          WHERE id IN (SELECT id FROM items ORDER BY date DESC LIMIT ?1)
             OR saved=1 OR id IN (SELECT item_id FROM highlights)
@@ -519,6 +532,8 @@ pub fn items(conn: &Connection, limit: i64) -> rusqlite::Result<Vec<Item>> {
             comments: r.get(15)?,
             tags: r.get(16)?,
             videos: r.get(17)?,
+            thread: r.get(18)?,
+            reply: r.get(19)?,
         })
     })?;
     rows.collect()
@@ -620,11 +635,18 @@ pub fn store_fetch(
             if !it.videos.is_empty() {
                 tx.execute("UPDATE items SET videos=?1 WHERE id=?2", params![it.videos, id])?;
             }
+            // replies arrive after the post: keep where they are now
+            if !it.thread.is_empty() {
+                tx.execute("UPDATE items SET thread=?1 WHERE id=?2", params![it.thread, id])?;
+            }
+            if !it.reply.is_empty() {
+                tx.execute("UPDATE items SET reply=?1 WHERE id=?2", params![it.reply, id])?;
+            }
             continue;
         }
         tx.execute(
-            "INSERT INTO items(id, feed_id, title, link, date, summary, image, fetched_at, audio, shares, paid, links, comments, tags, videos) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
-            params![it.id, feed.id, it.title, it.link, it.date, it.summary, it.image, now, it.audio, it.shares, it.paid as i64, it.links, it.comments, it.tags, it.videos],
+            "INSERT INTO items(id, feed_id, title, link, date, summary, image, fetched_at, audio, shares, paid, links, comments, tags, videos, thread, reply) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17)",
+            params![it.id, feed.id, it.title, it.link, it.date, it.summary, it.image, now, it.audio, it.shares, it.paid as i64, it.links, it.comments, it.tags, it.videos, it.thread, it.reply],
         )?;
         added += 1;
     }
@@ -738,7 +760,7 @@ mod tests {
         set_feed_folder(&c, 1, Some(f)).unwrap();
         assert_eq!(feeds(&c).unwrap()[0].folder_id, Some(f));
         let feed = feed(&c, 1).unwrap().unwrap();
-        let it = NewItem { id: "x".into(), title: "T".into(), link: "https://a.com/1".into(), date: "2026-10-28T00:00:00Z".into(), summary: "".into(), image: "https://a.com/i.jpg".into(), audio: String::new(), shares: String::new(), paid: false, links: String::new(), comments: -1, tags: String::new(), videos: String::new() };
+        let it = NewItem { id: "x".into(), title: "T".into(), link: "https://a.com/1".into(), date: "2026-10-28T00:00:00Z".into(), summary: "".into(), image: "https://a.com/i.jpg".into(), audio: String::new(), shares: String::new(), paid: false, links: String::new(), comments: -1, tags: String::new(), videos: String::new(), ..Default::default() };
         store_fetch(&mut c, &feed, "A", "", &[it], "2026-10-28T01:00:00Z").unwrap();
         mark(&mut c, &["x".into()], Some(true), None, "2026-10-28T02:00:00Z").unwrap();
         let i = &items(&c, 10).unwrap()[0];
@@ -773,7 +795,7 @@ mod tests {
         let mut c = open(&path, false).unwrap();
         let busy = add_feed(&c, "https://busy.example/feed", "Busy", "", None).unwrap();
         let quiet = add_feed(&c, "https://www.youtube.com/feeds/videos.xml?channel_id=UCq", "Quiet", "", None).unwrap();
-        let mk = |id: String, day: u32| NewItem { id: id.clone(), title: id.clone(), link: format!("https://x/{id}"), date: format!("2026-11-{day:02}T00:00:00Z"), summary: "".into(), image: "".into(), audio: String::new(), shares: String::new(), paid: false, links: String::new(), comments: -1, tags: String::new(), videos: String::new() };
+        let mk = |id: String, day: u32| NewItem { id: id.clone(), title: id.clone(), link: format!("https://x/{id}"), date: format!("2026-11-{day:02}T00:00:00Z"), summary: "".into(), image: "".into(), audio: String::new(), shares: String::new(), paid: false, links: String::new(), comments: -1, tags: String::new(), videos: String::new(), ..Default::default() };
         let b: Vec<NewItem> = (0..50).map(|n| mk(format!("b{n}"), 15 + (n % 5))).collect();
         let q: Vec<NewItem> = (0..30).map(|n| mk(format!("q{n}"), 1 + (n % 7))).collect();
         let fb = feed(&c, busy).unwrap().unwrap();

@@ -1,6 +1,7 @@
 //! Fetching and reading feeds: RSS 0.9x/1.0/2.0, Atom and JSON Feed (via feed-rs),
 //! plus finding a site's feed from its home page.
 
+use serde::Serialize;
 use crate::db::NewItem;
 use chrono::Utc;
 use regex::Regex;
@@ -45,6 +46,74 @@ pub struct ParsedItem {
     pub tags: String,
     /// YouTube videos the post shows or links to: their ids, space-separated, up to 10
     pub videos: String,
+    /// Where the post's replies are, as a feed (source:comments)
+    pub thread: String,
+    /// What the post answers (source:inReplyTo): permalink, feed, feed name — tab-separated
+    pub reply: String,
+}
+
+/// A post's place in a conversation, from the source namespace (source.scripting.com) that rss.chat feeds use.
+#[derive(Default, Clone, Debug, PartialEq)]
+pub struct SourceMeta {
+    /// the replies feed (source:comments feedUrl) and how many replies it says there are
+    pub thread: String,
+    pub count: i64,
+    /// the post it answers (source:inReplyTo), that post's feed and the feed's name
+    pub reply_to: String,
+    pub reply_feed: String,
+    pub reply_title: String,
+    /// who wrote it, when a feed of several people's posts says (<source url="feed">name</source>)
+    pub author: String,
+    pub author_feed: String,
+}
+
+/// source:comments / source:inReplyTo / <source> for each item, keyed like comment_counts (link, guid).
+pub fn source_meta(body: &str) -> std::collections::HashMap<String, SourceMeta> {
+    use regex::Regex;
+    static ENTRY: OnceLock<Regex> = OnceLock::new();
+    static COMMENTS: OnceLock<Regex> = OnceLock::new();
+    static REPLY: OnceLock<Regex> = OnceLock::new();
+    static SRC: OnceLock<Regex> = OnceLock::new();
+    static ATTR: OnceLock<Regex> = OnceLock::new();
+    static LINK: OnceLock<Regex> = OnceLock::new();
+    static ID: OnceLock<Regex> = OnceLock::new();
+    let mut out = std::collections::HashMap::new();
+    if !body.contains("source:comments") && !body.contains("source:inReplyTo") && !body.contains("<source ") { return out }
+    let entry = ENTRY.get_or_init(|| Regex::new(r"(?is)<item\b.*?</item>").unwrap());
+    let comments = COMMENTS.get_or_init(|| Regex::new(r"(?is)<source:comments\b([^>]*)/?>").unwrap());
+    let reply = REPLY.get_or_init(|| Regex::new(r"(?is)<source:inReplyTo\b([^>]*)>\s*(?:<!\[CDATA\[)?\s*([^<\]\s]+)").unwrap());
+    let src = SRC.get_or_init(|| Regex::new(r"(?is)<source\s([^>]*)>([^<]*)</source>").unwrap());
+    let attr = ATTR.get_or_init(|| Regex::new(r#"(?i)\b([a-z]+)\s*=\s*"([^"]*)""#).unwrap());
+    let link = LINK.get_or_init(|| Regex::new(r"(?is)<link>\s*(?:<!\[CDATA\[)?\s*([^<\]\s]+)").unwrap());
+    let id = ID.get_or_init(|| Regex::new(r"(?is)<guid\b[^>]*>\s*(?:<!\[CDATA\[)?\s*([^<\]\s]+)").unwrap());
+    let dec = |t: &str| html_escape::decode_html_entities(t.trim()).to_string();
+    let attrs = |t: &str| attr.captures_iter(t).map(|c| (c[1].to_ascii_lowercase(), dec(&c[2]))).collect::<std::collections::HashMap<_, _>>();
+    for m in entry.find_iter(body) {
+        let e = m.as_str();
+        let mut sm = SourceMeta::default();
+        if let Some(c) = comments.captures(e) {
+            let a = attrs(&c[1]);
+            sm.thread = a.get("feedurl").cloned().unwrap_or_default();
+            sm.count = a.get("count").and_then(|n| n.parse().ok()).unwrap_or(-1);
+        }
+        if let Some(c) = reply.captures(e) {
+            let a = attrs(&c[1]);
+            sm.reply_to = dec(&c[2]);
+            sm.reply_feed = a.get("feedurl").cloned().unwrap_or_default();
+            sm.reply_title = a.get("feedtitle").cloned().unwrap_or_default();
+        }
+        if let Some(c) = src.captures(e) {
+            sm.author_feed = attrs(&c[1]).get("url").cloned().unwrap_or_default();
+            sm.author = dec(&c[2]);
+        }
+        if sm == SourceMeta::default() { continue }
+        if !sm.thread.starts_with("http") { sm.thread.clear(); }
+        if !sm.reply_to.starts_with("http") { sm.reply_to.clear(); }
+        for k in [link.captures(e).map(|c| dec(&c[1])), id.captures(e).map(|c| dec(&c[1]))].into_iter().flatten() {
+            out.entry(k).or_insert_with(|| sm.clone());
+        }
+    }
+    out
 }
 
 /// Comment counts feeds give for each post (WordPress's slash:comments, Atom's thr:total or thr:count),
@@ -383,6 +452,66 @@ fn html_escape_off(s: &str) -> String {
     s.replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">")
 }
 
+/// One post in a conversation from feeds (source namespace): who, what, when, and the replies under it.
+#[derive(Serialize, Clone, Debug, Default)]
+pub struct ThreadPost {
+    pub link: String,
+    pub title: String,
+    pub text: String,
+    pub date: String,
+    pub author: String,
+    pub author_feed: String,
+    pub ct: i64,
+    pub replies: Vec<ThreadPost>,
+}
+
+/// Walk a conversation by its replies feeds: read the feed at `url`, then each reply's own replies feed, a level at a
+/// time (at most 5 levels and 30 feeds, 6 at once). Nothing is stored; no account is needed.
+pub async fn walk_thread(client: &reqwest::Client, url: &str) -> Result<Vec<ThreadPost>, String> {
+    use futures::stream::{self, StreamExt};
+    async fn level(client: &reqwest::Client, url: &str) -> Result<Vec<(ThreadPost, String)>, String> {
+        let (body, final_url, _) = get(client, url).await?;
+        let metas = source_meta(&String::from_utf8_lossy(&body));
+        let f = parse(&body, &final_url)?;
+        let mut out: Vec<(ThreadPost, String)> = f.items.into_iter().map(|p| {
+            let m = metas.get(&p.link).cloned().unwrap_or_default();
+            let untitled = p.title == "(untitled)" || p.summary.starts_with(p.title.trim_end_matches('…'));
+            (ThreadPost { link: p.link, title: if untitled { String::new() } else { p.title }, text: p.summary, date: p.date,
+                author: m.author, author_feed: m.author_feed, ct: p.comments.max(0), replies: vec![] }, p.thread)
+        }).collect();
+        out.sort_by(|a, b| a.0.date.cmp(&b.0.date)); // a conversation reads oldest first
+        Ok(out)
+    }
+    let mut budget = 30usize;
+    budget -= 1;
+    let top = level(client, url).await?;
+    let mut posts: Vec<ThreadPost> = Vec::new();
+    let mut pending: Vec<(Vec<usize>, String)> = Vec::new();
+    for (i, (p, t)) in top.into_iter().enumerate() {
+        if !t.is_empty() { pending.push((vec![i], t)); }
+        posts.push(p);
+    }
+    for _depth in 0..5 {
+        if pending.is_empty() || budget == 0 { break }
+        let take = pending.len().min(budget);
+        budget -= take;
+        let batch: Vec<(Vec<usize>, String)> = pending.drain(..).take(take).collect();
+        let got: Vec<(Vec<usize>, Result<Vec<(ThreadPost, String)>, String>)> = stream::iter(batch)
+            .map(|(path, u)| async move { let r = level(client, &u).await; (path, r) })
+            .buffer_unordered(6).collect().await;
+        for (path, r) in got {
+            let Ok(kids) = r else { continue };
+            let mut node = &mut posts[path[0]];
+            for &i in &path[1..] { node = &mut node.replies[i]; }
+            for (j, (k, t)) in kids.into_iter().enumerate() {
+                if !t.is_empty() { let mut p2 = path.clone(); p2.push(j); pending.push((p2, t)); }
+                node.replies.push(k);
+            }
+        }
+    }
+    Ok(posts)
+}
+
 pub fn parse(body: &[u8], base: &str) -> Result<Fetched, String> {
     let feed = feed_rs::parser::Builder::new()
         .base_uri(Some(base))
@@ -402,6 +531,7 @@ pub fn parse(body: &[u8], base: &str) -> Result<Fetched, String> {
     let base_url = url::Url::parse(base).ok();
     let now = now_iso();
     let counts = comment_counts(&String::from_utf8_lossy(body));
+    let metas = source_meta(&String::from_utf8_lossy(body));
     let items = feed
         .entries
         .iter()
@@ -413,10 +543,12 @@ pub fn parse(body: &[u8], base: &str) -> Result<Fetched, String> {
                 .or_else(|| e.links.first())
                 .map(|l| l.href.clone())
                 .unwrap_or_default();
-            let link = match (&base_url, raw_link.is_empty()) {
+            let mut link = match (&base_url, raw_link.is_empty()) {
                 (Some(b), false) => b.join(&raw_link).map(|u| u.to_string()).unwrap_or(raw_link.clone()),
                 _ => raw_link.clone(),
             };
+            // RSS: with no <link>, a guid that's a web address is the post's permalink (rss.chat posts)
+            if link.is_empty() && (e.id.starts_with("https://") || e.id.starts_with("http://")) { link = e.id.clone(); }
             let mut body = e
                 .summary
                 .as_ref()
@@ -432,7 +564,7 @@ pub fn parse(body: &[u8], base: &str) -> Result<Fetched, String> {
             let image = story_image(e, &format!("{full} {body}"), base_url.as_ref());
             let audio = story_audio(e);
             let shares = story_shares(&format!("{full} {body}"), &link);
-            let links = story_links(&format!("{full} {body}"), &link);
+            let mut links = story_links(&format!("{full} {body}"), &link);
             let paid = looks_paid(&format!("{full} {body}"));
             let summary = if described { plain_lines(&body, DESCRIPTION_CHARS) } else { plain(&body, SUMMARY_CHARS) };
             let mut title = e.title.as_ref().map(|t| plain(&t.content, 300)).unwrap_or_default();
@@ -446,10 +578,18 @@ pub fn parse(body: &[u8], base: &str) -> Result<Fetched, String> {
                 .unwrap_or_else(|| now.clone());
             // feed-rs makes up an id when a feed has none; prefer the link in that case.
             let key = if !link.is_empty() { link.clone() } else { e.id.clone() };
-            let comments = [&raw_link, &link, &e.id].iter().find_map(|k| counts.get(k.as_str()).copied()).unwrap_or(-1);
+            let mut comments = [&raw_link, &link, &e.id].iter().find_map(|k| counts.get(k.as_str()).copied()).unwrap_or(-1);
+            let meta = [&raw_link, &link, &e.id].iter().find_map(|k| metas.get(k.as_str()).cloned()).unwrap_or_default();
+            if !meta.thread.is_empty() && meta.count > comments { comments = meta.count; }
+            // a reply names what it answers: count it as a link, so the app's conversations find it
+            if !meta.reply_to.is_empty() && !links.split(' ').any(|l| l == meta.reply_to) {
+                links = if links.is_empty() { meta.reply_to.clone() } else { format!("{} {links}", meta.reply_to) };
+            }
+            let thread = meta.thread.clone();
+            let reply = if meta.reply_to.is_empty() { String::new() } else { format!("{}\t{}\t{}", meta.reply_to, meta.reply_feed, meta.reply_title.replace('\t', " ")) };
             let tags = story_tags(e.categories.iter().map(|c| c.label.clone().unwrap_or_else(|| c.term.clone())));
             let videos = story_videos(&format!("{full} {body}"));
-            ParsedItem { key, title, link, date, summary, image, audio, shares, paid, links, comments, tags, videos }
+            ParsedItem { key, title, link, date, summary, image, audio, shares, paid, links, comments, tags, videos, thread, reply }
         })
         .collect();
     Ok(Fetched { url: base.to_string(), title, site, items, tips: tips_of(&String::from_utf8_lossy(body)) })
@@ -665,6 +805,8 @@ pub fn to_new_items(feed_id: i64, items: &[ParsedItem]) -> Vec<NewItem> {
             comments: p.comments,
             tags: p.tags.clone(),
             videos: p.videos.clone(),
+            thread: p.thread.clone(),
+            reply: p.reply.clone(),
         })
         .collect()
 }
@@ -828,6 +970,26 @@ Tools: https://example.com/tools?a=1&amp;b=2</media:description>
         assert_eq!(f.items[0].image, "https://cdn.ex.com/a.jpg");
         assert_eq!(f.items[1].image, "https://cdn.ex.com/b.png");
         assert_eq!(f.items[2].image, "https://ex.com/img/c.webp");
+    }
+
+    #[test]
+    fn reads_source_namespace_conversations() {
+        let rss = br#"<?xml version="1.0"?><rss version="2.0" xmlns:source="https://source.scripting.com/"><channel><title>Dave Winer</title><link>http://scripting.com/</link>
+          <item><description>&lt;p&gt;Reply to John.&lt;/p&gt;</description><pubDate>Thu, 29 Oct 2026 14:19:12 GMT</pubDate><guid>https://rss.chat/?id=575</guid>
+            <source:inReplyTo feedUrl="https://rss.chat/users/JohnJohnston/rss.xml" feedTitle="John Johnston">https://rss.chat/?id=574</source:inReplyTo></item>
+          <item><description>&lt;p&gt;Every user is a feed.&lt;/p&gt;</description><pubDate>Wed, 28 Oct 2026 16:29:13 GMT</pubDate><guid>https://rss.chat/?id=573</guid>
+            <source:comments count="3" feedUrl="https://rss.chat/users/dave/comments/573.xml"/><source url="https://rss.chat/users/dave/rss.xml">Dave Winer</source></item>
+        </channel></rss>"#;
+        let f = parse(rss, "https://rss.chat/users/dave/rss.xml").unwrap();
+        let reply = &f.items[0];
+        assert_eq!(reply.link, "https://rss.chat/?id=575"); // the guid is the permalink
+        assert!(reply.links.split(' ').any(|l| l == "https://rss.chat/?id=574"));
+        assert_eq!(reply.reply, "https://rss.chat/?id=574\thttps://rss.chat/users/JohnJohnston/rss.xml\tJohn Johnston");
+        let post = &f.items[1];
+        assert_eq!(post.thread, "https://rss.chat/users/dave/comments/573.xml");
+        assert_eq!(post.comments, 3);
+        let m = source_meta(std::str::from_utf8(rss).unwrap());
+        assert_eq!(m["https://rss.chat/?id=573"].author, "Dave Winer");
     }
 
     #[test]

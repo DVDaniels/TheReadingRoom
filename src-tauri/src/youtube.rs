@@ -141,7 +141,7 @@ fn push(items: &mut Vec<ParsedItem>, vid: &str, title: &str, ago: &str, thumb: &
         links: String::new(),
         comments: -1,
         tags: String::new(),
-        videos: String::new(),
+        videos: String::new(), thread: String::new(), reply: String::new(),
     });
 }
 
