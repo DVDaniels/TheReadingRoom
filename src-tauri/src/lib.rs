@@ -738,6 +738,7 @@ fn email_store_raw(conn: &mut rusqlite::Connection, mails: &[email::Mail]) -> Re
                 comments: -1,
             tags: String::new(),
             videos: String::new(),
+            ..Default::default()
             })
             .collect();
         let added = db::store_fetch(conn, &feed, email::TITLE, "", &fresh, &now).map_err(err)?;
@@ -2537,6 +2538,14 @@ async fn topic_search(state: State<'_, Shared>, query: String) -> Result<topics:
     Ok(topics::search(&state.client, &query).await)
 }
 
+/// A conversation from feeds: walk a post's replies feed (source:comments — rss.chat and other source-namespace
+/// feeds) and its replies' replies. Read-only, no account.
+#[tauri::command]
+async fn source_thread(state: State<'_, Shared>, url: String) -> Result<Vec<feeds::ThreadPost>, String> {
+    if !(url.starts_with("https://") || url.starts_with("http://")) { return Err("That isn't a feed address.".into()); }
+    feeds::walk_thread(&state.client, &url).await
+}
+
 /// More "Personal sites about …" for a search (Marginalia, 20 a page).
 #[tauri::command]
 async fn web_search(state: State<'_, Shared>, query: String, page: Option<u32>) -> Result<serde_json::Value, String> {
@@ -3117,6 +3126,7 @@ pub fn run() {
             social::social_blog_mentions,
             topic_search,
             web_search,
+            source_thread,
             blogs_about,
             similar_sites,
             smallweb_feed,

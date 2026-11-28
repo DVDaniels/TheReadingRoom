@@ -5492,6 +5492,13 @@
     const list = [...people.values()], first = list[0], nets = [...new Set(list.map(p => p.net).filter(Boolean))];
     return `<div class="nb-shared">${NB_SHARE}<span>Shared by <button class="linkish" data-talk="open" data-url="${esc(first.url)}">${esc(first.name)}</button>${list.length > 1 ? ` and ${list.length - 1} other${list.length > 2 ? 's' : ''}` : ''}${nets.length ? ` on ${nets.map(n => NET[n] || n).join(' and ')}` : ''}</span></div>`;
   }
+  // "Replying to John Johnston" for a post that names what it answers (source:inReplyTo), when that post isn't in your feeds
+  function replyToHtml(i) {
+    const [url, feed, title] = (i.reply || '').split('\t');
+    if (!isWeb(url)) return '';
+    const name = title || hostOfU(feed) || hostOfU(url);
+    return `<button class="nb-to" data-talk="open" data-url="${esc(url)}">${NB_TALK}<span>Replying to <b>${esc(name)}</b></span></button>`;
+  }
   function nbCard(i, x, soc, mode = '') {
     const f = nbWho(i), to = x.replyTo.get(i.id), ans = x.answers.get(i.id) || [], short = isShort(i), mention = !to && x.mentions.get(i.id);
     const mine = isOwn(i.feed_id);
@@ -5500,6 +5507,7 @@
     const pic = isWeb(i.image) ? `<button class="nb-picb" data-open="${esc(i.id)}" aria-label="Open the post"><img class="nb-pic" src="${esc(i.image)}" alt="" loading="lazy" referrerpolicy="no-referrer"></button>` : '';
     const myR = mode !== 'reply' && answerOf(i);
     const reply = mode === 'reply' ? '' : myR ? `<button class="nb-to" data-talk="open" data-url="${esc(myR.url)}">${NB_TALK}<span>Answers <b>your reply</b> to ${esc(myR.title)}</span></button>` : to ? `<button class="nb-to" data-open="${esc(to.id)}">${NB_TALK}<span>Replying to <b>${nbName(to)}</b>: ${esc(headline(to))}</span></button>`
+      : i.reply ? replyToHtml(i)
       : mention ? `<button class="nb-to" data-talk="open" data-url="${esc(mention.url)}">${NB_TALK}<span>Mentions <b>${nbFeedName(mention.f)}</b>’s blog</span></button>` : '';
     const answered = ans.length && !mode ? `<div class="nb-ans"><span class="nb-ans-k">${ans.length === 1 ? 'An answer' : `${ans.length} answers`} from blogs you read</span>
         ${ans.slice(0, 4).map(a => `<button class="nb-ans-r" data-open="${esc(a.id)}">${nbFace(nbWho(a), 'nb-av sm')}<span><b>${nbName(a)}</b> ${esc(headline(a))} <time>${esc(fmtWhen(a.date))}</time></span></button>`).join('')}</div>` : '';
@@ -5785,14 +5793,25 @@
         + (deep < 3 ? (kids.get(c.id) || []).map(k => one(k, deep + 1)).join('') : '');
     };
     return `<div class="nb-cmts">${r.comments.length ? top.map(c => one(c, 0)).join('') : '<p class="note">No comments yet.</p>'}
-      <p class="nb-cmt-foot"><button class="linkish" data-talk="open" data-url="${esc(r.page || page)}">Join in on their site</button></p></div>`;
+      <p class="nb-cmt-foot"><button class="linkish" data-talk="open" data-url="${esc(r.thread ? i.link : r.page || page)}">${r.thread ? `Reply on ${esc(hostOfU(i.link) || 'their site')}` : 'Join in on their site'}</button></p></div>`;
+  }
+  // A conversation walked through its replies feeds (rss.chat): the same shape as a site's comments, nested by parent
+  function threadAsComments(tree) {
+    const comments = [];
+    const walk = (list, parent) => { for (const p of list || []) {
+      comments.push({ id: p.link, parent, name: p.author || hostOfU(p.author_feed) || hostOfU(p.link) || 'Someone', url: p.link, avatar: '', text: [p.title, p.text].filter(Boolean).join(' — '), date: p.date });
+      walk(p.replies, p.link);
+    } };
+    walk(tree, null);
+    return { found: true, comments, thread: true };
   }
   function toggleComments(it) {
     if (SOC.cmOpen === it.id) { SOC.cmOpen = null; renderList(); paintReaderTalk(); return; }
     SOC.cmOpen = it.id; renderList(); paintReaderTalk();
     const c = CM.get(it.link);
     if (c && !c.err && Date.now() - c.at < 10 * 60e3) return;
-    invoke('post_comments', { url: it.link }).then(r => CM.set(it.link, { ...r, at: Date.now() })).catch(e => CM.set(it.link, { err: msg(e), at: Date.now() }))
+    const ask = it.thread ? invoke('source_thread', { url: it.thread }).then(threadAsComments) : invoke('post_comments', { url: it.link });
+    ask.then(r => CM.set(it.link, { ...r, at: Date.now() })).catch(e => CM.set(it.link, { err: msg(e), at: Date.now() }))
       .finally(() => { if (S.view === 'talk') renderList(); paintReaderTalk(); });
   }
 
@@ -6006,7 +6025,8 @@
   const READS_YOU = cueTag('reads', 'Reads you', 'reads');
 
   // ---- Comment counts, when the post's feed gives one
-  const commentsBtn = i => i.comments > 0 && isWeb(i.link) ? `<button class="linkish nb-count" data-talk="cmts" data-id="${esc(i.id)}" aria-expanded="${SOC.cmOpen === i.id}" title="Read the comments">${i.comments} ${i.comments === 1 ? 'comment' : 'comments'}</button>` : '';
+  // an rss.chat-style post (its replies are a feed) has replies, not comments
+  const commentsBtn = i => i.comments > 0 && isWeb(i.link) ? `<button class="linkish nb-count" data-talk="cmts" data-id="${esc(i.id)}" aria-expanded="${SOC.cmOpen === i.id}" title="${i.thread ? 'Show the conversation' : 'Read the comments'}">${i.comments} ${i.thread ? (i.comments === 1 ? 'reply' : 'replies') : i.comments === 1 ? 'comment' : 'comments'}</button>` : '';
 
   // ---- Quote reply: select words in a post, then Quote (or Reply) starts your reply with them
   let QUOTE = null;
