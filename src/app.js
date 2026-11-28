@@ -2794,15 +2794,39 @@
   const favChannels = () => Array.isArray(S.prefs.favChannels) ? S.prefs.favChannels : [];
   // ---- Your channel (Plus): your own YouTube channel, managed from Videos the way Writing posts to your site.
   // Rust: ychannel.rs (youtube_channel, youtube_upload). Until YouTube audits the app, uploads from it are Private.
-  const YT = { data: null, at: 0, busy: false, err: '', all: false, up: null };
+  const YT = { data: null, at: 0, busy: false, more: false, err: '', all: false, up: null };
   const YT_AUDITED = false; // YouTube's API audit passed: uploads may go out Public/Unlisted straight away
   async function ytLoad(force) {
     if (YT.busy || (!force && YT.data && Date.now() - YT.at < 10 * 60 * 1000)) return;
     YT.busy = true; YT.err = '';
     const ch = SOC.accounts?.youtube?.channel || null;
-    try { const d = await tauriInvoke('youtube_channel', { page: null, channel: ch }); if (!d.channel || d.channel === (SOC.accounts?.youtube?.channel || null)) YT.data = d; }
+    try {
+      const d = await tauriInvoke('youtube_channel', { page: null, channel: ch }), old = YT.data;
+      if (!d.channel || d.channel === (SOC.accounts?.youtube?.channel || null)) {
+        // a refresh keeps the older videos you'd already brought in with Show more
+        if (old && old.channel === d.channel && (old.videos || []).length > (d.videos || []).length) {
+          const have = new Set(d.videos.map(v => v.id));
+          d.videos = d.videos.concat(old.videos.filter(v => !have.has(v.id))); d.next = old.next;
+        }
+        YT.data = d;
+      }
+    }
     catch (e) { YT.err = msg(e) || 'YouTube didn’t answer.'; }
     finally { YT.busy = false; YT.at = Date.now(); if (S.view === 'channel') renderList(); }
+  }
+  // the next 50 of your uploads (David, Nov 28: "I'm not seeing all the videos I uploaded to youtube over the years";
+  // only the first page was ever asked for)
+  async function ytMore() {
+    const d = YT.data; if (!d?.next || YT.more) return;
+    YT.more = true; YT.err = ''; renderList();
+    try {
+      const r = await tauriInvoke('youtube_channel', { page: d.next, channel: d.channel || null });
+      if (YT.data === d && (!r.channel || r.channel === d.channel)) {
+        const have = new Set(d.videos.map(v => v.id));
+        d.videos = d.videos.concat((r.videos || []).filter(v => !have.has(v.id))); d.next = r.next || '';
+      }
+    } catch (e) { status(msg(e) || 'YouTube didn’t answer.', true); }
+    finally { YT.more = false; if (S.view === 'channel') renderList(); }
   }
   const ytWhen = d => d ? new Date(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: new Date(d).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' }) : '';
   const YT_SEEN = { public: 'Public', unlisted: 'Unlisted', private: 'Private' };
@@ -2952,7 +2976,7 @@
       <div class="yt-top">${d.avatar ? `<img class="yt-av" src="${esc(d.avatar)}" alt="" referrerpolicy="no-referrer">` : ''}<div class="yt-stats"><b>${d.subscribers == null ? 'Hidden' : nfmt(d.subscribers)}</b> subscribers · <b>${nfmt(d.views)}</b> views · <b>${nfmt(d.count)}</b> videos</div>
         <div class="yt-topacts"><button class="btn primary" type="button" data-yt="upload"${up && !up.done && !up.err ? ' disabled' : ''}>Upload a video</button><button class="btn" type="button" data-yt="open" data-url="${esc(d.url)}">Open on YouTube</button></div></div>
       ${upLine}
-      ${vids.length ? `<ul class="yt-list">${list.map(ytRow).join('')}</ul>${vids.length > 4 ? `<button class="b-link" type="button" data-yt="all">${YT.all ? 'Show fewer' : `Show all ${vids.length}`}</button>` : ''}` : '<p class="day-note">No videos on your channel yet. Upload your first one.</p>'}
+      ${vids.length ? `<ul class="yt-list">${list.map(ytRow).join('')}</ul>${vids.length > 4 ? `<button class="b-link" type="button" data-yt="all">${YT.all ? 'Show fewer' : `Show all ${nfmt(Math.max(d.count || 0, vids.length))}`}</button>` : ''}${YT.all && d.next ? ` <button class="b-link" type="button" data-yt="more"${YT.more ? ' disabled' : ''}>${YT.more ? 'Getting more from YouTube…' : `Show more · ${nfmt(vids.length)} of ${nfmt(Math.max(d.count || 0, vids.length))}`}</button>` : ''}` : '<p class="day-note">No videos on your channel yet. Upload your first one.</p>'}
     </section>`;
   }
   const mbs = n => n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(0.1, (n || 0) / 1e6).toFixed(n >= 1e8 ? 0 : 1)} MB`;
@@ -3016,7 +3040,8 @@
     if (k === 'open' && isWeb(b.dataset.url)) openWeb(b.dataset.url);
     if (k === 'watch') { ytWatch(b.dataset.id, b.dataset.title, b.dataset.priv === '1', b.dataset.url); return; }
     if (k === 'reload') { YT.err = ''; ytLoad(true); renderList(); }
-    if (k === 'all') { YT.all = !YT.all; renderList(); }
+    if (k === 'all') { YT.all = !YT.all; renderList(); if (YT.all && YT.data?.next && YT.data.videos.length < 50) ytMore(); }
+    if (k === 'more') ytMore();
     if (k === 'upload') { if (!plusOk()) { openPlus(); return; } ytUploadSheet(); }
     if (k === 'retry' && YT.up) ytSend(YT.up.info);
     if (['edit', 'editload', 'delask', 'delno', 'delyes', 'save'].includes(k)) { if (!plusOk()) { openPlus(); return; } ytEditAct(k, b); }

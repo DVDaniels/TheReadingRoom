@@ -301,7 +301,7 @@ fn yt_fail(e: (u16, String)) -> String {
 
 // ------------------------------------------------------------------ your channel
 
-/// A channel (the one in use if none is named) and its latest uploads (newest first, 25 at a time; `page` continues
+/// A channel (the one in use if none is named) and its latest uploads (newest first, 50 at a time, YouTube's most; `page` continues
 /// a list). `channel` in the answer says which channel it is, so a list that arrives after you switched is ignored.
 #[tauri::command]
 pub async fn youtube_channel(page: Option<String>, channel: Option<String>) -> Result<Value, String> {
@@ -317,7 +317,7 @@ pub async fn youtube_channel(page: Option<String>, channel: Option<String>) -> R
         let _ = put_channel(&s, false);
     }
     let uploads = st(&s, "uploads");
-    let mut path = format!("/playlistItems?part=contentDetails&maxResults=25&playlistId={uploads}");
+    let mut path = format!("/playlistItems?part=contentDetails&maxResults=50&playlistId={uploads}");
     if let Some(p) = page.filter(|p| !p.is_empty()) {
         path.push_str(&format!("&pageToken={}", urlencoding(&p)));
     }
