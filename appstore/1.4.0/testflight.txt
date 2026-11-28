@@ -38,6 +38,7 @@ PLEASE TRY
 - In the Tumblr tab: add a post to your queue, schedule one, and delete a draft. Does Conversations › You show your Tumblr replies?
 - Reply to a post from your site. Did the app say whether their site was told?
 - Search a topic you love. Follow a blog or two. Do the Sites like this one on a person's page fit?
+- rss.chat feeds: N replies shows the thread.
 - Does anything look cramped or cut off on your iPhone, iPad or Mac?
 
 Something not right? Send feedback from TestFlight; a screenshot helps.
