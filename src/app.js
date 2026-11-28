@@ -126,8 +126,11 @@
     if (m < 60) return m + 'm';
     const h = Math.round(m / 60); if (h < 24) return h + 'h';
     const d = Math.round(h / 24); if (d < 30) return d + 'd';
-    return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    const dt = new Date(iso); // older: the date, with the year when it isn't this year ("Jun 20, 2020")
+    return dt.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(dt.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) });
   }
+  // "5m ago", "3d ago", but a plain date for anything older (never "Jun 20 ago")
+  function agoWords(d) { const a = ago(d); return a === 'now' ? 'just now' : /^\d+[a-z]+$/.test(a) ? a + ' ago' : a; }
   function dayLabel(iso) {
     const d = new Date(iso), today = new Date(), y = new Date(); y.setDate(today.getDate() - 1);
     if (d.toDateString() === today.toDateString()) return 'Today';
@@ -1317,7 +1320,7 @@
         ${(S.alsoFeeds?.get(f.id) || []).map(sf => `<button class="p-net" data-view="${sf.id}" title="${esc(f.title)} on ${NET[socialNet(sf)]}" aria-label="${NET[socialNet(sf)]}">${ICON_NET[socialNet(sf)]}</button>`).join('')}
         ${isWeb(f.site) ? `<a class="p-site" href="${esc(f.site)}" title="Visit ${esc(f.title)}">${esc(f.site.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''))}</a>` : ''}</header>
       ${pic ? `<img class="thumb p-img" src="${esc(top.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" draggable="false" data-act="open" data-tile="${esc(tileFor(f))}">` : ''}
-      <div class="p-meta"><time datetime="${esc(top.date)}">${esc(ago(top.date) === 'now' ? 'just now' : ago(top.date) + ' ago')}</time>
+      <div class="p-meta"><time datetime="${esc(top.date)}">${esc(agoWords(top.date))}</time>
         <button class="icon h-save${top.saved ? ' on' : ''}" data-act="save" title="${top.saved ? 'Remove from Read later' : 'Read later'}" aria-label="${top.saved ? 'Remove from Read later' : 'Read later'}">${top.saved ? ICONS.saved : ICONS.save}</button></div>
       <button class="p-title" data-act="open">${esc(top.title)}</button>
       ${top.summary ? `<p class="p-sum${pic ? '' : ' long'}">${esc(top.summary)}</p>` : ''}
@@ -1592,7 +1595,7 @@
 
   function discoverSub() {
     if (D.running) return D.total ? `Reading ${D.done} of ${D.total} sites…` : 'Looking through the sites you follow…';
-    if (D.report) return `Search any topic, or see what the ${D.report.sites} sites you follow recommend · updated ${ago(D.report.at) === 'now' ? 'just now' : ago(D.report.at) + ' ago'}`;
+    if (D.report) return `Search any topic, or see what the ${D.report.sites} sites you follow recommend · updated ${agoWords(D.report.at)}`;
     return 'Search any topic, or see blogs recommended by the sites you follow';
   }
   function whyLine(s) {
@@ -1611,7 +1614,7 @@
         <h3>${isWeb(s.site) ? `<a href="${esc(s.site)}">${esc(s.title)}</a>` : esc(s.title)}</h3>
         <div class="dom">${d}</div>
         <div class="why">${whyLine(s)}</div>
-        ${latest && !open ? `<div class="latest">Latest: <a href="${esc(latest.link)}">${esc(latest.title)}</a> · ${ago(latest.date) === 'now' ? 'just now' : ago(latest.date) + ' ago'}</div>` : ''}
+        ${latest && !open ? `<div class="latest">Latest: <a href="${esc(latest.link)}">${esc(latest.title)}</a> · ${agoWords(latest.date)}</div>` : ''}
         ${open ? `<ul class="posts">${s.posts.map(p => `<li><a href="${esc(p.link)}">${esc(p.title)}</a><time>${ago(p.date)}</time></li>`).join('')}</ul>` : ''}
       </div>
       <div class="sug-acts">
@@ -2286,7 +2289,6 @@
     await addJobFeeds([localJobsQuery(S.prefs.jobPlace)]);
   }
   // "3h ago", "just now", or a plain date for older things (never "Sep 26 ago")
-  const agoWords = d => { const a = ago(d); return a === 'now' ? 'just now' : /^\d+[a-z]+$/.test(a) ? a + ' ago' : a; };
   const nearPlace = () => (S.prefs.jobPlace || '').split(',')[0].trim().toLowerCase();
   const newJobs = () => { const t = Number(store.get('jobsSeen')) || 0; return S.items.filter(i => isJobItem(i) && Date.parse(i.date) > t).length; };
   const RING = (anim) => `<svg class="ring${anim ? ' draw' : ''}" viewBox="0 0 200 100" preserveAspectRatio="none" aria-hidden="true"><path pathLength="1" d="M40 8C100 0 186 4 196 42C202 82 132 98 72 95C22 92 0 72 4 46C8 20 44 6 104 4" fill="none" stroke="var(--pen)" stroke-width="2.6" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>`;
@@ -3071,7 +3073,16 @@
   function paintMedia(it) {
     const box = $('rMedia'), yt = ytId(it.link);
     box.hidden = !(yt || it.audio); box.innerHTML = '';
-    if (yt) {
+    if (yt && it.paid) {
+      // Members-only videos (David, Nov 28: "I am a paid subscriber but I cannot watch the video in the app"): YouTube's
+      // embedded player never plays them, so offer youtube.com itself, where his own sign-in carries the membership.
+      const watch = `https://www.youtube.com/watch?v=${encodeURIComponent(yt)}`;
+      box.innerHTML = `<div class="r-video r-members"${isWeb(it.image) ? ` style="background-image:url('${esc(it.image)}')"` : ''}><div class="r-members-in">
+        <b>${LOCK} For channel members</b>
+        <p>YouTube plays members-only videos only on YouTube itself, signed in to the account that has the membership.</p>
+        <div class="r-members-acts"><button class="btn primary" type="button" data-mwatch="${esc(watch)}" data-title="${esc(it.title || '')}">${IOS ? 'Open in YouTube' : 'Watch in the app'}</button>${IOS ? '' : `<button class="btn" type="button" data-mext="${esc(watch)}">Open in your browser</button>`}</div>
+        ${IOS ? '' : '<small>Plays in the video window. If YouTube asks you to sign in, use View original once to sign in to YouTube; the video window then knows you.</small>'}</div></div>`;
+    } else if (yt) {
       const back = miniTime(yt, it.id); // coming back from the mini player: carry on from there
       box.innerHTML = `<div class="r-video">${ytPlayer(yt, it.title, back)}</div>${isYouTubeFeed(feedById(it.feed_id)) ? '' : followRow(yt)}`;
       fillFollowRows(box);
@@ -5226,7 +5237,7 @@
   }
 
   // ---- Conversations: your shared stories and the replies to them
-  const fmtWhen = d => { const a = ago(d); return a === 'now' ? 'just now' : `${a} ago`; };
+  const fmtWhen = agoWords;
   const isMe = a => [SOC.accounts.bluesky?.handle, SOC.accounts.mastodon?.handle, SOC.accounts.gab?.handle].some(h => h && (h === a.handle || h.startsWith(a.handle + '@')));
   // Web addresses in a post become links that open in the web window
   function linkText(t) {
@@ -8458,6 +8469,11 @@
 
   // ------------------------------------------------------------ reader
   const openWeb = url => { if (isWeb(url)) invoke('open_web', { url }).catch(e => status(msg(e), true)); };
+  document.addEventListener('click', e => {
+    // Mac: the video window, where youtube.com shows just the player (David, Nov 28); iPhone/iPad: YouTube itself
+    const w = e.target.closest('[data-mwatch]'); if (w) { if (IOS) openWeb(w.dataset.mwatch); else invoke('open_player', { url: w.dataset.mwatch, title: w.dataset.title || 'Video' }).catch(() => openWeb(w.dataset.mwatch)); return; }
+    const x = e.target.closest('[data-mext]'); if (x) invoke('open_external', { url: x.dataset.mext }).catch(() => openWeb(x.dataset.mext));
+  });
   // A link in something you're reading or writing. A YouTube video plays the way videos do everywhere in the app —
   // just the video, in the video window on the Mac, in the mini player on iPhone and iPad; anything else opens in
   // the web window (David, Nov 28: a video link in a draft's preview opened YouTube in two windows).
@@ -9778,7 +9794,7 @@
     $('syncDot').className = 'dot' + (sync.error ? ' err' : sync.on ? ' on' : '');
     $('syncLabel').textContent = !sync.on ? (IOS ? 'Sync with your Macs: off' : 'Sync between Macs: off')
       : sync.error ? 'Sync needs attention'
-      : sync.lastSync ? `Synced ${ago(sync.lastSync) === 'now' ? 'just now' : ago(sync.lastSync) + ' ago'}` : 'Syncing…';
+      : sync.lastSync ? `Synced ${agoWords(sync.lastSync)}` : 'Syncing…';
   }
   function renderSyncPanel() {
     if (!sync || $('syncPanel').hidden) return;
@@ -9811,14 +9827,14 @@
       return;
     }
     const peers = sync.peers.length
-      ? sync.peers.map(p => `<span class="peer">${esc(p.name)} <small>· updated ${esc(ago(p.lastSeen) === 'now' ? 'just now' : ago(p.lastSeen) + ' ago')}</small></span>`).join('')
+      ? sync.peers.map(p => `<span class="peer">${esc(p.name)} <small>· updated ${esc(agoWords(p.lastSeen))}</small></span>`).join('')
       : '<span class="peer"><small>None yet. Turn on sync on your other Mac and pick this same folder.</small></span>';
     body.innerHTML = `
       <dl class="facts">
         <dt>Folder</dt><dd>${esc(sync.label || sync.folder)}</dd>
         <dt>${IOS ? 'This device' : 'This Mac'}</dt><dd>${esc(sync.thisMac)}</dd>
         <dt>${IOS ? 'Your Macs' : 'Other Macs'}</dt><dd>${peers}</dd>
-        <dt>Last synced</dt><dd>${sync.lastSync ? esc(ago(sync.lastSync) === 'now' ? 'Just now' : ago(sync.lastSync) + ' ago') : 'Not yet'}</dd>
+        <dt>Last synced</dt><dd>${sync.lastSync ? esc(agoWords(sync.lastSync)) : 'Not yet'}</dd>
       </dl>
       ${sync.error ? `<p class="note err">${esc(sync.error)}</p>` : ''}
       <p>Changes sync within about half a minute while the app is open.</p>
