@@ -15,3 +15,5 @@ writer in data.py. tomatoes.jpg is "Heirloom tomatoes in a blue bowl on a wooden
 License): https://unsplash.com/photos/heirloom-tomatoes-in-a-blue-bowl-on-a-wooden-table-BlAlRrC0w3w
 
 appstore/ppo/<name>/ holds screenshots for a product page test (.github/workflows/ppo.yml).
+
+aurora.jpg (northern lights over a lake) isn't a photo: it was drawn by a script (tools/screenshots/aurora.py; numpy noise, no outside images), so there's no license to track.

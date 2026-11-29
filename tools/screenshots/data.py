@@ -51,9 +51,9 @@ post(2, 'blogrolls-are-links', 'Blogrolls are just links, and links are the web'
      "Agreeing with Ben and Emily here. A link from one person to another is the oldest recommendation engine we have, and it still works better than any feed I've been shown.",
      links=(url(6, 'keep-a-blogroll'), url(3, 'my-blogroll-is-a-bookshelf')), tags='indieweb')
 # Posts with pictures
-post(1, 'first-tomatoes', 'The first tomatoes of the fall garden', 2,
-     "Three weeks late and smaller than last year, but the Cherokee Purples came in this week. I ate the first one standing in the garden with a little salt, which is the only correct way.",
-     image=PIC + 'tomatoes.jpg', tags='garden')
+post(1, 'northern-lights', 'The northern lights came out over the lake', 2,
+     "I went out to cover the garden for the frost and the whole sky over the lake was moving. Green at the bottom, a little pink up top. I stood on the dock until my hands went numb.",
+     image=PIC + 'aurora.jpg', tags='night sky')
 post(4, 'fog-walk', 'A walk in the fog', 4,
      "The river path at 7 am, before anyone else was up. The fog made the whole town look like a pencil drawing. I took forty pictures and kept these.",
      image=PIC + 'fog.jpg', tags='photography\twalks')

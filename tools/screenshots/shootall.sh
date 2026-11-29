@@ -1,9 +1,9 @@
 #!/bin/bash
 # usage: shootall.sh <prefix> <platform> <w> <h> <scale>
 set -e
-P=$1; PL=$2; W=$3; H=$4; S=$5
+P=$1; PL=$2; W=$3; H=$4; S=$5; X=${6:-}
 T='document.querySelector("[data-view=talk]").click(); await sleep(800);'
-o="--platform $PL --w $W --h $H --scale $S"
+o="--platform $PL --w $W --h $H --scale $S $X"
 python3 shoot.py $P-s1 "$T" $o >/dev/null
 python3 shoot.py $P-s2 "$T document.querySelector('[data-talk=nbonly][data-k=talk]').click(); await sleep(600);" $o >/dev/null
 python3 shoot.py $P-s3 "$T document.querySelector('[data-talk=nbwho][data-feed=\"3\"]').click(); await sleep(800);" $o >/dev/null
