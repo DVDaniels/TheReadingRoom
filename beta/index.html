@@ -13,8 +13,11 @@
     .beta-shot { width: 100%; height: auto; margin: 12px 0 20px; }
     .beta-pair { display: flex; gap: 20px; align-items: center; margin-bottom: 24px; }
     .beta-pair img { width: 30%; height: auto; border: 1px solid var(--line); border-radius: 24px; }
+    .beta-dark { border-color: #262626; }
+    .beta-pair .beta-two { display: flex; gap: 20px; width: 62%; }
+    .beta-pair .beta-two img { width: calc(50% - 10px); }
     .beta-card, .beta-pair img.beta-card { border: 0; border-radius: 16px; }
-    @media (max-width: 640px) { .beta-pair { flex-direction: column; } .beta-pair img { width: 70%; } .beta-shot.beta-card { display: none; } }
+    @media (max-width: 640px) { .beta-pair { flex-direction: column; } .beta-pair img { width: 70%; } .beta-pair .beta-two { width: 100%; } .beta-pair .beta-two img { width: calc(50% - 10px); } .beta-shot.beta-card { display: none; } }
   </style>
 </head>
 <body>
@@ -47,7 +50,7 @@
 
       <section class="beta-new" id="now">
         <h2 class="rule-h2">In the beta now</h2>
-        <p class="muted">Version 1.4.0: build 1252 on the Mac, build 261 on iPhone and iPad. (Version 1.2.10, a small fix update for the App Store version, is with Apple for review.)</p>
+        <p class="muted">Version 1.4.0: build 1253 on the Mac, build 262 on iPhone and iPad. (Version 1.2.10, a small fix update for the App Store version, is with Apple for review.)</p>
         <ul>
           <li><strong>Midnight.</strong> A new look in <strong>Settings › Appearance</strong>: pure black, with floating dark cards and white buttons. It’s in the reader’s Aa menu too. Panels in Dark no longer flash white.</li>
           <li><strong>A Midnight app icon.</strong> Pick Green or Midnight under <strong>Settings › Appearance › App icon</strong>. On iPhone and iPad it changes the Home Screen icon; on the Mac, the Dock icon while the app is open.</li>
@@ -87,6 +90,16 @@
           <li><strong>Up next.</strong> On a Mac or iPad, Videos fills the empty side of the window with your newest unwatched video, ready to play, and four more below it. Channels your people share fold into one tidy row.</li>
           <li><strong>Fixes.</strong> Books opens again, and Discover’s search box searches topics.</li>
         </ul>
+        <h3 class="beta-look">A first look at Midnight</h3>
+        <p class="muted">Midnight is a new look for reading late: pure black, with floating dark cards and white buttons. Pick it in <strong>Settings › Appearance</strong> or the reader’s Aa menu, and switch the app icon to match under <strong>App icon</strong>.</p>
+        <img class="shot beta-shot beta-dark" src="../assets/img/midnight-mac.jpg" width="1800" height="1125" loading="lazy" alt="Today on the Mac in Midnight: a pure-black window with a floating sidebar card, Good morning with two headlines, a photo of the northern lights over a lake, and Trending in your feeds below">
+        <div class="beta-pair">
+          <div class="beta-two">
+            <img class="beta-dark" src="../assets/img/midnight-iphone.jpg" width="780" height="1688" loading="lazy" alt="Today on iPhone in Midnight, with the northern lights photo">
+            <img class="beta-dark" src="../assets/img/midnight-iphone-talk.jpg" width="780" height="1688" loading="lazy" alt="Conversations on iPhone in Midnight: Since you were here with writers’ faces, and a close friend’s post about the northern lights">
+          </div>
+          <p class="muted">The same look on iPhone and iPad: Today and Conversations. Midnight is in the beta now. The photos and writers in these screenshots are made up.</p>
+        </div>
         <h3 class="beta-look">A first look at Writing</h3>
         <p class="muted">Writing is the tab that comes with The Reading Room Plus. Write a note, a full post or your Weeknotes on a quiet notebook page, then post it to your own WordPress site or save it there as a draft. Reading stays free.</p>
         <img class="shot beta-shot" src="../assets/img/writing-mac.jpg" width="1800" height="1125" loading="lazy" alt="Writing on the Mac: a post called Five blogs I’d hand you on a ruled notebook page, with Note, Post and Weeknotes choices and the Plus label">
