@@ -1,5 +1,8 @@
 Version 1.4.0 (test build). This build lets you post from The Reading Room Plus to Tumblr, Micro.blog, Pika and other IndieWeb sites, and tells writers when you reply. It also has the first run for new readers and the movable note.
 
+NEW: MIDNIGHT THEME AND ICON
+Settings › Appearance › Midnight: pure black, floating dark cards, white buttons (also in the reader's Aa menu). App icon: Green or Midnight; on the Mac it changes the Dock icon while the app is open.
+
 NEW: POST TO TUMBLR, MICRO.BLOG AND PIKA (PLUS)
 No WordPress site? Settings › Connections now connects:
 - Tumblr: press Connect Tumblr, sign in on Tumblr's page, approve, and paste the code the next page shows.
@@ -24,14 +27,10 @@ Replies, reblogs with words, mentions and asks from Tumblr show in Conversations
 
 ALSO IN 1.2.10
 - A first run for new readers: pick circles of writers who answer each other (Help › Start with a few people › Pick writers by topic).
-- Move your note out of the way: drag it by its top bar while a video plays; Tuck away / Open.
-- Notes are kept as you type until you post or save them.
-- Writing's Notes, Posts and Weeknotes folders each have a button to write a new one.
 - Today's big photo isn't cut off in portrait any more: a fuller frame on iPad and iPhone, and tall photos are shown whole.
 - Writing is now your notebook: what you're writing, ideas, drafts and this week. Your site has its own tab under it (WordPress, or Micro.blog, Pika or your site's name) with your numbers, drafts, posts and categories.
 - Your site's categories fold away under On your site in that tab. Tap the heading to open it.
 - Trending, under Explore: topics two or more of your feeds wrote about, with charts, faces and Rising. A story opened from it takes the whole window, with Back.
-- Plus shows once, on the Write heading in the sidebar.
 
 PLEASE TRY
 - Connect Tumblr, or your Micro.blog or Pika site. Post a note, a post with a photo, and a draft. Keep writing the draft, then Post now.
