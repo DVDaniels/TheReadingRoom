@@ -289,6 +289,9 @@ fn blocks(title: &str, text: &str) -> Vec<Value> {
         } else if p.lines().all(|l| l.trim_start().starts_with('>')) {
             let q: Vec<&str> = p.lines().map(|l| l.trim_start().trim_start_matches('>').trim_start()).collect();
             out.push(text_block(&q.join("\n"), Some("quote")));
+        } else if let Some((alt, url)) = md_image(p) {
+            // `![words](address)`: a picture (Weeknotes' links); Tumblr fetches it from the address
+            out.push(json!({ "type": "image", "media": [{ "url": url }], "alt_text": alt }));
         } else if p.starts_with("http") && !p.contains(char::is_whitespace) {
             out.push(json!({ "type": "link", "url": p }));
         } else {
@@ -296,6 +299,13 @@ fn blocks(title: &str, text: &str) -> Vec<Value> {
         }
     }
     out
+}
+
+/// `![words](https://…)` on its own: a picture's description and address.
+fn md_image(p: &str) -> Option<(String, String)> {
+    static IMG: OnceLock<regex::Regex> = OnceLock::new();
+    let c = IMG.get_or_init(|| regex::Regex::new(r#"^!\[([^\]\n]{0,1000})\]\((https?://[^\s<>"()]+)\)$"#).unwrap()).captures(p.trim())?;
+    Some((c[1].trim().to_string(), c[2].to_string()))
 }
 
 /// Back from Tumblr's blocks to the way you write in the app: the first heading is the title.
@@ -328,6 +338,10 @@ fn words_of(content: &Value) -> (String, String, bool) {
                 }
             }
             "link" => paras.push(st(b, "url")),
+            // one picture with no link or caption: back to `![words](address)`
+            "image" if b["media"].as_array().is_some_and(|m| !m.is_empty()) && b["attribution"].is_null() && st(b, "caption").is_empty()
+                && b["media"][0]["url"].as_str().is_some_and(|u| u.starts_with("http") && !u.contains(['(', ')', ' '])) && !st(b, "alt_text").contains([']', '\n']) =>
+                paras.push(format!("![{}]({})", st(b, "alt_text"), b["media"][0]["url"].as_str().unwrap_or(""))),
             _ => simple = false, // photos, video, audio…: keep writing those on Tumblr
         }
     }
