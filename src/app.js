@@ -68,6 +68,7 @@
     tumblr: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M14.6 21c-3 0-5.2-1.5-5.2-5.2V9.9H6.7V6.7c3-.8 4.3-3.4 4.4-5.7h3.1v5.1h3.6v3.8h-3.6v5.2c0 1.6.8 2.1 2 2.1h1.7V21h-3.3z"/></svg>',
     wordpress: '<svg viewBox="0 0 24 24" fill="none" stroke="#21759B" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><path d="M5.6 8.4h2.6M7 8.4l3.1 9 2-5.6M10.4 8.4h2.4M11.6 8.4l3.2 9 2.4-7.3c.4-1.1.1-1.7-.6-1.9"/></svg>', // the WordPress tab: WordPress's W, in WordPress blue (David, Nov 26)
     write: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>',
+    chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 5h12v8H7l-4 3z"/><path d="M9 16v1h8l4 3V9h-3"/></svg>',
     talk: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5" stroke-linecap="round"/></svg>',
     trending: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>',
     search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
@@ -168,7 +169,7 @@
     return String(i.feed_id) === String(view);
   }
   // (Email's Sent, Archive, Trash and Spam always show everything: their emails come in read)
-  const usesUnreadFilter = () => !['saved', 'recent', 'annotated', 'discover', 'search', 'trending', 'guide', 'talk', 'jobs', 'books', 'edition', 'myday', 'write', 'site', 'tumblr', 'flickr'].includes(S.view) && !(S.view === 'email' && typeof mailFolder === 'function' && mailFolder() !== 'inbox');
+  const usesUnreadFilter = () => !['saved', 'recent', 'annotated', 'discover', 'search', 'trending', 'guide', 'talk', 'jobs', 'books', 'edition', 'myday', 'write', 'site', 'tumblr', 'flickr', 'chat'].includes(S.view) && !(S.view === 'email' && typeof mailFolder === 'function' && mailFolder() !== 'inbox');
   // ---- muted words: stories mentioning them stay out of sight (not in Read later or Annotated)
   let muteRe = null;
   function buildMutes() {
@@ -367,7 +368,7 @@
   let lastBadge = -1;
   // ---- Parts of the app people can take out of the sidebar (all shown until someone hides one; synced)
   const OPTIONAL_VIEWS = [['myday', 'My Day', 'Your goals, calendar and markets, and a weekly review'], ['write', 'Writing', 'Notes, posts and Weeknotes for your own site'], ['site', 'Your site', 'Your WordPress, Micro.blog or Pika site: its posts, drafts and numbers'], ['tumblr', 'Tumblr', 'Write, queue and schedule on your Tumblr, and see who’s talking'], ['flickr', 'Flickr', 'Your contacts’ latest photos, your own photos, comments, and uploads'], ['edition', 'Morning Edition', 'Yesterday’s reading as a front page'], ['email', 'Email', 'Read and write back from one mailbox'],
-    ['videos', 'Videos', 'YouTube channels you follow and video podcasts, kept out of Today'], ['trending', 'Trending', 'Topics several of your feeds are writing about'], ['jobs', 'Help Wanted', 'Job posts from the sites you follow'], ['books', 'Books', 'Your books and audiobooks']];
+    ['videos', 'Videos', 'YouTube channels you follow and video podcasts, kept out of Today'], ['trending', 'Trending', 'Topics several of your feeds are writing about'], ['chat', 'Chat', 'Your private messages on Bluesky'], ['jobs', 'Help Wanted', 'Job posts from the sites you follow'], ['books', 'Books', 'Your books and audiobooks']];
   const hiddenViews = () => new Set(S.prefs.hiddenViews || []);
   function showView(v, on) {
     const h = hiddenViews(); if (on) h.delete(v); else h.add(v);
@@ -432,6 +433,7 @@
         { view: 'search', label: 'Search', count: '', icon: ICONS.search },
         { view: 'discover', label: 'Discover', count: newSuggestions() || '', icon: ICONS.discover },
         { view: 'talk', label: 'Conversations', count: (newYou() + newAnswers() + nbUnread().length) || '', icon: ICONS.talk },
+        ...chatNavItems(),
         { view: 'trending', label: 'Trending', count: '', icon: ICONS.trending },
         { view: 'jobs', label: 'Help Wanted', count: newJobs() || '', icon: ICONS.jobs }]) +
       '<hr class="nav-gap">' +
@@ -508,7 +510,7 @@
   // Full-window pages: Discover, the guide and Conversations always; Help Wanted until you open an ad,
   // then it sits beside the reader like any list, with Back to close the ad.
   function syncWide() {
-    document.body.classList.toggle('discover-view', ['discover', 'trending', 'guide', 'talk', 'books'].includes(S.view) || ((S.view === 'jobs' || S.view === 'search' || S.view === 'edition' || S.view === 'myday' || S.view === 'write' || S.view === 'site' || S.view === 'tumblr' || S.view === 'flickr') && !S.readerId));
+    document.body.classList.toggle('discover-view', ['discover', 'trending', 'guide', 'talk', 'books', 'chat'].includes(S.view) || ((S.view === 'jobs' || S.view === 'search' || S.view === 'edition' || S.view === 'myday' || S.view === 'write' || S.view === 'site' || S.view === 'tumblr' || S.view === 'flickr') && !S.readerId));
     // Writing uses My Day's width and panels
     document.body.classList.toggle('myday-view', S.view === 'myday' || S.view === 'write' || S.view === 'site' || S.view === 'tumblr' || S.view === 'flickr');
     document.body.classList.toggle('books-view', S.view === 'books');
@@ -542,6 +544,7 @@
       : S.view === 'myday' ? `<span class="sun" aria-hidden="true">${ICONS.myday}</span>My Day`
       : S.view === 'write' ? `<span class="sun" aria-hidden="true">${ICONS.write}</span>Writing`
       : S.view === 'trending' ? `<span class="sun" aria-hidden="true">${ICONS.trending}</span>Trending`
+      : S.view === 'chat' ? `<span class="sun" aria-hidden="true">${ICONS.chat}</span>Chat`
       : S.view === 'tumblr' ? `<span class="sun tb-sun" aria-hidden="true">${ICONS.tumblr}</span>Tumblr`
       : S.view === 'flickr' ? `<span class="sun tb-sun" aria-hidden="true">${ICONS.flickr}</span>Flickr`
       : S.view === 'site' ? `<span class="sun" aria-hidden="true">${siteIcon()}</span>${esc(siteTabName())}`
@@ -568,6 +571,7 @@
       : S.view === 'flickr' ? (SOC.accounts?.flickr ? (FL.sub ? `Flickr › ${(FL_SUBS.find(([k]) => k === FL.sub) || ['', ''])[1]}${FL.album ? ` › ${FL.album.title}` : ''}` : `${SOC.accounts.flickr.handle} on Flickr: your contacts’ photos, your photos and comments`) : 'Your Flickr, next to your reading')
       : S.view === 'email' ? mailSub()
       : S.view === 'jobs' ? jobsSub()
+      : S.view === 'chat' ? (MSG.open ? `With ${msgWho(msgChat(MSG.open))}` : 'Your private messages on Bluesky')
       : S.view === 'books' ? (B.open ? `${bookOf(B.open).title} · ${bookOf(B.open).author}` : `${allBooks().length} books · ${allAudio().length} audiobooks`)
       : S.view === 'talk' ? (anySocial() ? `The blogs you read, and your conversations on ${SOC_NETS.filter(n => SOC.accounts[n]).map(n => NET[n]).join(' and ')}` : 'The blogs you read, and the conversations between them')
       : `${parentOf(folderOf(S.view)) ? `In ${parentOf(folderOf(S.view)).name} · ` : ''}${unreadIn(S.view)} unread`;
@@ -578,7 +582,7 @@
     $('q').placeholder = onMail ? 'Search email' : 'Search stories';
     $('mailCheck').disabled = !!MAIL.checking || S.refreshing; $('mailCheck').classList.toggle('spinning', !!MAIL.checking);
     { const b = $('hideViewBtn'); if (b) b.hidden = !OPTIONAL_VIEWS.some(([v]) => v === S.view) || hiddenViews().has(S.view); }
-    $('viewSub').textContent = ['discover', 'search', 'trending', 'guide', 'talk', 'books', 'edition', 'email', 'myday', 'write', 'site', 'tumblr', 'flickr'].includes(S.view) ? lead : S.view === 'jobs' ? `${lead} · ${when}` : `${lead}${muted} · ${when}`;
+    $('viewSub').textContent = ['discover', 'search', 'trending', 'guide', 'talk', 'chat', 'books', 'edition', 'email', 'myday', 'write', 'site', 'tumblr', 'flickr'].includes(S.view) ? lead : S.view === 'jobs' ? `${lead} · ${when}` : `${lead}${muted} · ${when}`;
     paintTalkHead();
     syncWide();
     $('fAll').setAttribute('aria-pressed', String(!S.unreadOnly));
@@ -640,6 +644,10 @@
       if ($('banner').dataset.kind === 'feed-error') hideBanner();
     } else if (S.view === 'talk') {
       bar.hidden = true; // tabs and actions live in the pinned title row (talkHead)
+      if ($('banner').dataset.kind === 'feed-error') hideBanner();
+    } else if (S.view === 'chat') {
+      bar.hidden = false;
+      bar.innerHTML = `<button class="btn" type="button" data-msg="refresh">Check again</button>${MSG.open ? '' : '<button class="btn" type="button" data-msg="url" data-url="https://bsky.app/messages">Open Bluesky</button>'}`;
       if ($('banner').dataset.kind === 'feed-error') hideBanner();
     } else if (S.view === 'books') {
       bar.hidden = true;
@@ -941,6 +949,7 @@
     if (S.view === 'write' || S.view === 'site') { wrPaint(); return; }
     if (S.view === 'tumblr') { tbPaint(); return; }
     if (S.view === 'flickr') { flPaint(); return; }
+    if (S.view === 'chat') { $('list').innerHTML = msgHtml(); return; }
     if (S.view === 'books') { $('list').innerHTML = booksHtml(); if (B.open) requestAnimationFrame(B.chapters && !B.loading ? layoutBook : () => bookGeom()); return; }
     if (isHome()) { $('list').innerHTML = homeHtml(visible()); return; }
     if (isPeopleHome()) { $('list').innerHTML = peopleHomeHtml(visible()); return; }
@@ -1244,7 +1253,7 @@
       setTimeout(scanSites, 4000);
       const oldMine = store.get('myFeed'); // earlier builds kept this on one device only
       if (oldMine && !('mine' in S.prefs)) { const f = feedById(oldMine); S.prefs.mine = oldMine === 'none' ? 'none' : f ? f.url : undefined; if (S.prefs.mine) savePrefs(); store.set('myFeed', ''); }
-      const valid = ['today', 'trending', 'myday', 'write', 'site', 'tumblr', 'flickr', 'edition', 'email', 'all', 'saved', 'annotated', 'recent', 'discover', 'search', 'people', 'guide', 'talk', 'jobs', 'books', 'videos'].includes(S.view) || folderOf(S.view) || feedById(S.view);
+      const valid = ['today', 'trending', 'chat', 'myday', 'write', 'site', 'tumblr', 'flickr', 'edition', 'email', 'all', 'saved', 'annotated', 'recent', 'discover', 'search', 'people', 'guide', 'talk', 'jobs', 'books', 'videos'].includes(S.view) || folderOf(S.view) || feedById(S.view);
       if (!valid) S.view = 'all';
       if (!loadedOnce && hiddenViews().has(S.view)) S.view = 'today';
       // Mornings start on My Day (My Day settings › Starting the day turns this off)
@@ -1301,6 +1310,7 @@
     if (S.view === 'discover') openDiscover();
     if (S.view === 'today') welcome();
     if (S.view === 'talk') loadTalk();
+    if (S.view === 'chat') loadChats(true);
     if (typeof S.view === 'number' && anySocial()) loadReaders();
     if (S.view === 'books') B.open = null;
     if (S.view === 'jobs') { store.set('jobsSeen', String(Date.now())); setTimeout(renderRail, 50); upgradeLocalSearch(); }
@@ -4152,7 +4162,7 @@
       ${tumblrAcctHtml()}
       ${flickrAcctHtml()}
       ${micropubAcctHtml()}
-      ${row('bluesky', SOC.accounts.bluesky, `<p>Use an <b>App Password</b>, not your real password. Make one in Bluesky under Settings › Privacy and security › <button class="b-link" data-open-url="https://bsky.app/settings/app-passwords">App passwords</button>. You can revoke it anytime.</p>
+      ${row('bluesky', SOC.accounts.bluesky, `<p>Use an <b>App Password</b>, not your real password. Make one in Bluesky under Settings › Privacy and security › <button class="b-link" data-open-url="https://bsky.app/settings/app-passwords">App passwords</button>. To see your Bluesky messages in Chat, tick “Allow access to your direct messages” when you make it. You can revoke it anytime.</p>
         <form class="acct-form" id="bskyForm"><input id="bskyHandle" placeholder="you.bsky.social" autocomplete="username" autocapitalize="off" spellcheck="false">
         <input id="bskyPass" type="password" placeholder="xxxx-xxxx-xxxx-xxxx" autocomplete="off"><button class="btn primary" type="submit">Connect</button></form>`)}
       ${row('mastodon', SOC.accounts.mastodon, `<p>Type your server, then approve The Reading Room in the page that opens. Your server shows a code: paste it here.</p>
@@ -4324,7 +4334,7 @@
     });
     $('bskyForm')?.addEventListener('submit', async e => {
       e.preventDefault(); note('Connecting to Bluesky…');
-      try { SOC.accounts = await invoke('bsky_connect', { handle: $('bskyHandle').value, password: $('bskyPass').value }); openAccounts(); renderRail(); loadConversations(true); }
+      try { SOC.accounts = await invoke('bsky_connect', { handle: $('bskyHandle').value, password: $('bskyPass').value }); openAccounts(); renderRail(); loadConversations(true); Object.assign(MSG, { chats: null, needPw: false, err: '', open: null, thread: null, seen: null }); loadChats(true); }
       catch (err) { note(msg(err), true); }
     });
     $('mastoForm')?.addEventListener('submit', async e => {
@@ -5638,6 +5648,8 @@
   }
   // A short post on Mastodon or Bluesky by a writer you read, under their face
   function nbNote({ n, f }) {
+    // the reply count opens the replies here, like on your own posts (David, Nov 29)
+    const open = SOC.open.has(n.id), thread = SOC.threads.get(n.id);
     const pic = isWeb(n.image) ? `<button class="nb-picb" data-talk="open" data-url="${esc(n.link || n.url)}" aria-label="Open"><img class="nb-pic" src="${esc(n.image)}" alt="" loading="lazy" referrerpolicy="no-referrer"></button>` : '';
     const card = n.link ? `<button class="nb-link" data-talk="open" data-url="${esc(n.link)}"><b>${esc(n.link_title || hostOfU(n.link))}</b><small>${esc(hostOfU(n.link))}</small></button>` : '';
     return `<article class="nb-post short social">
@@ -5650,9 +5662,10 @@
           <button class="linkish" data-talk="reply" data-net="${n.network}" data-id="${esc(n.id)}" data-cid="${esc(n.cid)}" data-root="${esc(n.root_id || '')}" data-rootcid="${esc(n.root_cid || '')}" data-handle="${esc(n.author.handle)}">Reply</button>
           ${noteLikeBtn(n)}
           <button class="linkish" data-talk="open" data-url="${esc(n.url)}">Open on ${NET[n.network]}</button>${alsoHtml(noteKey(n))}
-          ${n.replies ? `<span class="nb-count">${n.replies} ${n.replies === 1 ? 'reply' : 'replies'}</span>` : ''}${n.likes ? `<span class="nb-count">${n.likes} ${n.network === 'mastodon' ? 'favorites' : 'likes'}</span>` : ''}
+          ${n.replies ? `<button class="linkish nb-count" data-talk="thread" data-net="${n.network}" data-id="${esc(n.id)}" aria-expanded="${open}">${n.replies} ${n.replies === 1 ? 'reply' : 'replies'}${open ? ' ▴' : ' ▾'}</button>` : ''}${n.likes ? `<span class="nb-count">${n.likes} ${n.network === 'mastodon' ? 'favorites' : 'likes'}</span>` : ''}
         </div>
         <div class="n-box" data-box="${esc(n.id)}"></div>
+        ${open ? `<div class="t-thread">${thread === undefined ? '<p class="note">Loading the replies…</p>' : thread.length ? thread.map(r => noteHtml(r, { reply: true, rootId: n.root_id || n.id, rootCid: n.root_cid || n.cid })).join('') : '<p class="note">No replies to see. Some may be hidden or deleted.</p>'}</div>` : ''}
       </div></article>`;
   }
   // Suggestions: blogs that several of the people you read link to, and you don't follow yet
@@ -8204,6 +8217,152 @@
     return `<div class="tcols"><div class="tmain"><h2 class="sec-t">Shared by people you follow</h2><p class="sec-s">Only the posts that share something to read. No doom-scrolling.</p>${sharedHtml()}</div>
         <aside class="tside">${sideHtml()}</aside></div>`;
   }
+  // ---- Chat: Bluesky's private messages, its own view under Conversations (David, Nov 29)
+  // Reading them needs an App Password made with "Allow access to your direct messages" ticked; without it Bluesky
+  // says no and the tab shows how to make one. Checked every 3 minutes while Bluesky is connected; an alert for a new
+  // message when Conversations' alerts are on. Opening a chat marks it read on Bluesky too.
+  const MSG = { chats: null, err: '', needPw: false, open: null, thread: null, threadErr: '', cursor: '', older: '', drafts: {}, sending: false, seen: null, loading: false };
+  // in the sidebar under Conversations, only while Bluesky is connected (David, Nov 29: its own place, called Chat like Bluesky does)
+  const chatNavItems = () => SOC.accounts.bluesky ? [{ view: 'chat', label: 'Chat', count: msgUnread() || '', icon: ICONS.chat }] : [];
+  const msgUnread = () => MSG.needPw ? 0 : (MSG.chats || []).filter(c => !c.muted).reduce((n, c) => n + (c.unread || 0), 0);
+  const msgChat = id => (MSG.chats || []).find(c => c.id === id);
+  const msgWho = c => (c?.with || []).map(p => p.name).join(', ') || 'Just you';
+  const msgFace = p => isWeb(p?.avatar) ? `<img class="n-av" src="${esc(p.avatar)}" alt="" referrerpolicy="no-referrer">`
+    : `<span class="n-av fav" style="background:hsl(${hueFor(p?.handle || '?')} 45% 42%)">${esc((p?.name || '?')[0])}</span>`;
+  const msgNeedsPw = e => /messages need an App Password/i.test(msg(e));
+  async function loadChats(quiet) {
+    if (!SOC.accounts.bluesky || MSG.loading) return;
+    MSG.loading = true;
+    try {
+      const r = await invoke('bsky_chats', { cursor: null });
+      MSG.chats = r.chats || []; MSG.cursor = r.cursor || ''; MSG.err = ''; MSG.needPw = false;
+      msgAlerts();
+      // a new message in the chat you have open comes in without pressing anything
+      const o = MSG.open && msgChat(MSG.open);
+      if (o && o.last && MSG.thread && !MSG.thread.some(m => m.id === o.last.id)) msgLoadThread(MSG.open, true);
+    } catch (e) {
+      if (msgNeedsPw(e)) { MSG.needPw = true; MSG.chats = []; } else if (!quiet || !MSG.chats) MSG.err = msg(e);
+    } finally { MSG.loading = false; }
+    renderRail();
+    if (S.view === 'chat') { renderHead(); renderList(); }
+  }
+  function msgAlerts() {
+    const now = new Map((MSG.chats || []).filter(c => c.last && !c.last.mine && c.unread && !c.muted).map(c => [c.id, c.last.id]));
+    const first = MSG.seen === null; const before = MSG.seen || new Map(); MSG.seen = now;
+    if (first || S.prefs.youAlerts === false) return; // the first check only sets what's already there
+    for (const [id, last] of now) if (before.get(id) !== last && !(S.view === 'chat' && MSG.open === id && !document.hidden)) {
+      const c = msgChat(id);
+      invoke('notify', { title: `${msgWho(c)} on Bluesky`, body: (c.last.text || 'Sent you a message').slice(0, 140), id: 'msg-' + id }).catch(() => {});
+    }
+  }
+  async function msgLoadThread(id, quiet) {
+    if (!quiet) { MSG.thread = null; MSG.threadErr = ''; MSG.older = ''; renderList(); }
+    try {
+      const r = await invoke('bsky_chat_messages', { id, cursor: null });
+      if (MSG.open !== id) return;
+      MSG.thread = r.messages || []; MSG.older = r.cursor || ''; MSG.threadErr = '';
+      const c = msgChat(id);
+      if (c && c.unread) { c.unread = 0; renderRail(); }
+      invoke('bsky_chat_read', { id }).catch(() => {});
+    } catch (e) { if (MSG.open === id) MSG.threadErr = msg(e); }
+    if (S.view === 'chat') { renderHead(); renderList(); msgToEnd(); }
+  }
+  async function msgLoadOlder() {
+    const id = MSG.open; if (!id || !MSG.older) return;
+    try {
+      const r = await invoke('bsky_chat_messages', { id, cursor: MSG.older });
+      if (MSG.open !== id) return;
+      MSG.thread = [...(r.messages || []), ...(MSG.thread || [])]; MSG.older = r.cursor || '';
+      renderList();
+    } catch (e) { status(msg(e), true); }
+  }
+  function msgToEnd() { setTimeout(() => { const t = $('msgThread'); if (t) t.scrollTop = t.scrollHeight; $('msgText')?.scrollIntoView({ block: 'nearest' }); }, 0); }
+  async function msgSend() {
+    const id = MSG.open, box = $('msgText'); if (!id || !box || MSG.sending) return;
+    const text = box.value.trim(); if (!text) { box.focus(); return; }
+    const c = msgChat(id);
+    MSG.sending = true; renderList();
+    try {
+      const m = await invoke('bsky_chat_send', { id, text, request: !!c?.request });
+      MSG.drafts[id] = ''; if (c) { c.request = false; c.last = m; }
+      MSG.thread = [...(MSG.thread || []), m];
+    } catch (e) { MSG.drafts[id] = text; status(msg(e), true); }
+    finally { MSG.sending = false; }
+    renderList(); msgToEnd(); setTimeout(() => $('msgText')?.focus(), 0);
+  }
+  function msgDay(iso) {
+    const d = new Date(iso), t = new Date(); if (isNaN(d)) return '';
+    const y = new Date(t); y.setDate(t.getDate() - 1);
+    if (d.toDateString() === t.toDateString()) return 'Today';
+    if (d.toDateString() === y.toDateString()) return 'Yesterday';
+    return d.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', ...(d.getFullYear() !== t.getFullYear() ? { year: 'numeric' } : {}) });
+  }
+  function msgTime(iso) { const t = Date.parse(iso); if (!t) return ''; return ago(iso) === 'now' ? 'now' : fmtWhen(iso); }
+  function msgText(m) {
+    if (m.deleted) return '<i>Message deleted</i>';
+    let h = linkText(m.text || '');
+    if (isWeb(m.post)) h += `<button class="linkish msg-post" data-msg="url" data-url="${esc(m.post)}">Shared a Bluesky post</button>`;
+    return h || '<i>A post or picture: open it on Bluesky</i>';
+  }
+  function msgHtml() {
+    if (!SOC.accounts.bluesky) return `<div class="nb-col msg"><p class="sec-s">Connect Bluesky to see your private messages here.</p><button class="btn primary" type="button" id="talkConnect">Open Connections</button></div>`;
+    if (MSG.needPw) return `<div class="nb-col msg"><div class="msg-card">
+        <h2 class="sec-t">Your Bluesky messages</h2>
+        <p>Bluesky only shows private messages to apps whose App Password allows it. The one you connected with doesn’t, so here’s how to make one that does:</p>
+        <ol><li>In Bluesky, open Settings › Privacy and security › <button class="b-link" data-msg="url" data-url="https://bsky.app/settings/app-passwords">App passwords</button>.</li>
+        <li>Add a new App Password and tick <b>Allow access to your direct messages</b>.</li>
+        <li>Here, in Settings › Connections, disconnect Bluesky and connect it again with the new App Password.</li></ol>
+        <p class="note">You can then delete the old App Password in Bluesky. The app only reads and sends messages when you’re on this tab or it checks for new ones.</p>
+        <div class="msg-acts"><button class="btn primary" type="button" id="talkConnect">Open Connections</button> <button class="btn" type="button" data-msg="retry">Check again</button></div></div></div>`;
+    if (MSG.err && !MSG.chats) return `<div class="nb-col msg"><p class="note">${esc(MSG.err)}</p><button class="btn" data-msg="retry">Try again</button></div>`;
+    if (!MSG.chats) { if (!MSG.loading) loadChats(true); return `<div class="nb-col msg"><p class="note">Checking your Bluesky messages…</p></div>`; }
+    if (MSG.open) return msgThreadHtml();
+    if (!MSG.chats.length) return `<div class="nb-col msg"><p class="sec-s">No Bluesky messages yet. When someone writes to you there, it shows up here.</p></div>`;
+    const reqs = MSG.chats.filter(c => c.request), rest = MSG.chats.filter(c => !c.request);
+    const row = c => { const p = c.with[0] || {}; const l = c.last;
+      const prev = !l ? '' : l.deleted ? 'Message deleted' : `${l.mine ? 'You: ' : ''}${l.text || (l.post ? 'Shared a post' : 'A post or picture')}`;
+      return `<li><button class="msg-row${c.unread ? ' unread' : ''}" type="button" data-msg="open" data-id="${esc(c.id)}">${msgFace(p)}
+        <span class="msg-mid"><span class="msg-top"><b>${esc(msgWho(c))}</b>${c.with.length === 1 ? ` <span class="msg-h">@${esc(p.handle)}</span>` : ''}${c.muted ? ' <span class="msg-h">· muted</span>' : ''}<time>${esc(l ? msgTime(l.at) : '')}</time></span>
+        <span class="msg-prev">${esc(prev.slice(0, 160))}</span></span>${c.unread ? `<span class="msg-n" aria-label="${c.unread} unread">${c.unread}</span>` : ''}</button></li>`; };
+    return `<div class="nb-col msg">${MSG.err ? `<p class="note">${esc(MSG.err)}</p>` : ''}
+      ${reqs.length ? `<h3 class="msg-sub">Message requests</h3><p class="note">People you don’t follow. Answering one accepts it.</p><ul class="msg-list">${reqs.map(row).join('')}</ul><h3 class="msg-sub">Chats</h3>` : ''}
+      <ul class="msg-list">${rest.map(row).join('')}</ul></div>`;
+  }
+  function msgThreadHtml() {
+    const c = msgChat(MSG.open) || { with: [], id: MSG.open }, p = c.with[0] || {};
+    const list = MSG.thread;
+    let day = '';
+    const bubbles = !list ? `<p class="note">${MSG.threadErr ? esc(MSG.threadErr) : 'Opening the chat…'}</p>`
+      : !list.length ? '<p class="note">No messages yet. Say hello.</p>'
+      : list.map(m => { const d = new Date(m.at).toDateString(); const head = d !== day ? `<div class="msg-day">${esc(msgDay(m.at))}</div>` : ''; day = d;
+          const who = c.with.length > 1 && !m.mine ? (c.with.find(x => x.did === m.sender)?.name || '') : '';
+          return `${head}<div class="msg-b${m.mine ? ' mine' : ''}">${who ? `<small>${esc(who)}</small>` : ''}<div class="msg-bt">${msgText(m)}</div><time>${esc(new Date(m.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))}</time></div>`; }).join('');
+    const draft = MSG.drafts[c.id] || '';
+    return `<div class="nb-col msg">
+      <div class="msg-head"><button class="btn" type="button" data-msg="back">‹ Chats</button>${msgFace(p)}
+        <span class="msg-mid"><b>${esc(msgWho(c))}</b>${c.with.length === 1 ? `<span class="msg-h">@${esc(p.handle)}</span>` : ''}</span>
+        <button class="linkish" type="button" data-msg="url" data-url="https://bsky.app/messages/${esc(c.id)}">Open on Bluesky</button></div>
+      ${c.request ? '<p class="note msg-req">This is a message request from someone you don’t follow. Answering accepts it; to decline or report it, open it on Bluesky.</p>' : ''}
+      <div class="msg-thread" id="msgThread">${MSG.older ? '<button class="linkish msg-older" data-msg="older">Show earlier messages</button>' : ''}${bubbles}</div>
+      <form class="msg-form" id="msgForm"><textarea id="msgText" rows="2" maxlength="1000" placeholder="Write to ${esc(p.name || 'them')}" aria-label="Your message">${esc(draft)}</textarea>
+        <button class="btn primary" type="submit"${MSG.sending ? ' disabled' : ''}>${MSG.sending ? 'Sending…' : 'Send'}</button></form>
+      ${IOS ? '' : '<p class="note msg-hint">⌘-Return sends.</p>'}</div>`;
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest?.('[data-msg]'); if (!b) return;
+    const k = b.dataset.msg;
+    if (k === 'open') { MSG.open = b.dataset.id; renderHead(); msgLoadThread(MSG.open); $('main').scrollTo({ top: 0 }); return; }
+    if (k === 'back') { MSG.open = null; MSG.thread = null; renderHead(); renderList(); return; }
+    if (k === 'refresh') { loadChats(); if (MSG.open) msgLoadThread(MSG.open, true); return; }
+    if (k === 'older') { msgLoadOlder(); return; }
+    if (k === 'retry') { MSG.err = ''; MSG.needPw = false; MSG.chats = null; renderList(); return; }
+    if (k === 'url' && isWeb(b.dataset.url)) { invoke('open_external', { url: b.dataset.url }).catch(err => status(msg(err), true)); return; }
+  });
+  document.addEventListener('submit', e => { if (e.target.id !== 'msgForm') return; e.preventDefault(); msgSend(); });
+  document.addEventListener('input', e => { if (e.target.id === 'msgText' && MSG.open) MSG.drafts[MSG.open] = e.target.value; });
+  document.addEventListener('keydown', e => { if (e.target.id === 'msgText' && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); msgSend(); } });
+  setTimeout(() => loadChats(true), 8000);
+  setInterval(() => { if (!document.hidden && !MSG.needPw) loadChats(true); }, 3 * 60 * 1000);
   async function toggleThread(net, id) {
     if (SOC.open.has(id)) { SOC.open.delete(id); renderList(); return; }
     SOC.open.add(id); renderList();

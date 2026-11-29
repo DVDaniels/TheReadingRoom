@@ -20,6 +20,9 @@ const OOB: &str = "urn:ietf:wg:oauth:2.0:oob";
 const MASTO_SCOPES: &str = "read write:statuses write:media write:follows write:mutes write:blocks write:reports write:favourites";
 /// Bluesky's own moderation service, which receives reports
 const BSKY_MODERATION: &str = "did:plc:ar7c4by46qjdydhdevvrndac#atproto_labeler";
+const BSKY_CHAT: &str = "did:web:api.bsky.chat#bsky_chat";
+/// The interface looks for "messages need an App Password" to show how to make one.
+const CHAT_NEEDS_PW: &str = "Bluesky's messages need an App Password that's allowed to read them. Make a new one in Bluesky under Settings › Privacy and security › App passwords, tick “Allow access to your direct messages”, and connect Bluesky again with it.";
 
 pub(crate) fn client() -> &'static reqwest::Client {
     static C: OnceLock<reqwest::Client> = OnceLock::new();
@@ -341,11 +344,19 @@ async fn bsky(get: bool, nsid: &str, query: &[(&str, String)], body: Option<Valu
         if nsid == "com.atproto.moderation.createReport" {
             req = req.header("atproto-proxy", BSKY_MODERATION);
         }
+        // Bluesky's private messages live on its chat service, reached through your own server
+        if nsid.starts_with("chat.bsky.") {
+            req = req.header("atproto-proxy", BSKY_CHAT);
+        }
         if let Some(b) = &body {
             req = with_json(req, b);
         }
         match call(req).await {
             Ok(v) => return Ok(v),
+            // an App Password made without "Allow access to your direct messages" can't open chats
+            Err((code, body)) if nsid.starts_with("chat.bsky.") && (code == 400 || code == 401 || code == 403) && body.to_lowercase().contains("scope") => {
+                return Err(CHAT_NEEDS_PW.into())
+            }
             Err((code, body)) if attempt == 0 && (code == 401 || body.contains("ExpiredToken") || body.contains("InvalidToken")) => continue,
             Err(e) => return Err(explain(e)),
         }
@@ -368,6 +379,118 @@ fn bsky_person(a: &Value) -> Person {
 fn bsky_web_url(uri: &str, handle: &str) -> String {
     let rkey = uri.rsplit('/').next().unwrap_or("");
     format!("https://bsky.app/profile/{}/post/{rkey}", handle.trim_start_matches('@'))
+}
+
+// ------------------------------------------------------------------ Bluesky messages (Chat)
+// David, Nov 29: read and answer Bluesky's private messages in Chat (its own place in the sidebar).
+
+fn chat_person(a: &Value) -> Value {
+    let handle = st(a, "handle");
+    json!({
+        "did": st(a, "did"),
+        "handle": handle,
+        "name": Some(st(a, "displayName")).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| handle.clone()),
+        "avatar": st(a, "avatar"),
+        "url": format!("https://bsky.app/profile/{handle}"),
+    })
+}
+
+fn chat_message(m: &Value, me: &str) -> Value {
+    let deleted = st(m, "$type").ends_with("deletedMessageView");
+    let sender = st(m, "sender.did");
+    // a shared post or link comes as an embed; its address is enough to open it
+    let embed = &m["embed"];
+    let link = {
+        let uri = st(embed, "record.uri");
+        let handle = st(embed, "record.author.handle");
+        if uri.starts_with("at://") && !handle.is_empty() { bsky_web_url(&uri, &handle) } else { String::new() }
+    };
+    let links: Vec<String> = m["facets"]
+        .as_array()
+        .map(|fs| fs.iter().flat_map(|f| f["features"].as_array().cloned().unwrap_or_default()).map(|x| st(&x, "uri")).filter(|u| u.starts_with("http")).collect())
+        .unwrap_or_default();
+    json!({
+        "id": st(m, "id"),
+        "text": if deleted { String::new() } else { st(m, "text") },
+        "deleted": deleted,
+        "mine": sender == me,
+        "sender": sender,
+        "at": st(m, "sentAt"),
+        "post": link,
+        "links": links,
+    })
+}
+
+/// Your Bluesky chats, newest first: who it's with, the last message and how many you haven't read.
+#[tauri::command]
+pub async fn bsky_chats(cursor: Option<String>) -> Result<Value, String> {
+    let me = bsky_session(false).await?.did;
+    let mut q = vec![("limit", "40".to_string())];
+    if let Some(c) = cursor.filter(|c| !c.is_empty()) {
+        q.push(("cursor", c));
+    }
+    let v = bsky(true, "chat.bsky.convo.listConvos", &q, None).await?;
+    let chats: Vec<Value> = v["convos"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .iter()
+        .map(|c| {
+            let members: Vec<Value> = c["members"].as_array().cloned().unwrap_or_default().iter().filter(|m| st(m, "did") != me).map(chat_person).collect();
+            json!({
+                "id": st(c, "id"),
+                "with": members,
+                "last": if c["lastMessage"].is_object() { chat_message(&c["lastMessage"], &me) } else { Value::Null },
+                "unread": c["unreadCount"].as_i64().unwrap_or(0),
+                "muted": c["muted"].as_bool().unwrap_or(false),
+                "request": st(c, "status") == "request",
+            })
+        })
+        .collect();
+    Ok(json!({ "chats": chats, "cursor": st(&v, "cursor"), "me": me }))
+}
+
+/// One chat's messages, oldest first, with older ones a page at a time.
+#[tauri::command]
+pub async fn bsky_chat_messages(id: String, cursor: Option<String>) -> Result<Value, String> {
+    let me = bsky_session(false).await?.did;
+    let mut q = vec![("convoId", id.clone()), ("limit", "50".to_string())];
+    if let Some(c) = cursor.filter(|c| !c.is_empty()) {
+        q.push(("cursor", c));
+    }
+    let v = bsky(true, "chat.bsky.convo.getMessages", &q, None).await?;
+    let mut list: Vec<Value> = v["messages"].as_array().cloned().unwrap_or_default().iter().map(|m| chat_message(m, &me)).collect();
+    list.reverse();
+    Ok(json!({ "messages": list, "cursor": st(&v, "cursor") }))
+}
+
+/// Mark a chat read on Bluesky, so it's read in the Bluesky app too.
+#[tauri::command]
+pub async fn bsky_chat_read(id: String) -> Result<(), String> {
+    bsky(false, "chat.bsky.convo.updateRead", &[], Some(json!({ "convoId": id }))).await.map(|_| ())
+}
+
+/// Answer in a chat. Answering a message request accepts it first, the way it does in Bluesky.
+#[tauri::command]
+pub async fn bsky_chat_send(id: String, text: String, request: Option<bool>) -> Result<Value, String> {
+    let text = text.trim().to_string();
+    if text.is_empty() {
+        return Err("Write something first.".into());
+    }
+    if text.chars().count() > 1000 {
+        return Err("Bluesky messages can be up to 1,000 characters.".into());
+    }
+    if request.unwrap_or(false) {
+        let _ = bsky(false, "chat.bsky.convo.acceptConvo", &[], Some(json!({ "convoId": id }))).await;
+    }
+    let me = bsky_session(false).await?.did;
+    let mut message = json!({ "text": text });
+    let facets = link_facets(&text);
+    if !facets.is_empty() {
+        message["facets"] = json!(facets);
+    }
+    let m = bsky(false, "chat.bsky.convo.sendMessage", &[], Some(json!({ "convoId": id, "message": message }))).await?;
+    Ok(chat_message(&m, &me))
 }
 
 fn bsky_note(post: &Value, kind: &str) -> Note {

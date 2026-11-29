@@ -1,0 +1,8 @@
+Version 1.4.1 (test build). Your Bluesky messages in the app, and the replies under people's posts.
+
+NEW: CHAT (BLUESKY MESSAGES)
+Chat sits under Conversations in the sidebar while Bluesky is connected, with a count of unread messages. Read your chats, answer them, and see message requests from people you don't follow (answering one accepts it). Opening a chat marks it read in Bluesky too. The app checks every few minutes and alerts you to a new message when Conversations' alerts are on.
+Bluesky only lets an app read messages with an App Password made with "Allow access to your direct messages" ticked. Make one in Bluesky (Settings › Privacy and security › App passwords), then disconnect Bluesky in Settings › Connections and connect it again with the new one. Until then, Chat shows these steps.
+
+NEW: REPLIES UNDER POSTS
+In Conversations, "12 replies" under a Bluesky or Mastodon post by someone you follow now opens the replies right there. Reply to any of them; tap again to fold them away.

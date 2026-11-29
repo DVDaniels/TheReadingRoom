@@ -3347,3 +3347,40 @@ body.sa-plain #listTop .head { display: none; }
 .sa-door { display: flex; align-items: center; gap: 10px; width: 100%; max-width: 620px; margin: 4px 0 18px; padding: 12px 18px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--muted); font: 15px var(--font-ui); text-align: left; cursor: pointer; }
 .sa-door:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); color: var(--ink); }
 .sa-door svg { width: 18px; height: 18px; flex: none; }
+
+/* Conversations › Messages: Bluesky's private messages (Nov 29) */
+.msg .sec-s { margin-bottom: 12px; }
+.msg-sub { font-size: 13px; font-weight: 600; color: var(--muted); margin: 16px 0 4px; text-transform: none; }
+.msg-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.msg-list li { border-bottom: 1px solid var(--line); }
+.msg-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 6px; background: none; border: 0; text-align: left; color: inherit; font: inherit; cursor: pointer; border-radius: 8px; }
+.msg-row:hover { background: var(--accent-soft); }
+.msg-row .n-av { width: 40px; height: 40px; }
+.msg-mid { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.msg-top { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.msg-top b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.msg-top time { margin-left: auto; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.msg-h { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.msg-prev { font-size: 14px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.msg-row.unread .msg-prev { color: var(--ink); font-weight: 500; }
+.msg-card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; }
+.msg-card ol { padding-left: 20px; line-height: 1.6; }
+.msg-acts { margin-top: 12px; display: flex; gap: 8px; flex-wrap: wrap; }
+.msg-head { display: flex; align-items: center; gap: 10px; padding: 4px 0 12px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
+.msg-head .msg-mid { flex-direction: column; }
+.msg-req { margin: 8px 0; }
+.msg-thread { display: flex; flex-direction: column; gap: 6px; padding: 8px 0 14px; }
+.msg-older { align-self: center; margin-bottom: 6px; }
+.msg-day { align-self: center; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
+.msg-b { max-width: 78%; align-self: flex-start; display: flex; flex-direction: column; gap: 2px; }
+.msg-b.mine { align-self: flex-end; align-items: flex-end; }
+.msg-b small { font-size: 12px; color: var(--muted); padding: 0 10px; }
+.msg-bt { background: var(--card); border: 1px solid var(--line); border-radius: 16px 16px 16px 4px; padding: 8px 12px; line-height: 1.45; overflow-wrap: anywhere; white-space: pre-wrap; }
+.msg-b.mine .msg-bt { background: var(--accent); border-color: var(--accent); color: #fff; border-radius: 16px 16px 4px 16px; }
+.msg-b.mine .msg-bt a, .msg-b.mine .msg-bt .linkish { color: #fff; text-decoration: underline; }
+.msg-b time { font-size: 11px; color: var(--muted); padding: 0 8px; }
+.msg-post { display: block; margin-top: 4px; }
+.msg-form { display: flex; gap: 8px; align-items: flex-end; position: sticky; bottom: 0; background: var(--bg); padding: 8px 0; }
+.msg-form textarea { flex: 1; resize: vertical; min-height: 44px; font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); }
+.msg-hint { margin-top: 0; font-size: 12px; }
+.msg-n { flex: none; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--accent); color: #fff; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; }
