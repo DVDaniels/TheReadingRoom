@@ -4224,10 +4224,14 @@
     const a = wk.mon.getTime(), wid = wrCat('weeknotes')?.id;
     const made = (WR.recent || []).filter(p => !(p.categories || []).includes(wid) && (wrDate(p.date) || 0) >= a)
       .sort((x, y) => (x.date || '').localeCompare(y.date || '')).slice(0, 8)
-      .map(p => `[${wkLabel(p.title || p.excerpt || 'A note')}](${p.link})`);
+      .map(p => {
+        // your own post: its picture, then the start of its excerpt (your words, so not a quote)
+        const name = p.title || p.excerpt || 'A note', desc = p.title ? wrDesc(p.excerpt, p.title) : '';
+        return [`[${wkLabel(name)}](${p.link})${desc ? '\n' + desc : ''}`, wrPicLine(p.image)].filter(Boolean).join('\n\n');
+      });
     // the posts you picked (What I read this week › Pick posts), or else the ones you read, saved or highlighted since Monday
     const all = roundupPicks(), mine = wrPicks(wk);
-    const read = mine ? mine.links.map(l => all.find(p => p.it.link === l)).filter(Boolean).map(p => wrReadLine(p, mine.why?.[p.it.link] || '', mine.quotes))
+    const read = mine ? mine.links.map(l => all.find(p => p.it.link === l)).filter(Boolean).map(p => wrReadLine(p, mine.why?.[p.it.link] || '', mine.quotes, mine.full !== false))
       : all.filter(p => Date.parse(p.it.read_at || p.hl?.created_at || p.it.date || 0) >= a).slice(0, 7).map(p => wrReadLine(p, '', false));
     const room = '\n\n\n\n';
     return `## What happened${room}## What I made${made.length ? '\n\n' + made.join('\n\n') + '\n\n' : room}## What I read${read.length ? '\n\n' + read.join('\n\n') : '\n\n'}`;
@@ -4245,13 +4249,40 @@
   // "I picked my posts first and then wrote the weeknotes"): Write Weeknotes puts your picks under What I read, and the
   // picker opens with them ticked. { week, links: [..], why: { link: line }, quotes }
   function wrPicks(wk) { const k = S.prefs.wkPicks; return k && k.week === wk.key && Array.isArray(k.links) ? k : null; }
-  function wrPicksSet(wk, chosen, quotes) {
-    S.prefs.wkPicks = { week: wk.key, links: chosen.map(c => c.p.it.link), why: Object.fromEntries(chosen.filter(c => c.why).map(c => [c.p.it.link, c.why])), quotes: !!quotes };
+  function wrPicksSet(wk, chosen, quotes, full = true) {
+    S.prefs.wkPicks = { week: wk.key, links: chosen.map(c => c.p.it.link), why: Object.fromEntries(chosen.filter(c => c.why).map(c => [c.p.it.link, c.why])), quotes: !!quotes, full: !!full };
     savePrefs();
   }
-  // a post you read, as a line for your site: "[Title](link) — writer", your line under it, your highlight as a quote
-  function wrReadLine(p, why, quote) {
-    return [`[${wkLabel(wrItemName(p.it))}](${p.it.link}) — ${cardWriter(p.it)}${why ? '\n' + why : ''}`, quote && p.hl ? '> ' + p.hl.text.replace(/\s+/g, ' ').trim() : ''].filter(Boolean).join('\n\n');
+  // More of each post you link to (David, Nov 29: "more of the description pulled in on the links that I share and the
+  // featured images which may include video"): the start of its description, and its picture or its video.
+  const wrPlain = h => { const t = document.createElement('textarea'); t.innerHTML = String(h || '').replace(/<[^>]*>/g, ' '); return t.value.replace(/\s+/g, ' ').trim(); };
+  // the description's first sentence or two, about 280 letters at most, ending on a word; none when it's only the title
+  function wrDesc(text, name) {
+    let t = wrPlain(text); const n = (name || '').replace(/…$/, '').trim();
+    if (n && t.toLowerCase().startsWith(n.toLowerCase())) t = t.slice(n.length).replace(/^[\s:.\-–—|]+/, '');
+    t = t.replace(/\s*(\[(…|&hellip;|\.\.\.)\]|Continue reading.*|Read more.*|The post .* appeared first on .*)$/i, '').trim();
+    if ([...t].length < 25) return '';
+    const c = [...t]; if (c.length <= 280) return t;
+    const cut = c.slice(0, 280).join(''), end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('? '), cut.lastIndexOf('! '));
+    if (end > 120) return cut.slice(0, end + 1);
+    return cut.replace(/\s+\S*$/, '').replace(/[\s,;:.\-–—]+$/, '') + '…';
+  }
+  // a picture line your site shows as the picture: ![](address); none for an address markdown can't hold
+  const wrPicLine = u => isWeb(u) && !/[\s()<>"]/.test(u) ? `![](${u})` : '';
+  // a video plays right in the post (a YouTube or Vimeo address on its own line becomes the player); else its picture
+  function wrMediaLine(it) {
+    const y = ytId(it.link); if (y) return `https://www.youtube.com/watch?v=${y}`;
+    if (/^https?:\/\/(www\.)?vimeo\.com\/\d+/.test(it.link || '')) return it.link;
+    return wrPicLine(it.image);
+  }
+  // a post you read, for your site: "[Title](link) — writer" and your line under it; with full (the default), its
+  // picture or video and the start of its description as a quote, so it's plainly the writer's words. Your highlight,
+  // when you add it, is the quote instead.
+  function wrReadLine(p, why, quote, full = true) {
+    const name = wrItemName(p.it), hl = quote && p.hl ? p.hl.text.replace(/\s+/g, ' ').trim() : '';
+    const desc = !full || hl || !headline(p.it).trim() ? '' : wrDesc(p.it.summary, name);
+    return [`[${wkLabel(name)}](${p.it.link}) — ${cardWriter(p.it)}${why ? '\n' + why : ''}`, full ? wrMediaLine(p.it) : '',
+      hl || desc ? '> ' + (hl || desc) : ''].filter(Boolean).join('\n\n');
   }
   // The posts you picked in What I read this week go into your Weeknotes' "## What I read" (David, Nov 22: "I'm picking
   // my posts … but it is not porting over to the writing tab"). Lines the page listed on its own for posts you didn't
@@ -4265,15 +4296,23 @@
       head = t.slice(0, start); sec = t.slice(start, end); tail = t.slice(end);
     } else head = (t.trim() ? t.replace(/\s+$/, '') + '\n\n' : '') + '## What I read';
     const auto = new Map(all.map(p => [p.it.link, wrReadLine(p, '', false)]));
-    const picked = new Map(chosen.map(c => [c.p.it.link, wrReadLine(c.p, c.why, c.quote)]));
+    const picked = new Map(chosen.map(c => [c.p.it.link, wrReadLine(c.p, c.why, c.quote, c.full !== false)]));
     const linkOf = para => (/^\[[^\]\n]*\]\((https?:\/\/[^\s()]+)\)/.exec(para) || [])[1];
-    const out = []; let skipQuote = false;
+    // each post is its line and what follows it: its picture or video, its quote
+    const extra = x => x.startsWith('>') || /^!\[[^\]\n]*\]\(\S+\)$/.test(x) || /^https?:\/\/\S+$/.test(x);
+    const groups = []; let g = null;
     for (const para of sec.split(/\n[ \t]*\n/).map(x => x.trim()).filter(Boolean)) {
       const u = linkOf(para);
-      if (u && picked.has(u)) { const mine = picked.get(u), plain = para === auto.get(u); out.push(plain ? mine : para); skipQuote = plain && mine.includes('\n\n> '); picked.delete(u); continue; }
-      if (u && auto.has(u) && para === auto.get(u)) { skipQuote = true; continue; } // listed on its own, not picked
-      if (skipQuote && para.startsWith('>')) continue;
-      skipQuote = false; out.push(para);
+      if (u) { g = { u, parts: [para] }; groups.push(g); }
+      else if (g && extra(para)) g.parts.push(para);
+      else { g = null; groups.push({ parts: [para] }); }
+    }
+    const out = [];
+    for (const { u, parts } of groups) {
+      const text = parts.join('\n\n');
+      if (u && picked.has(u)) { out.push(text === auto.get(u) || parts[0] === auto.get(u)?.split('\n\n')[0] && parts.length === 1 ? picked.get(u) : text); picked.delete(u); continue; }
+      if (u && auto.has(u) && text === auto.get(u)) continue; // listed on its own, not picked
+      out.push(text);
     }
     out.push(...picked.values());
     return head + '\n\n' + out.join('\n\n') + (tail.trim() ? '\n\n' + tail.replace(/^\s+/, '') : '\n\n');
@@ -9757,17 +9796,17 @@
       <div class="ru-list" id="ruList">${picks.map(p => `<div class="ru-item${on.has(p.it.id) ? ' on' : ''}" data-ru="${esc(p.it.id)}">
         <label class="ru-row"><input type="checkbox"${on.has(p.it.id) ? ' checked' : ''}><span><b>${esc(wrItemName(p.it))}</b><small>${esc(cardWriter(p.it))} · ${esc(hostOfU(p.it.link))}${p.hl ? ' · highlighted' : p.it.saved ? ' · saved' : ''}</small></span></label>
         <input class="n-field ru-why" type="text" maxlength="280" value="${esc(why0(p))}" placeholder="Why it’s worth reading (optional)"></div>`).join('')}</div>
-      ${hasHl ? `<label class="c-net"><input type="checkbox" id="ruQuotes"${saved && !saved.quotes ? '' : ' checked'}>Add my highlight from each, as a quote</label>` : ''}
+      <label class="c-net"><input type="checkbox" id="ruFull"${saved && saved.full === false ? '' : ' checked'}>Add each post’s picture or video and the start of its description</label>
+      ${hasHl ? `<label class="c-net"><input type="checkbox" id="ruQuotes"${saved && !saved.quotes ? '' : ' checked'}>Add my highlight from each, as a quote${' (in place of the description)'}</label>` : ''}
       <p class="acct-note" id="ruNote" aria-live="polite"></p>
       <div class="row sheet-foot ru-foot">${wrTo ? `<span class="ru-main"><button class="btn${weekOpen ? '' : ' primary'}" type="button" id="ruPostW">Write it as a post</button>${weekOpen ? '<button class="btn primary" type="button" id="ruWeek">Next: add to my Weeknotes</button>' : ''}</span>` : ''}
         <span class="ru-more"><button class="btn" type="button" id="ruCancel">Cancel</button><button class="btn" type="button" id="ruCopy">${IOS ? 'Share…' : 'Copy'}</button><button class="btn" type="button" id="ruEmail">Email</button></span></div>`, 'What I read this week');
     const say = (t, err) => { $('ruNote').textContent = t; $('ruNote').classList.toggle('err', !!err); };
     const chosen = () => [...el.querySelectorAll('.ru-item')].filter(r => r.querySelector('input[type=checkbox]').checked).map(r => ({ p: picks.find(p => String(p.it.id) === r.dataset.ru), why: r.querySelector('.ru-why').value.trim() })).filter(x => x.p);
-    const quotesOn = () => !!$('ruQuotes')?.checked;
+    const quotesOn = () => !!$('ruQuotes')?.checked, fullOn = () => !!$('ruFull')?.checked;
     const label = t => { t = t.replace(/[\[\]]/g, '').replace(/\s+/g, ' ').trim(); return [...t].length > 78 ? [...t].slice(0, 77).join('').trimEnd() + '…' : t; };
     // for your site: [Title](link) lines become links (and Webmentions); "> " lines become quotes
-    const asNote = () => [$('ruIntro').value.trim(), ...chosen().map(({ p, why }) => [`[${label(wrItemName(p.it))}](${p.it.link}) — ${cardWriter(p.it)}${why ? '\n' + why : ''}`,
-      quotesOn() && p.hl ? '> ' + p.hl.text.replace(/\s+/g, ' ').trim() : ''].filter(Boolean).join('\n\n'))].filter(Boolean).join('\n\n');
+    const asNote = () => [$('ruIntro').value.trim(), ...chosen().map(({ p, why }) => wrReadLine(p, why, quotesOn(), fullOn()))].filter(Boolean).join('\n\n');
     const asText = () => [$('ruTitle').value.trim(), $('ruIntro').value.trim(), ...chosen().map(({ p, why }) => [`${headline(p.it)} — ${cardWriter(p.it)}`, p.it.link, why, quotesOn() && p.hl ? `“${p.hl.text.replace(/\s+/g, ' ').trim()}”` : ''].filter(Boolean).join('\n'))].filter(Boolean).join('\n\n');
     const count = () => {
       const n = chosen().length;
@@ -9776,10 +9815,11 @@
       say(n ? `${n} ${n === 1 ? 'post' : 'posts'} in your roundup.` : 'Pick at least one post.');
     };
     // remembered for the week as you pick, even if you close this without a button
-    const remember = () => { if (wrTo) wrPicksSet(wk, chosen(), quotesOn()); };
+    const remember = () => { if (wrTo) wrPicksSet(wk, chosen(), quotesOn(), fullOn()); };
     el.querySelector('#ruList').addEventListener('change', () => { count(); remember(); });
     el.querySelector('#ruList').addEventListener('input', remember);
     $('ruQuotes')?.addEventListener('change', remember);
+    $('ruFull')?.addEventListener('change', remember);
     $('ruCancel').onclick = () => { el.hidden = true; if (wrTo && chosen().length) status(`Kept your ${chosen().length} picks: Write Weeknotes puts them under What I read.`); if (S.view === 'write') wrPaint(); };
     $('ruCopy').onclick = async () => {
       const t = asText();
@@ -9793,7 +9833,7 @@
     };
     // into Writing: added to this week's Weeknotes (What I read), or a post of its own, open on the page to finish
     const toWriting = async week => {
-      const list = chosen().map(c => ({ ...c, quote: quotesOn() })), title = $('ruTitle').value.trim() || 'What I read this week', intro = $('ruIntro').value.trim();
+      const list = chosen().map(c => ({ ...c, quote: quotesOn(), full: fullOn() })), title = $('ruTitle').value.trim() || 'What I read this week', intro = $('ruIntro').value.trim();
       if (!list.length) return;
       const n = `${list.length} ${list.length === 1 ? 'post' : 'posts'}`;
       el.hidden = true;

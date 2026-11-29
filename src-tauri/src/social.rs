@@ -1011,6 +1011,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn weeknotes_pictures_and_players_go_and_come_back() {
+        let text = "## What I read\n\n[A post](https://kev.example/p) — Kev\n\n![](https://kev.example/a.jpg?w=800&h=1)\n\n> The start of it.\n\n[A video](https://www.youtube.com/watch?v=abcdefghijk) — Jo\n\nhttps://www.youtube.com/watch?v=abcdefghijk";
+        let html = note_html(text);
+        assert!(html.contains("<!-- wp:image -->\n<figure class=\"wp-block-image\"><img src=\"https://kev.example/a.jpg?w=800&amp;h=1\" alt=\"\"/></figure>"));
+        assert!(html.contains("<!-- wp:embed"));
+        let back = html_text(&media_lines(&html));
+        assert!(back.contains("![](https://kev.example/a.jpg?w=800&h=1)"), "{back}");
+        assert!(back.contains("\nhttps://www.youtube.com/watch?v=abcdefghijk"), "{back}");
+        assert!(!media_lines(&html).contains("<figure"));
+        // one with a caption stays for WordPress
+        let cap = "<!-- wp:image -->\n<figure class=\"wp-block-image\"><img src=\"https://x.example/a.jpg\" alt=\"\"/><figcaption>Hi</figcaption></figure>\n<!-- /wp:image -->";
+        assert!(media_lines(cap).contains("<figure"));
+    }
+
+    #[test]
     fn mastodon_html_becomes_text() {
         assert_eq!(html_text("<p>Hi <span class=\"h-card\"><a href=\"x\">@<span>kev</span></a></span> &amp; all</p><p>Second<br>line</p>"), "Hi @kev & all\n\nSecond\nline");
     }
@@ -2166,8 +2181,45 @@ fn embed_block(url: &str) -> Option<String> {
     ))
 }
 
+/// A post's pictures and players, as the app wrote them, back to lines: `![words](address)` and the video's address.
+/// One with a caption or a link round it stays as it is, so the post opens in WordPress instead.
+fn media_lines(raw: &str) -> String {
+    // pictures and players the app wrote (Weeknotes' links) come back the way they were written, a line each:
+    // `![words](address)` and the video's address. One with a caption or a link round it stays for WordPress.
+    static IMGB: OnceLock<regex::Regex> = OnceLock::new();
+    let imgb = IMGB.get_or_init(|| regex::Regex::new(r#"(?s)<!--\s*wp:image(?:\s+\{[^}]*\})?\s*-->\s*<figure class="wp-block-image[^"]*">\s*<img\s([^>]*?)/?>\s*</figure>\s*<!--\s*/wp:image\s*-->"#).unwrap());
+    static EMBB: OnceLock<regex::Regex> = OnceLock::new();
+    let embb = EMBB.get_or_init(|| regex::Regex::new(r#"(?s)<!--\s*wp:embed\s+\{[^}]*\}\s*-->\s*<figure class="wp-block-embed[^"]*">\s*<div class="wp-block-embed__wrapper">\s*(https?://[^\s<]+)\s*</div>\s*</figure>\s*<!--\s*/wp:embed\s*-->"#).unwrap());
+    static ATTR: OnceLock<regex::Regex> = OnceLock::new();
+    let attr = ATTR.get_or_init(|| regex::Regex::new(r#"\b(src|alt)="([^"]*)""#).unwrap());
+    let raw = imgb.replace_all(raw, |c: &regex::Captures| {
+        let (mut src, mut alt) = (String::new(), String::new());
+        for a in attr.captures_iter(&c[1]) {
+            let v = html_escape::decode_html_entities(&a[2]).to_string();
+            if &a[1] == "src" { src = v } else { alt = v }
+        }
+        if src.is_empty() || src.contains(['(', ')', ' ']) || alt.contains([']', '\n']) {
+            return c[0].to_string();
+        }
+        format!("<!-- wp:paragraph -->\n<p>![{}]({})</p>\n<!-- /wp:paragraph -->", html_escape::encode_text(&alt), html_escape::encode_text(&src))
+    }).to_string();
+    embb.replace_all(&raw, |c: &regex::Captures| format!("<!-- wp:paragraph -->\n<p>{}</p>\n<!-- /wp:paragraph -->", &c[1])).to_string()
+}
+
+/// A picture on a line of its own, written `![description](https://…)`, as an image block. Weeknotes use it for the
+/// featured picture of each post you link to (David, Nov 29: "more of the description … and the featured images").
+fn image_block(line: &str) -> Option<String> {
+    static IMG: OnceLock<regex::Regex> = OnceLock::new();
+    let re = IMG.get_or_init(|| regex::Regex::new(r#"^!\[([^\]\n]{0,1000})\]\((https?://[^\s<>"()]+)\)$"#).unwrap());
+    let c = re.captures(line.trim())?;
+    let src = html_escape::encode_double_quoted_attribute(&c[2]);
+    let alt = html_escape::encode_double_quoted_attribute(c[1].trim());
+    Some(format!("<!-- wp:image -->\n<figure class=\"wp-block-image\"><img src=\"{src}\" alt=\"{alt}\"/></figure>\n<!-- /wp:image -->"))
+}
+
 /// A note's words as HTML paragraphs, with web addresses made into links.
-/// A YouTube (or Vimeo, Spotify…) address on a line of its own becomes the player.
+/// A YouTube (or Vimeo, Spotify…) address on a line of its own becomes the player, and `![words](address)` on a
+/// line of its own a picture.
 fn note_html(text: &str) -> String {
     static URL: OnceLock<regex::Regex> = OnceLock::new();
     let re = URL.get_or_init(|| regex::Regex::new(r#"https?://[^\s<>"]+[^\s<>".,;:!?)\]]"#).unwrap());
@@ -2190,7 +2242,7 @@ fn note_html(text: &str) -> String {
             let mut parts: Vec<String> = Vec::new();
             let mut words: Vec<&str> = Vec::new();
             for line in p.lines() {
-                match embed_block(line).filter(|_| !line.trim().contains(' ')) {
+                match embed_block(line).filter(|_| !line.trim().contains(' ')).or_else(|| image_block(line)) {
                     Some(block) => {
                         if !words.is_empty() {
                             parts.push(para(&words.join("\n"), re));
@@ -2452,6 +2504,7 @@ pub async fn site_post_get(id: i64) -> Result<Value, String> {
     let s = secret_get("wordpress").ok_or("Connect your site first.")?;
     let p = wp(reqwest::Method::GET, &format!("/wp/v2/posts/{id}?context=edit&_embed=wp:featuredmedia"), None).await?;
     let raw = st(&p, "content.raw");
+    let raw = media_lines(&raw);
     static BLOCK: OnceLock<regex::Regex> = OnceLock::new();
     let re = BLOCK.get_or_init(|| regex::Regex::new(r"<!--\s*wp:([a-z0-9/-]+)").unwrap());
     let simple = re.captures_iter(&raw).all(|c| matches!(&c[1], "paragraph" | "heading" | "quote"))
