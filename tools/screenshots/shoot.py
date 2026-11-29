@@ -32,7 +32,7 @@ window.__TAURI__ = {
 };
 """ % (json.dumps(data.STATE), json.dumps(data.ARTICLE))
 
-def run(name, steps, w, h, dark, platform, scale, mail=False, site=False, inbox=False):
+def run(name, steps, w, h, dark, platform, scale, mail=False, site=False, inbox=False, midnight=False):
     tmp = KIT / 'site'
     if tmp.exists(): shutil.rmtree(tmp)
     shutil.copytree(SRC, tmp)
@@ -59,6 +59,8 @@ def run(name, steps, w, h, dark, platform, scale, mail=False, site=False, inbox=
             f = KIT / 'pics' / f'face-{pid}.jpg'
             r.fulfill(path=str(f)) if pid and r.request.url.endswith('/apple-touch-icon.png') else r.fulfill(status=404, body='')
         ctx.route(lambda u: u.endswith('/apple-touch-icon.png') or u.endswith('/favicon.ico'), icon)
+        if midnight:
+            ctx.add_init_script('localStorage.setItem("readerPrefs", JSON.stringify({theme: "midnight"})); localStorage.setItem("appIcon", "midnight");')
         if inbox:
             ctx.add_init_script('localStorage.setItem("mailKind", "people");')
         if site:
@@ -80,5 +82,5 @@ def run(name, steps, w, h, dark, platform, scale, mail=False, site=False, inbox=
 if __name__ == '__main__':
     a = argparse.ArgumentParser(); a.add_argument('name'); a.add_argument('steps', nargs='?', default='')
     a.add_argument('--w', type=int, default=430); a.add_argument('--h', type=int, default=932)
-    a.add_argument('--dark', action='store_true'); a.add_argument('--platform', default='ios'); a.add_argument('--scale', type=float, default=3); a.add_argument('--mail', action='store_true'); a.add_argument('--site', action='store_true'); a.add_argument('--inbox', action='store_true')
-    x = a.parse_args(); run(x.name, x.steps, x.w, x.h, x.dark, x.platform, x.scale, x.mail, x.site, x.inbox)
+    a.add_argument('--dark', action='store_true'); a.add_argument('--platform', default='ios'); a.add_argument('--scale', type=float, default=3); a.add_argument('--mail', action='store_true'); a.add_argument('--site', action='store_true'); a.add_argument('--inbox', action='store_true'); a.add_argument('--midnight', action='store_true')
+    x = a.parse_args(); run(x.name, x.steps, x.w, x.h, x.dark, x.platform, x.scale, x.mail, x.site, x.inbox, x.midnight)

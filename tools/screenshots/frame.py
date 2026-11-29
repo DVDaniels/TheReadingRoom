@@ -41,9 +41,17 @@ p { font-size: 19px; max-width: 760px; }
 .bar i { width:12px; height:12px; border-radius:50%%; display:block; }
 """
 
-def main(prefix='iphone'):
+MIDNIGHT_SHOTS = [('s6', 'Midnight, for reading late', 'A pure-black look with floating cards. Pick it in Settings › Appearance.')] + [x for x in SHOTS if x[0] != 's6']
+MIDNIGHT_CSS = """
+body { background: #000; background: radial-gradient(120% 70% at 50% 0%, #1d1a2b 0%, #000 62%); }
+h1 { color: #fff; } p { color: rgba(255,255,255,.72); }
+.phone { background: #161616; box-shadow: 0 30px 70px rgba(0,0,0,.6), 0 0 0 1.5px #2a2a2a; }
+.bar { background: #1c1c1c !important; }
+"""
+
+def main(prefix='iphone', midnight=False):
     css = CSS % (b64(FONTS / 'newsreader-latin-opsz-normal.woff2'), b64(FONTS / 'geist-latin-500-normal.woff2'))
-    out = KIT / 'final'; out.mkdir(exist_ok=True)
+    out = KIT / ('final-midnight' if midnight else 'final'); out.mkdir(exist_ok=True)
     with sync_playwright() as p:
         b = p.chromium.launch()
         W, H, sc = {'iphone': (430, 932, 3), 'ipad': (1366, 1024, 2), 'mac': (1440, 900, 2)}[prefix]
@@ -51,12 +59,13 @@ def main(prefix='iphone'):
         if prefix == 'ipad': css2 = WIDE % dict(W=W, H=H, dw=1060, r=34, pad=14, ir=20)
         elif prefix == 'mac': css2 = WIDE % dict(W=W, H=H, dw=1180, r=12, pad=0, ir=0) + '.phone{background:#fff}'
         else: css2 = ''
+        if midnight: css2 += MIDNIGHT_CSS + ('.phone{background:#1c1c1c}' if prefix == 'mac' else '')
         bar = '<div class="bar"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></div>' if prefix == 'mac' else ''
-        for k, (f, h, line) in enumerate(SHOTS, 1):
+        for k, (f, h, line) in enumerate(MIDNIGHT_SHOTS if midnight else SHOTS, 1):
             img = b64(KIT / 'out' / f'{prefix}-{f}.png')
             pg.set_content(f'<style>{css}{css2}</style><div class="cap"><h1>{h}</h1><p>{line}</p></div><div class="phone">{bar}<img src="data:image/png;base64,{img}"></div>')
             pg.wait_for_timeout(300)
             pg.screenshot(path=str(out / f'{prefix}-{k}.png'))
         b.close()
 
-if __name__ == '__main__': main(sys.argv[1] if len(sys.argv) > 1 else 'iphone')
+if __name__ == '__main__': main(sys.argv[1] if len(sys.argv) > 1 else 'iphone', '--midnight' in sys.argv)
