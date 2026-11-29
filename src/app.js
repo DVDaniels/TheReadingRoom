@@ -3413,7 +3413,8 @@
         ${nets.map(n => `<label class="wr-chk"><input type="checkbox" data-wrnet="${n}"${picked.has(n) ? ' checked' : ''}> Also share on ${NET[n]}</label>`).join('')}</div>
       <p class="acct-note${WR.noteErr ? ' err' : ''}" aria-live="polite">${esc(WR.note)}</p>
       <div class="wr-acts"><span class="note"><span class="wr-count" id="wrCount">${wrCount(d.text)}</span>${d.text || d.title ? '<span class="wr-kept">Kept on this device as you type</span>' : ''}</span>
-        <button class="btn" type="button" data-wr="preview"${WR.posting ? ' disabled' : ''} title="See how it will look on your site">Preview</button>
+        <button class="btn" type="button" data-wr="preview"${WR.posting ? ' disabled' : ''} title="A quick look, here in the app">Preview</button>
+        ${onWp() && pt !== 'tumblr' ? `<button class="btn" type="button" data-wr="sitepv"${WR.posting ? ' disabled' : ''} title="Saves it as a draft on ${esc(wrHost())} and opens WordPress’s own preview, in your theme">Preview on my site</button>` : ''}
         <button class="btn" type="button" data-wr="draft"${WR.posting ? ' disabled' : ''}>${d.editId ? 'Save the draft' : pt === 'tumblr' ? 'Save as a draft on Tumblr' : 'Save as a draft on your site'}</button>
         <button class="btn primary" type="button" data-wr="post"${WR.posting ? ' disabled' : ''}>${kind === 'post' ? 'Post now' : kind === 'weeknotes' ? 'Publish' : 'Post'}</button></div></section>`;
   }
@@ -3755,6 +3756,29 @@
       return r;
     } catch (e) { status(msg(e), true); }
   }
+  // Preview on my site (David, Nov 28): WordPress's own preview, in the site's theme. WordPress only previews a post
+  // it has, so this saves what you're writing as a draft first (the same draft each time) and opens
+  // yoursite/?p=ID&preview=true — in the app's web window on the Mac, Safari on iPhone and iPad. The preview page
+  // needs a normal WordPress sign-in in that browser (an Application Password only works for the app's own calls),
+  // so the first time WordPress shows its sign-in page and then goes straight to the preview.
+  async function wrPreviewSite() {
+    const d = wrDraftGet(), kind = wrKind(), words = (d.text || '').trim(), title = (d.title || '').trim(), site = (wrSite()?.site || '').replace(/\/$/, '');
+    if (!onWp() || !site) return;
+    if (!words && !WR.photo && !title) { wrSay('Write something first.', true); wrPaint(); return; }
+    WR.posting = true; wrSay(d.editId ? 'Updating your draft on your site…' : 'Saving it as a draft on your site so WordPress can show it…'); wrPaint();
+    try {
+      const r = kind === 'post' || d.editId
+        ? await invoke('site_post', { id: d.editId || null, title, text: words, categories: kind === 'post' && d.cat ? [Number(d.cat)] : [], photo: WR.photo, alt: WR.alt.trim(), draft: true, kind })
+        : await invoke('site_note', { title, text: words, link: '', linkTitle: '', photo: WR.photo, alt: WR.alt.trim(), draft: true, linkImage: '', linkSite: '', category: kind === 'weeknotes' ? 'weeknotes' : null, featuredOnly: kind === 'weeknotes' });
+      const id = r?.id || d.editId; if (!id) throw new Error('Your site saved it but didn’t say where. Open your drafts in WordPress to preview it.');
+      // it stays open here as that draft, so the next preview or Save updates it and Post publishes it
+      wrDraftSet({ ...wrDraftGet(), editId: id }); if (r?.image) { WR.photoUrl = r.image; WR.photo = ''; }
+      openWeb(`${site}/?p=${id}&preview=true`);
+      wrSay(`Opened the preview on ${wrHost()}. If WordPress asks you to sign in, sign in once and it goes to the preview. It’s saved as a draft on your site; Post makes it live.`);
+      wrLoad(true);
+    } catch (e) { wrSay(msg(e), true); }
+    finally { WR.posting = false; wrPaint(); }
+  }
   async function wrPost(draft) {
     const d = wrDraftGet(), kind = wrKind(), words = (d.text || '').trim(), title = (d.title || '').trim();
     if (!words && !WR.photo && !title) { wrSay('Write something first.', true); wrPaint(); return; }
@@ -3890,6 +3914,7 @@
     if (k === 'flickr') { flPick((data, alt) => { WR.photo = data; WR.photoUrl = ''; if (!WR.alt) WR.alt = alt; wrSay(''); wrPaint(); $('wrAlt')?.focus(); }); return; }
     if (k === 'photox') { if (!WR.photo && WR.photoUrl) { const d = wrDraftGet(); if (d.editId) invoke('open_external', { url: onTumblr() ? `https://www.tumblr.com/blog/${wrSite().blog}/drafts` : !onWp() ? wrSite().site : `${wrSite().site.replace(/\/$/, '')}/wp-admin/post.php?post=${d.editId}&action=edit` }).catch(() => {}); return; } WR.photo = ''; WR.alt = ''; wrPaint(); return; }
     if (k === 'preview') { wrPreviewNew(); return; }
+    if (k === 'sitepv') { wrPreviewSite(); return; }
     if (k === 'focus') { wrSetFocus(!WR.focus); return; }
     if (k === 'pv') { wrPreviewDraft(id); return; }
     if (k === 'post' || k === 'draft') { wrPost(k === 'draft'); return; }
