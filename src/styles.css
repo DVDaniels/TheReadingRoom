@@ -3376,11 +3376,11 @@ body.sa-plain #listTop .head { display: none; }
 .msg-b.mine { align-self: flex-end; align-items: flex-end; }
 .msg-b small { font-size: 12px; color: var(--muted); padding: 0 10px; }
 .msg-bt { background: var(--card); border: 1px solid var(--line); border-radius: 16px 16px 16px 4px; padding: 8px 12px; line-height: 1.45; overflow-wrap: anywhere; white-space: pre-wrap; }
-.msg-b.mine .msg-bt { background: var(--accent); border-color: var(--accent); color: #fff; border-radius: 16px 16px 4px 16px; }
-.msg-b.mine .msg-bt a, .msg-b.mine .msg-bt .linkish { color: #fff; text-decoration: underline; }
+.msg-b.mine .msg-bt { background: var(--accent); border-color: var(--accent); color: var(--on-accent, #fff); border-radius: 16px 16px 4px 16px; }
+.msg-b.mine .msg-bt a, .msg-b.mine .msg-bt .linkish { color: var(--on-accent, #fff); text-decoration: underline; }
 .msg-b time { font-size: 11px; color: var(--muted); padding: 0 8px; }
 .msg-post { display: block; margin-top: 4px; }
 .msg-form { display: flex; gap: 8px; align-items: flex-end; position: sticky; bottom: 0; background: var(--bg); padding: 8px 0; }
 .msg-form textarea { flex: 1; resize: vertical; min-height: 44px; font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); }
 .msg-hint { margin-top: 0; font-size: 12px; }
-.msg-n { flex: none; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--accent); color: #fff; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; }
+.msg-n { flex: none; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--accent); color: var(--on-accent, #fff); font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; }
