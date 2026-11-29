@@ -1,0 +1,24 @@
+The biggest update yet.
+
+NEW
+• Midnight: a pure-black look with floating dark cards, in Settings › Appearance and the reader's Aa menu. A Midnight app icon to go with it.
+• One search for everything: posts you follow, blogs about a topic, pages on personal sites, and what people say on Bluesky and Mastodon. Or press I'm feeling lucky for a post from the small web.
+• Trending, under Explore: what two or more of your feeds are writing about, today or this week, with a chart, the writers' faces and the stories. Worked out on your device. Today shows the top five.
+• A Flickr tab: your contacts' photos, your albums and your own photos. Fave, comment, reply and follow people. With Plus, upload photos, many at once and straight into an album.
+• A first run for new readers: pick a few topics, follow real writers who link to each other, and see your first conversation between them.
+• Tips: Feed checkup shows which of your feeds accept tips. The app never sends money.
+• rss.chat threads: on feeds from rss.chat, "N replies" opens the whole conversation.
+
+WRITING, WITH THE READING ROOM PLUS
+• Post to Tumblr, Micro.blog, Pika and other IndieWeb sites, not just WordPress.
+• A Tumblr tab: write a note or a photo post with tags, then post it, save a draft, queue it or schedule it. Your posts, drafts, queue and numbers. Tick Also post to Tumblr to send a post to your site and Tumblr at once.
+• Your site has its own tab under Writing, with your numbers, drafts and posts. Writing is now your notebook.
+• Preview on my site: see your post in your own WordPress theme before you publish.
+• Weeknotes bring the picture and the start of each post you pick.
+• When you reply from your site, the app tells the writer's site and says whether it was told.
+• Drag a note aside to keep reading or watching behind it, or tuck it away to one line.
+
+ALSO
+• Replies, reblogs, mentions and asks from Tumblr show in Conversations › You.
+• Videos open in the app's video window, and members-only videos get a Watch in the app button.
+• Older posts and comments show the year.
