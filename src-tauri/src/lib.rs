@@ -1737,9 +1737,10 @@ const PLAYER_ONLY_JS: &str = r#"(() => {
   const css = `
     html, body, ytd-app { overflow: hidden !important; background: #000 !important; }
     #masthead-container, ytd-masthead, tp-yt-app-drawer, ytd-mini-guide-renderer, #secondary, #below, #comments,
-    ytd-watch-metadata, #related, #chat, ytd-popup-container, tp-yt-iron-overlay-backdrop, ytd-consent-bump-v2-lightbox { display: none !important; }
+    ytd-watch-metadata, #related, #chat, ytd-popup-container, tp-yt-iron-overlay-backdrop, ytd-consent-bump-v2-lightbox, #cinematics, #cinematics-container { display: none !important; }
     #movie_player { position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important;
       max-height: none !important; z-index: 2147483646 !important; background: #000 !important; }
+    #movie_player .html5-video-container { position: absolute !important; inset: 0 !important; width: 100% !important; height: 100% !important; }
     #movie_player video { width: 100% !important; height: 100% !important; left: 0 !important; top: 0 !important; object-fit: contain !important; }`;
   const add = () => {
     if (!location.pathname.startsWith('/watch')) { document.getElementById('rr-player-only')?.remove(); return; }
