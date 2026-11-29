@@ -2876,12 +2876,19 @@
     if (!id) { if (isWeb(url)) openWeb(url); return; }
     const watch = `https://www.youtube.com/watch?v=${id}`;
     if (!priv && !IOS) { openWeb(ytPlayUrl(id, title, { auto: true })); return; }
+    // Private videos (David, Nov 28: "open up the private videos in the in browser video player"): YouTube's embedded
+    // player never shows them, but youtube.com does to the signed-in owner. Mac: the video window, where youtube.com
+    // shows just the player and shares the web window's YouTube sign-in. iPhone/iPad: the YouTube app (signed in as you).
+    if (priv) {
+      if (IOS) invoke('open_external', { url: watch }).catch(() => openWeb(watch));
+      else invoke('open_player', { url: watch, title: title || 'Video' }).catch(() => openWeb(watch));
+      return;
+    }
     let el = $('ytWatch');
     if (!el) { el = document.createElement('div'); el.id = 'ytWatch'; el.className = 'flv yt-watch'; el.setAttribute('role', 'dialog'); document.body.appendChild(el); }
     el.setAttribute('aria-label', title || 'Video');
     el.innerHTML = `<div class="flv-top"><span class="flv-n">${esc(title || '')}</span><button class="btn" type="button" data-ytw="open" data-url="${esc(watch)}">Open on YouTube</button><button class="btn" type="button" data-ytw="close">Done</button></div>
-      <div class="yt-watch-body">${priv ? `<div class="yt-watch-note"><p><b>This video is private.</b> YouTube’s player inside apps and other sites can’t show private videos, even to you.</p><p>Make it Unlisted to watch it here (only people with the link can see it), or open it on YouTube while you’re signed in.</p></div>`
-        : ytPlayer(id, title, { auto: true })}</div>`;
+      <div class="yt-watch-body">${ytPlayer(id, title, { auto: true })}</div>`;
     el.hidden = false; document.body.classList.add('flv-open');
   }
   document.addEventListener('click', e => {
