@@ -6,7 +6,7 @@ NEW
 • Trending, under Explore: what two or more of your feeds are writing about, today or this week, with a chart, the writers' faces and the stories. Worked out on your device. Today shows the top five.
 • A Flickr tab: your contacts' photos, your albums and your own photos. Fave, comment, reply and follow people. With Plus, upload photos, many at once and straight into an album.
 • A first run for new readers: pick a few topics, follow real writers who link to each other, and see your first conversation between them.
-• Tips: Feed checkup shows which of your feeds accept tips (⚡). The app never sends money.
+• Tips: Feed checkup shows which of your feeds accept tips. The app never sends money.
 • rss.chat threads: on feeds from rss.chat, "N replies" opens the whole conversation.
 
 WRITING, WITH THE READING ROOM PLUS
