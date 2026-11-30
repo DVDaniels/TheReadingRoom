@@ -66,6 +66,7 @@ strong { font-weight: 600; }
 
 /* Home */
 .hero { padding-block: 72px 56px; }
+.hero .kicker { margin-bottom: 20px; font-family: var(--mono); font-size: 14px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
 .hero h1 { font-size: clamp(64px, 12vw, 176px); line-height: 0.98; }
 .hero-row { display: flex; flex-wrap: wrap; gap: 32px; justify-content: space-between; align-items: flex-end; margin-top: 48px; }
 .hero-row .lede { flex: 1 1 420px; }
