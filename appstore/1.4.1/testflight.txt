@@ -4,6 +4,12 @@ NEW: CHAT (PLUS)
 Chat is in Write, next to Writing, Tumblr and Flickr, while Bluesky is connected, with a count of unread messages. Read your chats, answer them, and see message requests from people you don't follow (answering one accepts it). Opening a chat marks it read in Bluesky too. The app checks every few minutes and alerts you to a new message when Conversations' alerts are on. Without Plus, Chat shows what it does and how to try Plus.
 Bluesky only lets an app read messages with an App Password made with "Allow access to your direct messages" ticked. Make one in Bluesky (Settings › Privacy and security › App passwords), then disconnect Bluesky in Settings › Connections and connect it again with the new one. Until then, Chat shows these steps.
 
+START A CHAT, SEND THINGS IN CHAT
+- New chat (top of Chat): find anyone on Bluesky by name or handle. Before you type, your chats and the people you follow. It shows who only takes messages from people they follow.
+- Message: on Bluesky posts in Conversations, and in a post's ⋯ menu.
+- Send in Chat: in an article's Share menu (the title and link go in the message box), and "Send this post in Chat…" in a Bluesky post's ⋯ menu.
+- Check again now says "Checking…", then whether anything new came in.
+
 NEW: REPLIES UNDER POSTS
 In Conversations, "12 replies" under a Bluesky or Mastodon post by someone you follow opens the replies right there. Reply to any of them; tap again to fold them away.
 
