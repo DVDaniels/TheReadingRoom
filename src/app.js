@@ -1117,7 +1117,7 @@
   const frAv = (name, key, cls = '') => `<span class="fr-av${cls}" style="--h:${hueFor(key)}" aria-hidden="true">${esc((name || '?').trim()[0] || '?')}</span>`;
   function frHtml() {
     if (FR.step === 'welcome') return `<div class="fr-page fr-welcome">
-      <p class="fr-brand">The Reading Room</p>
+      <p class="fr-brand">The Reading Room<span class="fr-sub">Your home on the indie web</span></p>
       <h1>Real people are still writing on the web.</h1>
       <p class="fr-lede">And they’re answering each other.</p>
       <div class="fr-demo" aria-hidden="true">
