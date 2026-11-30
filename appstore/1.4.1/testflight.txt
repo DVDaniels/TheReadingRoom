@@ -1,5 +1,9 @@
 Version 1.4.1 (test build). Your Bluesky messages in Chat (Plus), the replies under people's posts, and Email that agrees with your mail server.
 
+NEW: WAITING FOR YOU (TODAY)
+Today now has a short "Waiting for you" card under the morning briefing, with only what's for you: replies, comments, mentions and links to your posts, Bluesky messages, emails from people and the post you were writing. Tap a line to go right to it. No likes or follows, five lines at most, and the card isn't there when nothing is waiting. Please tell us if something you expected is missing.
+The welcome screen also has the app's new subtitle: "Your home on the indie web".
+
 NEW: CHAT (PLUS)
 Chat is in Write, next to Writing, Tumblr and Flickr, while Bluesky is connected, with a count of unread messages. Read your chats, answer them, and see message requests from people you don't follow (answering one accepts it). Opening a chat marks it read in Bluesky too. The app checks every few minutes and alerts you to a new message when Conversations' alerts are on. Without Plus, Chat shows what it does and how to try Plus.
 Bluesky only lets an app read messages with an App Password made with "Allow access to your direct messages" ticked. Make one in Bluesky (Settings › Privacy and security › App passwords), then disconnect Bluesky in Settings › Connections and connect it again with the new one. Until then, Chat shows these steps.

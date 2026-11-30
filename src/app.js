@@ -788,7 +788,7 @@
   function homeHtml(list) {
     const brief = briefHtml();
     const rest = list.filter(i => !briefShown.has(i.id));
-    if (!rest.length && !brief) { const [t, d] = emptyText(); return `<div class="empty"><strong>${t}</strong><span>${d}</span></div>`; }
+    if (!rest.length && !brief && !waitingHtml()) { const [t, d] = emptyText(); return `<div class="empty"><strong>${t}</strong><span>${d}</span></div>`; }
     const groups = new Map();
     for (const it of rest) {
       const fid = feedById(it.feed_id)?.folder_id;
@@ -809,7 +809,7 @@
         <div class="h-grid">${shown.map(cardHtml).join('')}</div>
       </section>`;
     }).join('');
-    return brief + sections;
+    return brief + waitingHtml() + sections;
   }
 
   function briefHtml() {
@@ -918,6 +918,69 @@
     </section>`;
   }
 
+  // ------------------------------------------------------------ Waiting for you (David, Nov 30)
+  // "If it's my home on the indie web, what else does it need?" One short card on Today, under the briefing, with only
+  // what's for you: replies, comments, mentions and links to you, Bluesky messages, emails from people and the post you
+  // were writing. Each line opens where it lives. People talking only: no likes, follows or plain reblogs. At most five,
+  // and the card isn't there at all when nothing is waiting. Email, Chat and Writing count only when they're on.
+  const WFY_MAX = 5;
+  function waitingItems() {
+    const out = [], seen = socialSeen();
+    const fresh = d => { const t = Date.parse(d); return t > seen && Date.now() - t < 7 * DAY; };
+    const clip = t => clipT(String(t || '').replace(/\s+/g, ' ').trim(), 140);
+    const nm = a => a?.name || a?.handle || 'Someone';
+    for (const n of SOC.conv?.replies || []) if (fresh(n.created_at)) out.push({ date: n.created_at, who: nm(n.author), face: n.author?.avatar, title: `${nm(n.author)} replied to you`, sub: clip(n.text), go: 'you', tag: 'Conversations' });
+    for (const n of SOC.mentions || []) if (fresh(n.created_at)) out.push({ date: n.created_at, who: nm(n.author), face: n.author?.avatar, title: `${nm(n.author)} mentioned your blog`, sub: clip(n.text), go: 'you', tag: 'Conversations' });
+    for (const c of SOC.comments?.comments || []) if (fresh(c.date) && (c.kind === 'comment' || c.kind === 'mention')) out.push({ date: c.date, who: c.name || 'Someone', face: c.avatar,
+      title: `${c.name || 'Someone'} ${c.kind === 'comment' ? 'commented on' : 'mentioned'} ${c.post_title ? `“${c.post_title}”` : 'your post'}`, sub: clip(c.text), go: 'you', tag: 'Conversations' });
+    for (const c of SOC.tumblr || []) if (fresh(c.date) && TUMBLR_SAID[c.kind]) out.push({ date: c.date, who: c.name || 'Someone', face: c.avatar, title: `${c.name || 'Someone'} ${TUMBLR_SAID[c.kind]}${['tumblr-reply', 'tumblr-reblog_with_content'].includes(c.kind) ? (c.post_title ? ` “${c.post_title}”` : ' your post') : ''} on Tumblr`, sub: clip(c.text), go: 'you', tag: 'Conversations' });
+    for (const c of SOC.flickr || []) if (fresh(c.date)) out.push({ date: c.date, who: c.name || 'Someone', face: c.face, title: `${c.name || 'Someone'} commented on your Flickr photo`, sub: clip(c.text), go: 'you', tag: 'Conversations' });
+    // other sites linking to you: the post itself, until you've read it
+    let toMe = new Set(); try { toMe = nbIndex().toMe; } catch {}
+    for (const i of S.items) if (toMe.has(i.id) && !i.read && Date.now() - Date.parse(i.date) < 7 * DAY) { const w = nbWho(i)?.title || hostOfU(i.link); out.push({ date: i.date, who: w, title: `${w} linked to you`, sub: headline(i), open: i.id, tag: 'Conversations' }); }
+    if (!hiddenViews().has('chat')) for (const c of MSG.chats || []) if (c.unread && c.last && !c.last.mine && !c.muted) {
+      const p = (c.with || [])[0]; out.push({ date: c.last.at || new Date().toISOString(), who: msgWho(c), face: p?.avatar, title: `${msgWho(c)} sent you a message`, sub: clip(c.last.text || 'A message'), chat: c.id, tag: 'Chat' });
+    }
+    // emails from people: one line for one email, one line for several (so mail doesn't crowd out everyone else)
+    const mails = MAIL.account && !hiddenViews().has('email') ? S.items.filter(i => isEmailItem(i) && !i.read && !isNewsletter(i) && Date.now() - Date.parse(i.date) < 7 * DAY)
+      .sort((a, b) => b.date.localeCompare(a.date)) : [];
+    if (mails.length === 1) out.push({ date: mails[0].date, who: srcLabel(mails[0]), icon: '@', title: `An email from ${srcLabel(mails[0])}`, sub: headline(mails[0]), open: mails[0].id, tag: 'Email' });
+    else if (mails.length > 1) out.push({ date: mails[0].date, icon: '@', title: `${mails.length} emails from people`, sub: [...new Set(mails.map(srcLabel))].slice(0, 4).join(', '), go: 'email', tag: 'Email' });
+    out.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    // the post you were writing comes last: it's yours, not someone waiting on you
+    const d = wrDraftGet(), text = (d.text || '').trim();
+    if (!hiddenViews().has('write') && plusOk() && text && !(d.kind === 'weeknotes' && text === (d.tpl || '').trim())) {
+      const words = text.split(/\s+/).length;
+      out.push({ who: 'you', icon: '✎', title: `Your draft: ${d.title || clipT(text, 48)}`, sub: `${words} word${words === 1 ? '' : 's'} · not posted yet`, go: 'write', tag: 'Writing' });
+    }
+    return out;
+  }
+  function waitingHtml() {
+    if (S.view !== 'today' || S.q) return '';
+    let all; try { all = waitingItems(); } catch { return ''; } // (before everything has loaded at startup)
+    if (!all.length) return '';
+    // your draft keeps its place at the end even when people fill the card
+    const draft = all.find(x => x.tag === 'Writing'), others = all.filter(x => x !== draft);
+    const list = [...others.slice(0, draft ? WFY_MAX - 1 : WFY_MAX), ...(draft ? [draft] : [])], people = others.length;
+    const face = x => x.icon ? `<span class="nb-av md wfy-ic" aria-hidden="true">${esc(x.icon)}</span>`
+      : `<span class="nb-av md" style="--h:${hueFor(x.who || '?')}" aria-hidden="true">${isWeb(x.face) ? `<img class="nb-face-img" src="${esc(x.face)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}${esc((x.who || '?').trim()[0]?.toUpperCase() || '?')}</span>`;
+    const attrs = x => x.open ? `data-open="${esc(x.open)}"` : x.chat ? `data-wfy="chat" data-id="${esc(x.chat)}"` : `data-wfy="${esc(x.go)}"`;
+    const meta = people > list.length - (draft ? 1 : 0) ? `${people} in all · ${others.length - (list.length - (draft ? 1 : 0))} more in their tabs` : '';
+    return `<section class="wfy" aria-label="Waiting for you"><div class="wfy-h"><h3 class="b-sub">Waiting for you</h3><span>${esc(meta)}</span></div><ul>
+      ${list.map(x => `<li><button type="button" class="wfy-row" ${attrs(x)}>${face(x)}<span class="wfy-t"><b>${esc(x.title)}</b>${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</span><span class="wfy-tag">${esc(x.tag)}</span></button></li>`).join('')}
+    </ul></section>`;
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest?.('[data-wfy]'); if (!b) return;
+    const k = b.dataset.wfy;
+    if (k === 'you') { SOC.tab = 'you'; SOC.youChip = 'all'; selectView('talk'); }
+    else if (k === 'chat') { selectView('chat'); MSG.open = b.dataset.id; renderHead(); msgLoadThread(MSG.open); }
+    else if (k === 'write') selectView('write');
+    else if (k === 'email') selectView('email');
+  });
+  // a new reply, message or email shows on Today without pressing anything
+  const wfyRefresh = () => { if (S.view === 'today' && !S.readerId && !document.querySelector('#list input:focus, #list textarea:focus')) renderList(); };
+
   // A redraw while you're typing in a box on the page (pictures arriving, a scan's progress, a refresh) keeps what you
   // typed, the cursor and the keyboard (found Nov 27: Explore's search box lost its text and focus on iPhone).
   function keepTyping() {
@@ -959,7 +1022,7 @@
     if (isHome()) { $('list').innerHTML = homeHtml(visible()); return; }
     if (isPeopleHome()) { $('list').innerHTML = peopleHomeHtml(visible()); return; }
     const all = visible(), list = all.slice(0, S.shown);
-    const brief = S.view === 'email' ? mailBarHtml() : S.view === 'videos' ? myChannelsHtml() + (S.q || S.vchan ? '' : findChannelsHtml() + starterChannelsHtml() + sharedChannelsHtml()) : briefHtml();
+    const brief = S.view === 'email' ? mailBarHtml() : S.view === 'videos' ? myChannelsHtml() + (S.q || S.vchan ? '' : findChannelsHtml() + starterChannelsHtml() + sharedChannelsHtml()) : briefHtml() + waitingHtml();
     const older = S.view === 'email' ? '' : olderHtml(new Set(all.map(i => i.id)));
     if (!list.length) {
       const [t, d] = emptyText();
@@ -6265,6 +6328,7 @@
   const ALERT_MAX = 600;
   function alertedSet() { try { const r = store.get('youAlerted'); return r ? new Set(JSON.parse(r)) : null; } catch { return null; } }
   function youAlerts() {
+    wfyRefresh(); // Today's Waiting for you, whatever the alert setting
     if (S.prefs.youAlerts === false) return;
     const x = nbIndex(), ev = [];
     for (const n of SOC.conv?.replies || []) ev.push({ k: 'r:' + n.network + ':' + n.id, date: n.created_at, who: n.author?.name || n.author?.handle, what: 'replied to you', text: n.text });
@@ -8348,7 +8412,7 @@
     try {
       const r = await invoke('bsky_chats', { cursor: null });
       MSG.chats = r.chats || []; MSG.cursor = r.cursor || ''; MSG.err = ''; MSG.needPw = false;
-      msgAlerts();
+      msgAlerts(); wfyRefresh();
       // a new message in the chat you have open comes in without pressing anything
       const o = MSG.open && msgChat(MSG.open);
       if (o && o.last && MSG.thread && !MSG.thread.some(m => m.id === o.last.id)) msgLoadThread(MSG.open, true);
@@ -8797,7 +8861,7 @@
         .catch(e => { (SOC.blogErr = SOC.blogErr || new Map()).set(host, msg(e)); b.disabled = false; b.textContent = k === 'blog' ? 'Read their blog' : 'Follow this site'; status(msg(e), true); renderList(); });
     }
   });
-  loadAccounts().then(() => { renderRail(); loadConversations(true); });
+  loadAccounts().then(() => { renderRail(); loadConversations(true); setTimeout(loadComments, 4000); }); // comments for Waiting for you on Today
   setInterval(() => { if (!document.hidden) loadConversations(true); if (S.prefs.youAlerts !== false) loadComments(); }, 15 * 60 * 1000);
 
   // ------------------------------------------------------------ Write back: reply to the writer, not the algorithm

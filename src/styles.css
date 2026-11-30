@@ -3420,3 +3420,22 @@ html.ios .miniplayer.at-top { top: calc(env(safe-area-inset-top, 0px) + 56px); b
 body:has(#player:not([hidden])) .miniplayer.at-top { bottom: auto; }
 .r-ptplay { display: flex; align-items: center; justify-content: center; aspect-ratio: 16 / 9; background: #000 center / cover no-repeat; border-radius: 10px; }
 .r-ptplay .note { color: #fff; background: rgba(0,0,0,.55); padding: 6px 12px; border-radius: 8px; }
+
+/* Waiting for you (Today, under the briefing): only what's for you, each line opening where it lives */
+.wfy { margin: 14px 0 18px; padding: 14px 16px 6px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+body.home .wfy { margin: 20px 0 24px; padding: 16px 20px 8px; }
+.wfy-h { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0 0 4px; }
+.wfy-h > span { font-size: 13px; color: var(--muted); }
+.wfy ul { list-style: none; margin: 0; padding: 0; }
+.wfy li + li { border-top: 1px solid var(--line); }
+.wfy-row { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; width: 100%; padding: 10px 0;
+  border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.wfy-row .nb-av { position: relative; overflow: hidden; }
+.wfy-row:hover .wfy-t b { color: var(--accent); }
+.wfy-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
+.wfy-t { min-width: 0; }
+.wfy-t b { display: block; font-size: 15px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wfy-t small { display: block; margin-top: 2px; font-size: 14px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wfy-tag { font-size: 12px; font-weight: 500; color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 3px 10px; white-space: nowrap; }
+.wfy-ic { background: var(--accent-soft); color: var(--accent); font-family: var(--font-ui); }
+@media (max-width: 520px) { .wfy-tag { display: none; } .wfy-t b { white-space: normal; } }
