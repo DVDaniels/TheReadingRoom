@@ -3392,3 +3392,19 @@ body.sa-plain #listTop .head { display: none; }
 .cp-note { color: var(--danger, #b3261e); }
 .msg-attach { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border: 1px dashed var(--line); border-radius: 10px; font-size: 14px; color: var(--muted); margin-top: 6px; }
 .msg-checked { align-self: center; font-size: 13px; margin: 0 4px; }
+/* Videos › Find channels (Nov 30) */
+.vfind .vf-form { display: flex; gap: 8px; margin: 6px 0 4px; }
+.vfind .vf-form input { flex: 1; min-width: 0; font: inherit; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); }
+.vfind h4 { margin: 18px 0 2px; font-size: 15px; }
+.vf-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; margin-top: 8px; }
+.vf-ch { border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: var(--card); display: flex; flex-direction: column; gap: 10px; }
+.vf-top { display: flex; gap: 10px; align-items: flex-start; }
+.vf-top .fav { width: 40px; height: 40px; border-radius: 50%; flex: none; object-fit: cover; display: inline-flex; align-items: center; justify-content: center; color: #fff; font-weight: 600; }
+.vf-who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.vf-who span { font-size: 12px; color: var(--muted); }
+.vf-who small { font-size: 13px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.vf-vids { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.vf-vid { background: none; border: 0; padding: 0; text-align: left; cursor: pointer; color: inherit; font: inherit; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.vf-vid img, .vf-noimg { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; background: var(--line); display: block; }
+.vf-vid span { font-size: 12px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.vf-site { align-self: flex-start; font-size: 13px; }

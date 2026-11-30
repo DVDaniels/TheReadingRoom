@@ -717,8 +717,10 @@ fn story_audio(e: &feed_rs::model::Entry) -> String {
             if typ.starts_with("audio") || [".mp3", ".m4a", ".aac", ".ogg", ".opus"].iter().any(|x| p.ends_with(x)) {
                 return u.to_string();
             }
-            // a video file the feed attaches (a video podcast, a blog's own clip); "#video" tells the reader to show it
-            if typ.starts_with("video") || [".mp4", ".m4v", ".mov", ".webm"].iter().any(|x| p.ends_with(x)) {
+            // a video file the feed attaches (a video podcast, a blog's own clip, a PeerTube video's stream, which
+            // Apple's player plays as it is); "#video" tells the reader to show it
+            let stream = typ.to_ascii_lowercase().contains("mpegurl") || p.ends_with(".m3u8");
+            if typ.starts_with("video") || stream || [".mp4", ".m4v", ".mov", ".webm"].iter().any(|x| p.ends_with(x)) {
                 let s = u.to_string();
                 return if [".mp4", ".m4v", ".mov", ".webm"].iter().any(|x| p.ends_with(x)) { s } else { format!("{s}#video") };
             }

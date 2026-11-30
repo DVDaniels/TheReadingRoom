@@ -3,6 +3,7 @@
 mod article;
 mod audiobooks;
 mod bookmark;
+mod channels;
 mod db;
 mod discover;
 mod feeds;
@@ -2704,6 +2705,13 @@ async fn blogs_about(state: State<'_, Shared>, query: String, page: Option<u32>)
     Ok(serde_json::json!({ "blogs": blogs, "pages": pages }))
 }
 
+/// Find channels about a topic for Videos: from personal sites (Marginalia) and on PeerTube (Sepia Search).
+#[tauri::command]
+async fn find_channels(state: State<'_, Shared>, query: String) -> Result<channels::Found, String> {
+    if query.trim().len() < 2 { return Err("Type a topic to look for.".into()); }
+    Ok(channels::find(&state.client, query.trim()).await)
+}
+
 /// Sites like this one (Marginalia: sites linked from the same places), for a person's page.
 #[tauri::command]
 async fn similar_sites(state: State<'_, Shared>, site: String) -> Result<Vec<topics::Similar>, String> {
@@ -3277,6 +3285,7 @@ pub fn run() {
             source_thread,
             blogs_about,
             similar_sites,
+            find_channels,
             smallweb_feed,
             set_badge,
             book_text,

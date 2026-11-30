@@ -152,7 +152,9 @@
   const isEmailItem = i => isEmailFeed(feedById(i.feed_id));
   const MAIL = { account: null, checking: false, last: 0, error: '', meta: {}, threads: new Map(), olderLeft: null, olderBusy: false, showPics: new Set() };
   // Videos: YouTube and Vimeo videos and video files, in a tab of their own (Settings can hide it; then they stay in Today)
-  const isVideoItem = i => !!(ytId(i.link) || isVideoFile(i.audio) || /^https?:\/\/(www\.)?vimeo\.com\/\d+/.test(i.link || ''));
+  // a PeerTube video's page: https://server/w/<id> or /videos/watch/<id>
+  const isPeerTubeVideo = u => /^https:\/\/[^/]+\/(w|videos\/watch)\/[A-Za-z0-9-]{10,}\/?$/.test(u || '');
+  const isVideoItem = i => !!(ytId(i.link) || isVideoFile(i.audio) || /^https?:\/\/(www\.)?vimeo\.com\/\d+/.test(i.link || '') || isPeerTubeVideo(i.link));
   const videosOn = () => !hiddenViews().has('videos');
   function inScope(i, view = S.view) {
     if (view === 'email') return isEmailItem(i);
@@ -957,7 +959,7 @@
     if (isHome()) { $('list').innerHTML = homeHtml(visible()); return; }
     if (isPeopleHome()) { $('list').innerHTML = peopleHomeHtml(visible()); return; }
     const all = visible(), list = all.slice(0, S.shown);
-    const brief = S.view === 'email' ? mailBarHtml() : S.view === 'videos' ? myChannelsHtml() + (S.q || S.vchan ? '' : starterChannelsHtml() + sharedChannelsHtml()) : briefHtml();
+    const brief = S.view === 'email' ? mailBarHtml() : S.view === 'videos' ? myChannelsHtml() + (S.q || S.vchan ? '' : findChannelsHtml() + starterChannelsHtml() + sharedChannelsHtml()) : briefHtml();
     const older = S.view === 'email' ? '' : olderHtml(new Set(all.map(i => i.id)));
     if (!list.length) {
       const [t, d] = emptyText();
@@ -2795,6 +2797,42 @@
         return `<div class="g-start"><span class="fav" style="background:hsl(${hueFor(ytFeed(id))} 45% 42%)">${esc(name[0])}</span><div><strong>${esc(name)}</strong><span>${esc(about)}</span></div>
         <button class="btn${on ? '' : ' primary'}" type="button" data-vfollow="${esc(ytFeed(id))}" data-vname="${esc(name)}"${on ? ' disabled' : ''}>${on ? 'Following' : 'Follow'}</button></div>`; }).join('')}</div></section>`;
   }
+  // ---- Find channels (David, Nov 30: "looking for more video content"): a topic → channels from personal sites
+  // (Marginalia finds the sites, the app spots the owner's own YouTube or PeerTube channel on each) and on PeerTube
+  // (Sepia Search). A few recent videos each, so you see what you'd get, and Follow.
+  const VF = { q: '', busy: false, res: null, err: '', more: false };
+  const vfFollowing = url => VID.added.has(url) || S.feeds.some(f => f.url === url);
+  function findChannelsHtml() {
+    const r = VF.res;
+    const chan = c => { const on = vfFollowing(c.follow);
+      const meta = [c.kind === 'peertube' ? `PeerTube · ${c.site}` : 'YouTube', c.kind === 'youtube' && c.site ? `from ${c.site}` : '', c.videos ? `${c.videos} videos` : '', c.followers ? `${c.followers} followers` : ''].filter(Boolean).join(' · ');
+      return `<div class="vf-ch"><div class="vf-top">${isWeb(c.avatar) ? `<img class="fav" src="${esc(c.avatar)}" alt="" referrerpolicy="no-referrer">` : `<span class="fav" style="background:hsl(${hueFor(c.url)} 45% 42%)">${esc((c.name || '?')[0])}</span>`}
+        <div class="vf-who"><strong>${esc(c.name)}</strong><span>${esc(meta)}</span>${c.about ? `<small>${esc(c.about)}</small>` : ''}</div>
+        <button class="btn${on ? '' : ' primary'}" type="button" data-vfollow="${esc(c.follow)}" data-vname="${esc(c.name)}"${on ? ' disabled' : ''}>${on ? 'Following' : 'Follow'}</button></div>
+        <div class="vf-vids">${c.recent.map(v => `<button class="vf-vid" type="button" ${ytId(v.url) ? `data-vplay="${esc(ytId(v.url))}" data-vtitle="${esc(v.title)}"` : `data-vfopen="${esc(v.url)}"`} title="${esc(v.title)}">${isWeb(v.image) ? `<img src="${esc(v.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<span class="vf-noimg"></span>'}<span>${esc(v.title)}</span></button>`).join('')}</div>
+        ${c.kind === 'youtube' && c.site ? `<button class="linkish vf-site" type="button" data-vfopen="https://${esc(c.site)}/">Visit ${esc(c.site)}</button>` : ''}</div>`; };
+    const group = (title, note, list, err) => !list.length && !err ? `<h4>${esc(title)}</h4><p class="note">None found for this topic.</p>`
+      : `<h4>${esc(title)}</h4><p class="note">${esc(err || note)}</p>${list.length ? `<div class="vf-list">${list.map(chan).join('')}</div>` : ''}`;
+    return `<section class="vchans vfind"><div class="vchans-head"><h3>Find channels</h3>${r ? '<button class="linkish" type="button" data-vfclear>Clear</button>' : ''}</div>
+      <form class="vf-form" id="vfForm"><input id="vfQ" type="search" placeholder="A topic: woodworking, birding, synths…" value="${esc(VF.q)}" aria-label="Find channels about a topic" autocomplete="off">
+        <button class="btn" type="submit"${VF.busy ? ' disabled' : ''}>${VF.busy ? 'Looking…' : 'Find'}</button></form>
+      ${VF.busy ? '<p class="note">Looking through personal sites and PeerTube. This takes a few seconds.</p>' : VF.err ? `<p class="note">${esc(VF.err)}</p>` : ''}
+      ${r && !VF.busy ? group('From personal sites', 'People with their own website who also make videos, found with Marginalia, the search for the small web.', r.small, r.small_error)
+        + group('On PeerTube', 'The independent video network, run by people and small groups. Found with Sepia Search.', r.peertube, r.peertube_error) : ''}</section>`;
+  }
+  async function findChannels(q) {
+    q = (q || '').trim(); if (q.length < 2) { $('vfQ')?.focus(); return; }
+    VF.q = q; VF.busy = true; VF.err = ''; renderList();
+    try { VF.res = await invoke('find_channels', { query: q }); }
+    catch (e) { VF.err = msg(e); VF.res = null; }
+    finally { VF.busy = false; }
+    if (S.view === 'videos') renderList();
+  }
+  document.addEventListener('submit', e => { if (e.target.id !== 'vfForm') return; e.preventDefault(); findChannels($('vfQ').value); });
+  document.addEventListener('click', e => {
+    if (e.target.closest?.('[data-vfclear]')) { VF.res = null; VF.q = ''; VF.err = ''; renderList(); return; }
+    const o = e.target.closest?.('[data-vfopen]'); if (o && isWeb(o.dataset.vfopen)) invoke('open_external', { url: o.dataset.vfopen }).catch(err => status(msg(err), true));
+  });
   async function followChannel(b) {
     const url = b.dataset.vfollow; b.disabled = true; b.textContent = 'Following…';
     try { const r = await invoke('add_feed', { url, title: null, folderId: null }); VID.added.add(url); status(`Following ${r.title}. Its new videos show up in ${videosOn() ? 'Videos' : 'your feeds'}.`); await load(); }
@@ -2882,8 +2920,8 @@
     renderList(); renderRail();
   }
   // a shared video plays in a small window over the list
-  function playShared(id) {
-    const info = VID.info.get(id);
+  function playShared(id, title) {
+    const info = VID.info.get(id) || (title ? { title } : null);
     const el = sheet('vplayPanel', `<h2>${esc(info?.title || 'Video')}</h2><div class="r-video">${ytPlayer(id, info?.title)}</div>
       <div class="row sheet-foot"><button class="btn" type="button" id="vpClose">Close</button></div>`, 'Video');
     $('vpClose').onclick = () => { el.hidden = true; el.innerHTML = ''; };
@@ -2906,7 +2944,7 @@
   }
   document.addEventListener('click', e => {
     const f = e.target.closest('[data-vfollow]'); if (f) { e.preventDefault(); followChannel(f); return; }
-    const p = e.target.closest('[data-vplay]'); if (p) { e.preventDefault(); playShared(p.dataset.vplay); return; }
+    const p = e.target.closest('[data-vplay]'); if (p) { e.preventDefault(); playShared(p.dataset.vplay, p.dataset.vtitle); return; }
     const st = e.target.closest('[data-vfav]'); if (st) { e.preventDefault(); toggleFavChannel(st.dataset.vfav); return; }
     const ch = e.target.closest('[data-vchan]'); if (ch) { e.preventDefault(); const v = ch.dataset.vchan; S.vchan = v && String(S.vchan) !== v ? v : null; S.shown = 60; renderRail(); renderHead(); renderList(); $('listView').scrollTo({ top: 0 }); }
   });
