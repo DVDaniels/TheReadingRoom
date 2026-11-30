@@ -9,7 +9,7 @@ Character limits are Apple's.
 | --- | --- |
 | Name (30) | The Reading Room – RSS Reader |
 | Name in the Dock and menu bar | The Reading Room |
-| Subtitle (30) | Private, ad-free news & blogs |
+| Subtitle (30) | Your home on the indie web |
 | Bundle ID | com.daviddaniels.readingroom |
 | Primary category | News |
 | Secondary category | Productivity |
