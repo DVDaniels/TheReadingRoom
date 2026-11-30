@@ -3151,8 +3151,15 @@
       box.innerHTML = `<div class="r-video">${ytPlayer(yt, it.title, back)}</div>${isYouTubeFeed(feedById(it.feed_id)) ? '' : followRow(yt)}`;
       fillFollowRows(box);
     } else if (!it.audio && isPeerTubeVideo(it.link)) {
+      // a PeerTube video whose feed has no file: ask its server for the stream and play it right here, in the
+      // app's own player (David, Nov 30: "we want everything to play in the app"); leaving the story moves it to
+      // the corner like any video
       box.hidden = false;
-      box.innerHTML = `<div class="r-video r-ptplay"${isWeb(it.image) ? ` style="background-image:url('${esc(it.image)}')"` : ''}><button class="btn primary" type="button" data-ptplay="${esc(it.link)}" data-vtitle="${esc(it.title || '')}">▶ Play</button></div>`;
+      box.innerHTML = `<div class="r-video r-ptplay"${isWeb(it.image) ? ` style="background-image:url('${esc(it.image)}')"` : ''}><span class="note">Getting the video…</span></div>`;
+      invoke('peertube_stream', { url: it.link }).then(src => {
+        if (S.readerId !== it.id) return;
+        box.innerHTML = `<div class="r-audio r-vfile"><video id="rAudio" controls playsinline preload="metadata" data-url="${esc(src)}#video" src="${esc(src)}"${isWeb(it.image) ? ` poster="${esc(it.image)}"` : ''}></video></div>`;
+      }).catch(e => { if (S.readerId === it.id) box.innerHTML = `<div class="r-video r-ptplay"><span class="note">${esc(msg(e))}</span></div>`; });
     } else if (it.audio) {
       const key = 'pos:' + it.id, vid = isVideoFile(it.audio), remote = it.audio.replace(/#video$/, '');
       box.innerHTML = `<div class="r-audio${vid ? ' r-vfile' : ''}">${vid

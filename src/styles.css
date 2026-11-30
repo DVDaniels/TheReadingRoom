@@ -3418,3 +3418,4 @@ html.ios .miniplayer.at-left { left: 12px; right: auto; }
 html.ios .miniplayer.at-top { top: calc(env(safe-area-inset-top, 0px) + 56px); bottom: auto; }
 body:has(#player:not([hidden])) .miniplayer.at-top { bottom: auto; }
 .r-ptplay { display: flex; align-items: center; justify-content: center; aspect-ratio: 16 / 9; background: #000 center / cover no-repeat; border-radius: 10px; }
+.r-ptplay .note { color: #fff; background: rgba(0,0,0,.55); padding: 6px 12px; border-radius: 8px; }
