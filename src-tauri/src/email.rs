@@ -517,15 +517,16 @@ pub async fn set_seen(a: &Account, keys: &[(String, String)], read: bool) -> Res
         if uids.is_empty() {
             continue;
         }
-        let r = s.uid_store(uids.join(","), if read { "+FLAGS.SILENT (\\Seen)" } else { "-FLAGS.SILENT (\\Seen)" }).await;
-        match r {
+        let failed = match s.uid_store(uids.join(","), if read { "+FLAGS.SILENT (\\Seen)" } else { "-FLAGS.SILENT (\\Seen)" }).await {
             Ok(st) => {
                 let _: Vec<_> = st.try_collect().await.unwrap_or_default();
+                None
             }
-            Err(e) => {
-                let _ = s.logout().await;
-                return Err(format!("Couldn't mark it {} on your mail server ({e}).", if read { "read" } else { "unread" }));
-            }
+            Err(e) => Some(e.to_string()),
+        };
+        if let Some(e) = failed {
+            let _ = s.logout().await;
+            return Err(format!("Couldn't mark it {} on your mail server ({e}).", if read { "read" } else { "unread" }));
         }
     }
     let _ = s.logout().await;
