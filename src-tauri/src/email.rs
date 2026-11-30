@@ -279,6 +279,9 @@ pub struct Inbox {
     pub count: u32,
     /// Emails the app has that aren't in the inbox any more (deleted or moved elsewhere): "<uidvalidity>:<uid>"
     pub gone: Vec<String>,
+    /// Read or not on the mail server, for the newest emails looked at: (key, read). Read in another email app
+    /// means read here too (David, Nov 29).
+    pub flags: Vec<(String, bool)>,
 }
 
 /// The newest emails in the inbox that aren't in `have` yet, and which of `seen` have left it.
@@ -393,11 +396,11 @@ pub async fn fetch_in(a: &Account, folder: &str, have: &HashSet<String>, seen: &
         .collect();
     if mb.exists == 0 {
         let _ = s.logout().await;
-        return Ok(Inbox { mails: vec![], count: 0, gone: ours.into_iter().map(|(k, _)| k).collect() });
+        return Ok(Inbox { mails: vec![], count: 0, gone: ours.into_iter().map(|(k, _)| k).collect(), flags: vec![] });
     }
     let first = mb.exists.saturating_sub(NEWEST - 1).max(1);
     let heads: Vec<_> = s
-        .fetch(format!("{first}:{}", mb.exists), "(UID RFC822.SIZE)")
+        .fetch(format!("{first}:{}", mb.exists), "(UID RFC822.SIZE FLAGS)")
         .await
         .map_err(|e| format!("Couldn't list the inbox ({e})."))?
         .try_collect()
@@ -405,6 +408,10 @@ pub async fn fetch_in(a: &Account, folder: &str, have: &HashSet<String>, seen: &
         .map_err(|e| format!("Couldn't list the inbox ({e})."))?;
     // Anything at or above the oldest number still looked at, that isn't there now, has left the inbox
     let present: HashSet<u32> = heads.iter().filter_map(|h| h.uid).collect();
+    let flags: Vec<(String, bool)> = heads
+        .iter()
+        .filter_map(|h| h.uid.map(|u| (mail_key(folder, validity, u), h.flags().any(|f| matches!(f, async_imap::types::Flag::Seen)))))
+        .collect();
     // (when the whole inbox was looked at, anything missing has gone; otherwise only above the oldest looked at)
     let oldest = if first == 1 { 0 } else { present.iter().min().copied().unwrap_or(u32::MAX) };
     let gone: Vec<String> = ours.into_iter().filter(|(_, u)| *u >= oldest && !present.contains(u)).map(|(k, _)| k).collect();
@@ -441,7 +448,7 @@ pub async fn fetch_in(a: &Account, folder: &str, have: &HashSet<String>, seen: &
         }
     }
     let _ = s.logout().await;
-    Ok(Inbox { mails: out, count: mb.exists, gone })
+    Ok(Inbox { mails: out, count: mb.exists, gone, flags })
 }
 
 /// Move an email to the mailbox's Trash (or, with no Trash folder, delete it). `uid` is "<uidvalidity>:<uid>";
@@ -482,6 +489,54 @@ pub async fn empty_trash(a: &Account) -> Result<(String, u32), String> {
     Ok((trash, n))
 }
 
+/// Mark emails read or unread on the mail server, so other email apps agree with this one. `keys` are the
+/// emails' keys with their Message-IDs (to find one again if the server renumbered); grouped by folder.
+pub async fn set_seen(a: &Account, keys: &[(String, String)], read: bool) -> Result<(), String> {
+    use futures::TryStreamExt;
+    let mut by_folder: std::collections::BTreeMap<String, Vec<(String, String)>> = Default::default();
+    for (k, id) in keys {
+        by_folder.entry(split_key(k).0.to_string()).or_default().push((split_key(k).1.to_string(), id.clone()));
+    }
+    let mut s = imap_login(a).await?;
+    for (folder, list) in by_folder {
+        let Ok(mb) = s.select(&folder).await else { continue };
+        let validity = mb.uid_validity.unwrap_or(0).to_string();
+        let mut uids = vec![];
+        for (vu, id) in &list {
+            match vu.split_once(':').filter(|(v, _)| *v == validity) {
+                Some((_, u)) => uids.push(u.to_string()),
+                None if !id.is_empty() => {
+                    let id = id.trim().trim_start_matches('<').trim_end_matches('>').replace('"', "");
+                    if let Ok(found) = s.uid_search(format!("HEADER Message-ID \"{id}\"")).await {
+                        uids.extend(found.into_iter().map(|u| u.to_string()));
+                    }
+                }
+                None => {}
+            }
+        }
+        if uids.is_empty() {
+            continue;
+        }
+        let r = s.uid_store(uids.join(","), if read { "+FLAGS.SILENT (\\Seen)" } else { "-FLAGS.SILENT (\\Seen)" }).await;
+        match r {
+            Ok(st) => {
+                let _: Vec<_> = st.try_collect().await.unwrap_or_default();
+            }
+            Err(e) => {
+                let _ = s.logout().await;
+                return Err(format!("Couldn't mark it {} on your mail server ({e}).", if read { "read" } else { "unread" }));
+            }
+        }
+    }
+    let _ = s.logout().await;
+    Ok(())
+}
+
+/// Report an email as spam: it moves to the mailbox's Spam (Junk) folder.
+pub async fn spam(a: &Account, uid: &str, message_id: &str) -> Result<Option<String>, String> {
+    move_out(a, uid, message_id, Out::Spam).await
+}
+
 /// Put an email back in the inbox (from Archive, Trash or Spam: Move to Inbox, Not spam).
 pub async fn to_inbox(a: &Account, uid: &str, message_id: &str) -> Result<Option<String>, String> {
     move_out(a, uid, message_id, Out::Inbox).await
@@ -492,6 +547,7 @@ enum Out {
     Trash,
     Archive,
     Inbox,
+    Spam,
 }
 
 /// The email's number in its folder now (its key, or found again by its Message-ID). Selects that folder.
@@ -536,7 +592,12 @@ async fn move_out(a: &Account, uid: &str, message_id: &str, to: Out) -> Result<O
         Out::Inbox => Some("INBOX".to_string()),
         Out::Trash => pick_folder(&names, Kind::Trash),
         Out::Archive => pick_folder(&names, Kind::Archive),
+        Out::Spam => pick_folder(&names, Kind::Spam),
     };
+    if to == Out::Spam && folder.is_none() {
+        let _ = s.logout().await;
+        return Err("Your mailbox has no Spam folder.".into());
+    }
     // already there (Archive from the Archive folder): nothing to move
     if folder.as_deref() == Some(split_key(uid).0) {
         let _ = s.logout().await;

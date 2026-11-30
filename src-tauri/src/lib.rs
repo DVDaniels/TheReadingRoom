@@ -428,9 +428,34 @@ fn get_state(state: State<'_, Shared>) -> Result<Snapshot, String> {
 
 #[tauri::command]
 fn mark(app: AppHandle, state: State<'_, Shared>, ids: Vec<String>, read: Option<bool>, saved: Option<bool>) -> Result<(), String> {
+    let mut emails = vec![];
     {
         let mut conn = state.db.lock().unwrap();
         db::mark(&mut conn, &ids, read, saved, &feeds::now_iso()).map_err(err)?;
+        if read.is_some() && email_table(&conn).is_ok() {
+            for id in &ids {
+                if let Ok(k) = conn.query_row(
+                    "SELECT m.uid, m.message_id, m.link FROM items i JOIN email_meta m ON m.link = i.link WHERE i.id=?1 AND m.uid<>''",
+                    [id],
+                    |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)),
+                ) {
+                    emails.push(k);
+                }
+            }
+        }
+    }
+    // read or unread on the mail server too, so your other email apps agree (David, Nov 29)
+    if let (Some(r), false, Some(a)) = (read, emails.is_empty(), email_account_saved()) {
+        for (_, _, link) in &emails {
+            email_seen_pushed(link);
+        }
+        let keys: Vec<(String, String)> = emails.into_iter().map(|(u, m, _)| (u, m)).collect();
+        let app2 = app.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(e) = email::set_seen(&a, &keys, r).await {
+                let _ = app2.emit("email-error", e);
+            }
+        });
     }
     changed(state.inner());
     update_badge(&app);
@@ -787,7 +812,7 @@ async fn email_refresh(app: AppHandle, state: State<'_, Shared>) -> Result<serde
         let seen = uids(&conn, "SELECT m.uid FROM email_meta m JOIN items i ON i.link = m.link")?;
         (known, seen)
     };
-    let email::Inbox { mails, count: inbox, gone } = email::fetch(&a, &known, &seen).await?;
+    let email::Inbox { mails, count: inbox, gone, flags } = email::fetch(&a, &known, &seen).await?;
     // Emails deleted (or moved out of the inbox) elsewhere leave the Email tab too, unless kept in Read later
     let removed = if gone.is_empty() {
         0
@@ -802,17 +827,43 @@ async fn email_refresh(app: AppHandle, state: State<'_, Shared>) -> Result<serde
         }
         n
     };
-    if mails.is_empty() {
-        if removed > 0 {
-            let _ = app.emit("state-changed", ());
-            update_badge(&app);
-        }
-        return Ok(serde_json::json!({ "added": 0, "inbox": inbox, "removed": removed }));
-    }
-    let added = {
+    let added = if mails.is_empty() {
+        0
+    } else {
         let mut conn = state.db.lock().unwrap();
         email_store(&mut conn, &mails)?
     };
+    // read or unread as the mail server says (read in another email app: read here), except emails just marked
+    // here, whose change may not have reached the server yet
+    let reread = {
+        let conn = state.db.lock().unwrap();
+        let now = feeds::now_iso();
+        let mut n = 0;
+        for (key, r) in &flags {
+            let link: Option<String> = conn.query_row("SELECT link FROM email_meta WHERE uid=?1", [key], |row| row.get(0)).ok();
+            let Some(link) = link else { continue };
+            if email_seen_just_pushed(&link) {
+                continue;
+            }
+            n += conn
+                .execute(
+                    "UPDATE items SET read=?2, read_at=CASE WHEN ?2=1 THEN COALESCE(read_at, ?3) ELSE NULL END WHERE link=?1 AND read<>?2",
+                    rusqlite::params![link, *r as i64, now],
+                )
+                .unwrap_or(0);
+        }
+        n
+    };
+    if mails.is_empty() {
+        if removed > 0 || reread > 0 {
+            let _ = app.emit("state-changed", ());
+            update_badge(&app);
+        }
+        if reread > 0 {
+            changed(state.inner());
+        }
+        return Ok(serde_json::json!({ "added": 0, "inbox": inbox, "removed": removed }));
+    }
     let _ = app.emit("state-changed", ());
     update_badge(&app);
     changed(state.inner());
@@ -903,6 +954,39 @@ fn email_moved(link: &str) {
 }
 fn email_just_moved(link: &str) -> bool {
     email_moved_list().lock().unwrap().get(link).is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(600))
+}
+
+/// Emails marked read or unread here in the last few minutes (by link): an inbox check doesn't undo the mark
+/// before the mail server has it.
+fn email_seen_list() -> &'static std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>> {
+    static L: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>> = std::sync::OnceLock::new();
+    L.get_or_init(Default::default)
+}
+fn email_seen_pushed(link: &str) {
+    let mut l = email_seen_list().lock().unwrap();
+    l.retain(|_, t| t.elapsed() < std::time::Duration::from_secs(180));
+    l.insert(link.to_string(), std::time::Instant::now());
+}
+fn email_seen_just_pushed(link: &str) -> bool {
+    email_seen_list().lock().unwrap().get(link).is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(180))
+}
+
+/// Report an email as spam: it moves to the mailbox's Spam folder and leaves the Email tab.
+#[tauri::command]
+async fn email_spam(app: AppHandle, state: State<'_, Shared>, item_id: String) -> Result<Option<String>, String> {
+    let a = email_account_saved().ok_or("Connect your email in Settings first.")?;
+    let (link, uid, msg_id) = email_ids(state.inner(), &item_id)?;
+    let folder = email::spam(&a, &uid, &msg_id).await?;
+    email_moved(&link);
+    {
+        let conn = state.db.lock().unwrap();
+        conn.execute("DELETE FROM items WHERE id=?1 AND saved=0", [&item_id]).map_err(err)?;
+        conn.execute("DELETE FROM email_meta WHERE link=?1 AND NOT EXISTS (SELECT 1 FROM items WHERE link=?1)", [&link]).map_err(err)?;
+    }
+    let _ = app.emit("state-changed", ());
+    update_badge(&app);
+    changed(state.inner());
+    Ok(folder)
 }
 
 /// Delete an email: it goes to the mailbox's Trash (where you can still get it back) and leaves the Email tab.
@@ -3238,6 +3322,7 @@ pub fn run() {
             email_send,
             email_delete,
             email_archive,
+            email_spam,
             email_meta_all,
             email_unsubscribe,
             email_attachment,

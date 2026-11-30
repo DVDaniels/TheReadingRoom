@@ -2857,10 +2857,10 @@ html[data-theme="dark"] .writing .wr-new.b-panel { --nb-paper: #1C1F24; --nb-edg
 .prose.mail-body .mail-conv .mc-item.unread b::before { content: '● '; color: var(--accent); font-size: 10px; vertical-align: 2px; }
 .prose.mail-body .mail-conv .mc-item time { color: var(--muted); font-size: 12px; }
 .prose.mail-body .mail-conv .mc-item span { grid-column: 1 / -1; color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#rArchive.r-icon-btn, #rDelete.r-icon-btn { display: inline-flex; align-items: center; gap: 6px; }
-#rArchive.r-icon-btn svg, #rDelete.r-icon-btn svg { width: 16px; height: 16px; }
+#rArchive.r-icon-btn, #rSpam.r-icon-btn, #rDelete.r-icon-btn { display: inline-flex; align-items: center; gap: 6px; }
+#rArchive.r-icon-btn svg, #rSpam.r-icon-btn svg, #rDelete.r-icon-btn svg { width: 16px; height: 16px; }
 /* a narrow reader: Archive and Delete as icons only */
-@media (max-width: 1400px) { #rArchive.r-icon-btn .lbl, #rDelete.r-icon-btn .lbl { display: none; } #rArchive.r-icon-btn, #rDelete.r-icon-btn { padding-left: 9px; padding-right: 9px; } }
+@media (max-width: 1400px) { #rArchive.r-icon-btn .lbl, #rSpam.r-icon-btn .lbl, #rDelete.r-icon-btn .lbl { display: none; } #rArchive.r-icon-btn, #rSpam.r-icon-btn, #rDelete.r-icon-btn { padding-left: 9px; padding-right: 9px; } }
 @media (max-width: 1400px) { body.mail-view #rListen .lbl { display: none; } }
 /* Email rows on a phone: the sender's initial, then the email; the row buttons step aside (swipe does them:
    right for read or unread, left to archive) */

@@ -46,6 +46,7 @@
   const ICONS = {
     gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
     inbox: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13h4l1.5 2.5h5L16 13h4"/><path d="M5.5 5h13L21 13v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5z"/></svg>',
+    spam: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 3h7L21 8.5v7L15.5 21h-7L3 15.5v-7z"/><path d="M12 8v5M12 16.5v.01"/></svg>',
     archive: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/></svg>',
     trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>',
     email: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 6.5 8.5 6.5 8.5-6.5"/></svg>',
@@ -4806,6 +4807,7 @@
   function mailLater(kind, items, run) {
     mailFlush();
     const gone = new Set(items.filter(x => kind === 'delete' || !x.saved).map(x => x.id));
+    const done = { delete: 'Deleted', archive: 'Archived', spam: 'Moved to Spam:' }[kind];
     const list = visible(), first = list.findIndex(x => gone.has(x.id)), next = list.slice(first + 1).concat(list.slice(0, Math.max(0, first)).reverse()).find(x => !gone.has(x.id));
     const wasOpen = items.some(x => x.id === S.readerId);
     const kept = S.items.filter(x => gone.has(x.id));
@@ -4813,13 +4815,13 @@
     if (wasOpen) { if (next && isSplit()) openReader(next.id); else closeReader(); }
     render();
     const what = items.length > 1 ? `the conversation (${items.length} emails)` : `“${clipT(headline(items[0]), 50)}”`;
-    showBanner(`<span>${kind === 'delete' ? 'Deleted' : 'Archived'} ${esc(what)}.</span><button class="btn" id="mailUndo">Undo</button>`, false, 'mail-undo');
+    showBanner(`<span>${done} ${esc(what)}.</span><button class="btn" id="mailUndo">Undo</button>`, false, 'mail-undo');
     const p = mailPending = { kind, run, kept, gone, timer: setTimeout(() => mailFlush(), 6000) };
     $('mailUndo').onclick = () => {
       if (mailPending !== p) return;
       clearTimeout(p.timer); mailPending = null; hideBanner(); for (const id of p.gone) mailHide.delete(id);
       S.items = [...S.items, ...p.kept].sort((x, y) => (y.date || '').localeCompare(x.date || ''));
-      render(); status(kind === 'delete' ? 'Not deleted.' : 'Not archived.');
+      render(); status({ delete: 'Not deleted.', archive: 'Not archived.', spam: 'Not moved to Spam.' }[kind]);
     };
   }
   async function mailFlush() {
@@ -4827,7 +4829,7 @@
     mailPending = null; clearTimeout(p.timer);
     if ($('banner').dataset.kind === 'mail-undo') hideBanner();
     try { const msgText = await p.run(); if (msgText) status(msgText); }
-    catch (e) { status(`${p.kind === 'delete' ? 'Not deleted' : 'Not archived'} on your mail server: ${msg(e)}`, true); }
+    catch (e) { status(`${{ delete: 'Not deleted', archive: 'Not archived', spam: 'Not moved to Spam' }[p.kind]} on your mail server: ${msg(e)}`, true); }
     finally { for (const id of p.gone) mailHide.delete(id); }
     load(); // what the mail server now says: gone, or back with the reason above
   }
@@ -5081,7 +5083,15 @@
     });
   }
   $('rArchive').onclick = () => { const it = item(S.readerId); if (it) archiveMail(it); };
-  for (const [id, icon, label] of [['rArchive', ICONS.archive, 'Archive'], ['rDelete', ICONS.trash, 'Delete']]) { const b = $(id); b.classList.add('r-icon-btn'); b.innerHTML = `${icon}<span class="lbl">${label}</span>`; b.setAttribute('aria-label', label); }
+  // Spam: the email goes to the mailbox's Spam folder, with Undo like Archive (David, Nov 29)
+  function hasSpam() { return (MAIL.folders || []).some(f => f.kind === 'spam'); }
+  function spamMail(it) {
+    if (!it || !isEmailItem(it) || !['inbox', 'archive'].includes(mailFolderOf(it))) return;
+    if (!hasSpam()) { status('Your mailbox has no Spam folder.', true); return; }
+    mailLater('spam', [it], async () => { const folder = await invoke('email_spam', { itemId: it.id }); return folder ? `Moved to ${folder}.` : ''; });
+  }
+  $('rSpam').onclick = () => { const it = item(S.readerId); if (it) spamMail(it); };
+  for (const [id, icon, label] of [['rArchive', ICONS.archive, 'Archive'], ['rSpam', ICONS.spam, 'Spam'], ['rDelete', ICONS.trash, 'Delete']]) { const b = $(id); b.classList.add('r-icon-btn'); b.innerHTML = `${icon}<span class="lbl">${label}</span>`; b.setAttribute('aria-label', label); }
   loadMailAccount().then(() => { if (MAIL.account) { loadMailMeta(); loadMailFolders(); if (S.view === 'email') render(); setTimeout(() => checkMail(true), 2500); } });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) checkMail(true); });
 
@@ -8786,7 +8796,7 @@
     const it = item(S.readerId); if (!it) return closeReader();
     const f = feedById(it.feed_id);
     $('rBackLabel').textContent = viewName();
-    $('rSave').textContent = isPhone() ? (it.saved ? 'Saved ✓' : 'Save') : (it.saved ? 'Saved ✓' : 'Read later');
+    $('rSave').textContent = isPhone() || (isEmailItem(it) && innerWidth <= 1400) ? (it.saved ? 'Saved ✓' : 'Save') : (it.saved ? 'Saved ✓' : 'Read later');
     $('rOriginal').textContent = isPhone() ? 'Web' : 'View original';
     const em = isEmailItem(it);
     $('rReply').textContent = em || isPhone() ? 'Reply' : 'Write back';
@@ -8795,7 +8805,7 @@
     // what fits the folder: Move to Inbox (Archive, Trash) or Not spam; no Archive in Archive or Sent, no Delete
     // in Trash, no Reply to your own sent email (Forward still works)
     const fk = em ? mailFolderOf(it) : '';
-    $('rDelete').hidden = !em || fk === 'trash'; $('rArchive').hidden = !em || fk !== 'inbox';
+    $('rDelete').hidden = !em || fk === 'trash'; $('rArchive').hidden = !em || fk !== 'inbox'; $('rSpam').hidden = !em || !['inbox', 'archive'].includes(fk) || !hasSpam();
     $('rMove').hidden = !em || !['archive', 'trash', 'spam'].includes(fk);
     $('rMove').textContent = fk === 'spam' ? 'Not spam' : 'Move to Inbox';
     $('rMove').title = fk === 'spam' ? 'Not junk: put it in your inbox' : 'Put it back in your inbox';
@@ -10033,6 +10043,7 @@
     else if (cur && e.key === 's') { const it = item(cur); if (it) mark(it.id, { saved: !it.saved }); }
     else if (cur && (e.key === 'Delete' || e.key === 'Backspace') && isEmailItem(item(cur) || {}) && !document.querySelector('.overlay:not([hidden])')) { e.preventDefault(); deleteMail(item(cur)); }
     else if (cur && e.key === 'm') { const it = item(cur); if (it) mark(it.id, { read: !it.read }); }
+    else if (cur && e.key === '!' && isEmailItem(item(cur) || {})) { e.preventDefault(); spamMail(item(cur)); }
     else if (cur && e.key === 'e' && isEmailItem(item(cur) || {}) && mailFolderOf(item(cur)) === 'inbox') archiveMail(item(cur), !S.readerId);
     else if (cur && e.key === 'o') { const it = item(cur); if (it && isWeb(it.link)) openWeb(it.link); }
   });
@@ -10216,6 +10227,8 @@
 
   // events from the app: refresh finished, menu items
   listen('state-changed', load);
+  // a read mark that didn't reach the mail server (it's kept here; the next check may set it back)
+  listen('email-error', e => status(msg(e.payload ?? e), true));
   listen('menu-refresh', refresh);
   listen('menu-add-feed', openAdd);
   // The app closed unexpectedly last time: say so, with the details to send along
