@@ -1158,10 +1158,36 @@
       ["Tracy Durnell", "https://tracydurnell.com/", "https://tracydurnell.com/feed/", "Weeknotes and a “mind garden” of ideas, books and making."]] }];
   const frCircle = c => ({ id: c.id, name: c.name, about: c.about || '', writers: (c.writers || []).map(w => Array.isArray(w)
     ? { name: w[0], site: w[1], feed: w[2] || '', about: w[3] || '', maker: !!w[4] } : { name: w.name, site: w.site, feed: w.feed || '', about: w.about || '', maker: !!w.maker }) });
-  const FR = { step: 'welcome', circles: CIRCLES_BUNDLED.map(frCircle), on: new Set(), done: 0, total: 0, failed: [], q: '', picked: new Map() };
+  const FR = { step: 'welcome', circles: CIRCLES_BUNDLED.map(frCircle), on: new Set(), done: 0, total: 0, failed: [], q: '', picked: new Map(), maker: false };
+  // ---- Your first friend (David, Nov 30: "Tom was everyone's first friend on MySpace. Could I do that with me?")
+  // Like Tom, but offered, never added for you: one tap follows David's blog and Notes from The Reading Room (what's
+  // new in the app, readingroomapp.com/notes). In first run's topic page, and in Conversations while it's nearly empty.
+  const MAKER = [
+    { name: 'Notes from The Reading Room', site: 'https://readingroomapp.com/notes/', feed: 'https://readingroomapp.com/notes/feed.xml', about: 'What’s new in the app, from David.', maker: true },
+    { name: 'David Daniels', site: 'https://daviddaniels.com/', feed: 'https://daviddaniels.com/feed/', about: 'Makes The Reading Room. Personal essays since 2001.', maker: true }];
+  const makerFollowed = () => S.feeds.some(f => /daviddaniels\.com/i.test(`${f.url} ${f.site}`)) && S.feeds.some(f => /readingroomapp\.com\/notes/i.test(`${f.url} ${f.site}`));
+  function makerCardHtml(where) {
+    const fr = where === 'fr', on = fr && FR.maker;
+    return `<div class="mk-card${on ? ' on' : ''}">${frAv('David', 'https://daviddaniels.com/')}<div class="mk-t"><b>Say hi to David</b><span>He makes The Reading Room. Follow his blog and Notes from The Reading Room, and you’ll have your first friend here. He answers.</span></div>
+      ${fr ? `<button class="btn${on ? '' : ' primary'}" type="button" data-fr-maker aria-pressed="${on}">${on ? '✓ Added' : 'Add David'}</button>`
+        : `<div class="mk-acts"><button class="btn primary" type="button" data-maker="follow">Follow David</button><button class="linkish" type="button" data-maker="hide">Not now</button></div>`}</div>`;
+  }
+  async function makerFollow(b) {
+    if (b) { b.disabled = true; b.textContent = 'Following…'; }
+    let failed = 0;
+    for (const w of MAKER) { try { await invoke('add_feed', { url: w.feed, title: w.name, folderId: null }); } catch (e) { if (!/already follow/i.test(msg(e))) failed++; } }
+    await load(); renderRail(); renderList();
+    status(failed ? 'One of David’s feeds didn’t answer just now. Try again in a minute.' : 'You’re following David: his blog and Notes from The Reading Room.', !!failed);
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest?.('[data-maker]'); if (!b) return;
+    if (b.dataset.maker === 'follow') makerFollow(b);
+    else { store.set('makerHidden', '1'); renderList(); }
+  });
   const firstRunDue = () => !store.get('firstRun') && !S.feeds.length && !$('firstRun');
   function frWriters() {
     const seen = new Set(), out = [];
+    if (FR.maker) for (const w of MAKER) { const k = hostOfU(w.site); if (!seen.has(k)) { seen.add(k); out.push(w); } }
     for (const c of FR.circles) if (FR.on.has(c.id)) for (const w of c.writers) { const k = hostOfU(w.site); if (!seen.has(k)) { seen.add(k); out.push(w); } }
     // blogs picked from "Find blogs about …"
     for (const b of FR.picked.values()) { const w = { name: b.site, site: `https://${b.site}/`, feed: b.feed || '', about: b.post_title ? `Wrote “${b.post_title}”` : 'Found with Marginalia Search' }; const k = hostOfU(w.site); if (!seen.has(k)) { seen.add(k); out.push(w); } }
@@ -1200,6 +1226,7 @@
         <button class="linkish fr-back" data-fr="welcome">‹ Back</button>
         <h2>What do you like reading about?</h2>
         <p class="fr-lede">Pick one or more. Each is a small circle of writers who read and answer each other, so conversations start right away.</p>
+        ${makerCardHtml('fr')}
         <div class="fr-chips" role="group" aria-label="Topics">${FR.circles.map(c => `<button class="fr-chip" data-fr-circle="${esc(c.id)}" aria-pressed="${FR.on.has(c.id)}" title="${esc(c.about)}">${esc(c.name)}</button>`).join('')}</div>
         <form class="fr-find" id="frFind" role="search"><input id="frQ" type="search" value="${esc(FR.q)}" placeholder="Or find blogs about something else, like knitting" autocomplete="off" aria-label="Find blogs about a topic" enterkeyhint="search"><button class="btn" type="submit">Find</button></form>
         ${frFoundHtml()}
@@ -1287,9 +1314,10 @@
     if ($('firstRun')) return;
     const el = document.createElement('div'); el.id = 'firstRun'; el.className = 'fr'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Welcome to The Reading Room');
     document.body.appendChild(el); document.body.classList.add('fr-on');
-    FR.step = step; FR.on.clear(); FR.picked.clear(); FR.q = ''; frPaint();
+    FR.step = step; FR.on.clear(); FR.picked.clear(); FR.maker = false; FR.q = ''; frPaint();
     el.addEventListener('submit', e => { if (e.target.id !== 'frFind') return; e.preventDefault(); const q = ($('frQ')?.value || '').trim(); if (q.length < 2) return; FR.q = q; frPaint(); });
     el.addEventListener('click', e => {
+      if (e.target.closest('[data-fr-maker]')) { FR.maker = !FR.maker; frPaint(); return; }
       const c = e.target.closest('[data-fr-circle]');
       if (c) { const id = c.dataset.frCircle; FR.on.has(id) ? FR.on.delete(id) : FR.on.add(id); frPaint(); return; }
       const pb = e.target.closest('[data-fr-blog]');
@@ -6400,7 +6428,8 @@
   function neighborhoodHtml() {
     const people = S.feeds.filter(f => kindOf(f) === 'person' && !isEmailFeed(f) && !isSocialFeed(f) && !isOwn(f.id));
     // nobody yet: the suggestions are the page; a few people: suggestions after their first posts
-    const intro = nbWelcomeHtml() + (!people.length ? nbStartersHtml(0) : '');
+    const mk = people.length < 5 && !makerFollowed() && store.get('makerHidden') !== '1' ? makerCardHtml('talk') : '';
+    const intro = mk + nbWelcomeHtml() + (!people.length ? nbStartersHtml(0) : '');
     const more = people.length && people.length < 5 ? nbStartersHtml(people.length) : '';
     if (!people.length) return intro || `<div class="empty"><strong>No one here yet</strong><span>Follow a few people who write, and their posts gather here with the conversations between them.</span><button class="btn primary" data-view="discover">Find writers in Discover</button></div>`;
     const x = nbIndex(), soc = nbSocial(), since = Date.now() - NB_DAYS * DAY, mine = myFeed();

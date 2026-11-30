@@ -3,6 +3,7 @@ Version 1.4.1 (test build). Your Bluesky messages in Chat (Plus), the replies un
 NEW: WAITING FOR YOU (TODAY)
 Today now has a short "Waiting for you" card under the morning briefing, with only what's for you: replies, comments, mentions and links to your posts, Bluesky messages, emails from people and the post you were writing. Tap a line to go right to it. No likes or follows, five lines at most, and the card isn't there when nothing is waiting. Please tell us if something you expected is missing.
 The welcome screen also has the app's new subtitle: "Your home on the indie web".
+Say hi to David: the topic page of the welcome screens, and Conversations while it has few people, offer one tap to follow David (who makes the app): his blog and the new Notes from The Reading Room. It's never added for you.
 How to use The Reading Room (the guide) now covers Search and I'm feeling lucky for finding new writers, Waiting for you, and every tab, grouped the way the sidebar is: Read, Write, Explore and Library.
 
 NEW: CHAT (PLUS)

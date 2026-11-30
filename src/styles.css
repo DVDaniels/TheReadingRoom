@@ -3439,3 +3439,13 @@ body.home .wfy { margin: 20px 0 24px; padding: 16px 20px 8px; }
 .wfy-tag { font-size: 12px; font-weight: 500; color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 3px 10px; white-space: nowrap; }
 .wfy-ic { background: var(--accent-soft); color: var(--accent); font-family: var(--font-ui); }
 @media (max-width: 520px) { .wfy-tag { display: none; } .wfy-t b { white-space: normal; } }
+
+/* Your first friend: David, offered in first run and in a nearly empty Conversations */
+.mk-card { display: flex; align-items: center; gap: 14px; margin: 16px 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--accent-soft); }
+.mk-card.on { background: var(--surface); }
+.mk-card .fr-av { flex: none; width: 44px; height: 44px; font-size: 18px; }
+.mk-t { flex: 1; min-width: 0; font-size: 14px; line-height: 1.4; color: var(--muted); }
+.mk-t b { display: block; font-size: 15px; color: var(--ink); margin-bottom: 2px; }
+.mk-acts { display: flex; flex-direction: column; align-items: center; gap: 6px; flex: none; }
+.mk-card > .btn { flex: none; }
+@media (max-width: 520px) { .mk-card { flex-wrap: wrap; } .mk-card > .btn, .mk-acts { width: 100%; } .mk-acts { flex-direction: row; justify-content: space-between; } }
