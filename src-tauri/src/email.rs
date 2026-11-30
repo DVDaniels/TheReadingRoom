@@ -495,22 +495,31 @@ enum Out {
 }
 
 /// The email's number in its folder now (its key, or found again by its Message-ID). Selects that folder.
+/// Not found: Ok(None) only when the server's own numbers show it has left the folder; when the app can't tell
+/// (the server renumbered and couldn't search by Message-ID), an error, so the app doesn't drop an email that's
+/// still there and would come back at the next check (David, Nov 29).
 async fn find_in(s: &mut Imap, key: &str, message_id: &str) -> Result<Option<String>, String> {
     let (folder, uid) = split_key(key);
     let mb = s.select(folder).await.map_err(|e| format!("Couldn't open {} ({e}).", if folder == "INBOX" { "the inbox" } else { folder }))?;
     let validity = mb.uid_validity.unwrap_or(0).to_string();
     let mut target = uid.split_once(':').filter(|(v, _)| *v == validity).map(|(_, u)| u.to_string());
+    let numbered = target.is_some();
     // still there? (moved or deleted elsewhere since, a move would quietly do nothing)
     if let Some(u) = target.clone() {
         if !s.uid_search(format!("UID {u}")).await.map(|f| f.contains(&u.parse::<u32>().unwrap_or(0))).unwrap_or(true) {
             target = None;
         }
     }
+    let mut searched = false;
     if target.is_none() && !message_id.is_empty() {
         let id = message_id.trim().trim_start_matches('<').trim_end_matches('>').replace('"', "");
         if let Ok(found) = s.uid_search(format!("HEADER Message-ID \"{id}\"")).await {
+            searched = true;
             target = found.into_iter().next().map(|u| u.to_string());
         }
+    }
+    if target.is_none() && !numbered && !searched {
+        return Err("Couldn't find this email on your mail server, so it's still there. Press Check for new email (↻) and try again.".into());
     }
     Ok(target)
 }
@@ -562,7 +571,13 @@ async fn move_out(a: &Account, uid: &str, message_id: &str, to: Out) -> Result<O
             .unwrap_or_default();
         let _: Vec<_> = s.expunge().await.map_err(|e| format!("Couldn't move the email ({e})."))?.try_collect().await.unwrap_or_default();
     }
+    // make sure it really left: some servers say yes and keep it (then it would come back at the next check)
+    let still = s.uid_search(format!("UID {target}")).await.map(|f| f.contains(&target.parse::<u32>().unwrap_or(0))).unwrap_or(false);
     let _ = s.logout().await;
+    if still {
+        let from = split_key(uid).0;
+        return Err(format!("Your mail server kept the email in {}. Try again, or delete it in your email app.", if from == "INBOX" { "the inbox" } else { from }));
+    }
     Ok(folder)
 }
 

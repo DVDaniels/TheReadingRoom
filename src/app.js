@@ -11,6 +11,9 @@
   // view: 'today' | 'all' | 'saved' | 'annotated' | 'recent' | 'folder:<id>' | <feed id number>
   const S = { prefs: {}, kinds: new Map(), folders: [], feeds: [], items: [], highlights: [], mutes: [], lists: [], also: new Map(), hiddenMuted: 0, readerId: null, view: 'today', unreadOnly: true, keep: new Set(), selId: null, q: '', shown: 60, refreshing: false, lastRefresh: null };
   // Mastodon and Bluesky (see that section)
+  // emails deleted or archived here whose change hasn't reached the mail server yet (the 6 seconds Undo waits):
+  // a reload meanwhile mustn't bring them back
+  const mailHide = new Set();
   const SOC = { accounts: {}, conv: null, loading: false, open: new Set(), threads: new Map(), whole: new Map(), rootOf: new Map(), wideOpen: new Set(), err: [], tab: 'blogs', profiles: null, followers: null, shared: null, mentions: null, readers: null, theirBlogs: null };
   const NET = { bluesky: 'Bluesky', mastodon: 'Mastodon', gab: 'Gab', tumblr: 'Tumblr' };
   // the networks you can share copies to and talk on. Gab (a version of Mastodon) was tried Nov 26 and taken out: gab.com
@@ -1246,7 +1249,7 @@
   async function load() {
     try {
       const s = await invoke('get_state');
-      S.folders = s.folders; S.feeds = s.feeds; S.items = s.items; S.highlights = s.highlights; S.refreshing = s.refreshing; S.lastRefresh = s.lastRefresh;
+      S.folders = s.folders; S.feeds = s.feeds; S.items = mailHide.size ? s.items.filter(i => !mailHide.has(i.id)) : s.items; S.highlights = s.highlights; S.refreshing = s.refreshing; S.lastRefresh = s.lastRefresh;
       S.mutes = s.mutes || []; S.lists = s.lists || []; S.prefs = s.prefs && typeof s.prefs === 'object' ? s.prefs : {};
       PLUS.prefsReady = true; plusGraceCheck();
       buildKinds(); buildPersons(); buildMutes(); renderMutes();
@@ -1299,6 +1302,9 @@
     if (v !== 'write' && document.body.classList.contains('wr-focus')) { document.body.classList.remove('wr-focus'); try { WR.focus = false; } catch {} }
     if (was !== undefined && String(was) !== String(v)) maybeAskReview(); // moving between views is a quiet moment too (the Mac rarely closes the reader)
     S.view = /^\d+$/.test(v) ? Number(v) : v;
+    // a search belongs to the list it was typed in: going to another view starts without it (David, Nov 29: a search
+    // followed him into Email)
+    if (String(was) !== String(S.view) && (S.q || $('q').value)) { S.q = ''; $('q').value = ''; }
     if ((S.view === 'write' || S.view === 'site') && String(was) !== String(S.view)) { try { wrLoad(); } catch {} } // drafts deleted or added in WordPress show up when you come back to Writing
     if (was === 'talk' && S.view !== 'talk') SOC.nbLeft = Date.now();
     if (S.view !== 'videos') S.vchan = null;
@@ -4803,15 +4809,15 @@
     const list = visible(), first = list.findIndex(x => gone.has(x.id)), next = list.slice(first + 1).concat(list.slice(0, Math.max(0, first)).reverse()).find(x => !gone.has(x.id));
     const wasOpen = items.some(x => x.id === S.readerId);
     const kept = S.items.filter(x => gone.has(x.id));
-    S.items = S.items.filter(x => !gone.has(x.id));
+    S.items = S.items.filter(x => !gone.has(x.id)); for (const id of gone) mailHide.add(id);
     if (wasOpen) { if (next && isSplit()) openReader(next.id); else closeReader(); }
     render();
     const what = items.length > 1 ? `the conversation (${items.length} emails)` : `“${clipT(headline(items[0]), 50)}”`;
     showBanner(`<span>${kind === 'delete' ? 'Deleted' : 'Archived'} ${esc(what)}.</span><button class="btn" id="mailUndo">Undo</button>`, false, 'mail-undo');
-    const p = mailPending = { kind, run, kept, timer: setTimeout(() => mailFlush(), 6000) };
+    const p = mailPending = { kind, run, kept, gone, timer: setTimeout(() => mailFlush(), 6000) };
     $('mailUndo').onclick = () => {
       if (mailPending !== p) return;
-      clearTimeout(p.timer); mailPending = null; hideBanner();
+      clearTimeout(p.timer); mailPending = null; hideBanner(); for (const id of p.gone) mailHide.delete(id);
       S.items = [...S.items, ...p.kept].sort((x, y) => (y.date || '').localeCompare(x.date || ''));
       render(); status(kind === 'delete' ? 'Not deleted.' : 'Not archived.');
     };
@@ -4820,13 +4826,17 @@
     const p = mailPending; if (!p) return;
     mailPending = null; clearTimeout(p.timer);
     if ($('banner').dataset.kind === 'mail-undo') hideBanner();
-    try { const msgText = await p.run(); if (msgText) status(msgText); } catch (e) { status(msg(e), true); load(); }
+    try { const msgText = await p.run(); if (msgText) status(msgText); }
+    catch (e) { status(`${p.kind === 'delete' ? 'Not deleted' : 'Not archived'} on your mail server: ${msg(e)}`, true); }
+    finally { for (const id of p.gone) mailHide.delete(id); }
+    load(); // what the mail server now says: gone, or back with the reason above
   }
   // the app going to the background, or closing: what's waiting goes now
   document.addEventListener('visibilitychange', () => { if (document.hidden) mailFlush(); });
   window.addEventListener('pagehide', () => mailFlush());
   function deleteMail(it) {
     if (!it || !isEmailItem(it)) return;
+    if (mailFolderOf(it) === 'trash') { status('It’s already in the Trash. Empty Trash deletes it for good.'); return; }
     mailLater('delete', [it], async () => { const folder = await invoke('email_delete', { itemId: it.id }); return folder ? `Moved to ${folder}.` : ''; });
   }
   $('mailSet').onclick = () => openMailSettings();

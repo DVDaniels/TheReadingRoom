@@ -700,7 +700,9 @@ fn email_store(conn: &mut rusqlite::Connection, mails: &[email::Mail]) -> Result
 fn email_store_in(conn: &mut rusqlite::Connection, mails: &[email::Mail], folder: &str) -> Result<usize, String> {
     let owned: Vec<email::Mail>;
     let mails = if folder == "inbox" {
-        mails
+        // an email just deleted or archived here isn't brought back by a check that was already under way
+        owned = mails.iter().filter(|m| !email_just_moved(&m.link)).cloned().collect();
+        &owned
     } else {
         owned = mails
             .iter()
@@ -888,6 +890,21 @@ async fn email_reply(state: State<'_, Shared>, item_id: String, body: String, al
     Ok(to)
 }
 
+/// Emails deleted or archived in the last few minutes (by link), so a check that started before can't put them
+/// back in the inbox list (David, Nov 29: deleted emails came back).
+fn email_moved_list() -> &'static std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>> {
+    static L: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>> = std::sync::OnceLock::new();
+    L.get_or_init(Default::default)
+}
+fn email_moved(link: &str) {
+    let mut l = email_moved_list().lock().unwrap();
+    l.retain(|_, t| t.elapsed() < std::time::Duration::from_secs(600));
+    l.insert(link.to_string(), std::time::Instant::now());
+}
+fn email_just_moved(link: &str) -> bool {
+    email_moved_list().lock().unwrap().get(link).is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(600))
+}
+
 /// Delete an email: it goes to the mailbox's Trash (where you can still get it back) and leaves the Email tab.
 #[tauri::command]
 async fn email_delete(app: AppHandle, state: State<'_, Shared>, item_id: String) -> Result<Option<String>, String> {
@@ -903,6 +920,7 @@ async fn email_delete(app: AppHandle, state: State<'_, Shared>, item_id: String)
         .map_err(|_| "That email isn't here any more.".to_string())?
     };
     let folder = email::trash(&a, &uid, &msg_id).await?;
+    email_moved(&link);
     {
         let conn = state.db.lock().unwrap();
         conn.execute("DELETE FROM highlights WHERE item_id=?1", [&item_id]).map_err(err)?;
@@ -1127,6 +1145,7 @@ async fn email_move(app: AppHandle, state: State<'_, Shared>, item_id: String) -
     let a = email_account_saved().ok_or("Connect your email in Settings first.")?;
     let (link, uid, msg_id) = email_ids(state.inner(), &item_id)?;
     email::to_inbox(&a, &uid, &msg_id).await?;
+    email_moved_list().lock().unwrap().remove(&link); // back in the inbox: the next check may bring it in
     {
         let conn = state.db.lock().unwrap();
         conn.execute("DELETE FROM items WHERE id=?1 AND saved=0", [&item_id]).map_err(err)?;
@@ -1143,6 +1162,7 @@ async fn email_archive(app: AppHandle, state: State<'_, Shared>, item_id: String
     let a = email_account_saved().ok_or("Connect your email in Settings first.")?;
     let (link, uid, msg_id) = email_ids(state.inner(), &item_id)?;
     let folder = email::archive(&a, &uid, &msg_id).await?;
+    email_moved(&link);
     {
         let conn = state.db.lock().unwrap();
         // kept in Read later: it stays there
