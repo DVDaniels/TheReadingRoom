@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>Notes from The Reading Room</title>
+    <link>https://readingroomapp.com/notes/</link>
+    <atom:link href="https://readingroomapp.com/notes/feed.xml" rel="self" type="application/rss+xml"/>
+    <description>What's new in The Reading Room, from David Daniels, who makes it.</description>
+    <language>en</language>
+    <image><url>https://readingroomapp.com/assets/img/icon.png</url><title>Notes from The Reading Room</title><link>https://readingroomapp.com/notes/</link></image>
+    <item>
+      <title>Hello, I’m David</title>
+      <link>https://readingroomapp.com/notes/#hello</link>
+      <guid isPermaLink="false">readingroomapp.com/notes/hello</guid>
+      <pubDate>Mon, 30 Nov 2026 23:30:00 +0000</pubDate>
+      <description><![CDATA[<p>I make The Reading Room. If you’re reading this in the app, I’m your first friend here, a little like Tom on MySpace, except you chose to follow me, and you can unfollow any time.</p>
+<p>This is where I’ll post what’s new in the app: new features, what’s coming next, and blogs I think are worth following. My personal blog, <a href="https://daviddaniels.com/">daviddaniels.com</a>, is where I write about everything else.</p>
+<p>If you’re new to reading blogs, or thinking about starting one, I’d love to hear from you. Questions and ideas about the app are welcome on the <a href="https://readingroomapp.com/support/#contact">support page</a>.</p>]]></description>
+    </item>
+  </channel>
+</rss>
