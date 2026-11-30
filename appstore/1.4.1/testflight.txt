@@ -1,8 +1,15 @@
-Version 1.4.1 (test build). Your Bluesky messages in the app, and the replies under people's posts.
+Version 1.4.1 (test build). Your Bluesky messages in Chat (Plus), the replies under people's posts, and Email that agrees with your mail server.
 
-NEW: CHAT (BLUESKY MESSAGES)
-Chat sits under Conversations in the sidebar while Bluesky is connected, with a count of unread messages. Read your chats, answer them, and see message requests from people you don't follow (answering one accepts it). Opening a chat marks it read in Bluesky too. The app checks every few minutes and alerts you to a new message when Conversations' alerts are on.
+NEW: CHAT (PLUS)
+Chat is in Write, next to Writing, Tumblr and Flickr, while Bluesky is connected, with a count of unread messages. Read your chats, answer them, and see message requests from people you don't follow (answering one accepts it). Opening a chat marks it read in Bluesky too. The app checks every few minutes and alerts you to a new message when Conversations' alerts are on. Without Plus, Chat shows what it does and how to try Plus.
 Bluesky only lets an app read messages with an App Password made with "Allow access to your direct messages" ticked. Make one in Bluesky (Settings › Privacy and security › App passwords), then disconnect Bluesky in Settings › Connections and connect it again with the new one. Until then, Chat shows these steps.
 
 NEW: REPLIES UNDER POSTS
-In Conversations, "12 replies" under a Bluesky or Mastodon post by someone you follow now opens the replies right there. Reply to any of them; tap again to fold them away.
+In Conversations, "12 replies" under a Bluesky or Mastodon post by someone you follow opens the replies right there. Reply to any of them; tap again to fold them away.
+
+EMAIL
+- Read and unread now match your mail server both ways: what you read here is read in your other email apps, and what you read there is read here at the next check.
+- Spam: a new button on an email (or !) moves it to your Spam folder, with Undo.
+- Deleted and archived emails stay gone. If your mail server keeps one, the app says so instead of letting it come back later.
+- A search no longer follows you when you go to another tab.
+- In the Trash, Delete points you to Empty Trash.

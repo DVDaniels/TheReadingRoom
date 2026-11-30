@@ -4,7 +4,7 @@
   // Posting to your own site is part of The Reading Room Plus: site_note (Notes, reposts, replies, Weeknotes, What I read),
   // site_post and site_post_publish (full posts from Writing)
   // and liking (taking a like back stays free). Everything else goes straight through.
-  const invoke = (cmd, args) => (cmd === 'site_note' || cmd === 'site_post' || cmd === 'site_post_publish' || cmd === 'tumblr_write' || cmd === 'tumblr_post' || cmd === 'tumblr_publish' || cmd === 'flickr_upload' || (cmd === 'site_like' && args?.on !== false)) && !plusOk() ? plusBlocked(cmd) : tauriInvoke(cmd, args);
+  const invoke = (cmd, args) => (cmd === 'site_note' || cmd === 'site_post' || cmd === 'site_post_publish' || cmd === 'tumblr_write' || cmd === 'tumblr_post' || cmd === 'tumblr_publish' || cmd === 'flickr_upload' || cmd === 'bsky_chat_send' || (cmd === 'site_like' && args?.on !== false)) && !plusOk() ? plusBlocked(cmd) : tauriInvoke(cmd, args);
   const { listen } = window.__TAURI__.event;
 
   const $ = id => document.getElementById(id);
@@ -431,13 +431,12 @@
         ...mailNavItems()]) +
       '<hr class="nav-gap">' +
       // Read, then Write (David, Nov 22)
-      group('write', 'Write', [...wrNavItems(), tbNavItem(), ...flNavItems()], plusLive() ? '<span class="wr-plus grp-plus" title="Writing, your site, Tumblr and uploading to Flickr are part of The Reading Room Plus">Plus</span>' : '') +
+      group('write', 'Write', [...wrNavItems(), tbNavItem(), ...flNavItems(), ...chatNavItems()], plusLive() ? '<span class="wr-plus grp-plus" title="Writing, your site, Tumblr, uploading to Flickr and Chat are part of The Reading Room Plus">Plus</span>' : '') +
       '<hr class="nav-gap">' +
       group('explore', 'Explore', [
         { view: 'search', label: 'Search', count: '', icon: ICONS.search },
         { view: 'discover', label: 'Discover', count: newSuggestions() || '', icon: ICONS.discover },
         { view: 'talk', label: 'Conversations', count: (newYou() + newAnswers() + nbUnread().length) || '', icon: ICONS.talk },
-        ...chatNavItems(),
         { view: 'trending', label: 'Trending', count: '', icon: ICONS.trending },
         { view: 'jobs', label: 'Help Wanted', count: newJobs() || '', icon: ICONS.jobs }]) +
       '<hr class="nav-gap">' +
@@ -650,7 +649,7 @@
       bar.hidden = true; // tabs and actions live in the pinned title row (talkHead)
       if ($('banner').dataset.kind === 'feed-error') hideBanner();
     } else if (S.view === 'chat') {
-      bar.hidden = false;
+      bar.hidden = !plusOk();
       bar.innerHTML = `<button class="btn" type="button" data-msg="refresh">Check again</button>${MSG.open ? '' : '<button class="btn" type="button" data-msg="url" data-url="https://bsky.app/messages">Open Bluesky</button>'}`;
       if ($('banner').dataset.kind === 'feed-error') hideBanner();
     } else if (S.view === 'books') {
@@ -4060,6 +4059,8 @@
       store.set('plusState', JSON.stringify({ owned: PLUS.owned, exp: PLUS.exp, at: Date.now() }));
       if (S.view === 'myday') mdRender();
       if (S.view === 'write') wrPaint();
+      if (plusOk() && !MSG.chats) loadChats(true); else if (S.view === 'chat') renderList();
+      renderRail();
       paintPlusRow();
     } catch { /* offline or no StoreKit: keep what we knew */ }
   }
@@ -4079,6 +4080,7 @@
     ['Weeknotes', 'Publish your Weeknotes and What I read this week as posts, with a featured image.'],
     ['Writing', 'Full posts, notes and Weeknotes, your ideas, the drafts on your site and a writing calendar, in one place.'],
     ['Your blog', 'Visitors, RSS readers and search traffic for your blog, in Writing.'],
+    ['Chat', 'Read and answer your Bluesky messages, with an alert when someone writes.'],
   ];
   function paintPlusRow() {
     const row = $('plusRow'); if (!row) return;
@@ -8242,16 +8244,16 @@
   // says no and the tab shows how to make one. Checked every 3 minutes while Bluesky is connected; an alert for a new
   // message when Conversations' alerts are on. Opening a chat marks it read on Bluesky too.
   const MSG = { chats: null, err: '', needPw: false, open: null, thread: null, threadErr: '', cursor: '', older: '', drafts: {}, sending: false, seen: null, loading: false };
-  // in the sidebar under Conversations, only while Bluesky is connected (David, Nov 29: its own place, called Chat like Bluesky does)
+  // in Write, only while Bluesky is connected; part of Plus (David, Nov 29: called Chat like Bluesky does)
   const chatNavItems = () => SOC.accounts.bluesky ? [{ view: 'chat', label: 'Chat', count: msgUnread() || '', icon: ICONS.chat }] : [];
-  const msgUnread = () => MSG.needPw ? 0 : (MSG.chats || []).filter(c => !c.muted).reduce((n, c) => n + (c.unread || 0), 0);
+  const msgUnread = () => MSG.needPw || !plusOk() ? 0 : (MSG.chats || []).filter(c => !c.muted).reduce((n, c) => n + (c.unread || 0), 0);
   const msgChat = id => (MSG.chats || []).find(c => c.id === id);
   const msgWho = c => (c?.with || []).map(p => p.name).join(', ') || 'Just you';
   const msgFace = p => isWeb(p?.avatar) ? `<img class="n-av" src="${esc(p.avatar)}" alt="" referrerpolicy="no-referrer">`
     : `<span class="n-av fav" style="background:hsl(${hueFor(p?.handle || '?')} 45% 42%)">${esc((p?.name || '?')[0])}</span>`;
   const msgNeedsPw = e => /messages need an App Password/i.test(msg(e));
   async function loadChats(quiet) {
-    if (!SOC.accounts.bluesky || MSG.loading) return;
+    if (!SOC.accounts.bluesky || MSG.loading || !plusOk()) return;
     MSG.loading = true;
     try {
       const r = await invoke('bsky_chats', { cursor: null });
@@ -8325,6 +8327,10 @@
     return h || '<i>A post or picture: open it on Bluesky</i>';
   }
   function msgHtml() {
+    if (!plusOk()) return `<section class="brief myday writing" aria-label="Chat"><section class="b-panel wr-invite"><p class="b-sub">The Reading Room Plus</p>
+      <h2>Your Bluesky messages, beside your reading</h2>
+      <p>Reading stays free. Plus adds Chat: read and answer your private messages on Bluesky here, with a count of new ones and an alert when someone writes.</p>
+      <div class="wr-acts"><button class="btn primary" type="button" data-plus>See the price and try it free</button></div></section></section>`;
     if (!SOC.accounts.bluesky) return `<div class="nb-col msg"><p class="sec-s">Connect Bluesky to see your private messages here.</p><button class="btn primary" type="button" id="talkConnect">Open Connections</button></div>`;
     if (MSG.needPw) return `<div class="nb-col msg"><div class="msg-card">
         <h2 class="sec-t">Your Bluesky messages</h2>
