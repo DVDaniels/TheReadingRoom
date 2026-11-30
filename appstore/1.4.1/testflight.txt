@@ -13,6 +13,11 @@ START A CHAT, SEND THINGS IN CHAT
 NEW: FIND CHANNELS (VIDEOS)
 Type a topic in Find channels at the top of Videos. "From personal sites" shows people with their own website who also make videos (found with Marginalia); "On PeerTube" shows channels on the independent video network. Each shows its newest videos and a Follow button. Please try a real topic and follow a PeerTube channel: tell us if its videos don't play in the app.
 
+VIDEOS PLAY IN THE APP AND KEEP PLAYING
+- Videos from Find channels and from "Channels your people share" play in the small player, which keeps playing as you move around the app.
+- Drag the small player by its title bar to any corner; it stays there.
+- PeerTube videos play in the app, in Find channels and from PeerTube channels you follow.
+
 NEW: REPLIES UNDER POSTS
 In Conversations, "12 replies" under a Bluesky or Mastodon post by someone you follow opens the replies right there. Reply to any of them; tap again to fold them away.
 
