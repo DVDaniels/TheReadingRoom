@@ -755,6 +755,8 @@ pub struct Accounts {
     gab: Option<Value>,
     /// your own WordPress site, for notes
     wordpress: Option<Value>,
+    /// every WordPress site you've connected ({site, name, active}); the active one is `wordpress`
+    wordpress_sites: Vec<Value>,
     /// your Tumblr blog: Writing's home when no WordPress or Micropub site is connected, else a place to copy posts to
     tumblr: Option<Value>,
     /// your Micro.blog, Pika or other IndieWeb site (Micropub): Writing's home when no WordPress site is connected
@@ -772,6 +774,7 @@ pub fn social_accounts() -> Accounts {
         mastodon: secret_get("mastodon").map(|v| json!({ "handle": format!("@{}@{}", st(&v, "acct"), st(&v, "instance")) })),
         gab: secret_get("gab").map(|v| json!({ "handle": format!("@{}", st(&v, "acct")), "instance": st(&v, "instance") })),
         wordpress: secret_get("wordpress").map(|v| json!({ "site": st(&v, "site"), "name": st(&v, "name"), "user": st(&v, "user") })),
+        wordpress_sites: wp_sites_list(),
         tumblr: crate::tumblr::account(),
         site: secret_get("wordpress")
             .map(|v| json!({ "kind": "wordpress", "site": st(&v, "site"), "name": st(&v, "name") }))
@@ -849,6 +852,15 @@ pub async fn masto_finish(code: String) -> Result<Accounts, String> {
 #[tauri::command]
 pub async fn social_disconnect(network: String) -> Accounts {
     secret_delete(&network);
+    if network == "wordpress" {
+        let mut others = wp_others();
+        if !others.is_empty() {
+            let next = others.remove(0);
+            if secret_set("wordpress", &next).is_ok() {
+                let _ = wp_others_set(&others);
+            }
+        }
+    }
     if network == "bluesky" {
         *bsky_slot().lock().await = None;
     }
@@ -2249,7 +2261,58 @@ pub async fn site_connect(site: String, user: String, password: String) -> Resul
     }
     let info = call(client().get(format!("{base}/wp-json/"))).await.unwrap_or(Value::Null);
     let name = Some(st(&info, "name")).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| url::Url::parse(&base).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default());
+    // Connecting another site keeps the one you had: it waits with your other sites until you switch back
+    let mut others: Vec<Value> = wp_others().into_iter().filter(|o| st(o, "site") != base).collect();
+    if let Some(cur) = secret_get("wordpress").filter(|c| st(c, "site") != base) {
+        others.insert(0, cur);
+    }
     secret_set("wordpress", &json!({ "site": base, "user": user, "password": password, "name": name }))?;
+    wp_others_set(&others)?;
+    Ok(social_accounts())
+}
+
+// ---- More than one WordPress site (David, Nov 30: "build a way to have multiple wordpress sites")
+// The site in "wordpress" is the one Writing, notes, stats and comments work with now, as before; your other sites
+// wait in "wordpress_sites", in the Keychain too (iCloud Keychain on Apple devices), until you switch to one.
+fn wp_others() -> Vec<Value> {
+    secret_get("wordpress_sites").and_then(|v| v.as_array().cloned()).unwrap_or_default()
+}
+fn wp_others_set(list: &[Value]) -> Result<(), String> {
+    if list.is_empty() {
+        secret_delete("wordpress_sites");
+        Ok(())
+    } else {
+        secret_set("wordpress_sites", &json!(list))
+    }
+}
+fn wp_sites_list() -> Vec<Value> {
+    let cur = secret_get("wordpress");
+    let mut out: Vec<Value> = cur.iter().map(|v| json!({ "site": st(v, "site"), "name": st(v, "name"), "active": true })).collect();
+    out.extend(wp_others().iter().map(|v| json!({ "site": st(v, "site"), "name": st(v, "name"), "active": false })));
+    out
+}
+
+/// Make another of your WordPress sites the one Writing works with.
+#[tauri::command]
+pub async fn site_switch(site: String) -> Result<Accounts, String> {
+    let mut others = wp_others();
+    let Some(i) = others.iter().position(|o| st(o, "site") == site) else {
+        return if secret_get("wordpress").is_some_and(|c| st(&c, "site") == site) { Ok(social_accounts()) } else { Err("That site isn't connected any more. Connect it again in Settings › Connections.".into()) };
+    };
+    let next = others.remove(i);
+    if let Some(cur) = secret_get("wordpress") {
+        others.insert(0, cur);
+    }
+    secret_set("wordpress", &next)?;
+    wp_others_set(&others)?;
+    Ok(social_accounts())
+}
+
+/// Forget one of your WordPress sites that isn't the one in use (Disconnect handles that one).
+#[tauri::command]
+pub async fn site_forget(site: String) -> Result<Accounts, String> {
+    let others: Vec<Value> = wp_others().into_iter().filter(|o| st(o, "site") != site).collect();
+    wp_others_set(&others)?;
     Ok(social_accounts())
 }
 

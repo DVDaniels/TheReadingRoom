@@ -750,10 +750,10 @@
   // picked as "my site". Same host, or one a subdomain of the other (notes.example.com).
   let ownCache = { k: '', ids: new Set() };
   function ownIds() {
-    const mine = myFeed(), k = `${S.feeds.length}|${mine?.id}|${SOC.accounts.site?.site || ''}`;
+    const mine = myFeed(), k = `${S.feeds.length}|${mine?.id}|${SOC.accounts.site?.site || ''}|${(SOC.accounts.wordpress_sites || []).length}`;
     if (ownCache.k === k) return ownCache.ids;
     const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, '').toLowerCase(); } catch { return ''; } };
-    const homes = new Set([mine && (hostOf(mine.site) || hostOf(mine.url)), hostOf(SOC.accounts.site?.site || '')].filter(Boolean));
+    const homes = new Set([mine && (hostOf(mine.site) || hostOf(mine.url)), hostOf(SOC.accounts.site?.site || ''), ...(SOC.accounts.wordpress_sites || []).map(x => hostOf(x.site))].filter(Boolean));
     const same = h => !!h && [...homes].some(m => h === m || h.endsWith('.' + m) || m.endsWith('.' + h));
     const ids = new Set(homes.size ? S.feeds.filter(f => f.id === mine?.id || same(hostOf(f.site)) || same(hostOf(f.url))).map(f => f.id) : []);
     ownCache = { k, ids }; return ids;
@@ -3572,9 +3572,29 @@
     const el = id && $(id);
     if (el) { el.focus(); if (sel != null) try { el.setSelectionRange(sel, sel); } catch {} }
   }
+  // More than one WordPress site (David, Nov 30): pick which one Writing works with, right in the header. Switching
+  // reloads drafts, posts, categories, comments and your blog's numbers for that site.
+  const wpSites = () => SOC.accounts?.wordpress_sites || [];
+  const wpHostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
+  function wrSitePick() {
+    return `<label class="wr-site wr-sitepick">Posting to <select id="wrSitePick" aria-label="Which of your sites">${wpSites().map(x => `<option value="${esc(x.site)}"${x.active ? ' selected' : ''}>${esc(x.name || wpHostOf(x.site))}${x.name && x.name !== wpHostOf(x.site) ? ` · ${esc(wpHostOf(x.site))}` : ''}</option>`).join('')}</select></label><button type="button" class="linkish" data-wr="site">Add a site</button>`;
+  }
+  async function wpSwitch(site, then) {
+    try {
+      SOC.accounts = await invoke('site_switch', { site });
+      Object.assign(WR, { sub: '', cats: null, drafts: null, recent: null, future: null, at: 0, err: '', folder: null, folderKey: '', cal: null });
+      Object.assign(BLOG, { data: null, at: 0, loaded: false, failed: false, err: '' });
+      SOC.comments = null; ownCache.k = '';
+      status(`Now posting to ${SOC.accounts.site?.name || wpHostOf(site)}.`);
+      renderRail(); if (S.view === 'write' || S.view === 'site') { wrPaint(); wrLoad(true); }
+      try { loadComments(); } catch {}
+      then?.();
+    } catch (e) { status(msg(e), true); if (S.view === 'write' || S.view === 'site') wrPaint(); }
+  }
+  document.addEventListener('change', e => { if (e.target.id === 'wrSitePick' && e.target.value) wpSwitch(e.target.value); });
   function wrHead(sub) {
     return `<div class="md-top"><div class="md-top-row"><h2>${esc(sub || 'Write something')}${!sub && plusLive() ? '<span class="wr-plusmark" title="Part of The Reading Room Plus">Plus</span>' : ''}</h2>
-        <div class="md-modes">${sub ? `<button type="button" class="linkish" data-wr="back">All of ${S.view === 'site' ? esc(siteTabName()) : 'Writing'}</button>` : ''}${S.view !== 'site' && wrSite() ? `<span class="wr-site">Posting to <b>${esc(wrHost())}</b></span><button type="button" class="linkish" data-wr="site">Change</button>` : ''}</div></div>`;
+        <div class="md-modes">${sub ? `<button type="button" class="linkish" data-wr="back">All of ${S.view === 'site' ? esc(siteTabName()) : 'Writing'}</button>` : ''}${wrSite() && wpSites().length > 1 ? wrSitePick() : S.view !== 'site' && wrSite() ? `<span class="wr-site">Posting to <b>${esc(wrHost())}</b></span><button type="button" class="linkish" data-wr="site">Change</button>` : ''}</div></div>`;
   }
   function writingHtml() {
     if (S.view === 'site') return siteHtml();
@@ -4365,6 +4385,9 @@
   }
 
   // ---- connecting accounts
+  const wpFormHtml = () => `<form class="acct-form" id="wpForm"><input id="wpSite" placeholder="yoursite.com" autocapitalize="off" spellcheck="false" autocomplete="url">
+        <input id="wpUser" placeholder="WordPress username" autocapitalize="off" spellcheck="false" autocomplete="username">
+        <input id="wpPass" type="password" placeholder="xxxx xxxx xxxx xxxx xxxx xxxx" autocomplete="off"><button class="btn primary" type="submit">Connect</button></form>`;
   function accountsHtml() {
     const row = (net, a, body) => `<section class="acct"><h3>${ICON_NET[net]}${NET[net]}</h3>${a
       ? `<p>Connected as <b>${esc(a.handle)}</b>.</p><div class="row"><button class="btn" data-disconnect="${net}">Disconnect</button></div>`
@@ -4373,11 +4396,13 @@
     return `<h2 id="socialTitle">Your site, Tumblr, Flickr, Mastodon &amp; Bluesky</h2>
       <p>Connect your own site and accounts to post notes and stories with your thoughts, and to see and answer the replies in Conversations. Sign-ins are kept in Apple’s Keychain and sync to your other Apple devices through iCloud Keychain; they’re sent only to your own site and servers.</p>
       <section class="acct"><h3>${ICONS.site}Your site <small class="acct-sub">WordPress</small></h3>${wp
-        ? `<p>Connected to <b>${esc(wp.name)}</b> (${esc(wp.site.replace(/^https?:\/\//, ''))}) as ${esc(wp.user)}. Notes go in a Notes category there.</p><div class="row"><button class="btn" data-disconnect="wordpress">Disconnect</button></div>`
+        ? `<p>Connected to <b>${esc(wp.name)}</b> (${esc(wp.site.replace(/^https?:\/\//, ''))}) as ${esc(wp.user)}. Notes go in a Notes category there.</p><div class="row"><button class="btn" data-disconnect="wordpress">Disconnect</button></div>
+        ${(SOC.accounts.wordpress_sites || []).length > 1 ? `<ul class="wp-sites" aria-label="Your WordPress sites">${SOC.accounts.wordpress_sites.map(x => `<li><span><b>${esc(x.name || x.site)}</b> <small>${esc(x.site.replace(/^https?:\/\//, ''))}</small></span>${x.active ? '<span class="wp-on">In use</span>' : `<button class="btn" type="button" data-wpuse="${esc(x.site)}">Use this one</button><button class="linkish" type="button" data-wpforget="${esc(x.site)}">Remove</button>`}</li>`).join('')}</ul>
+          <p class="acct-sub">Writing, notes, stats and comments work with the site in use. Switch any time here or at the top of Writing.</p>` : ''}
+        <details class="wp-add"${SOC.wpAddOpen ? ' open' : ''}><summary>Add another WordPress site</summary>
+        <p>The site above stays connected. Make an Application Password on the other site the same way, then connect it here.</p>${wpFormHtml()}</details>`
         : `<p>Post short notes to your own site first, then share copies that link back to it. Use an <b>Application Password</b>, not your real password: in WordPress open <button class="b-link" id="wpAppPw" type="button">Users › Profile › Application Passwords</button>, type “The Reading Room” and press Add. You can revoke it anytime.</p>
-        <form class="acct-form" id="wpForm"><input id="wpSite" placeholder="yoursite.com" autocapitalize="off" spellcheck="false" autocomplete="url">
-        <input id="wpUser" placeholder="WordPress username" autocapitalize="off" spellcheck="false" autocomplete="username">
-        <input id="wpPass" type="password" placeholder="xxxx xxxx xxxx xxxx xxxx xxxx" autocomplete="off"><button class="btn primary" type="submit">Connect</button></form>`}</section>
+        ${wpFormHtml()}`}</section>
       ${tumblrAcctHtml()}
       ${flickrAcctHtml()}
       ${micropubAcctHtml()}
@@ -4489,8 +4514,12 @@
     el.onclick = async e => {
       if (e.target.id === 'socialDone') { el.hidden = true; return; }
       const u = e.target.closest('[data-open-url]'); if (u) { invoke('open_external', { url: u.dataset.openUrl }).catch(() => {}); return; }
+      const wu = e.target.closest('[data-wpuse]');
+      if (wu) { note('Switching…'); await wpSwitch(wu.dataset.wpuse); openAccounts(); return; }
+      const wf = e.target.closest('[data-wpforget]');
+      if (wf) { try { SOC.accounts = await invoke('site_forget', { site: wf.dataset.wpforget }); openAccounts(); renderRail(); } catch (err) { note(msg(err), true); } return; }
       const d = e.target.closest('[data-disconnect]');
-      if (d) { const n = d.dataset.disconnect; SOC.accounts = await invoke(n === 'tumblr' ? 'tumblr_disconnect' : n === 'micropub' ? 'micropub_disconnect' : n === 'flickr' ? 'flickr_disconnect' : 'social_disconnect', { network: n }); if (n === 'flickr') { FL.contacts = FL.act = FL.mine = null; FL.person = null; FL.album = null; FL.sub = ''; FL.albumsMine = { data: null, busy: false, err: '' }; FL.faves = { data: null, busy: false, err: '' }; FL.sres = { data: null, busy: false, err: '' }; FL.at = 0; SOC.flickr = null; } SOC.conv = null; WR.at = 0; BLOG.data = null; TBL.data = null; openAccounts(); renderRail(); }
+      if (d) { const n = d.dataset.disconnect; SOC.accounts = await invoke(n === 'tumblr' ? 'tumblr_disconnect' : n === 'micropub' ? 'micropub_disconnect' : n === 'flickr' ? 'flickr_disconnect' : 'social_disconnect', { network: n }); if (n === 'wordpress') { Object.assign(WR, { sub: '', cats: null, drafts: null, recent: null, future: null, at: 0, err: '', folder: null, folderKey: '', cal: null }); Object.assign(BLOG, { data: null, at: 0, loaded: false, failed: false, err: '' }); SOC.comments = null; } if (n === 'flickr') { FL.contacts = FL.act = FL.mine = null; FL.person = null; FL.album = null; FL.sub = ''; FL.albumsMine = { data: null, busy: false, err: '' }; FL.faves = { data: null, busy: false, err: '' }; FL.sres = { data: null, busy: false, err: '' }; FL.at = 0; SOC.flickr = null; } SOC.conv = null; WR.at = 0; BLOG.data = null; TBL.data = null; openAccounts(); renderRail(); }
     };
     // Micropub: find the site, then its sign-in page (and a code) or an app token
     const mpBegin = async wantToken => {
@@ -4548,7 +4577,9 @@
     });
     $('wpForm')?.addEventListener('submit', async e => {
       e.preventDefault(); note('Checking your site…');
-      try { SOC.accounts = await invoke('site_connect', { site: $('wpSite').value, user: $('wpUser').value, password: $('wpPass').value }); openAccounts(); renderRail(); }
+      try { SOC.accounts = await invoke('site_connect', { site: $('wpSite').value, user: $('wpUser').value, password: $('wpPass').value }); SOC.wpAddOpen = false;
+        Object.assign(WR, { sub: '', cats: null, drafts: null, recent: null, future: null, at: 0, err: '', folder: null, folderKey: '', cal: null }); Object.assign(BLOG, { data: null, at: 0, loaded: false, failed: false, err: '' }); SOC.comments = null;
+        openAccounts(); renderRail(); }
       catch (err) { note(msg(err), true); }
     });
     $('bskyForm')?.addEventListener('submit', async e => {

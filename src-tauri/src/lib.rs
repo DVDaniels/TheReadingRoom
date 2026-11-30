@@ -3198,6 +3198,8 @@ pub fn run() {
             social::bsky_chat_start,
             social::social_whole,
             social::site_connect,
+            social::site_switch,
+            social::site_forget,
             tumblr::tumblr_begin,
             tumblr::tumblr_finish,
             tumblr::tumblr_pick_blog,
