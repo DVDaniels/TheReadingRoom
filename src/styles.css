@@ -3408,3 +3408,13 @@ body.sa-plain #listTop .head { display: none; }
 .vf-vid img, .vf-noimg { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; background: var(--line); display: block; }
 .vf-vid span { font-size: 12px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .vf-site { align-self: flex-start; font-size: 13px; }
+/* the mini player can be dragged by its bottom row to any corner (Nov 30) */
+.miniplayer .mp-row { cursor: grab; touch-action: none; }
+.miniplayer.dragging { cursor: grabbing; transition: none; opacity: .92; }
+.miniplayer.dragging * { pointer-events: none; }
+.miniplayer.at-left { left: 16px; right: auto; }
+.miniplayer.at-top { top: calc(env(safe-area-inset-top, 0px) + 16px); bottom: auto; }
+html.ios .miniplayer.at-left { left: 12px; right: auto; }
+html.ios .miniplayer.at-top { top: calc(env(safe-area-inset-top, 0px) + 56px); bottom: auto; }
+body:has(#player:not([hidden])) .miniplayer.at-top { bottom: auto; }
+.r-ptplay { display: flex; align-items: center; justify-content: center; aspect-ratio: 16 / 9; background: #000 center / cover no-repeat; border-radius: 10px; }

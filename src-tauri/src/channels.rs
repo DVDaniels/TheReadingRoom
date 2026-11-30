@@ -135,6 +135,40 @@ async fn peertube_channel(client: &reqwest::Client, c: &Value) -> Option<Channel
     })
 }
 
+/// Something the app's own player can play for a PeerTube video page (https://server/w/<id> or
+/// /videos/watch/<id>): its HLS stream (Apple plays these natively) or else a plain video file.
+pub async fn peertube_stream(client: &reqwest::Client, page: &str) -> Result<String, String> {
+    let u = url::Url::parse(page).map_err(|_| "That isn't a PeerTube video.".to_string())?;
+    let host = u.host_str().ok_or("That isn't a PeerTube video.")?.to_string();
+    let path: Vec<&str> = u.path().trim_matches('/').split('/').collect();
+    let id = match path.as_slice() {
+        ["w", id] | ["videos", "watch", id] => id.to_string(),
+        _ => return Err("That isn't a PeerTube video.".into()),
+    };
+    let v: Value = client
+        .get(format!("https://{host}/api/v1/videos/{id}"))
+        .timeout(Duration::from_secs(10))
+        .send()
+        .await
+        .map_err(|_| format!("Couldn’t reach {host}."))?
+        .json()
+        .await
+        .map_err(|_| format!("{host} didn’t say how to play this video."))?;
+    if let Some(hls) = v["streamingPlaylists"].as_array().and_then(|a| a.iter().find_map(|p| p["playlistUrl"].as_str().map(str::to_string))) {
+        return Ok(hls);
+    }
+    // a plain file: the one closest to 720p
+    let mut files: Vec<(i64, String)> = v["files"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|f| f["fileUrl"].as_str().map(|u| (f["resolution"]["id"].as_i64().unwrap_or(0), u.to_string())))
+        .collect();
+    files.sort_by_key(|(r, _)| (r - 720).abs());
+    files.into_iter().next().map(|(_, u)| u).ok_or_else(|| format!("{host} has no version of this video the app can play."))
+}
+
 // ---- Personal sites (Marginalia) that link to their own channel
 
 async fn from_small_web(client: &reqwest::Client, query: &str) -> Result<Vec<Channel>, String> {

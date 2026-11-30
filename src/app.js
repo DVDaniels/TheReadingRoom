@@ -2809,7 +2809,7 @@
       return `<div class="vf-ch"><div class="vf-top">${isWeb(c.avatar) ? `<img class="fav" src="${esc(c.avatar)}" alt="" referrerpolicy="no-referrer">` : `<span class="fav" style="background:hsl(${hueFor(c.url)} 45% 42%)">${esc((c.name || '?')[0])}</span>`}
         <div class="vf-who"><strong>${esc(c.name)}</strong><span>${esc(meta)}</span>${c.about ? `<small>${esc(c.about)}</small>` : ''}</div>
         <button class="btn${on ? '' : ' primary'}" type="button" data-vfollow="${esc(c.follow)}" data-vname="${esc(c.name)}"${on ? ' disabled' : ''}>${on ? 'Following' : 'Follow'}</button></div>
-        <div class="vf-vids">${c.recent.map(v => `<button class="vf-vid" type="button" ${ytId(v.url) ? `data-vplay="${esc(ytId(v.url))}" data-vtitle="${esc(v.title)}"` : `data-vfopen="${esc(v.url)}"`} title="${esc(v.title)}">${isWeb(v.image) ? `<img src="${esc(v.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<span class="vf-noimg"></span>'}<span>${esc(v.title)}</span></button>`).join('')}</div>
+        <div class="vf-vids">${c.recent.map(v => `<button class="vf-vid" type="button" ${ytId(v.url) ? `data-vplay="${esc(ytId(v.url))}" data-vtitle="${esc(v.title)}"` : isPeerTubeVideo(v.url) ? `data-ptplay="${esc(v.url)}" data-vtitle="${esc(v.title)}"` : `data-vfopen="${esc(v.url)}"`} title="${esc(v.title)}">${isWeb(v.image) ? `<img src="${esc(v.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<span class="vf-noimg"></span>'}<span>${esc(v.title)}</span></button>`).join('')}</div>
         ${c.kind === 'youtube' && c.site ? `<button class="linkish vf-site" type="button" data-vfopen="https://${esc(c.site)}/">Visit ${esc(c.site)}</button>` : ''}</div>`; };
     const group = (title, note, list, err) => !list.length && !err ? `<h4>${esc(title)}</h4><p class="note">None found for this topic.</p>`
       : `<h4>${esc(title)}</h4><p class="note">${esc(err || note)}</p>${list.length ? `<div class="vf-list">${list.map(chan).join('')}</div>` : ''}`;
@@ -2920,12 +2920,21 @@
     renderList(); renderRail();
   }
   // a shared video plays in a small window over the list
+  // (David, Nov 30: videos found in Videos keep playing while you move around, in a player you can move aside)
   function playShared(id, title) {
-    const info = VID.info.get(id) || (title ? { title } : null);
-    const el = sheet('vplayPanel', `<h2>${esc(info?.title || 'Video')}</h2><div class="r-video">${ytPlayer(id, info?.title)}</div>
-      <div class="row sheet-foot"><button class="btn" type="button" id="vpClose">Close</button></div>`, 'Video');
-    $('vpClose').onclick = () => { el.hidden = true; el.innerHTML = ''; };
-    el.onmousedown = e => { if (e.target === el) { el.hidden = true; el.innerHTML = ''; } }; // closing stops the video
+    const info = VID.info.get(id);
+    openMini({ kind: 'yt', v: id, title: info?.title || title || 'Video', item: null, page: `https://www.youtube.com/watch?v=${id}` });
+  }
+  // A PeerTube video, by its page: the app asks its server for the stream and plays it in the mini player
+  async function playPeerTube(page, title) {
+    status('Starting the video…');
+    try {
+      const src = await invoke('peertube_stream', { url: page });
+      const v = document.createElement('video');
+      v.controls = true; v.autoplay = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.preload = 'auto'; v.src = src;
+      openMini({ kind: 'vfile', el: v, url: src, title: title || 'Video', item: null, page });
+      v.play?.().catch(() => {}); status('');
+    } catch (e) { status(`${msg(e)} It opens on its own page instead.`, true); invoke('open_external', { url: page }).catch(() => {}); }
   }
   // "Follow this channel" under a video in a story: the row names the channel once YouTube says who made it
   const followRow = id => `<div class="vfol" data-vfol="${esc(id)}"><button class="linkish" type="button" data-vfollowid="${esc(id)}">Follow this channel</button></div>`;
@@ -2945,6 +2954,7 @@
   document.addEventListener('click', e => {
     const f = e.target.closest('[data-vfollow]'); if (f) { e.preventDefault(); followChannel(f); return; }
     const p = e.target.closest('[data-vplay]'); if (p) { e.preventDefault(); playShared(p.dataset.vplay, p.dataset.vtitle); return; }
+    const pt = e.target.closest('[data-ptplay]'); if (pt) { e.preventDefault(); playPeerTube(pt.dataset.ptplay, pt.dataset.vtitle); return; }
     const st = e.target.closest('[data-vfav]'); if (st) { e.preventDefault(); toggleFavChannel(st.dataset.vfav); return; }
     const ch = e.target.closest('[data-vchan]'); if (ch) { e.preventDefault(); const v = ch.dataset.vchan; S.vchan = v && String(S.vchan) !== v ? v : null; S.shown = 60; renderRail(); renderHead(); renderList(); $('listView').scrollTo({ top: 0 }); }
   });
@@ -3140,6 +3150,9 @@
       const back = miniTime(yt, it.id); // coming back from the mini player: carry on from there
       box.innerHTML = `<div class="r-video">${ytPlayer(yt, it.title, back)}</div>${isYouTubeFeed(feedById(it.feed_id)) ? '' : followRow(yt)}`;
       fillFollowRows(box);
+    } else if (!it.audio && isPeerTubeVideo(it.link)) {
+      box.hidden = false;
+      box.innerHTML = `<div class="r-video r-ptplay"${isWeb(it.image) ? ` style="background-image:url('${esc(it.image)}')"` : ''}><button class="btn primary" type="button" data-ptplay="${esc(it.link)}" data-vtitle="${esc(it.title || '')}">▶ Play</button></div>`;
     } else if (it.audio) {
       const key = 'pos:' + it.id, vid = isVideoFile(it.audio), remote = it.audio.replace(/#video$/, '');
       box.innerHTML = `<div class="r-audio${vid ? ' r-vfile' : ''}">${vid
@@ -3219,7 +3232,7 @@
   };
   function openMini(o) {
     closeMini();
-    Object.assign(MINI, { t: 0, v: null, url: null, el: null }, o);
+    Object.assign(MINI, { t: 0, v: null, url: null, el: null, page: null }, o);
     const box = $('mini'), vid = o.kind !== 'audio';
     box.className = 'miniplayer ' + (vid ? 'is-video' : 'is-audio');
     const btn = (k, label) => `<button type="button" class="icon" data-mini="${k}" aria-label="${esc(label)}" title="${esc(label)}">${MINI_ICONS[k]}</button>`;
@@ -3229,21 +3242,53 @@
     const m = box.querySelector('.mp-media');
     if (o.kind === 'yt') m.innerHTML = `<div class="r-video">${ytPlayer(o.v, o.title, { t: o.t, auto: 1 })}</div>`;
     else { o.el.removeAttribute('id'); m.appendChild(o.el); } // moved in one step, so it doesn't stop
+    miniCorner(box);
     box.hidden = false;
     if (!store.get('miniSeen')) { store.set('miniSeen', '1'); status(CUES.miniFirst); }
   }
+  // Move it out of the way: drag it by its bottom row to any corner; it stays there next time (David, Nov 30)
+  function miniCorner(box) {
+    const c = store.get('miniCorner') || 'br';
+    box.classList.toggle('at-left', c[1] === 'l'); box.classList.toggle('at-top', c[0] === 't');
+  }
+  (() => {
+    const box = $('mini'); let d = null;
+    box.addEventListener('pointerdown', e => {
+      if (!e.target.closest('.mp-row') || e.target.closest('button:not(.mp-title)') || e.button !== 0) return;
+      const r = box.getBoundingClientRect();
+      d = { x: e.clientX, y: e.clientY, l: r.left, t: r.top, moved: false, id: e.pointerId };
+    });
+    window.addEventListener('pointermove', e => {
+      if (!d || e.pointerId !== d.id) return;
+      const dx = e.clientX - d.x, dy = e.clientY - d.y;
+      if (!d.moved && Math.hypot(dx, dy) < 6) return;
+      if (!d.moved) { d.moved = true; box.classList.add('dragging'); try { box.setPointerCapture(d.id); } catch {} }
+      Object.assign(box.style, { left: `${d.l + dx}px`, top: `${d.t + dy}px`, right: 'auto', bottom: 'auto' });
+    });
+    const end = e => {
+      if (!d || e.pointerId !== d.id) return;
+      const moved = d.moved; d = null; if (!moved) return;
+      const r = box.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      const c = (cy < innerHeight / 2 ? 't' : 'b') + (cx < innerWidth / 2 ? 'l' : 'r');
+      store.set('miniCorner', c);
+      box.classList.remove('dragging'); box.removeAttribute('style'); miniCorner(box);
+      box.dataset.dragged = '1'; setTimeout(() => delete box.dataset.dragged, 0); // the drag isn't also a click on the title
+    };
+    window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end);
+    box.addEventListener('click', e => { if (box.dataset.dragged) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+  })();
   function closeMini() {
     if (!MINI.kind) return;
     if (MINI.el) { MINI.el.pause(); }
     const box = $('mini'); box.innerHTML = ''; box.hidden = true;
-    Object.assign(MINI, { kind: null, item: null, title: '', v: null, t: 0, url: null, el: null });
+    Object.assign(MINI, { kind: null, item: null, title: '', v: null, t: 0, url: null, el: null, page: null });
   }
   $('mini').addEventListener('click', e => {
     const b = e.target.closest('[data-mini]'); if (!b) return;
     const k = b.dataset.mini;
     if (k === 'close') closeMini();
     else if (k === 'pip' && MINI.el) pip(MINI.el);
-    else if (k === 'open') { if (item(MINI.item)) openReader(MINI.item); else status('That story is no longer in your list.', true); }
+    else if (k === 'open') { if (item(MINI.item)) openReader(MINI.item); else if (isWeb(MINI.page)) invoke('open_external', { url: MINI.page }).catch(() => {}); else status('That story is no longer in your list.', true); }
     else if (k === 'window') {
       let url, t = MINI.t;
       if (MINI.kind === 'yt') { const f = $('mini').querySelector('iframe'); if (f && f._v === MINI.v) t = f._t; url = ytPlayUrl(MINI.v, MINI.title, { t, auto: 1 }); }
@@ -6159,7 +6204,7 @@
     favchan: 'Your channels: every channel you follow that has videos here. The number is how many you haven’t watched. Tap a channel to see only its videos; tap it again for all. Tap ☆ to make it a favorite, and favorites stay first.',
     vchans: 'Channels your people share: YouTube channels whose videos the people you read put in their posts lately, most shared first. Follow one and its new videos show up in Videos.',
     mini: 'Back to the story. The video or episode keeps playing here while you browse; × stops it.',
-    miniFirst: 'Still playing: it moved to the corner so you can keep browsing. Tap its title to go back to the story.',
+    miniFirst: 'Still playing: it moved to the corner so you can keep browsing. Drag it by its title bar to another corner; tap the title to go back to the story.',
     pip: 'Picture in picture: the video floats above everything, even other apps, and keeps playing.',
     vtime: 'Play the video from this point.',
     offline: 'Saved for offline: this episode or video is on this device and plays without a connection. Finished ones are removed after a week.',

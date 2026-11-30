@@ -2705,6 +2705,12 @@ async fn blogs_about(state: State<'_, Shared>, query: String, page: Option<u32>)
     Ok(serde_json::json!({ "blogs": blogs, "pages": pages }))
 }
 
+/// What the app's own player can play for a PeerTube video page (its stream, or a video file).
+#[tauri::command]
+async fn peertube_stream(state: State<'_, Shared>, url: String) -> Result<String, String> {
+    channels::peertube_stream(&state.client, &url).await
+}
+
 /// Find channels about a topic for Videos: from personal sites (Marginalia) and on PeerTube (Sepia Search).
 #[tauri::command]
 async fn find_channels(state: State<'_, Shared>, query: String) -> Result<channels::Found, String> {
@@ -3286,6 +3292,7 @@ pub fn run() {
             blogs_about,
             similar_sites,
             find_channels,
+            peertube_stream,
             smallweb_feed,
             set_badge,
             book_text,
