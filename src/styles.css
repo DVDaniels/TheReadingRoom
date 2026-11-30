@@ -3384,3 +3384,11 @@ body.sa-plain #listTop .head { display: none; }
 .msg-form textarea { flex: 1; resize: vertical; min-height: 44px; font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); }
 .msg-hint { margin-top: 0; font-size: 12px; }
 .msg-n { flex: none; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--accent); color: var(--on-accent, #fff); font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; }
+/* Chat: New chat / Send in Chat picker and a post waiting to be sent (Nov 30) */
+#chatPick .sheet { max-width: 520px; }
+#cpQ { width: 100%; font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); margin: 6px 0 4px; box-sizing: border-box; }
+.cp-list { max-height: min(52vh, 460px); overflow-y: auto; margin-top: 6px; }
+.cp-list .msg-row[disabled] { opacity: .5; cursor: default; }
+.cp-note { color: var(--danger, #b3261e); }
+.msg-attach { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border: 1px dashed var(--line); border-radius: 10px; font-size: 14px; color: var(--muted); margin-top: 6px; }
+.msg-checked { align-self: center; font-size: 13px; margin: 0 4px; }

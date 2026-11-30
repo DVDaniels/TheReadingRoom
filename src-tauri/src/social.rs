@@ -435,19 +435,70 @@ pub async fn bsky_chats(cursor: Option<String>) -> Result<Value, String> {
         .cloned()
         .unwrap_or_default()
         .iter()
-        .map(|c| {
-            let members: Vec<Value> = c["members"].as_array().cloned().unwrap_or_default().iter().filter(|m| st(m, "did") != me).map(chat_person).collect();
-            json!({
-                "id": st(c, "id"),
-                "with": members,
-                "last": if c["lastMessage"].is_object() { chat_message(&c["lastMessage"], &me) } else { Value::Null },
-                "unread": c["unreadCount"].as_i64().unwrap_or(0),
-                "muted": c["muted"].as_bool().unwrap_or(false),
-                "request": st(c, "status") == "request",
-            })
-        })
+        .map(|c| chat_item(c, &me))
         .collect();
     Ok(json!({ "chats": chats, "cursor": st(&v, "cursor"), "me": me }))
+}
+
+fn chat_item(c: &Value, me: &str) -> Value {
+    let members: Vec<Value> = c["members"].as_array().cloned().unwrap_or_default().iter().filter(|m| st(m, "did") != me).map(chat_person).collect();
+    json!({
+        "id": st(c, "id"),
+        "with": members,
+        "last": if c["lastMessage"].is_object() { chat_message(&c["lastMessage"], me) } else { Value::Null },
+        "unread": c["unreadCount"].as_i64().unwrap_or(0),
+        "muted": c["muted"].as_bool().unwrap_or(false),
+        "request": st(c, "status") == "request",
+    })
+}
+
+/// People to start a chat with: Bluesky's suggestions as you type a name or handle, or (nothing typed) the people
+/// you follow. Each says who they take messages from ("all", "following" or "none"), as they set it on Bluesky.
+#[tauri::command]
+pub async fn bsky_chat_people(q: String) -> Result<Vec<Value>, String> {
+    let s = bsky_session(false).await?;
+    let q = q.trim().trim_start_matches('@').to_string();
+    let v = if q.is_empty() {
+        bsky(true, "app.bsky.graph.getFollows", &[("actor", s.did.clone()), ("limit", "50".to_string())], None).await?["follows"].clone()
+    } else {
+        bsky(true, "app.bsky.actor.searchActorsTypeahead", &[("q", q), ("limit", "12".to_string())], None).await?["actors"].clone()
+    };
+    Ok(v.as_array()
+        .cloned()
+        .unwrap_or_default()
+        .iter()
+        .filter(|a| st(a, "did") != s.did)
+        .map(|a| {
+            let mut p = chat_person(a);
+            let allow = st(a, "associated.chat.allowIncoming");
+            p["allow"] = json!(if allow.is_empty() { "following".to_string() } else { allow });
+            p["follows_you"] = json!(!st(a, "viewer.followedBy").is_empty());
+            p
+        })
+        .collect())
+}
+
+/// Open the chat with someone, starting it if there isn't one yet. Bluesky only allows it when they take messages
+/// from you; otherwise it says why, in plain words.
+#[tauri::command]
+pub async fn bsky_chat_start(did: String, handle: Option<String>) -> Result<Value, String> {
+    let me = bsky_session(false).await?.did;
+    let who = handle.filter(|h| !h.is_empty()).map(|h| format!("@{h}")).unwrap_or_else(|| "This person".into());
+    let q = [("members", did.clone())];
+    match bsky(true, "chat.bsky.convo.getConvoAvailability", &q, None).await {
+        Ok(v) if v["canChat"].as_bool() == Some(false) => {
+            return Err(format!("{who} doesn’t take messages from you on Bluesky. People choose who can message them: everyone, people they follow, or no one."));
+        }
+        Ok(v) if v["convo"].is_object() => return Ok(chat_item(&v["convo"], &me)),
+        _ => {}
+    }
+    match bsky(true, "chat.bsky.convo.getConvoForMembers", &q, None).await {
+        Ok(v) => Ok(chat_item(&v["convo"], &me)),
+        Err(e) if e.to_lowercase().contains("disabled") || e.to_lowercase().contains("block") || e.to_lowercase().contains("not allowed") => {
+            Err(format!("{who} doesn’t take messages from you on Bluesky."))
+        }
+        Err(e) => Err(e),
+    }
 }
 
 /// One chat's messages, oldest first, with older ones a page at a time.
@@ -472,10 +523,15 @@ pub async fn bsky_chat_read(id: String) -> Result<(), String> {
 
 /// Answer in a chat. Answering a message request accepts it first, the way it does in Bluesky.
 #[tauri::command]
-pub async fn bsky_chat_send(id: String, text: String, request: Option<bool>) -> Result<Value, String> {
-    let text = text.trim().to_string();
+pub async fn bsky_chat_send(id: String, text: String, request: Option<bool>, post_uri: Option<String>, post_cid: Option<String>) -> Result<Value, String> {
+    // a Bluesky post sent along shows as the post itself in the chat
+    let post = post_uri.filter(|u| u.starts_with("at://")).zip(post_cid.filter(|c| !c.is_empty()));
+    let mut text = text.trim().to_string();
     if text.is_empty() {
-        return Err("Write something first.".into());
+        match &post {
+            Some((uri, _)) => text = bsky_web_url(uri, uri.trim_start_matches("at://").split('/').next().unwrap_or("")),
+            None => return Err("Write something first.".into()),
+        }
     }
     if text.chars().count() > 1000 {
         return Err("Bluesky messages can be up to 1,000 characters.".into());
@@ -488,6 +544,9 @@ pub async fn bsky_chat_send(id: String, text: String, request: Option<bool>) -> 
     let facets = link_facets(&text);
     if !facets.is_empty() {
         message["facets"] = json!(facets);
+    }
+    if let Some((uri, cid)) = post {
+        message["embed"] = json!({ "$type": "app.bsky.embed.record", "record": { "uri": uri, "cid": cid } });
     }
     let m = bsky(false, "chat.bsky.convo.sendMessage", &[], Some(json!({ "convoId": id, "message": message }))).await?;
     Ok(chat_message(&m, &me))

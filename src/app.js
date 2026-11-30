@@ -650,7 +650,7 @@
       if ($('banner').dataset.kind === 'feed-error') hideBanner();
     } else if (S.view === 'chat') {
       bar.hidden = !plusOk();
-      bar.innerHTML = `<button class="btn" type="button" data-msg="refresh">Check again</button>${MSG.open ? '' : '<button class="btn" type="button" data-msg="url" data-url="https://bsky.app/messages">Open Bluesky</button>'}`;
+      bar.innerHTML = `${MSG.open ? '' : '<button class="btn primary" type="button" data-msg="new">New chat</button>'}<button class="btn" type="button" data-msg="refresh">Check again</button>${MSG.open ? '' : '<button class="btn" type="button" data-msg="url" data-url="https://bsky.app/messages">Open Bluesky</button>'}${MSG.checked ? `<span class="note msg-checked">${esc(MSG.checked)}</span>` : ''}`;
       if ($('banner').dataset.kind === 'feed-error') hideBanner();
     } else if (S.view === 'books') {
       bar.hidden = true;
@@ -5683,7 +5683,7 @@
         <div class="nb-acts">
           <button class="linkish" data-talk="reply" data-net="${n.network}" data-id="${esc(n.id)}" data-cid="${esc(n.cid)}" data-root="${esc(n.root_id || '')}" data-rootcid="${esc(n.root_cid || '')}" data-handle="${esc(n.author.handle)}">Reply</button>
           ${noteLikeBtn(n)}
-          <button class="linkish" data-talk="open" data-url="${esc(n.url)}">Open on ${NET[n.network]}</button>${alsoHtml(noteKey(n))}
+          <button class="linkish" data-talk="open" data-url="${esc(n.url)}">Open on ${NET[n.network]}</button>${n.network === 'bluesky' && chatReady() ? `<button class="linkish" data-chatto="${esc(n.author.id)}" data-handle="${esc(n.author.handle)}" data-name="${esc(n.author.name || n.author.handle)}">Message</button>` : ''}${alsoHtml(noteKey(n))}
           ${n.replies ? `<button class="linkish nb-count" data-talk="thread" data-net="${n.network}" data-id="${esc(n.id)}" aria-expanded="${open}">${n.replies} ${n.replies === 1 ? 'reply' : 'replies'}${open ? ' ▴' : ' ▾'}</button>` : ''}${n.likes ? `<span class="nb-count">${n.likes} ${n.network === 'mastodon' ? 'favorites' : 'likes'}</span>` : ''}
         </div>
         <div class="n-box" data-box="${esc(n.id)}"></div>
@@ -8243,7 +8243,7 @@
   // Reading them needs an App Password made with "Allow access to your direct messages" ticked; without it Bluesky
   // says no and the tab shows how to make one. Checked every 3 minutes while Bluesky is connected; an alert for a new
   // message when Conversations' alerts are on. Opening a chat marks it read on Bluesky too.
-  const MSG = { chats: null, err: '', needPw: false, open: null, thread: null, threadErr: '', cursor: '', older: '', drafts: {}, sending: false, seen: null, loading: false };
+  const MSG = { chats: null, err: '', needPw: false, open: null, thread: null, threadErr: '', cursor: '', older: '', drafts: {}, attach: {}, sending: false, seen: null, loading: false };
   // in Write, only while Bluesky is connected; part of Plus (David, Nov 29: called Chat like Bluesky does)
   const chatNavItems = () => SOC.accounts.bluesky ? [{ view: 'chat', label: 'Chat', count: msgUnread() || '', icon: ICONS.chat }] : [];
   const msgUnread = () => MSG.needPw || !plusOk() ? 0 : (MSG.chats || []).filter(c => !c.muted).reduce((n, c) => n + (c.unread || 0), 0);
@@ -8267,6 +8267,20 @@
     } finally { MSG.loading = false; }
     renderRail();
     if (S.view === 'chat') { renderHead(); renderList(); }
+  }
+  // Check again: says it's checking, then what it found (David, Nov 30: it looked like it did nothing)
+  async function msgCheckNow(b) {
+    if (b) { b.disabled = true; b.textContent = 'Checking…'; }
+    const before = msgUnread();
+    MSG.loading = false; // a quiet check under way doesn't swallow this one
+    await loadChats();
+    if (MSG.open) await msgLoadThread(MSG.open, true);
+    const now = msgUnread(), nb = document.querySelector('[data-msg="refresh"]');
+    if (nb) { nb.disabled = false; nb.textContent = 'Check again'; }
+    if (MSG.err || MSG.needPw) return;
+    const t = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    MSG.checked = now > before ? `${now - before} new message${now - before === 1 ? '' : 's'}` : `Up to date · checked at ${t}`;
+    if (S.view === 'chat') renderHead(); else status(`${MSG.checked}.`);
   }
   function msgAlerts() {
     const now = new Map((MSG.chats || []).filter(c => c.last && !c.last.mine && c.unread && !c.muted).map(c => [c.id, c.last.id]));
@@ -8301,12 +8315,13 @@
   function msgToEnd() { setTimeout(() => { const t = $('msgThread'); if (t) t.scrollTop = t.scrollHeight; $('msgText')?.scrollIntoView({ block: 'nearest' }); }, 0); }
   async function msgSend() {
     const id = MSG.open, box = $('msgText'); if (!id || !box || MSG.sending) return;
-    const text = box.value.trim(); if (!text) { box.focus(); return; }
+    const text = box.value.trim(); if (!text && !MSG.attach[id]) { box.focus(); return; }
     const c = msgChat(id);
     MSG.sending = true; renderList();
     try {
-      const m = await invoke('bsky_chat_send', { id, text, request: !!c?.request });
-      MSG.drafts[id] = ''; if (c) { c.request = false; c.last = m; }
+      const at = MSG.attach[id];
+      const m = await invoke('bsky_chat_send', { id, text, request: !!c?.request, postUri: at?.uri || null, postCid: at?.cid || null });
+      MSG.drafts[id] = ''; delete MSG.attach[id]; if (c) { c.request = false; c.last = m; }
       MSG.thread = [...(MSG.thread || []), m];
     } catch (e) { MSG.drafts[id] = text; status(msg(e), true); }
     finally { MSG.sending = false; }
@@ -8343,7 +8358,7 @@
     if (MSG.err && !MSG.chats) return `<div class="nb-col msg"><p class="note">${esc(MSG.err)}</p><button class="btn" data-msg="retry">Try again</button></div>`;
     if (!MSG.chats) { if (!MSG.loading) loadChats(true); return `<div class="nb-col msg"><p class="note">Checking your Bluesky messages…</p></div>`; }
     if (MSG.open) return msgThreadHtml();
-    if (!MSG.chats.length) return `<div class="nb-col msg"><p class="sec-s">No Bluesky messages yet. When someone writes to you there, it shows up here.</p></div>`;
+    if (!MSG.chats.length) return `<div class="nb-col msg"><p class="sec-s">No Bluesky messages yet. When someone writes to you there, it shows up here, or start one with New chat.</p></div>`;
     const reqs = MSG.chats.filter(c => c.request), rest = MSG.chats.filter(c => !c.request);
     const row = c => { const p = c.with[0] || {}; const l = c.last;
       const prev = !l ? '' : l.deleted ? 'Message deleted' : `${l.mine ? 'You: ' : ''}${l.text || (l.post ? 'Shared a post' : 'A post or picture')}`;
@@ -8370,6 +8385,7 @@
         <button class="linkish" type="button" data-msg="url" data-url="https://bsky.app/messages/${esc(c.id)}">Open on Bluesky</button></div>
       ${c.request ? '<p class="note msg-req">This is a message request from someone you don’t follow. Answering accepts it; to decline or report it, open it on Bluesky.</p>' : ''}
       <div class="msg-thread" id="msgThread">${MSG.older ? '<button class="linkish msg-older" data-msg="older">Show earlier messages</button>' : ''}${bubbles}</div>
+      ${MSG.attach[c.id] ? `<div class="msg-attach"><span>Sending ${esc(MSG.attach[c.id].label)}</span><button class="linkish" type="button" data-msg="unattach" aria-label="Don’t send it">Remove</button></div>` : ''}
       <form class="msg-form" id="msgForm"><textarea id="msgText" rows="2" maxlength="1000" placeholder="Write to ${esc(p.name || 'them')}" aria-label="Your message">${esc(draft)}</textarea>
         <button class="btn primary" type="submit"${MSG.sending ? ' disabled' : ''}>${MSG.sending ? 'Sending…' : 'Send'}</button></form>
       ${IOS ? '' : '<p class="note msg-hint">⌘-Return sends.</p>'}</div>`;
@@ -8379,16 +8395,89 @@
     const k = b.dataset.msg;
     if (k === 'open') { MSG.open = b.dataset.id; renderHead(); msgLoadThread(MSG.open); $('main').scrollTo({ top: 0 }); return; }
     if (k === 'back') { MSG.open = null; MSG.thread = null; renderHead(); renderList(); return; }
-    if (k === 'refresh') { loadChats(); if (MSG.open) msgLoadThread(MSG.open, true); return; }
+    if (k === 'refresh') { msgCheckNow(b); return; }
+    if (k === 'new') { openChatPicker(); return; }
+    if (k === 'unattach') { delete MSG.attach[MSG.open]; renderList(); return; }
     if (k === 'older') { msgLoadOlder(); return; }
     if (k === 'retry') { MSG.err = ''; MSG.needPw = false; MSG.chats = null; renderList(); return; }
     if (k === 'url' && isWeb(b.dataset.url)) { invoke('open_external', { url: b.dataset.url }).catch(err => status(msg(err), true)); return; }
   });
+  document.addEventListener('click', e => { const b = e.target.closest?.('[data-chatto]'); if (!b) return; e.preventDefault(); openChatTo({ did: b.dataset.chatto, handle: b.dataset.handle, name: b.dataset.name }); });
   document.addEventListener('submit', e => { if (e.target.id !== 'msgForm') return; e.preventDefault(); msgSend(); });
   document.addEventListener('input', e => { if (e.target.id === 'msgText' && MSG.open) MSG.drafts[MSG.open] = e.target.value; });
   document.addEventListener('keydown', e => { if (e.target.id === 'msgText' && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); msgSend(); } });
   setTimeout(() => loadChats(true), 8000);
   setInterval(() => { if (!document.hidden && !MSG.needPw) loadChats(true); }, 3 * 60 * 1000);
+  // ---- Starting chats and sending things in Chat (David, Nov 30): New chat, Message on Bluesky posts, Send in Chat
+  const chatReady = () => !!SOC.accounts.bluesky;
+  // what: { post: { uri, cid, url, label } } for a Bluesky post, { link, title } for a page; nothing for New chat
+  async function openChatTo(person, what) {
+    if (!chatReady()) { status('Connect Bluesky first, in Settings › Connections.'); return; }
+    if (!plusOk()) { openPlus(); return; }
+    status(`Opening your chat with ${person.name || '@' + person.handle}…`);
+    try {
+      const c = await invoke('bsky_chat_start', { did: person.did, handle: person.handle || '' });
+      MSG.chats = [c, ...(MSG.chats || []).filter(x => x.id !== c.id)];
+      chatAttach(c.id, what);
+      $('chatPick') && ($('chatPick').hidden = true);
+      status('');
+      chatShow(c.id);
+    } catch (e) { const el = $('cpNote'); if (el && !$('chatPick').hidden) { el.textContent = msg(e); el.hidden = false; } else status(msg(e), true); }
+  }
+  function chatAttach(id, what) {
+    if (!what) return;
+    if (what.post) MSG.attach[id] = what.post;
+    else if (what.link) { const d = (MSG.drafts[id] || '').trim(); MSG.drafts[id] = `${d ? d + '\n\n' : ''}${what.title ? what.title + '\n' : ''}${what.link}`; }
+  }
+  function chatShow(id) {
+    MSG.open = id; MSG.thread = null;
+    if (S.readerId) closeReader(true); // sent from an article: Chat takes its place
+    if (S.view !== 'chat') selectView('chat'); else { renderHead(); renderList(); }
+    msgLoadThread(id);
+    setTimeout(() => { const t = $('msgText'); if (t) { t.focus(); t.setSelectionRange(0, 0); } }, 400);
+  }
+  let cpTimer = 0, cpWhat = null, cpFollows = null;
+  function openChatPicker(what) {
+    if (!chatReady()) { status('Connect Bluesky first, in Settings › Connections.'); return; }
+    if (!plusOk()) { openPlus(); return; }
+    cpWhat = what || null;
+    const head = !what ? 'New chat' : what.post ? 'Send this post in Chat' : 'Send in Chat';
+    const sub = !what ? 'Find someone on Bluesky by name or handle.' : `Pick who gets ${what.post ? 'the post' : `“${what.title || what.link}”`}. You can add a few words before it goes.`;
+    const el = sheet('chatPick', `<h2>${esc(head)}</h2><p class="note">${esc(sub)}</p>
+      <input id="cpQ" type="search" placeholder="Name or @handle" autocomplete="off" spellcheck="false" aria-label="Find someone on Bluesky">
+      <p class="note cp-note" id="cpNote" hidden></p><div id="cpList" class="cp-list"></div>
+      <div class="sheet-acts"><button class="btn" type="button" data-cp="close">Cancel</button></div>`, head);
+    el.onclick = e => {
+      const b = e.target.closest('[data-cp]'); if (!b) return;
+      if (b.dataset.cp === 'close') { el.hidden = true; return; }
+      if (b.dataset.cp === 'chat') { const id = b.dataset.id; el.hidden = true; chatAttach(id, cpWhat); chatShow(id); return; }
+      if (b.dataset.cp === 'person') openChatTo({ did: b.dataset.did, handle: b.dataset.handle, name: b.dataset.name }, cpWhat);
+    };
+    const q = $('cpQ'); q.oninput = () => { clearTimeout(cpTimer); cpTimer = setTimeout(() => cpSearch(q.value), 220); };
+    cpSearch(''); setTimeout(() => q.focus(), 50);
+  }
+  async function cpSearch(q) {
+    const list = $('cpList'); if (!list) return;
+    q = q.trim();
+    const chats = !q ? (MSG.chats || []).filter(c => c.with.length && !c.request).slice(0, 6) : [];
+    const chatRow = c => { const p = c.with[0]; return `<li><button class="msg-row" type="button" data-cp="chat" data-id="${esc(c.id)}">${msgFace(p)}<span class="msg-mid"><span class="msg-top"><b>${esc(msgWho(c))}</b>${c.with.length === 1 ? ` <span class="msg-h">@${esc(p.handle)}</span>` : ''}</span><span class="msg-prev">Your chat</span></span></button></li>`; };
+    const note = p => p.allow === 'none' ? 'Doesn’t take messages' : p.allow === 'following' && !p.follows_you ? 'Takes messages only from people they follow' : '';
+    const personRow = p => `<li><button class="msg-row" type="button" data-cp="person" data-did="${esc(p.did)}" data-handle="${esc(p.handle)}" data-name="${esc(p.name)}"${p.allow === 'none' ? ' disabled' : ''}>${msgFace(p)}<span class="msg-mid"><span class="msg-top"><b>${esc(p.name)}</b> <span class="msg-h">@${esc(p.handle)}</span></span>${note(p) ? `<span class="msg-prev">${esc(note(p))}</span>` : ''}</span></button></li>`;
+    const paint = (people, heading) => {
+      const have = new Set(chats.flatMap(c => c.with.map(p => p.did)));
+      const rest = people.filter(p => !have.has(p.did));
+      list.innerHTML = `${chats.length ? `<h3 class="msg-sub">Your chats</h3><ul class="msg-list">${chats.map(chatRow).join('')}</ul>` : ''}
+        ${rest.length ? `<h3 class="msg-sub">${esc(heading)}</h3><ul class="msg-list">${rest.map(personRow).join('')}</ul>` : q ? `<p class="note">No one on Bluesky matches “${esc(q)}”.</p>` : ''}`;
+    };
+    if (!q && cpFollows) { paint(cpFollows, 'People you follow'); return; }
+    if (!q) list.innerHTML = '<p class="note">Loading…</p>';
+    try {
+      const people = await invoke('bsky_chat_people', { q });
+      if (($('cpQ')?.value || '').trim() !== q) return; // you kept typing
+      if (!q) cpFollows = people;
+      paint(people, q ? 'On Bluesky' : 'People you follow');
+    } catch (e) { list.innerHTML = `<p class="note">${esc(msg(e))}</p>`; }
+  }
   async function toggleThread(net, id) {
     if (SOC.open.has(id)) { SOC.open.delete(id); renderList(); return; }
     SOC.open.add(id); renderList();
@@ -8418,12 +8507,21 @@
   }
   function moreMenu(b) {
     const menu = $('replyMenu');
+    const chat = b.dataset.net === 'bluesky' && chatReady();
     menu.innerHTML = `<p class="menu-head">${esc(b.dataset.name)}</p>
+      ${chat ? `<button type="button" data-chat="to">Message ${esc(b.dataset.name)}</button><button type="button" data-chat="post">Send this post in Chat…</button><hr>` : ''}
       <button type="button" data-mod="mute">Mute ${esc(b.dataset.name)}</button>
       <button type="button" data-mod="block">Block ${esc(b.dataset.name)}</button>
       <button type="button" data-mod="report">Report this post…</button>`;
     placeMenu(menu, b);
     menu.onclick = async e => {
+      const ch = e.target.closest('[data-chat]');
+      if (ch) {
+        menu.hidden = true; menu.onclick = null;
+        if (ch.dataset.chat === 'to') openChatTo({ did: b.dataset.person, handle: b.dataset.name.replace(/^@/, ''), name: b.dataset.name });
+        else openChatPicker({ post: { uri: b.dataset.id, cid: b.dataset.cid, label: `a post by ${b.dataset.name}` } });
+        return;
+      }
       const m = e.target.closest('[data-mod]'); if (!m) return; menu.hidden = true; menu.onclick = null;
       let reason = '';
       if (m.dataset.mod === 'report') { reason = await askReason(b.dataset.name); if (reason === null) return; }
@@ -9542,6 +9640,7 @@
     }
     shareItem = it; hidePops();
     const menu = $('shareMenu');
+    const ch = menu.querySelector('[data-share="chat"]'); if (ch) ch.hidden = !chatReady();
     const tr = menu.querySelector('[data-share="translate"]'); if (tr) tr.hidden = String(it.id).startsWith('flickr-'); // a photo has nothing to translate
     placeNear(menu, anchor.getBoundingClientRect());
     const r = anchor.getBoundingClientRect(); // menus drop down, not up
@@ -9554,6 +9653,7 @@
     if (kind === 'dayone') { journalItem(it); return; }
     if (kind === 'note') { if (SOC.accounts.site) openNote(it); else { openAccounts().then(() => $('wpSite')?.focus()); status('Connect your site first, then write your note.'); } return; }
     if (kind === 'bluesky' || kind === 'mastodon') { openCompose(it, kind); return; }
+    if (kind === 'chat') { openChatPicker({ link: it.link, title: headline(it) }); return; }
     if (kind === 'sheet') { navigator.share?.({ title: it.title, url: it.link }).catch(() => {}); return; }
     const u = encodeURIComponent(it.link), t = encodeURIComponent(it.title);
     try {

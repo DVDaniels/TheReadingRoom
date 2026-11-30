@@ -3180,6 +3180,8 @@ pub fn run() {
             social::bsky_chat_messages,
             social::bsky_chat_read,
             social::bsky_chat_send,
+            social::bsky_chat_people,
+            social::bsky_chat_start,
             social::social_whole,
             social::site_connect,
             tumblr::tumblr_begin,
