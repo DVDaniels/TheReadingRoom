@@ -1523,6 +1523,9 @@
 
       <section class="g-sec"><h2>Finding more good writers</h2>
         <p>The best way to find people is through people. Many writers keep a <b>blogroll</b>, a list of other blogs they read. <button class="b-link" data-view="discover">Discover</button> reads the blogrolls of everyone you follow and suggests who they recommend.</p>
+        <p><b>Search for a topic.</b> Open <button class="b-link" data-view="search">Search</button> and type anything you care about, like <code>gardening</code> or <code>film photography</code>. Besides what you already follow, it shows blogs and personal sites writing about it, fresh posts from the small web, the news and what people are saying, with a <b>Follow</b> button on each site.</p>
+        <p><b>Feeling adventurous?</b> Press <b>I’m feeling lucky</b> in Search. With a few words typed, it opens the best page about them on a personal site. With the box empty, it opens a random new post from someone you don’t follow yet. Each one opens right in the app; like it, and follow the writer.</p>
+        <p>You can also <button class="b-link" data-fr-start>pick writers by topic</button>, and find people who make videos with <b>Find channels</b> at the top of Videos.</p>
         <p>A few directories of personal sites, too: <a href="https://ooh.directory/">ooh.directory</a>, <a href="https://blogroll.org/">blogroll.org</a>, <a href="https://personalsit.es/">personalsit.es</a> and <a href="https://indieblog.page/">indieblog.page</a>.</p></section>
 
       <section class="g-sec" id="g-posse"><h2>Start your own site</h2>
@@ -1546,7 +1549,7 @@
           <li>Write a short About page: who you are and what you’ll write about.</li>
           <li>Publish one post. A review, a recipe, something you learned this week. Short is fine.</li>
           <li>Follow your own site here with <b>+ Add a feed</b>, open it and choose <b>This is my site</b>. Your page, like the one each person you read has, is then at the top of Conversations › You.</li>
-          <li>Connect Mastodon or Bluesky in <button class="b-link" data-view="talk">Conversations</button>. When you post something new, it offers to share it there for you, with a link back home, and the replies show up in the app.</li>
+          <li>Connect Mastodon or Bluesky in Settings › Connections, at the bottom of the sidebar. When you post something new, it offers to share it there for you, with a link back home, and the replies show up in the app.</li>
         </ol>
         <p style="margin-top:12px">Keep private things private: a site is public, so leave out your home address, phone number and anything you wouldn’t put on a postcard. For more on why personal sites matter, read <a href="https://readingroomapp.com/#why">why The Reading Room exists</a> and the <a href="https://indieweb.org/POSSE">IndieWeb’s page on POSSE</a>.</p></section>
 
@@ -1583,17 +1586,43 @@
         <p style="margin-top:12px">An easy first step: write a /now page. It takes ten minutes, and you’ll update it whenever life changes.</p></section>
 
       <section class="g-sec"><h2>Getting around</h2>
+        <p>The sidebar has four parts: <b>Read</b>, <b>Write</b>, <b>Explore</b> and <b>Library</b>. Tabs you don’t use can be hidden in Settings › Show in the sidebar.</p>
+        <p style="margin-top:12px"><b>Read</b></p>
         <dl class="g-defs">
-          <dt>Today</dt><dd>A morning paper: a short briefing, then everything new from the last day.</dd>
+          <dt>Today</dt><dd>A morning paper: a short briefing, then everything new from the last day. Under the briefing, <b>Waiting for you</b> lists only what’s for you: replies, comments and links to your posts, messages, emails from people and the post you were writing. Tap a line to go right to it. When nothing is waiting, it isn’t there.</dd>
           <dt>People</dt><dd>Only individuals writing on their own sites. Use “Choose who’s here” to say who counts.</dd>
+          <dt>Videos</dt><dd>YouTube, PeerTube and other channels you follow, and video podcasts, kept out of Today. Videos play in the app, and a small player keeps playing while you move around; drag it to any corner. <b>Find channels</b> at the top finds new ones.</dd>
+          <dt>Morning Edition</dt><dd>Yesterday’s reading laid out as a front page.</dd>
+          <dt>Email</dt><dd>Read and answer one mailbox of your own, beside everything else. Newsletters, stores and services are kept apart from people.</dd>
+        </dl>
+        <p style="margin-top:12px"><b>Write</b> <span class="muted">(part of The Reading Room Plus)</span></p>
+        <dl class="g-defs">
+          <dt>Writing</dt><dd>Post notes, posts and Weeknotes to your own site (WordPress, Micro.blog or Pika), keep drafts and ideas, and see your site’s numbers.</dd>
+          <dt>Tumblr</dt><dd>Write, queue and schedule on your Tumblr, and see who’s talking to you there.</dd>
+          <dt>Flickr</dt><dd>Your contacts’ latest photos, your own photos and their comments, and uploading.</dd>
+          <dt>Chat</dt><dd>Your private messages on Bluesky.</dd>
+        </dl>
+        <p style="margin-top:12px"><b>Explore</b></p>
+        <dl class="g-defs">
+          <dt>Search</dt><dd>One box for everything: what you follow, blogs and personal sites, the news and what people are saying. And <b>I’m feeling lucky</b>.</dd>
+          <dt>Discover</dt><dd>Blogs recommended by the people you already read.</dd>
+          <dt>Conversations</dt><dd>The blogs you read as a social feed. The faces at the top are the people who posted in the last three days; a <b>green ring</b> means something new from them you haven’t read yet, and it goes away once you’ve read it. Tap a face to see just their posts, and their name for their page. The small labels on a post explain themselves when you tap them: <b>You</b> (your own site), a <b>star</b> (a close friend: pinned to the top, with an alert when they post), <b>Reads you</b> (you’re on their blogroll), <b>Links to you</b>, and <b>Back after</b> a few months of quiet. The row of hearts and speech bubbles under a post counts the likes, replies and mentions other sites sent it; tap it to see who. <b>You</b> collects replies, comments and mentions coming your way. <b>Search</b> shows what people are saying right now about anything (an outage, the news): recent posts on Bluesky and Mastodon through your accounts, and posts from the blogs you read.</dd>
+          <dt>Trending</dt><dd>Topics several of your feeds are writing about.</dd>
+          <dt>Help Wanted</dt><dd>Job posts from the sites you follow.</dd>
+        </dl>
+        <p style="margin-top:12px"><b>Library</b></p>
+        <dl class="g-defs">
+          <dt>Books</dt><dd>Your books and audiobooks.</dd>
           <dt>Read later</dt><dd>Press the bookmark on any story to keep it for later. It syncs to your other devices.</dd>
           <dt>Annotated</dt><dd>Select a passage in a story to highlight it or add a note. They’re all collected here.</dd>
-          <dt>Discover</dt><dd>Blogs recommended by the people you already read.</dd>
-          <dt>Conversations</dt><dd>The blogs you read as a social feed. The faces at the top are the people who posted in the last three days; a <b>green ring</b> means something new from them you haven’t read yet, and it goes away once you’ve read it. Tap a face to see just their posts, and their name for their page. The small labels on a post explain themselves when you tap them: <b>You</b> (your own site), a <b>star</b> (a close friend: pinned to the top, with an alert when they post), <b>Reads you</b> (you’re on their blogroll), <b>Links to you</b>, and <b>Back after</b> a few months of quiet. The row of hearts and speech bubbles under a post counts the likes, replies and mentions other sites sent it; tap it to see who. <b>Search</b> shows what people are saying right now about anything (an outage, the news): recent posts on Bluesky and Mastodon through your accounts, and posts from the blogs you read.</dd>
+          <dt>Recently read</dt><dd>Everything you’ve opened lately, so you can find it again.</dd>
+        </dl>
+        <p style="margin-top:12px"><b>Everywhere</b></p>
+        <dl class="g-defs">
           <dt>Folders</dt><dd>Drag feeds onto a folder in the sidebar to group them, like Tech or Friends.</dd>
           <dt>Write back</dt><dd>In any story, press Write back to reply to the writer: by email, in their comments, or on Mastodon or Bluesky, whichever they offer.</dd>
           <dt>Listen</dt><dd>In any story, press Listen to have it read aloud. Choose a voice you like.</dd>
-          <dt>Settings</dt><dd>At the bottom of the sidebar: importing and exporting feeds, Feed checkup, Muted words, Rules &amp; alerts, Your year, your accounts and sync.</dd>
+          <dt>Settings</dt><dd>At the bottom of the sidebar: your accounts (Connections), importing and exporting feeds, Feed checkup, Muted words, Rules &amp; alerts, Your year, appearance and app icon, and sync.</dd>
           <dt>Aa</dt><dd>Change the text size, width and colors of the reading view.</dd>
         </dl></section>
 
