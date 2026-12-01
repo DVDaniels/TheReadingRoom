@@ -1057,7 +1057,8 @@
     const older = S.view === 'email' ? '' : olderHtml(new Set(all.map(i => i.id)));
     if (!list.length) {
       const [t, d] = emptyText();
-      $('list').innerHTML = everywhereHtml() + brief + (older || !t ? '' : `<div class="empty"><strong>${t}</strong><span>${d}</span></div>`) + older + (S.view === 'email' ? mailOlderHtml() : '');
+      // Read later keeps its pills above an empty label, so you can always get back to All
+      $('list').innerHTML = (S.view === 'saved' && S.items.some(i => i.saved) ? laterBarHtml() : '') + everywhereHtml() + brief + (older || !t ? '' : `<div class="empty"><strong>${t}</strong><span>${d}</span>${S.view === 'saved' && S.laterF ? '<button class="btn" data-laterf="" style="margin-top:8px">Show all of Read later</button>' : ''}</div>`) + older + (S.view === 'email' ? mailOlderHtml() : '');
       return;
     }
     if (S.view === 'email') {
@@ -9982,6 +9983,8 @@
     applyType();
   });
 
+  // Read later in the sidebar always opens on All
+  document.addEventListener('click', e => { if (e.target.closest('#views [data-view="saved"], [data-view="saved"].b-link')) S.laterF = ''; }, true);
   // ---- Read later's label menu: check the labels a story has, make your own, take one of yours away.
   // Opened from a story (its labels) or from "+ Label" at the top of the page (just to make one).
   let laterFor = null;
