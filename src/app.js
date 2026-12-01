@@ -12479,7 +12479,94 @@
       ${busiest ? `<h3 class="yr-h">Month by month</h3><div class="yr-bars" aria-label="Stories read each month">${t.months.map((n, i) => `<span title="${MONTHS[i]}: ${n}"><i style="height:${max ? Math.max(n ? 6 : 0, Math.round(100 * n / max)) : 0}%"></i><em>${MONTHS[i][0]}</em></span>`).join('')}</div>
         <p class="note">Your busiest month was ${esc(busiest)}${highlights ? `, and you highlighted ${highlights} ${highlights === 1 ? 'passage' : 'passages'} this year` : ''}.</p>` : ''}
       ${since && since.startsWith(y) ? `<p class="note">Counting began ${esc(new Date(since).toLocaleDateString(undefined, { month: 'long', day: 'numeric' }))}, when this feature arrived.</p>` : ''}
-      <div class="row sheet-foot"><button class="btn primary" type="button" data-yr="done">Done</button></div>`;
+      <div class="row sheet-foot"><button class="btn" type="button" data-yr="card" data-y="${esc(y)}">${IOS ? 'Share…' : 'Share or save…'}</button><button class="btn primary" type="button" data-yr="done">Done</button></div>`;
+  }
+  // ---- Your year as a picture (David, Dec 1: "can this be shared and downloaded?"): the same Paper and Night looks as
+  // quote cards; Save picture… and Copy picture on the Mac, Share… on iPhone and iPad.
+  function yearCardFacts(y) {
+    const t = yearTotals(y), books = Object.values(S.prefs.finished || {}).filter(at => (at || '').startsWith(y)).length;
+    const ranked = Object.entries(t.feeds).sort((a, b) => b[1] - a[1]);
+    const isP = u => { const f = S.feeds.find(x => x.url === u); return f ? kindOf(f) === 'person' : false; };
+    const people = ranked.filter(([u]) => isP(u)).slice(0, 5);
+    const hours = t.mins ? (t.mins >= 90 ? [Math.round(t.mins / 60), 'hours reading'] : [Math.round(t.mins), 'minutes reading']) : null;
+    const tiles = [[t.stories, t.stories === 1 ? 'story read' : 'stories read'], books ? [books, books === 1 ? 'book finished' : 'books finished'] : null, hours, [longestRun(t.days, y), 'days in a row']].filter(Boolean).slice(0, 4);
+    return { tiles, people: people.length ? people : ranked.slice(0, 5), peopleTitle: people.length ? 'The people I read most' : 'What I read most', months: t.months };
+  }
+  async function drawYearCard(y, look = 'paper') {
+    const W = 1080, H = 1350, P = 96, c = CARD_LOOK[look] || CARD_LOOK.paper, f = yearCardFacts(y), maxW = W - P * 2;
+    try { await Promise.all(['600 84px Newsreader', '400 40px Newsreader', '600 64px Geist', '500 26px Geist', '400 34px Geist'].map(x => document.fonts.load(x))); } catch {}
+    const cv = Object.assign(document.createElement('canvas'), { width: W, height: H }), ctx = cv.getContext('2d');
+    ctx.fillStyle = c.bg; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = c.accent; ctx.fillRect(0, 0, W, 14);
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = c.ink; ctx.font = '600 84px Newsreader'; ctx.fillText(`My ${y} in reading`, P, 200);
+    // the numbers: up to four tiles in a row
+    const n = f.tiles.length, gap = 24, tw = (maxW - gap * (n - 1)) / n;
+    f.tiles.forEach(([num, label], i) => {
+      const x = P + i * (tw + gap);
+      ctx.fillStyle = c.line; ctx.fillRect(x, 260, tw, 4);
+      ctx.fillStyle = c.accent; ctx.font = '600 64px Geist'; ctx.fillText(fitOne(ctx, String(num), tw), x, 350);
+      ctx.fillStyle = c.muted; ctx.font = '500 26px Geist'; ctx.fillText(fitOne(ctx, label, tw), x, 392);
+    });
+    // who I read most
+    let yy = 490;
+    if (f.people.length) {
+      ctx.fillStyle = c.muted; ctx.font = '500 26px Geist'; ctx.fillText(f.peopleTitle.toUpperCase(), P, yy); yy += 62;
+      f.people.forEach(([u, k], i) => {
+        ctx.fillStyle = c.accent; ctx.font = '600 40px Geist'; ctx.fillText(String(i + 1), P, yy);
+        ctx.fillStyle = c.ink; ctx.font = '400 40px Newsreader'; ctx.fillText(fitOne(ctx, nameOfUrl(u), maxW - 260), P + 64, yy);
+        ctx.fillStyle = c.muted; ctx.font = '400 28px Geist'; ctx.textAlign = 'right'; ctx.fillText(`${k} ${k === 1 ? 'story' : 'stories'}`, W - P, yy); ctx.textAlign = 'left';
+        yy += 62;
+      });
+    }
+    // month by month
+    const max = Math.max(...f.months);
+    if (max) {
+      const top = Math.max(yy + 30, 900), bh = H - 200 - top - 40, bw = maxW / 12;
+      ctx.fillStyle = c.muted; ctx.font = '500 26px Geist'; ctx.fillText('MONTH BY MONTH', P, top);
+      f.months.forEach((m, i) => {
+        const h = m ? Math.max(6, Math.round((bh - 30) * m / max)) : 0, x = P + i * bw;
+        ctx.fillStyle = c.accent; ctx.fillRect(x + 8, top + 20 + (bh - 30 - h), bw - 16, h);
+        ctx.fillStyle = c.muted; ctx.font = '500 22px Geist'; ctx.textAlign = 'center'; ctx.fillText('JFMAMJJASOND'[i], x + bw / 2, top + bh + 18); ctx.textAlign = 'left';
+      });
+    }
+    ctx.fillStyle = c.line; ctx.fillRect(P, H - 140, maxW, 2);
+    ctx.font = '500 26px Geist'; ctx.fillStyle = c.muted; ctx.fillText('Read in The Reading Room', P, H - 86);
+    ctx.textAlign = 'right'; ctx.fillText('readingroomapp.com', W - P, H - 86); ctx.textAlign = 'left';
+    return cv;
+  }
+  async function openYearCard(y) {
+    let look = store.get('cardLook') === 'night' ? 'night' : 'paper', cv = null;
+    const el = sheet('cardPanel', `<h2>Your ${esc(y)} in reading</h2>
+      <p>A picture of your year to share or keep.</p>
+      <div class="qc-wrap"><img id="qcImg" alt=""></div>
+      <div class="row qc-looks"><div class="seg" id="qcLook"><button type="button" data-look="paper">Paper</button><button type="button" data-look="night">Night</button></div></div>
+      <p class="acct-note" id="qcNote" aria-live="polite"></p>
+      <div class="row sheet-foot"><button class="btn" type="button" id="qcClose">Close</button>
+        ${IOS ? '<button class="btn primary" type="button" id="qcShare">Share…</button>' : '<button class="btn" type="button" id="qcCopy">Copy picture</button><button class="btn primary" type="button" id="qcSave">Save picture…</button>'}</div>`, 'Your year as a picture');
+    const say = (t, err) => { $('qcNote').textContent = t; $('qcNote').classList.toggle('err', !!err); };
+    const paint = async () => {
+      el.querySelectorAll('[data-look]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.look === look)));
+      cv = await drawYearCard(y, look); $('qcImg').src = cv.toDataURL('image/png');
+      const f = yearCardFacts(y); $('qcImg').alt = `My ${y} in reading: ${f.tiles.map(([n, l]) => `${n} ${l}`).join(', ')}`;
+    };
+    const blob = () => new Promise(r => cv.toBlob(r, 'image/png'));
+    const fname = () => `My ${y} in reading`;
+    $('qcLook').onclick = e => { const b = e.target.closest('[data-look]'); if (!b) return; look = b.dataset.look; store.set('cardLook', look); paint(); };
+    $('qcClose').onclick = () => { el.hidden = true; };
+    if ($('qcShare')) $('qcShare').onclick = async () => {
+      const data = { files: [new File([await blob()], fname() + '.png', { type: 'image/png' })], text: `My ${y} in reading, in The Reading Room` };
+      if (navigator.canShare?.(data)) { try { await navigator.share(data); } catch (e) { if (e?.name !== 'AbortError') say(msg(e), true); } }
+      else say('Touch and hold the picture to save or share it.');
+    };
+    if ($('qcCopy')) $('qcCopy').onclick = async () => {
+      try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob() })]); say('Picture copied. Paste it anywhere.'); }
+      catch { say('Couldn’t copy the picture here. Use Save picture… instead.', true); }
+    };
+    if ($('qcSave')) $('qcSave').onclick = async () => {
+      try { if (await invoke('save_image', { name: fname(), data: cv.toDataURL('image/png') })) say('Saved.'); } catch (e) { say(msg(e), true); }
+    };
+    await paint();
   }
   function openYear(y = String(new Date().getFullYear())) {
     const el = sheet('yearPanel', yearHtml(y), 'Your year in reading');
@@ -12487,6 +12574,7 @@
     el.onclick = e => {
       if (e.target.closest('[data-yr="done"]')) el.hidden = true;
       const b = e.target.closest('[data-yr-year]'); if (b) openYear(b.dataset.yrYear);
+      const cb = e.target.closest('[data-yr="card"]'); if (cb) { el.hidden = true; openYearCard(cb.dataset.y); }
     };
   }
 
