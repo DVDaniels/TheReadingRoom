@@ -510,6 +510,12 @@ html.ios .rail, html.ios main { padding-bottom: calc(env(safe-area-inset-bottom)
   html.ios .story .body { grid-column: 1; grid-row: 1; }
   html.ios .story .thumb { grid-column: 2; grid-row: 1; width: 84px; max-width: none; aspect-ratio: 1; border-radius: 8px; }
   html.ios .story .acts { grid-column: 1 / -1; grid-row: 2; margin-left: -10px; }
+  /* Read later: the checkbox on the left of the text */
+  html.ios .story.later { grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 12px; }
+  html.ios .story.later .lt-check { grid-column: 1; grid-row: 1; }
+  html.ios .story.later .body { grid-column: 2; }
+  html.ios .story.later .thumb { grid-column: 3; width: 64px; }
+  html.ios .story.later .acts { grid-column: 2 / -1; }
   html.ios .title { font-size: 18px; }
   html.ios .summary { -webkit-line-clamp: 2; font-size: 15px; }
 
@@ -3464,3 +3470,48 @@ body.home .wfy { margin: 20px 0 24px; padding: 16px 20px 8px; }
 .wpcom { margin: 8px 0 14px; padding: 12px 14px; border-radius: 12px; background: var(--accent-soft); }
 .wpcom p { margin: 0 0 8px; }
 .wpcom .acct-sub { margin: 8px 0 0; }
+
+/* Read later, sorted (Dec 1): pills for All, This week, Done and the labels; sections by label; a checkbox and
+   label chips on each story. Labels get their own quiet colour; your own labels share the accent. */
+.lt-bar { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 14px; }
+.lt-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.lt-pill { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+  border-radius: 999px; padding: 5px 12px; font-size: 13px; cursor: pointer; }
+.lt-pill:hover { border-color: var(--accent); }
+.lt-pill[aria-pressed="true"] { background: var(--accent-soft); border-color: transparent; color: var(--accent); font-weight: 600; }
+.lt-n { color: var(--muted); font-family: var(--font-mono); font-size: 11.5px; }
+.lt-pill[aria-pressed="true"] .lt-n { color: inherit; }
+.lt-add { color: var(--muted); border-style: dashed; }
+.lt-sec + .lt-sec { margin-top: 18px; }
+.lt-h { display: flex; justify-content: space-between; align-items: baseline; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 8px 0 4px; }
+.lt-h .b-link { text-transform: none; letter-spacing: 0; font-size: 13px; }
+.story.later { gap: 12px; }
+.lt-check { flex: none; width: 22px; height: 22px; margin-top: 2px; border-radius: 6px; border: 1.5px solid var(--muted); background: none; display: grid; place-items: center; color: transparent; cursor: pointer; padding: 0; }
+.lt-check svg { width: 14px; height: 14px; }
+.lt-check:hover { border-color: var(--accent); color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.lt-check[aria-checked="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.story.done .title { color: var(--muted); font-weight: 400; }
+.story.done .thumb { opacity: .55; }
+.lt-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
+.lt-chip { --c: var(--accent); border: 0; border-radius: 6px; padding: 2px 8px; font-size: 12px; font-weight: 600; cursor: pointer;
+  background: color-mix(in srgb, var(--c) 14%, transparent); color: color-mix(in srgb, var(--c) 75%, var(--ink)); }
+.lt-chip:hover { background: color-mix(in srgb, var(--c) 24%, transparent); }
+.lt-read { --c: #C2562F; } .lt-watch { --c: #C2416E; } .lt-listen { --c: #6A5ACD; } .lt-write { --c: #1F8A6B; } .lt-reply { --c: #2F6FB3; }
+.lt-chip.lt-edit { --c: var(--muted); background: none; font-weight: 500; border: 1px dashed var(--line); padding: 1px 8px; }
+.lt-chip.lt-go { --c: var(--accent); background: none; text-decoration: underline; text-underline-offset: 3px; font-weight: 600; padding: 2px 4px; }
+.lt-when { font-size: 12px; color: var(--muted); }
+.lt-menu { min-width: 240px; }
+.lt-mrow { display: flex; align-items: center; }
+.lt-mrow > button:first-child, .lt-mname { flex: 1; }
+.lt-mname { padding: 8px 10px; font-size: 14px; }
+.lt-box { width: 18px; height: 18px; border: 1.5px solid var(--muted); border-radius: 5px; display: grid; place-items: center; flex: none; }
+.lt-box svg { width: 12px !important; height: 12px !important; }
+[aria-checked="true"] > .lt-box { background: var(--accent); border-color: var(--accent); color: #fff; }
+.menu .lt-x { flex: none; width: 30px; justify-content: center; color: var(--muted); font-size: 18px; padding: 4px; }
+.lt-newrow { display: flex; gap: 6px; padding: 4px 6px; }
+.lt-newrow input { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: var(--ink); font-size: 14px; }
+html.ios .lt-pill { padding: 7px 14px; font-size: 14px; }
+html.ios .lt-check { width: 26px; height: 26px; }
+.story.later .thumb { width: 88px; aspect-ratio: 1; }
+.story.later .thumb.tile span { font-size: 26px; }
+.story.later .title { font-size: 18px; }

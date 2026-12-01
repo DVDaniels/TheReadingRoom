@@ -156,6 +156,29 @@
   const isPeerTubeVideo = u => /^https:\/\/[^/]+\/(w|videos\/watch)\/[A-Za-z0-9-]{10,}\/?$/.test(u || '');
   const isVideoItem = i => !!(ytId(i.link) || isVideoFile(i.audio) || /^https?:\/\/(www\.)?vimeo\.com\/\d+/.test(i.link || '') || isPeerTubeVideo(i.link));
   const videosOn = () => !hiddenViews().has('videos');
+  // ---- Read later, sorted (David, Dec 1): like DoMarks, each saved story gets labels for what you mean to do
+  // with it, as many as you like. Read, Watch and Listen come on their own from what the story is; Write about,
+  // Reply and your own labels you add. Checking a story off moves it to Done (it stays saved, so nothing is lost).
+  // Kept in prefs (S.prefs.later: id → { l: labels once you change them, d: when done, a: when saved }), so it syncs.
+  const LATER_KIND = [['read', 'Read'], ['watch', 'Watch'], ['listen', 'Listen']];
+  const LATER_DO = [['write', 'Write about'], ['reply', 'Reply']];
+  const laterMap = () => (S.prefs.later ||= {});
+  const laterOf = it => S.prefs.later?.[it.id] || {};
+  const laterAuto = it => isVideoItem(it) ? 'watch' : it.audio ? 'listen' : 'read';
+  const laterLabels = it => laterOf(it).l || [laterAuto(it)];
+  const laterAll = () => [...LATER_DO, ...(S.prefs.laterLabels || []).map(x => [x.k, x.name]), ...LATER_KIND];
+  const laterName = k => laterAll().find(([x]) => x === k)?.[1] || '';
+  const isDone = it => !!laterOf(it).d;
+  const savedAt = it => laterOf(it).a || it.read_at || it.date || '';
+  const savedThisWeek = it => Date.now() - Date.parse(savedAt(it)) < 7 * 864e5;
+  const toGetTo = () => S.items.filter(i => i.saved && !isDone(i));
+  function laterSet(it, patch) {
+    const m = laterMap(), cur = m[it.id] || {};
+    const next = { ...cur, ...patch };
+    for (const k of Object.keys(next)) if (next[k] == null) delete next[k];
+    if (Object.keys(next).length) m[it.id] = next; else delete m[it.id];
+    savePrefs();
+  }
   function inScope(i, view = S.view) {
     if (view === 'email') return isEmailItem(i);
     if ((view === 'all' || view === 'today' || view === 'people') && isEmailItem(i)) return false; // your mail stays in Email
@@ -354,6 +377,14 @@
     if (S.view === 'videos' && S.vchan) list = list.filter(i => String(i.feed_id) === String(S.vchan));
     if (S.q) { const q = S.q.toLowerCase(); list = list.filter(i => (i.title + ' ' + i.summary + ' ' + (i.byline || '')).toLowerCase().includes(q)); }
     if (S.view === 'email') list = mailShape(list);
+    if (S.view === 'saved') {
+      const f = S.laterF || '';
+      list = list.filter(i => f === 'done' ? isDone(i) : !isDone(i));
+      if (f === 'week') list = list.filter(savedThisWeek);
+      else if (f && f !== 'done') list = list.filter(i => laterLabels(i).includes(f));
+      list = f === 'done' ? [...list].sort((a, b) => (laterOf(b).d || '').localeCompare(laterOf(a).d || ''))
+        : [...list].sort((a, b) => savedAt(b).localeCompare(savedAt(a)));
+    }
     if (S.view === 'recent') list = [...list].sort((a, b) => (b.read_at || '').localeCompare(a.read_at || ''));
     else if (usesUnreadFilter()) list = collapseDuplicates(list);
     else S.also = new Map();
@@ -444,7 +475,7 @@
       '<hr class="nav-gap">' +
       group('library', 'Library', [
         { view: 'books', label: 'Books', count: '', icon: ICONS.books },
-        { view: 'saved', label: 'Read later', count: S.items.filter(i => i.saved).length, icon: ICONS.later },
+        { view: 'saved', label: 'Read later', count: toGetTo().length, icon: ICONS.later },
         { view: 'annotated', label: 'Annotated', count: new Set(S.highlights.map(h => h.item_id)).size, icon: ICONS.notes },
         { view: 'recent', label: 'Recently read', count: '', icon: ICONS.recent }]);
     // When one of Writing's folders or a favorite channel is picked, only that line is highlighted, not Writing or
@@ -558,7 +589,7 @@
     if (S.view === 'today') paintGoalChip();
     const a = S.lastRefresh ? ago(S.lastRefresh) : '';
     const when = S.refreshing ? 'Checking feeds…' : S.lastRefresh ? (a === 'now' ? 'Checked just now' : `Checked ${a} ago`) : 'Not checked yet';
-    const lead = S.view === 'saved' ? `${S.items.filter(i => i.saved).length} saved`
+    const lead = S.view === 'saved' ? `${toGetTo().length} to get to · ${S.items.filter(i => i.saved && isDone(i)).length} done`
       : S.view === 'recent' ? `${S.items.filter(i => i.read_at).length} read recently`
       : S.view === 'annotated' ? `${S.highlights.length} ${S.highlights.length === 1 ? 'highlight' : 'highlights'} in ${new Set(S.highlights.map(h => h.item_id)).size} stories`
       : S.view === 'today' ? `${unreadIn('today')} unread from the last 24 hours`
@@ -693,7 +724,7 @@
     if (S.q) return ['No matches', 'Try a different word, or clear the search.'];
     if (S.view === 'email') return MAIL.account ? (S.unreadOnly ? ['No unread email', 'Switch to “All” to see email you’ve read, or press Refresh.'] : ['No email yet', 'Press Refresh to check your inbox.']) : ['', ''];
     if (S.view === 'videos') return S.vchan && S.unreadOnly ? ['You’ve watched everything from this channel', 'Switch to “All videos” to see them again.'] : S.unreadOnly && S.items.some(isVideoItem) ? ['You’ve watched everything', 'Switch to “All videos” to see the ones you’ve watched.'] : ['No videos yet', 'Follow a channel to start with above, or paste any YouTube channel’s address, or a link to one of its videos, into Add feed. Channels the people you read share show up above too.'];
-    if (S.view === 'saved') return ['Nothing saved yet', 'Press the bookmark on any story to keep it here.'];
+    if (S.view === 'saved') return S.laterF === 'done' ? ['Nothing done yet', 'Check off a story you’ve finished and it moves here.'] : S.laterF && S.items.some(i => i.saved) ? ['Nothing here', S.laterF === 'week' ? 'You haven’t saved anything this week.' : `Nothing to get to is labeled ${laterName(S.laterF)}.`] : ['Nothing saved yet', 'Press the bookmark on any story to keep it here.'];
     if (S.view === 'recent') return ['Nothing read yet', 'Stories you open show up here, newest first.'];
     if (S.view === 'people' && !S.feeds.some(f => kindOf(f) === 'person')) return ['No people yet', 'Open any feed and set “This feed is” to A person. Discover finds more.'];
     if (S.view === 'annotated') return ['No highlights yet', 'Open a story, select a passage, and choose Highlight or Add note.'];
@@ -854,7 +885,7 @@
       perFeed.set(i.feed_id, n + 1); return true;
     }).slice(0, 6) : [];
     briefShown = new Set([lead, ...more, ...inBrief, ...peopleShown].filter(Boolean).map(i => i.id));
-    const saved = S.items.filter(i => i.saved);
+    const saved = toGetTo();
 
     const since = (() => {
       if (!lastVisit) return '';
@@ -1034,15 +1065,26 @@
         + (all.length > list.length ? `<button class="btn more" id="more">Show ${Math.min(60, all.length - list.length)} more</button>` : mailOlderHtml());
       return;
     }
+    if (S.view === 'saved') { $('list').innerHTML = laterBarHtml() + laterListHtml(all, list) + older; return; }
     let out = everywhereHtml() + brief, lastDay = '';
     const groupBy = S.view === 'recent' ? i => dayLabel(i.read_at) : i => dayLabel(i.date);
     for (const it of list) {
       const day = groupBy(it);
       if (day !== lastDay) { if (lastDay) out += '</div>'; out += `<div class="daygroup"><h3>${esc(day)}</h3>`; lastDay = day; }
-      const f = feedById(it.feed_id);
-      const quotes = S.view === 'annotated' ? S.highlights.filter(h => h.item_id === it.id).map(h =>
-        `<div class="quote"><q>${esc(h.text)}</q>${h.note ? `<span class="note-text">${esc(h.note)}</span>` : ''}</div>`).join('') : '';
-      out += `<article class="story${it.read ? ' read' : ''}${S.selId === it.id ? ' sel' : ''}" data-id="${esc(it.id)}">
+      out += storyHtml(it);
+    }
+    out += '</div>';
+    if (all.length > list.length) out += `<button class="btn more" id="more">Show ${Math.min(60, all.length - list.length)} more</button>`;
+    $('list').innerHTML = out + older;
+  }
+  // One story in a list. In Read later it also gets a checkbox (done) and its labels.
+  function storyHtml(it) {
+    const f = feedById(it.feed_id), later = S.view === 'saved';
+    const quotes = S.view === 'annotated' ? S.highlights.filter(h => h.item_id === it.id).map(h =>
+      `<div class="quote"><q>${esc(h.text)}</q>${h.note ? `<span class="note-text">${esc(h.note)}</span>` : ''}</div>`).join('') : '';
+    const done = later && isDone(it);
+    return `<article class="story${it.read && !later ? ' read' : ''}${done ? ' done' : ''}${later ? ' later' : ''}${S.selId === it.id ? ' sel' : ''}" data-id="${esc(it.id)}">
+        ${later ? `<button class="lt-check" data-act="done" role="checkbox" aria-checked="${done}" title="${done ? 'Not done after all' : 'Done'}" aria-label="${done ? 'Not done after all' : 'Done'}">${LT_CHECK}</button>` : ''}
         ${isWeb(it.image) ? `<img class="thumb" src="${esc(it.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" draggable="false" data-act="open" data-tile="${esc(tileFor(f))}">` : isEmailItem(it) ? tileHtml({ url: "mail:" + srcLabel(it), title: srcLabel(it) }) : tileHtml(f)}
         <div class="body">
           <div class="meta"><span class="src">${esc(srcLabel(it))}</span>${viaTag(it)}${kindTag(it)}${paidTag(it)}<time datetime="${esc(it.date)}">${ago(it.date)}</time></div>
@@ -1050,18 +1092,52 @@
           <button class="title" data-act="open">${esc(headline(it))}</button>
           ${it.summary && !quotes ? `<div class="summary">${esc(it.summary)}</div>` : ''}
           ${quotes ? `<div class="quotes">${quotes}</div>` : ''}
+          ${later ? laterChipsHtml(it) : ''}
         </div>
         <div class="acts">
           ${viaNews(it) ? `<button class="icon" data-act="hidesrc" title="Hide stories from ${esc(outletOf(it))}" aria-label="Hide stories from ${esc(outletOf(it))}">${ICONS.hide}</button>` : ''}
           ${isEmailItem(it) ? "" : `<button class="icon" data-act="share" title="Share" aria-label="Share" aria-haspopup="menu">${ICONS.share}</button>`}
           <button class="icon${it.saved ? ' on' : ''}" data-act="save" title="${it.saved ? 'Remove from Read later' : 'Read later'}" aria-label="${it.saved ? 'Remove from Read later' : 'Read later'}">${it.saved ? ICONS.saved : ICONS.save}</button>
-          <button class="icon" data-act="read" title="${readWord(it)}" aria-label="${readWord(it)}">${it.read ? ICONS.read : ICONS.unread}</button>
+          ${later ? '' : `<button class="icon" data-act="read" title="${readWord(it)}" aria-label="${readWord(it)}">${it.read ? ICONS.read : ICONS.unread}</button>`}
         </div>
       </article>`;
+  }
+  // ---- Read later's page: the filters and labels as a row of pills, then the stories by label
+  const LT_CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  const LATER_FIRST = 4; // stories shown in each label's section on All
+  function laterBarHtml() {
+    const open = toGetTo(), f = S.laterF || '';
+    const pill = (k, name, n) => `<button class="lt-pill" data-laterf="${esc(k)}" aria-pressed="${f === k}">${esc(name)}<span class="lt-n">${n}</span></button>`;
+    const labels = laterAll().map(([k, name]) => [k, name, open.filter(i => laterLabels(i).includes(k)).length]).filter(([k, , n]) => n || f === k || !LATER_KIND.some(([x]) => x === k));
+    return `<div class="lt-bar" role="toolbar" aria-label="Sort Read later">
+      <div class="lt-row">${pill('', 'All', open.length)}${pill('week', 'This week', open.filter(savedThisWeek).length)}${pill('done', 'Done', S.items.filter(i => i.saved && isDone(i)).length)}</div>
+      <div class="lt-row">${labels.map(([k, name, n]) => pill(k, name, n)).join('')}<button class="lt-pill lt-add" data-act-later="newlabel" title="Make your own label">+ Label</button></div>
+    </div>`;
+  }
+  function laterListHtml(all, list) {
+    const f = S.laterF || '';
+    // All: a section for each label, the ones you act on first. A story with several labels shows once, in the first.
+    if (!f && !S.q) {
+      const placed = new Set();
+      return laterAll().map(([k, name]) => {
+        const here = all.filter(i => !placed.has(i.id) && laterLabels(i).includes(k));
+        here.forEach(i => placed.add(i.id));
+        if (!here.length) return '';
+        const total = all.filter(i => laterLabels(i).includes(k)).length;
+        return `<section class="lt-sec"><h3 class="lt-h"><span>${esc(name)} · ${total}</span>${total > LATER_FIRST ? `<button class="b-link" data-laterf="${esc(k)}">Show all</button>` : ''}</h3>
+          ${here.slice(0, LATER_FIRST).map(storyHtml).join('')}</section>`;
+      }).join('');
     }
-    out += '</div>';
-    if (all.length > list.length) out += `<button class="btn more" id="more">Show ${Math.min(60, all.length - list.length)} more</button>`;
-    $('list').innerHTML = out + older;
+    return `<div class="lt-sec">${list.map(storyHtml).join('')}</div>`
+      + (all.length > list.length ? `<button class="btn more" id="more">Show ${Math.min(60, all.length - list.length)} more</button>` : '');
+  }
+  function laterChipsHtml(it) {
+    const ls = laterLabels(it), d = laterOf(it).d;
+    return `<div class="lt-chips">${ls.map(k => `<button class="lt-chip lt-${LATER_KIND.some(([x]) => x === k) ? k : LATER_DO.some(([x]) => x === k) ? k : 'mine'}" data-laterf="${esc(k)}" title="Show everything labeled ${esc(laterName(k))}">${esc(laterName(k))}</button>`).join('')}
+      <button class="lt-chip lt-edit" data-act="labels" aria-haspopup="menu" title="Change labels">${ls.length ? 'Labels' : '+ Label'}</button>
+      ${ls.includes('write') && !d ? `<button class="lt-chip lt-go" data-act="writeit" title="Write a note about this on your site">Write it</button>` : ''}
+      ${ls.includes('reply') && !d ? `<button class="lt-chip lt-go" data-act="replyit" title="Write back to the writer">Write back</button>` : ''}
+      ${d ? `<span class="lt-when">Done ${esc(agoWords(d))}</span>` : ''}</div>`;
   }
   // in Videos, read means watched
   const readWord = it => S.view === 'videos' && isVideoItem(it) ? (it.read ? 'Mark unwatched' : 'Mark watched') : (it.read ? 'Mark unread' : 'Mark read');
@@ -1367,6 +1443,12 @@
       Object.assign(it, patch);
       if (patch.read === true && !it.read_at) it.read_at = now;
       if (patch.read === false) it.read_at = null;
+    }
+    // Read later remembers when you saved something (for "This week"); taking it out forgets its labels too
+    if ('saved' in patch) {
+      const m = laterMap();
+      for (const id of ids) { if (patch.saved) { m[id] = { ...(m[id] || {}), a: now }; delete m[id].d; } else delete m[id]; }
+      savePrefs();
     }
     render();
     try { await invoke('mark', { ids, ...patch }); } catch (e) { status(msg(e), true); load(); }
@@ -9900,6 +9982,58 @@
     applyType();
   });
 
+  // ---- Read later's label menu: check the labels a story has, make your own, take one of yours away.
+  // Opened from a story (its labels) or from "+ Label" at the top of the page (just to make one).
+  let laterFor = null;
+  function laterMenuEl() {
+    let m = $('laterMenu'); if (m) return m;
+    m = Object.assign(document.createElement('div'), { id: 'laterMenu', className: 'menu lt-menu', hidden: true });
+    m.setAttribute('role', 'menu'); document.body.appendChild(m);
+    m.addEventListener('click', e => {
+      const t = e.target.closest('[data-lt]'); if (!t) return;
+      const it = laterFor && item(laterFor), k = t.dataset.k;
+      if (t.dataset.lt === 'toggle' && it) {
+        const ls = new Set(laterLabels(it)); ls.has(k) ? ls.delete(k) : ls.add(k);
+        const order = laterAll().map(([x]) => x);
+        laterSet(it, { l: order.filter(x => ls.has(x)) });
+        paintLaterMenu(); render(); return;
+      }
+      if (t.dataset.lt === 'drop') { // one of your own labels, gone from every story
+        S.prefs.laterLabels = (S.prefs.laterLabels || []).filter(x => x.k !== k);
+        for (const v of Object.values(laterMap())) if (v.l) v.l = v.l.filter(x => x !== k);
+        if (S.laterF === k) S.laterF = '';
+        savePrefs(); paintLaterMenu(); render(); return;
+      }
+      if (t.dataset.lt === 'add') addLaterLabel();
+    });
+    m.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'ltNew') { e.preventDefault(); addLaterLabel(); } if (e.key === 'Escape') m.hidden = true; });
+    document.addEventListener('mousedown', e => { if (!m.hidden && !e.target.closest('#laterMenu, [data-act="labels"], [data-act-later]')) m.hidden = true; });
+    return m;
+  }
+  function addLaterLabel() {
+    const inp = $('ltNew'), name = (inp?.value || '').trim().slice(0, 30); if (!name) { inp?.focus(); return; }
+    const have = laterAll().find(([, n]) => n.toLowerCase() === name.toLowerCase());
+    const k = have ? have[0] : 'u' + Date.now().toString(36);
+    if (!have) S.prefs.laterLabels = [...(S.prefs.laterLabels || []), { k, name }];
+    const it = laterFor && item(laterFor);
+    if (it) laterSet(it, { l: [...new Set([...laterLabels(it), k])] }); else savePrefs();
+    paintLaterMenu(); render(); $('ltNew')?.focus();
+  }
+  function paintLaterMenu() {
+    const m = laterMenuEl(), it = laterFor && item(laterFor), ls = it ? laterLabels(it) : [];
+    const mine = new Set((S.prefs.laterLabels || []).map(x => x.k));
+    m.innerHTML = `<p class="menu-head">${it ? 'Labels for this story' : 'Your labels'}</p>
+      ${laterAll().filter(([k]) => it || mine.has(k)).map(([k, name]) => `<div class="lt-mrow">${it
+        ? `<button role="menuitemcheckbox" aria-checked="${ls.includes(k)}" data-lt="toggle" data-k="${esc(k)}"><span class="lt-box">${ls.includes(k) ? LT_CHECK : ''}</span>${esc(name)}</button>`
+        : `<span class="lt-mname">${esc(name)}</span>`}${mine.has(k) ? `<button class="lt-x" data-lt="drop" data-k="${esc(k)}" title="Remove the label ${esc(name)} from every story" aria-label="Remove the label ${esc(name)}">×</button>` : ''}</div>`).join('')}
+      <hr><div class="lt-newrow"><input id="ltNew" type="text" maxlength="30" placeholder="New label, like Try or Buy" aria-label="New label"><button class="btn" data-lt="add" type="button">Add</button></div>`;
+  }
+  function openLaterMenu(anchor, it) {
+    hidePops(); laterFor = it?.id || null;
+    paintLaterMenu(); placeMenu(laterMenuEl(), anchor);
+    if (!it) $('ltNew')?.focus(); else laterMenuEl().querySelector('button')?.focus();
+  }
+
   // ---- sharing
   let shareItem = null;
   function openShareMenu(anchor, it) {
@@ -10047,8 +10181,20 @@
     const lb = e.target.closest('#listCheck, #listUnfollow, #listKeep, #listTake, #listSkip, #listCopy');
     if (lb) return listAction(lb.id, lb.dataset.list, lb);
 
+    const lf = e.target.closest('[data-laterf]');
+    if (lf) { const k = lf.dataset.laterf; S.laterF = S.laterF === k && k ? '' : k; S.shown = 60; renderHead(); renderList(); $('listView')?.scrollTo({ top: 0 }); $('main')?.scrollTo({ top: 0 }); return; }
+    if (e.target.closest('[data-act-later="newlabel"]')) { openLaterMenu(e.target.closest('button'), null); return; }
     const act = e.target.closest('[data-act]'); if (!act) return;
     const id = act.closest('.story, .h-card, .p-card').dataset.id, it = item(id); S.selId = id;
+    if (act.dataset.act === 'done') {
+      const was = isDone(it); laterSet(it, { d: was ? null : new Date().toISOString() });
+      if (!was && !it.read) mark(id, { read: true }); else render();
+      status(was ? 'Back in Read later.' : 'Done. You’ll find it under Done.');
+      return;
+    }
+    if (act.dataset.act === 'labels') { openLaterMenu(act, it); return; }
+    if (act.dataset.act === 'writeit') { if (SOC.accounts.site) openNote(it); else { openAccounts().then(() => $('wpSite')?.focus()); status('Connect your site first, then write about it.'); } return; }
+    if (act.dataset.act === 'replyit') { openReply(act, it); return; }
     if (act.dataset.act === 'open') openReader(id);
     if (act.dataset.act === 'share') openShareMenu(act, it);
     if (act.dataset.act === 'hidesrc') {
