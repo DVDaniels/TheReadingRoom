@@ -165,8 +165,9 @@
   const laterMap = () => (S.prefs.later ||= {});
   const laterOf = it => S.prefs.later?.[it.id] || {};
   const laterAuto = it => isVideoItem(it) ? 'watch' : it.audio ? 'listen' : 'read';
-  const laterLabels = it => laterOf(it).l || [laterAuto(it)];
-  const laterAll = () => [...LATER_DO, ...(S.prefs.laterLabels || []).map(x => [x.k, x.name]), ...LATER_KIND];
+  // a story you took every label off sits under Not sorted (its pill and section show only when something's there)
+  const laterLabels = it => { const l = laterOf(it).l; return l ? (l.length ? l : ['none']) : [laterAuto(it)]; };
+  const laterAll = () => [...LATER_DO, ...(S.prefs.laterLabels || []).map(x => [x.k, x.name]), ...LATER_KIND, ['none', 'Not sorted']];
   const laterName = k => laterAll().find(([x]) => x === k)?.[1] || '';
   const isDone = it => !!laterOf(it).d;
   const savedAt = it => laterOf(it).a || it.read_at || it.date || '';
@@ -384,6 +385,10 @@
       else if (f && f !== 'done') list = list.filter(i => laterLabels(i).includes(f));
       list = f === 'done' ? [...list].sort((a, b) => (laterOf(b).d || '').localeCompare(laterOf(a).d || ''))
         : [...list].sort((a, b) => savedAt(b).localeCompare(savedAt(a)));
+      if (!f && !S.q) { // All: in section order, like the page (a story sits in its first label's section)
+        const order = laterAll().map(([k]) => k), rank = i => Math.min(...laterLabels(i).map(k => order.indexOf(k)).filter(n => n >= 0), 99);
+        list = list.map((i, n) => [i, rank(i), n]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(x => x[0]);
+      }
     }
     if (S.view === 'recent') list = [...list].sort((a, b) => (b.read_at || '').localeCompare(a.read_at || ''));
     else if (usesUnreadFilter()) list = collapseDuplicates(list);
@@ -1109,7 +1114,7 @@
   function laterBarHtml() {
     const open = toGetTo(), f = S.laterF || '';
     const pill = (k, name, n) => `<button class="lt-pill" data-laterf="${esc(k)}" aria-pressed="${f === k}">${esc(name)}<span class="lt-n">${n}</span></button>`;
-    const labels = laterAll().map(([k, name]) => [k, name, open.filter(i => laterLabels(i).includes(k)).length]).filter(([k, , n]) => n || f === k || !LATER_KIND.some(([x]) => x === k));
+    const labels = laterAll().map(([k, name]) => [k, name, open.filter(i => laterLabels(i).includes(k)).length]).filter(([k, , n]) => n || f === k || !(LATER_KIND.some(([x]) => x === k) || k === 'none'));
     return `<div class="lt-bar" role="toolbar" aria-label="Sort Read later">
       <div class="lt-row">${pill('', 'All', open.length)}${pill('week', 'This week', open.filter(savedThisWeek).length)}${pill('done', 'Done', S.items.filter(i => i.saved && isDone(i)).length)}</div>
       <div class="lt-row">${labels.map(([k, name, n]) => pill(k, name, n)).join('')}<button class="lt-pill lt-add" data-act-later="newlabel" title="Make your own label">+ Label</button></div>
@@ -1134,8 +1139,8 @@
   }
   function laterChipsHtml(it) {
     const ls = laterLabels(it), d = laterOf(it).d;
-    return `<div class="lt-chips">${ls.map(k => `<button class="lt-chip lt-${LATER_KIND.some(([x]) => x === k) ? k : LATER_DO.some(([x]) => x === k) ? k : 'mine'}" data-laterf="${esc(k)}" title="Show everything labeled ${esc(laterName(k))}">${esc(laterName(k))}</button>`).join('')}
-      <button class="lt-chip lt-edit" data-act="labels" aria-haspopup="menu" title="Change labels">${ls.length ? 'Labels' : '+ Label'}</button>
+    return `<div class="lt-chips">${ls.filter(k => k !== 'none').map(k => `<button class="lt-chip lt-${LATER_KIND.some(([x]) => x === k) ? k : LATER_DO.some(([x]) => x === k) ? k : 'mine'}" data-laterf="${esc(k)}" title="Show everything labeled ${esc(laterName(k))}">${esc(laterName(k))}</button>`).join('')}
+      <button class="lt-chip lt-edit" data-act="labels" aria-haspopup="menu" title="Change labels">${ls[0] === 'none' ? '+ Label' : 'Labels'}</button>
       ${ls.includes('write') && !d ? `<button class="lt-chip lt-go" data-act="writeit" title="Write a note about this on your site">Write it</button>` : ''}
       ${ls.includes('reply') && !d ? `<button class="lt-chip lt-go" data-act="replyit" title="Write back to the writer">Write back</button>` : ''}
       ${d ? `<span class="lt-when">Done ${esc(agoWords(d))}</span>` : ''}</div>`;
@@ -9996,7 +10001,7 @@
       const t = e.target.closest('[data-lt]'); if (!t) return;
       const it = laterFor && item(laterFor), k = t.dataset.k;
       if (t.dataset.lt === 'toggle' && it) {
-        const ls = new Set(laterLabels(it)); ls.has(k) ? ls.delete(k) : ls.add(k);
+        const ls = new Set(laterLabels(it)); ls.delete('none'); ls.has(k) ? ls.delete(k) : ls.add(k);
         const order = laterAll().map(([x]) => x);
         laterSet(it, { l: order.filter(x => ls.has(x)) });
         paintLaterMenu(); render(); return;
@@ -10019,14 +10024,14 @@
     const k = have ? have[0] : 'u' + Date.now().toString(36);
     if (!have) S.prefs.laterLabels = [...(S.prefs.laterLabels || []), { k, name }];
     const it = laterFor && item(laterFor);
-    if (it) laterSet(it, { l: [...new Set([...laterLabels(it), k])] }); else savePrefs();
+    if (it) laterSet(it, { l: [...new Set([...laterLabels(it).filter(x => x !== 'none'), k])] }); else savePrefs();
     paintLaterMenu(); render(); $('ltNew')?.focus();
   }
   function paintLaterMenu() {
     const m = laterMenuEl(), it = laterFor && item(laterFor), ls = it ? laterLabels(it) : [];
     const mine = new Set((S.prefs.laterLabels || []).map(x => x.k));
     m.innerHTML = `<p class="menu-head">${it ? 'Labels for this story' : 'Your labels'}</p>
-      ${laterAll().filter(([k]) => it || mine.has(k)).map(([k, name]) => `<div class="lt-mrow">${it
+      ${laterAll().filter(([k]) => k !== 'none' && (it || mine.has(k))).map(([k, name]) => `<div class="lt-mrow">${it
         ? `<button role="menuitemcheckbox" aria-checked="${ls.includes(k)}" data-lt="toggle" data-k="${esc(k)}"><span class="lt-box">${ls.includes(k) ? LT_CHECK : ''}</span>${esc(name)}</button>`
         : `<span class="lt-mname">${esc(name)}</span>`}${mine.has(k) ? `<button class="lt-x" data-lt="drop" data-k="${esc(k)}" title="Remove the label ${esc(name)} from every story" aria-label="Remove the label ${esc(name)}">×</button>` : ''}</div>`).join('')}
       <hr><div class="lt-newrow"><input id="ltNew" type="text" maxlength="30" placeholder="New label, like Try or Buy" aria-label="New label"><button class="btn" data-lt="add" type="button">Add</button></div>`;

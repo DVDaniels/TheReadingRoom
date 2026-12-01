@@ -3489,7 +3489,7 @@ body.home .wfy { margin: 20px 0 24px; padding: 16px 20px 8px; }
 .lt-check { flex: none; width: 22px; height: 22px; margin-top: 2px; border-radius: 6px; border: 1.5px solid var(--muted); background: none; display: grid; place-items: center; color: transparent; cursor: pointer; padding: 0; }
 .lt-check svg { width: 14px; height: 14px; }
 .lt-check:hover { border-color: var(--accent); color: color-mix(in srgb, var(--accent) 45%, transparent); }
-.lt-check[aria-checked="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.lt-check[aria-checked="true"] { background: var(--accent); border-color: var(--accent); color: var(--surface, #fff); }
 .story.done .title { color: var(--muted); font-weight: 400; }
 .story.done .thumb { opacity: .55; }
 .lt-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
@@ -3506,7 +3506,7 @@ body.home .wfy { margin: 20px 0 24px; padding: 16px 20px 8px; }
 .lt-mname { padding: 8px 10px; font-size: 14px; }
 .lt-box { width: 18px; height: 18px; border: 1.5px solid var(--muted); border-radius: 5px; display: grid; place-items: center; flex: none; }
 .lt-box svg { width: 12px !important; height: 12px !important; }
-[aria-checked="true"] > .lt-box { background: var(--accent); border-color: var(--accent); color: #fff; }
+[aria-checked="true"] > .lt-box { background: var(--accent); border-color: var(--accent); color: var(--surface, #fff); }
 .menu .lt-x { flex: none; width: 30px; justify-content: center; color: var(--muted); font-size: 18px; padding: 4px; }
 .lt-newrow { display: flex; gap: 6px; padding: 4px 6px; }
 .lt-newrow input { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: var(--ink); font-size: 14px; }
