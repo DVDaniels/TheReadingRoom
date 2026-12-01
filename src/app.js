@@ -1160,15 +1160,15 @@
     ? { name: w[0], site: w[1], feed: w[2] || '', about: w[3] || '', maker: !!w[4] } : { name: w.name, site: w.site, feed: w.feed || '', about: w.about || '', maker: !!w.maker }) });
   const FR = { step: 'welcome', circles: CIRCLES_BUNDLED.map(frCircle), on: new Set(), done: 0, total: 0, failed: [], q: '', picked: new Map(), maker: false };
   // ---- Your first friend (David, Nov 30: "Tom was everyone's first friend on MySpace. Could I do that with me?")
-  // Like Tom, but offered, never added for you: one tap follows David's blog and Notes from The Reading Room (what's
-  // new in the app: a WordPress.com blog, readingroomappnotes.wordpress.com, that David posts to). In first run's topic page, and in Conversations while it's nearly empty.
+  // Like Tom, but offered, never added for you: one tap follows David's blog. In first run's topic page, and in Conversations while it's nearly empty.
+  // Dec 1: Notes from The Reading Room is out until David sets the notes blog up for real (likely notes.readingroomapp.com on IONOS).
+  // To bring it back, add its entry to MAKER and put the notes check back in makerFollowed and the wording below.
   const MAKER = [
-    { name: 'Notes from The Reading Room', site: 'https://readingroomappnotes.wordpress.com/', feed: 'https://readingroomappnotes.wordpress.com/feed/', about: 'What’s new in the app, from David.', maker: true },
     { name: 'David Daniels', site: 'https://daviddaniels.com/', feed: 'https://daviddaniels.com/feed/', about: 'Makes The Reading Room. Personal essays since 2001.', maker: true }];
-  const makerFollowed = () => S.feeds.some(f => /daviddaniels\.com/i.test(`${f.url} ${f.site}`)) && S.feeds.some(f => /readingroomappnotes\.wordpress\.com|notes\.readingroomapp\.com/i.test(`${f.url} ${f.site}`));
+  const makerFollowed = () => S.feeds.some(f => /daviddaniels\.com/i.test(`${f.url} ${f.site}`));
   function makerCardHtml(where) {
     const fr = where === 'fr', on = fr && FR.maker;
-    return `<div class="mk-card${on ? ' on' : ''}">${frAv('David', 'https://daviddaniels.com/')}<div class="mk-t"><b>Say hi to David</b><span>He makes The Reading Room. Follow his blog and Notes from The Reading Room, and you’ll have your first friend here. He answers.</span></div>
+    return `<div class="mk-card${on ? ' on' : ''}">${frAv('David', 'https://daviddaniels.com/')}<div class="mk-t"><b>Say hi to David</b><span>He makes The Reading Room. Follow his blog and you’ll have your first friend here. He answers.</span></div>
       ${fr ? `<button class="btn${on ? '' : ' primary'}" type="button" data-fr-maker aria-pressed="${on}">${on ? '✓ Added' : 'Add David'}</button>`
         : `<div class="mk-acts"><button class="btn primary" type="button" data-maker="follow">Follow David</button><button class="linkish" type="button" data-maker="hide">Not now</button></div>`}</div>`;
   }
@@ -1177,7 +1177,7 @@
     let failed = 0;
     for (const w of MAKER) { try { await invoke('add_feed', { url: w.feed, title: w.name, folderId: null }); } catch (e) { if (!/already follow/i.test(msg(e))) failed++; } }
     await load(); renderRail(); renderList();
-    status(failed ? 'One of David’s feeds didn’t answer just now. Try again in a minute.' : 'You’re following David: his blog and Notes from The Reading Room.', !!failed);
+    status(failed ? 'David’s feed didn’t answer just now. Try again in a minute.' : 'You’re following David’s blog.', !!failed);
   }
   document.addEventListener('click', e => {
     const b = e.target.closest?.('[data-maker]'); if (!b) return;
