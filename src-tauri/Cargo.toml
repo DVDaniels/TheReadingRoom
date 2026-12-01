@@ -41,6 +41,7 @@ webpki-roots = "0.26"
 mail-parser = { version = "0.11", features = ["full_encoding"] }
 
 dom_smoothie = "0.19.0"
+zip = { version = "2", default-features = false, features = ["deflate"] }
 ammonia = "4.2.4"
 tauri-plugin-icloud-folder = { path = "plugins/icloud-folder" }
 

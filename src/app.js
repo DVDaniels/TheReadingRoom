@@ -199,7 +199,7 @@
     return String(i.feed_id) === String(view);
   }
   // (Email's Sent, Archive, Trash and Spam always show everything: their emails come in read)
-  const usesUnreadFilter = () => !['saved', 'recent', 'annotated', 'discover', 'search', 'trending', 'guide', 'talk', 'jobs', 'books', 'edition', 'myday', 'write', 'site', 'tumblr', 'flickr', 'chat'].includes(S.view) && !(S.view === 'email' && typeof mailFolder === 'function' && mailFolder() !== 'inbox');
+  const usesUnreadFilter = () => !['saved', 'recent', 'annotated', 'discover', 'search', 'trending', 'guide', 'talk', 'jobs', 'books', 'edition', 'myday', 'write', 'site', 'tumblr', 'flickr', 'chat', 'journal'].includes(S.view) && !(S.view === 'email' && typeof mailFolder === 'function' && mailFolder() !== 'inbox');
   // ---- muted words: stories mentioning them stay out of sight (not in Read later or Annotated)
   let muteRe = null;
   function buildMutes() {
@@ -410,7 +410,7 @@
   let lastBadge = -1;
   // ---- Parts of the app people can take out of the sidebar (all shown until someone hides one; synced)
   const OPTIONAL_VIEWS = [['myday', 'My Day', 'Your goals, calendar and markets, and a weekly review'], ['write', 'Writing', 'Notes, posts and Weeknotes for your own site'], ['site', 'Your site', 'Your WordPress, Micro.blog or Pika site: its posts, drafts and numbers'], ['tumblr', 'Tumblr', 'Write, queue and schedule on your Tumblr, and see who’s talking'], ['flickr', 'Flickr', 'Your contacts’ latest photos, your own photos, comments, and uploads'], ['edition', 'Morning Edition', 'Yesterday’s reading as a front page'], ['email', 'Email', 'Read and write back from one mailbox'],
-    ['videos', 'Videos', 'YouTube channels you follow and video podcasts, kept out of Today'], ['trending', 'Trending', 'Topics several of your feeds are writing about'], ['chat', 'Chat', 'Your private messages on Bluesky'], ['jobs', 'Help Wanted', 'Job posts from the sites you follow'], ['books', 'Books', 'Your books and audiobooks']];
+    ['videos', 'Videos', 'YouTube channels you follow and video podcasts, kept out of Today'], ['trending', 'Trending', 'Topics several of your feeds are writing about'], ['chat', 'Chat', 'Your private messages on Bluesky'], ['journal', 'Journal', 'Your private journal, like Day One'], ['jobs', 'Help Wanted', 'Job posts from the sites you follow'], ['books', 'Books', 'Your books and audiobooks']];
   const hiddenViews = () => new Set(S.prefs.hiddenViews || []);
   function showView(v, on) {
     const h = hiddenViews(); if (on) h.delete(v); else h.add(v);
@@ -469,7 +469,7 @@
         ...mailNavItems()]) +
       '<hr class="nav-gap">' +
       // Read, then Write (David, Nov 22)
-      group('write', 'Write', [...wrNavItems(), tbNavItem(), ...flNavItems(), ...chatNavItems()], plusLive() ? '<span class="wr-plus grp-plus" title="Writing, your site, Tumblr, uploading to Flickr and Chat are part of The Reading Room Plus">Plus</span>' : '') +
+      group('write', 'Write', [...wrNavItems(), jnNavItem(), tbNavItem(), ...flNavItems(), ...chatNavItems()], plusLive() ? '<span class="wr-plus grp-plus" title="Writing, your site, your Journal, Tumblr, uploading to Flickr and Chat are part of The Reading Room Plus">Plus</span>' : '') +
       '<hr class="nav-gap">' +
       group('explore', 'Explore', [
         { view: 'search', label: 'Search', count: '', icon: ICONS.search },
@@ -551,9 +551,9 @@
   // Full-window pages: Discover, the guide and Conversations always; Help Wanted until you open an ad,
   // then it sits beside the reader like any list, with Back to close the ad.
   function syncWide() {
-    document.body.classList.toggle('discover-view', ['discover', 'trending', 'guide', 'talk', 'books', 'chat'].includes(S.view) || ((S.view === 'jobs' || S.view === 'search' || S.view === 'edition' || S.view === 'myday' || S.view === 'write' || S.view === 'site' || S.view === 'tumblr' || S.view === 'flickr') && !S.readerId));
+    document.body.classList.toggle('discover-view', ['discover', 'trending', 'guide', 'talk', 'books', 'chat'].includes(S.view) || ((S.view === 'jobs' || S.view === 'search' || S.view === 'edition' || S.view === 'myday' || S.view === 'write' || S.view === 'site' || S.view === 'tumblr' || S.view === 'flickr' || S.view === 'journal') && !S.readerId));
     // Writing uses My Day's width and panels
-    document.body.classList.toggle('myday-view', S.view === 'myday' || S.view === 'write' || S.view === 'site' || S.view === 'tumblr' || S.view === 'flickr');
+    document.body.classList.toggle('myday-view', S.view === 'myday' || S.view === 'write' || S.view === 'site' || S.view === 'tumblr' || S.view === 'flickr' || S.view === 'journal');
     document.body.classList.toggle('books-view', S.view === 'books');
     document.body.classList.toggle('jobs-view', S.view === 'jobs');
     // a post opened from Conversations takes the whole window; Back returns to the stream where you were
@@ -603,6 +603,7 @@
       : S.view === 'write' ? `<span class="sun" aria-hidden="true">${ICONS.write}</span>Writing`
       : S.view === 'trending' ? `<span class="sun" aria-hidden="true">${ICONS.trending}</span>Trending`
       : S.view === 'chat' ? `<span class="sun" aria-hidden="true">${ICONS.chat}</span>Chat`
+      : S.view === 'journal' ? `<span class="sun" aria-hidden="true">${ICONS.journal}</span>Journal`
       : S.view === 'tumblr' ? `<span class="sun tb-sun" aria-hidden="true">${ICONS.tumblr}</span>Tumblr`
       : S.view === 'flickr' ? `<span class="sun tb-sun" aria-hidden="true">${ICONS.flickr}</span>Flickr`
       : S.view === 'site' ? `<span class="sun" aria-hidden="true">${siteIcon()}</span>${esc(siteTabName())}`
@@ -627,6 +628,7 @@
       : S.view === 'site' ? (WR.sub && isSiteSub(WR.sub) ? `${siteTabName()} › ${WR.sub.startsWith('cat-') ? (WR.cats || []).find(c => 'cat-' + c.id === WR.sub)?.name || '' : { drafts: 'Drafts', posts: 'Posts', notes: 'Notes', weeknotes: 'Weeknotes' }[WR.sub] || ''}` : wrSite() ? `${wrHost()}: your posts, drafts and numbers` : 'Your own site')
       : S.view === 'tumblr' ? (SOC.accounts?.tumblr ? `${SOC.accounts.tumblr.blog}.tumblr.com: write, queue and schedule, and see who’s talking` : 'Work your Tumblr from here')
       : S.view === 'flickr' ? (SOC.accounts?.flickr ? (FL.sub ? `Flickr › ${(FL_SUBS.find(([k]) => k === FL.sub) || ['', ''])[1]}${FL.album ? ` › ${FL.album.title}` : ''}` : `${SOC.accounts.flickr.handle} on Flickr: your contacts’ photos, your photos and comments`) : 'Your Flickr, next to your reading')
+      : S.view === 'journal' ? 'Private: only you can see it'
       : S.view === 'email' ? mailSub()
       : S.view === 'jobs' ? jobsSub()
       : S.view === 'chat' ? (MSG.open ? `With ${msgWho(msgChat(MSG.open))}` : 'Your private messages on Bluesky')
@@ -640,7 +642,7 @@
     $('q').placeholder = onMail ? 'Search email' : 'Search stories';
     $('mailCheck').disabled = !!MAIL.checking || S.refreshing; $('mailCheck').classList.toggle('spinning', !!MAIL.checking);
     { const b = $('hideViewBtn'); if (b) b.hidden = !OPTIONAL_VIEWS.some(([v]) => v === S.view) || hiddenViews().has(S.view); }
-    $('viewSub').textContent = ['discover', 'search', 'trending', 'guide', 'talk', 'chat', 'books', 'edition', 'email', 'myday', 'write', 'site', 'tumblr', 'flickr'].includes(S.view) ? lead : S.view === 'jobs' ? `${lead} · ${when}` : `${lead}${muted} · ${when}`;
+    $('viewSub').textContent = ['discover', 'search', 'trending', 'guide', 'talk', 'chat', 'books', 'edition', 'email', 'myday', 'write', 'site', 'tumblr', 'flickr', 'journal'].includes(S.view) ? lead : S.view === 'jobs' ? `${lead} · ${when}` : `${lead}${muted} · ${when}`;
     paintTalkHead();
     syncWide();
     $('fAll').setAttribute('aria-pressed', String(!S.unreadOnly));
@@ -1070,6 +1072,7 @@
     if (S.view === 'write' || S.view === 'site') { wrPaint(); return; }
     if (S.view === 'tumblr') { tbPaint(); return; }
     if (S.view === 'flickr') { flPaint(); return; }
+    if (S.view === 'journal') { jnPaint(); return; }
     if (S.view === 'chat') { $('list').innerHTML = msgHtml(); return; }
     if (S.view === 'books') { $('list').innerHTML = booksHtml(); if (B.open) requestAnimationFrame(B.chapters && !B.loading ? layoutBook : () => bookGeom()); return; }
     if (isHome()) { $('list').innerHTML = homeHtml(visible()); return; }
@@ -1448,7 +1451,7 @@
       setTimeout(scanSites, 4000);
       const oldMine = store.get('myFeed'); // earlier builds kept this on one device only
       if (oldMine && !('mine' in S.prefs)) { const f = feedById(oldMine); S.prefs.mine = oldMine === 'none' ? 'none' : f ? f.url : undefined; if (S.prefs.mine) savePrefs(); store.set('myFeed', ''); }
-      const valid = ['today', 'trending', 'chat', 'myday', 'write', 'site', 'tumblr', 'flickr', 'edition', 'email', 'all', 'saved', 'annotated', 'recent', 'discover', 'search', 'people', 'guide', 'talk', 'jobs', 'books', 'videos'].includes(S.view) || folderOf(S.view) || feedById(S.view);
+      const valid = ['today', 'trending', 'chat', 'journal', 'myday', 'write', 'site', 'tumblr', 'flickr', 'edition', 'email', 'all', 'saved', 'annotated', 'recent', 'discover', 'search', 'people', 'guide', 'talk', 'jobs', 'books', 'videos'].includes(S.view) || folderOf(S.view) || feedById(S.view);
       if (!valid) S.view = 'all';
       if (!loadedOnce && hiddenViews().has(S.view)) S.view = 'today';
       // Mornings start on My Day (My Day settings › Starting the day turns this off)
@@ -1515,6 +1518,7 @@
     if (S.view === 'today') welcome();
     if (S.view === 'talk') loadTalk();
     if (S.view === 'chat') loadChats(true);
+    if (S.view === 'journal') { JN.open = null; JN.edit = false; if (plusOk()) jnLoad(); }
     if (typeof S.view === 'number' && anySocial()) loadReaders();
     if (S.view === 'books') B.open = null;
     if (S.view === 'jobs') { store.set('jobsSeen', String(Date.now())); setTimeout(renderRail, 50); upgradeLocalSearch(); }
@@ -4402,6 +4406,7 @@
       store.set('plusState', JSON.stringify({ owned: PLUS.owned, exp: PLUS.exp, at: Date.now() }));
       if (S.view === 'myday') mdRender();
       if (S.view === 'write') wrPaint();
+      if (S.view === 'journal') jnPaint();
       if (plusOk() && !MSG.chats) loadChats(true); else if (S.view === 'chat') renderList();
       renderRail();
       paintPlusRow();
@@ -10071,6 +10076,7 @@
     shareItem = it; hidePops();
     const menu = $('shareMenu');
     const ch = menu.querySelector('[data-share="chat"]'); if (ch) ch.hidden = !chatReady();
+    applyDayOne(); // your Journal or Day One, whichever is on now
     const tr = menu.querySelector('[data-share="translate"]'); if (tr) tr.hidden = String(it.id).startsWith('flickr-'); // a photo has nothing to translate
     placeNear(menu, anchor.getBoundingClientRect());
     const r = anchor.getBoundingClientRect(); // menus drop down, not up
@@ -11038,11 +11044,11 @@
   const pageDay = () => doPrefs().page === 'today' ? 'today' : 'yesterday';
   const DAYONE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/></svg>';
   function dayHtml(noEvents) {
-    if (!dayOn() && !doPrefs().on) return '';
+    if (!dayOn() && !doPrefs().on && !jnHere()) return '';
     if (dayOn() && (!DAYB.data || DAYB.day !== new Date().toDateString() || Date.now() - DAYB.at > 5 * 60 * 1000)) setTimeout(() => loadDay(), 0);
     const d = DAYB.data, dev = IOS ? 'this iPhone or iPad' : 'this Mac';
     const head = `<div class="bp-head"><h3 class="b-sub">${noEvents ? 'To do' : 'Your day'}</h3>${noEvents && remList() !== '*' ? `<span class="bp-meta">${esc(remList())} in Reminders</span>` : ''}<button class="linkish bp-edit" type="button" data-dayedit>Change</button></div>`;
-    const dayone = doPrefs().on ? `<div class="day-foot"><button class="btn day-one" type="button" data-dayone-page>${DAYONE_ICON}Write ${pageDay() === 'yesterday' ? 'yesterday’s' : 'today’s'} page in Day One</button></div>` : '';
+    const dayone = doPrefs().on || jnHere() ? `<div class="day-foot"><button class="btn day-one" type="button" data-dayone-page>${DAYONE_ICON}Write ${pageDay() === 'yesterday' ? 'yesterday’s' : 'today’s'} page${jnHere() ? '' : ' in Day One'}</button></div>` : '';
     if (dayOn() && !d) return `<section class="b-panel b-day">${head}<p class="day-note">Looking at your calendar…</p>${dayone}</section>`;
     const p = dayPrefs(), ask = [], denied = [];
     if (d) {
@@ -11083,11 +11089,12 @@
   document.addEventListener('click', e => {
     if (e.target.closest('[data-dayask]')) { loadDay(true); return; }
     if (e.target.closest('[data-dayedit]')) { openDaySettings(); return; }
-    if (e.target.closest('[data-dayone-page]')) { morningPage().then(t => dayOne(t, 'Morning')); return; }
+    if (e.target.closest('[data-dayone-page]')) { morningPage().then(t => dayOne(t, 'Morning', pageDay() === 'yesterday' ? addDays(new Date(), -1) : null)); return; }
   });
 
   // Day One: a new entry filled in, through Day One's own dayone:// link. Day One opens and you finish it there.
-  async function dayOne(text, tag) {
+  async function dayOne(text, tag, date) {
+    if (jnHere()) { jnFromApp(text, tag, date); return; }
     const p = doPrefs(), tags = [p.tags || '', tag || ''].map(t => t.trim()).filter(Boolean).join(',');
     try { await invoke('day_one', { text, journal: p.journal || '', tags }); }
     catch (err) { status(msg(err)); }
@@ -11156,7 +11163,11 @@
     parts.push('');
     dayOne(parts.join('\n\n'), 'Reading');
   }
-  const applyDayOne = () => { const b = document.querySelector('#shareMenu [data-share="dayone"]'); if (b) b.hidden = !doPrefs().on; };
+  const applyDayOne = () => {
+    const b = document.querySelector('#shareMenu [data-share="dayone"]'); if (!b) return;
+    b.hidden = !doPrefs().on && !jnHere();
+    const label = [...b.childNodes].find(n => n.nodeType === 3); if (label) label.textContent = jnHere() ? 'Add to your Journal' : 'Journal in Day One';
+  };
 
   function openDaySettings() {
     const p = dayPrefs(), o = doPrefs();
@@ -11167,12 +11178,13 @@
       <label class="c-net"><input type="checkbox" id="dayUnd"${p.undated !== false ? ' checked' : ''}>Also reminders with no date (the newest five)</label>
       <label class="do-q" for="dayList">Reminders list <span class="hint">My Day shows this list, and tasks you put down go into it. “The Reading Room” is a list just for the app, made in Reminders the first time you add a task.</span></label>
       <select id="dayList" class="n-field"><option value="">The Reading Room (its own list)</option>${remList() !== RR_LIST && remList() !== '*' ? `<option value="${esc(remList())}" selected>${esc(remList())}</option>` : ''}<option value="*"${remList() === '*' ? ' selected' : ''}>All my lists (new tasks go to the default list)</option></select>
-      <h3 class="mk-h">Day One</h3>
-      <p class="note">If you journal in Day One, the app can start entries for you: a page from My Day, and “Journal in Day One” in a story’s Share menu (with your highlights and notes). Day One opens with the entry filled in; you finish it there.</p>
+      <h3 class="mk-h">Journal and Day One</h3>
+      <p class="note">The app can start journal entries for you: a page from My Day, and “Add to your Journal” in a story’s Share menu (with your highlights and notes). They go to the Journal under Write, or to Day One if you’d rather keep writing there.</p>
+      <div class="day-pick" role="radiogroup" aria-label="Journal entries go to"><label><input type="radio" name="doDest" value="app"${o.dest !== 'dayone' ? ' checked' : ''}>The Reading Room’s Journal <small>under Write in the sidebar (Plus)</small></label><label><input type="radio" name="doDest" value="dayone"${o.dest === 'dayone' ? ' checked' : ''}>Day One <small>Day One opens with the entry filled in; you finish it there</small></label></div>
       <label class="c-net"><input type="checkbox" id="doOn"${o.on ? ' checked' : ''}>Show Day One buttons</label>
       <p class="note" style="margin-bottom:4px">The morning page from My Day is about:</p>
       <div class="day-pick" role="radiogroup" aria-label="The Day One page is about"><label><input type="radio" name="doPage" value="yesterday"${o.page !== 'today' ? ' checked' : ''}>Yesterday <small>for writing the next morning: your questions, with yesterday’s events and reading filled in</small></label><label><input type="radio" name="doPage" value="today"${o.page === 'today' ? ' checked' : ''}>Today <small>today’s weather, events, what’s due, markets and what you read yesterday</small></label></div>
-      <p class="note">Day One dates the entry when it’s made, so for yesterday’s page change the date in Day One.</p>
+      <p class="note">In your Journal, yesterday’s page is dated yesterday. Day One dates the entry when it’s made, so there, change the date in Day One.</p>
       <label class="do-q" for="doQ">Your journal questions <span class="hint">(one per line; they head yesterday’s page and the evening page, and the app fills in what happened, what you read or heard, and what’s next)</span></label>
       <textarea id="doQ" rows="8">${esc(doQuestions().join('\n'))}</textarea>
       <p class="note"><button class="b-link" type="button" id="doQReset">Use the starting questions</button></p>
@@ -11181,7 +11193,7 @@
       <div class="row sheet-foot"><button class="btn" type="button" id="doTry">Try Day One</button><button class="btn primary" type="button" id="dayDone">Done</button></div>`, 'Calendar, reminders and Day One');
     const save = () => {
       S.prefs.day = { cal: $('dayCal').checked, rem: $('dayRem').checked, undated: $('dayUnd').checked, list: $('dayList').value || undefined };
-      S.prefs.dayone = { on: $('doOn').checked, journal: $('doJournal').value.trim(), tags: $('doTags').value.trim(), page: el.querySelector('input[name="doPage"]:checked')?.value || 'yesterday', questions: (() => { const q = $('doQ').value.split('\n').map(x => x.trim()).filter(Boolean); return q.length && q.join('\n') !== DAYONE_Q.join('\n') ? q.slice(0, 20) : undefined; })() };
+      S.prefs.dayone = { dest: el.querySelector('input[name="doDest"]:checked')?.value === 'dayone' ? 'dayone' : undefined, on: $('doOn').checked, journal: $('doJournal').value.trim(), tags: $('doTags').value.trim(), page: el.querySelector('input[name="doPage"]:checked')?.value || 'yesterday', questions: (() => { const q = $('doQ').value.split('\n').map(x => x.trim()).filter(Boolean); return q.length && q.join('\n') !== DAYONE_Q.join('\n') ? q.slice(0, 20) : undefined; })() };
       savePrefs(); applyDayOne(); DAYB.data = null; renderList();
     };
     el.addEventListener('change', save);
@@ -11750,7 +11762,7 @@
     const rit = c.rituals.e.length ? `<div class="cp-lab">Evening ritual</div><div class="cp-list">${c.rituals.e.map((t, i) => `<button class="cp-task sm${d.re?.[i] ? ' done' : ''}" type="button" aria-pressed="${!!d.re?.[i]}" data-md="rit" data-r="re" data-n="${i}"><span class="cp-box" aria-hidden="true">${d.re?.[i] ? '✓' : ''}</span><span class="cp-t">${esc(t)}</span></button>`).join('')}</div>`
       : `<p class="day-note">An evening ritual is a few small things you do to close the day. <button class="b-link" type="button" data-md="edit">Add yours</button></p>`;
     const notes = d.notes?.length ? `<div class="cp-lab">For tonight’s journal</div><ul class="ev-notes">${d.notes.map(x => `<li>${esc(x.t)} <time>${esc(new Date(x.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }))}</time></li>`).join('')}</ul>` : '';
-    const dayone = doPrefs().on ? `<div class="day-foot"><button class="btn day-one" type="button" data-md="dayone-today">${DAYONE_ICON}Write today’s page in Day One</button></div>` : '';
+    const dayone = doPrefs().on || jnHere() ? `<div class="day-foot"><button class="btn day-one" type="button" data-md="dayone-today">${DAYONE_ICON}Write today’s page${jnHere() ? '' : ' in Day One'}</button></div>` : '';
     return `<section class="b-panel b-cp" aria-label="How today went">
       <div class="bp-head"><h3 class="b-sub">How today went</h3></div>
       ${rit}${notes}${dayone}</section>`;
@@ -11917,10 +11929,10 @@
     const box = (k, l) => `<label><input type="checkbox" data-md="share" data-k="${k}"${sh[k] ? ' checked' : ''}> ${l}</label>`;
     return `<div class="md-grid">
       <section class="b-panel" aria-label="Your journal">
-        <div class="bp-head"><h3 class="b-sub">Your journal</h3><span class="bp-meta">Private · Day One</span></div>
+        <div class="bp-head"><h3 class="b-sub">Your journal</h3><span class="bp-meta">Private · ${jnHere() ? 'your Journal' : 'Day One'}</span></div>
         <pre class="wo-doc">${esc(wkDayOneText(wk, w))}</pre>
-        <p class="tm-tip">Tagged <b>Weekly Review</b> in Day One. Everything here stays private.</p>
-        <div class="day-foot">${doPrefs().on ? `<button class="btn primary day-one" type="button" data-md="wk-dayone">${DAYONE_ICON}Save to Day One</button>` : `<button class="btn" type="button" data-md="wk-copy-dayone">${IOS ? 'Share…' : 'Copy'}</button><span class="tm-tip"> To send it to Day One, turn on Day One in Settings › Your day.</span>`}</div>
+        <p class="tm-tip">Tagged <b>Weekly Review</b>${jnHere() ? '' : ' in Day One'}. Everything here stays private.</p>
+        <div class="day-foot">${doPrefs().on || jnHere() ? `<button class="btn primary day-one" type="button" data-md="wk-dayone">${DAYONE_ICON}Save to ${jnHere() ? 'your Journal' : 'Day One'}</button>` : `<button class="btn" type="button" data-md="wk-copy-dayone">${IOS ? 'Share…' : 'Copy'}</button><span class="tm-tip"> To send it to Day One, turn on Day One in Settings › Your day.</span>`}</div>
       </section>
       <section class="b-panel" aria-label="Weeknotes">
         <div class="bp-head"><h3 class="b-sub">Weeknotes</h3><span class="bp-meta">Public · a draft blog post, in Weeknotes</span></div>
@@ -12108,7 +12120,7 @@
       <h3 class="mk-h">What’s on My Day</h3>
       <ul class="set-list">
         <li><button class="set-item" type="button" data-mh="compass">Goals and rituals</button><span>Your goals for this season, why they matter, and your morning and evening rituals</span></li>
-        <li><button class="set-item" type="button" data-mh="day">Calendar, reminders and Day One</button><span>Events and reminders from this device, which reminders list, Day One and your journal questions</span></li>
+        <li><button class="set-item" type="button" data-mh="day">Calendar, reminders and journaling</button><span>Events and reminders from this device, which reminders list, your journal questions, and the Journal or Day One</span></li>
         <li><button class="set-item" type="button" data-mh="markets">Markets</button><span>The stocks and coins you follow</span></li>
       </ul>
       <p class="note">Don’t need My Day? Turn it off in Settings › Show in the sidebar. Nothing is deleted. <button class="b-link" type="button" data-mh="settings">Open Settings</button></p>
@@ -12961,6 +12973,710 @@
       if (data === widgetLast) return;
       widgetLast = data; invoke('widget_data', { json: data }).catch(() => {});
     }, 1500);
+  }
+
+  // ------------------------------------------------------------ Journal (David, Dec 1): a private journal like Day One
+  // Entries with a date you can change, text in Markdown, photos, tags, a star, more than one journal, the place and
+  // the weather; looked at as a timeline, a calendar, On This Day, photos or a map; your questions as templates;
+  // Day One's export brought in. Entries are kept on the device and, with sync on, as one small file each in the
+  // sync folder (journal.rs), so the Mac and the iPhone keep the same journal. Part of Plus, under Write.
+  const JN = { entries: null, synced: false, busy: false, err: '', mode: 'timeline', q: '', tag: '', jr: '*', starred: false,
+    open: null, edit: false, draft: null, cal: null, day: '', otd: null, mapSel: null, map: null, shown: 40,
+    thumbs: new Map(), full: new Map(), placeQ: '', placeFound: null, at: 0, syncAt: 0 };
+  ICONS.journal = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h11a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6z"/><path d="M6 3v18M4 7h4M4 12h4M4 17h4"/><path d="M11 8h5"/></svg>';
+  const JN_STAR = '<svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/></svg>';
+  const JN_PIN = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6-5.7-6-11a6 6 0 0 1 12 0c0 5.3-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/></svg>';
+  const jnPrefs = () => (S.prefs.journal ||= {});
+  function jnOn() { return !hiddenViews().has('journal'); }
+  // Where the app's journal buttons go: here (the default once there's a journal), or Day One (Settings › Your day)
+  function jnHere() { return plusOk() && jnOn() && doPrefs().dest !== 'dayone'; }
+  function jnNavItem() { return { view: 'journal', label: 'Journal', count: '', icon: ICONS.journal }; }
+
+  // ---- dates: kept as local time with its offset (2026-11-30T21:15:00-05:00)
+  const pad2 = n => String(n).padStart(2, '0');
+  function jnIso(d) {
+    const off = -d.getTimezoneOffset(), sign = off >= 0 ? '+' : '-', a = Math.abs(off);
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}${sign}${pad2(Math.floor(a / 60))}:${pad2(a % 60)}`;
+  }
+  const jnDate = e => new Date(e.date);
+  const jnDay = e => dayKey(jnDate(e));
+  const jnLocalInput = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+
+  // ---- journals: "" is the first one, called Journal; others come from Settings or from Day One
+  const JN_COLORS = ['#127A62', '#2F6FDE', '#B7791F', '#B42318', '#7A4FC9', '#0E7C86', '#C2417A', '#5B6676'];
+  function jnJournals() {
+    const list = [...(jnPrefs().journals || [])].filter(j => j && typeof j.name === 'string');
+    if (!list.some(j => j.name === '')) list.unshift({ name: '', color: JN_COLORS[0] });
+    for (const e of JN.entries || []) if (!list.some(j => j.name === (e.journal || ''))) list.push({ name: e.journal || '', color: JN_COLORS[list.length % JN_COLORS.length] });
+    return list;
+  }
+  const jnName = n => n || jnPrefs().firstName || 'Journal';
+  const jnColor = n => (jnJournals().find(j => j.name === (n || '')) || {}).color || JN_COLORS[0];
+
+  // ---- Markdown: enough for a journal (headings, lists, checklists, quotes, bold, italic, links)
+  function jnInline(t) {
+    return esc(t)
+      .replace(/`([^`]+)`/g, '<code>$1</code>')
+      .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/__([^_]+)__/g, '<b>$1</b>')
+      .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<i>$2</i>').replace(/(^|\W)_([^_\s][^_]*)_(?=\W|$)/g, '$1<i>$2</i>')
+      .replace(/~~([^~]+)~~/g, '<s>$1</s>')
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (m, a, u) => `<a href="${u}">${a}</a>`);
+  }
+  function jnMd(text) {
+    const out = []; let list = null, para = [];
+    const endPara = () => { if (para.length) { out.push(`<p>${para.map(jnInline).join('<br>')}</p>`); para = []; } };
+    const endList = () => { if (list) { out.push(`</${list}>`); list = null; } };
+    for (const raw of String(text || '').split('\n')) {
+      const l = raw.replace(/\s+$/, '');
+      let m;
+      if (!l.trim()) { endPara(); endList(); continue; }
+      if ((m = l.match(/^(#{1,6})\s+(.*)$/))) { endPara(); endList(); const n = Math.min(4, m[1].length + 1); out.push(`<h${n}>${jnInline(m[2])}</h${n}>`); continue; }
+      if (/^(-{3,}|\*{3,})$/.test(l.trim())) { endPara(); endList(); out.push('<hr>'); continue; }
+      if ((m = l.match(/^>\s?(.*)$/))) { endPara(); endList(); out.push(`<blockquote>${jnInline(m[1])}</blockquote>`); continue; }
+      if ((m = l.match(/^\s*[-*+]\s+\[([ xX])\]\s+(.*)$/))) { endPara(); if (list !== 'ul') { endList(); out.push('<ul class="jn-check">'); list = 'ul'; } out.push(`<li class="${m[1] === ' ' ? '' : 'done'}"><span class="jn-box" aria-hidden="true"></span>${jnInline(m[2])}</li>`); continue; }
+      if ((m = l.match(/^\s*[-*+]\s+(.*)$/))) { endPara(); if (list !== 'ul') { endList(); out.push('<ul>'); list = 'ul'; } out.push(`<li>${jnInline(m[1])}</li>`); continue; }
+      if ((m = l.match(/^\s*\d+[.)]\s+(.*)$/))) { endPara(); if (list !== 'ol') { endList(); out.push('<ol>'); list = 'ol'; } out.push(`<li>${jnInline(m[1])}</li>`); continue; }
+      endList(); para.push(l);
+    }
+    endPara(); endList();
+    return out.join('');
+  }
+  const jnPlain = t => String(t || '').replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/^\s*[-*+]\s+\[[ xX]\]\s+/gm, '').replace(/^\s*(#{1,6}|>|[-*+]|\d+[.)])\s+/gm, '').replace(/[*_`~]/g, '');
+  function jnTitle(e) {
+    const lines = jnPlain(e.text).split('\n').map(x => x.trim()).filter(Boolean);
+    const first = lines[0] || '';
+    // Day One shows the first line as the title; long first lines become the snippet instead
+    if (first.length <= 90) return { title: first, rest: lines.slice(1).join(' ') };
+    return { title: '', rest: lines.join(' ') };
+  }
+
+  // ---- weather and place
+  const jnTemp = c => c == null || c === '' ? '' : `${Math.round(useF ? c * 9 / 5 + 32 : c)}°`;
+  const jnWx = w => WX.find(([codes]) => codes.includes(Number(w?.code)));
+  function jnWeatherText(w) {
+    if (!w || w.temp_c == null) return '';
+    const x = jnWx(w);
+    return `${x ? x[1] + ' ' : ''}${jnTemp(w.temp_c)}${w.desc || x ? ' ' + (w.desc || x[3]) : ''}`;
+  }
+  async function jnFetchWeather(e) {
+    const p = e.place; if (!p || p.lat == null) return;
+    const d = jnDate(e), today = dayKey() === dayKey(d);
+    try {
+      const w = await invoke('journal_weather', { lat: Number(p.lat), lon: Number(p.lon), date: dayKey(d), now: today });
+      e.weather = { temp_c: w.temp_c, code: w.code, high_c: w.high_c, low_c: w.low_c };
+    } catch { /* no weather for that day: the entry just goes without */ }
+  }
+
+  // ---- loading and saving
+  function jnLoad(force) {
+    if (JN.loading) return JN.loading;
+    if (!force && JN.entries && Date.now() - JN.at < 60e3) return Promise.resolve();
+    JN.loading = (async () => {
+      try { const r = await invoke('journal_entries'); JN.entries = r.entries || []; JN.synced = !!r.synced; JN.err = ''; JN.at = Date.now(); }
+      catch (e) { JN.err = msg(e); JN.entries ||= []; }
+      if (!JN.edit) jnRepaint();
+      jnSync();
+    })().finally(() => { JN.loading = null; });
+    return JN.loading;
+  }
+  async function jnSync() {
+    if (!JN.synced || Date.now() - JN.syncAt < 30e3) return;
+    JN.syncAt = Date.now();
+    try {
+      const r = await invoke('journal_sync');
+      if (r.got) {
+        const all = await invoke('journal_entries'), cur = jnCurrent();
+        JN.entries = (all.entries || []).map(x => (cur && x.id === cur.id && JN.edit ? cur : x)); // what you're typing stays
+        if (!JN.edit) jnRepaint();
+      }
+    } catch (e) { JN.err = msg(e); }
+  }
+  setInterval(() => { if (S.view === 'journal' && !document.hidden) jnSync(); }, 5 * 60e3);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && S.view === 'journal') { JN.syncAt = 0; jnSync(); } });
+  const jnRepaint = () => { if (S.view === 'journal') jnPaint(); };
+  const jnEntry = id => (JN.entries || []).find(e => e.id === id);
+  const jnEmpty = e => !String(e.text || '').trim() && !(e.photos || []).length;
+  let jnSaveTimer = 0;
+  function jnSaveSoon(e) { clearTimeout(jnSaveTimer); jnSaveTimer = setTimeout(() => jnSave(e), 700); }
+  // One save at a time for each entry (a new entry gets its id from the first), so typing fast never makes two
+  async function jnSave(e) {
+    clearTimeout(jnSaveTimer);
+    if (!e || jnEmpty(e)) return null; // an untouched new entry isn't kept
+    if (!JN.entries) await jnLoad(true);
+    if (e._p) { e._again = true; return e._p; }
+    e._p = (async () => {
+      try {
+        const { _p, _again, _tmp, ...plain } = e;
+        const saved = await invoke('journal_save', { entry: plain });
+        e.id = saved.id; e.modified = saved.modified; delete e._tmp;
+        if (!JN.entries.includes(e)) { JN.entries = JN.entries.filter(x => x.id !== e.id); JN.entries.push(e); }
+        if (JN.open === '' && JN.draft === e) JN.open = e.id;
+        jnSaid('Saved');
+        return e;
+      } catch (err) { jnSaid(msg(err), true); return null; }
+      finally { e._p = null; if (e._again) { e._again = false; setTimeout(() => jnSave(e), 0); } }
+    })();
+    return e._p;
+  }
+  function jnSaid(t, bad) { const el = $('jnSaved'); if (el) { el.textContent = t; el.classList.toggle('err', !!bad); } }
+
+  // A new entry: now (or the day you're looking at), in the journal you're filtering on, at your Today weather town
+  function jnNew({ text = '', date = null, tags = [], open = true } = {}) {
+    const d = date ? new Date(date) : new Date();
+    const e = { id: '', journal: JN.jr !== '*' ? JN.jr : (jnPrefs().default || ''), date: jnIso(d), text, tags: [...tags], starred: false, photos: [], place: null, weather: null, _tmp: true };
+    const p = wxPlace(); if (p) e.place = { name: p.name, label: p.label || p.name, lat: p.lat, lon: p.lon };
+    if (open) {
+      if (S.view !== 'journal') selectView('journal'); // (it closes any open entry, so the new one is opened after)
+      JN.draft = e; JN.open = ''; JN.edit = true; jnPaint();
+      setTimeout(() => { const t = $('jnText'); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }, 60); }
+    jnFetchWeather(e).then(() => { if (JN.open === '' && JN.draft === e) jnPaintMeta(); else if (e.id) jnSave(e); });
+    return e;
+  }
+  const jnCurrent = () => JN.open === '' ? JN.draft : jnEntry(JN.open);
+  function jnClose() {
+    const e = jnCurrent();
+    if (e && !jnEmpty(e)) jnSave(e);
+    JN.open = null; JN.edit = false; JN.draft = null; JN.placeQ = ''; JN.placeFound = null;
+    jnPaint();
+  }
+
+  // ---- templates: your journal questions (the same ones as My Day's page), yesterday's page filled in, and yours
+  function jnTemplates() {
+    const qs = doQuestions().map(q => `## ${q}\n`).join('\n');
+    return [
+      { id: 'yesterday', name: 'Yesterday’s page', note: 'Your questions, with yesterday’s calendar and reading filled in, dated yesterday' },
+      { id: 'questions', name: 'Your questions', note: 'Your journal questions, ready to answer', text: qs },
+      ...(jnPrefs().templates || []).map((t, i) => ({ id: 'c' + i, name: t.name, text: t.text, note: 'Your template' })),
+    ];
+  }
+  async function jnFromTemplate(id) {
+    if (id === 'yesterday') {
+      const t0 = new Date(); t0.setHours(0, 0, 0, 0);
+      const d = addDays(t0, -1);
+      let day = null;
+      if (dayOn()) { try { day = await invoke('day_today', { from: d.getTime() / 1000, to: t0.getTime() / 1000, calendar: !!dayPrefs().cal, reminders: !!dayPrefs().rem, ask: false, done: true, list: remList() }); } catch { day = null; } }
+      const when = new Date(); when.setDate(when.getDate() - 1);
+      jnNew({ text: jnNoDateLine(questionPage(d, day)), date: when });
+      return;
+    }
+    const t = jnTemplates().find(x => x.id === id); if (!t) return;
+    jnNew({ text: t.text || '' });
+  }
+  // The pages made for Day One start with the date as a heading; an entry here shows its date already
+  const jnNoDateLine = t => String(t || '').replace(/^# [^\n]*\d{4}\s*\n+/, '');
+  // Day One handoffs elsewhere in the app (My Day's page, a story's Share menu, the weekly review) land here unless
+  // you chose Day One in Settings › Your day
+  async function jnFromApp(text, tag, date) {
+    await jnLoad();
+    // from a story's Share menu you keep reading: the entry is added and waits in the Journal
+    const open = tag !== 'Reading';
+    const e = jnNew({ text: jnNoDateLine(text), tags: tag ? [tag] : [], date, open });
+    await jnSave(e);
+    status(open ? 'Started a journal entry.' : 'Added to your Journal, under Write.');
+  }
+
+  // ---- what's shown: filters, then the counts
+  function jnFiltered() {
+    const q = JN.q.trim().toLowerCase();
+    return (JN.entries || []).filter(e => (JN.jr === '*' || (e.journal || '') === JN.jr) && (!JN.starred || e.starred) && (!JN.tag || (e.tags || []).includes(JN.tag))
+      && (!q || e.text.toLowerCase().includes(q) || (e.tags || []).some(t => t.toLowerCase().includes(q)) || (e.place?.label || e.place?.name || '').toLowerCase().includes(q)))
+      .sort((a, b) => jnDate(b) - jnDate(a));
+  }
+  function jnStats(list) {
+    const days = [...new Set(list.map(jnDay))].sort();
+    let longest = 0, run = 0, prev = null;
+    for (const k of days) { const d = new Date(k + 'T12:00:00'); run = prev && Math.round((d - prev) / 864e5) === 1 ? run + 1 : 1; longest = Math.max(longest, run); prev = d; }
+    // the streak counts today, or still stands from yesterday until you write today
+    const set = new Set(days); let cur = 0, d = new Date();
+    if (!set.has(dayKey(d))) d = addDays(d, -1);
+    while (set.has(dayKey(d))) { cur++; d = addDays(d, -1); }
+    return { entries: list.length, days: days.length, cur, longest };
+  }
+  const plural = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : many || one + 's'}`;
+
+  // ---- the page
+  function jnPaint() {
+    const y = $('main').scrollTop, ly = $('listView').scrollTop;
+    const a = document.activeElement, keepId = a && a.id && a.closest?.('#list') ? a.id : '';
+    const sel = keepId && typeof a.selectionStart === 'number' ? [a.selectionStart, a.selectionEnd] : null;
+    let body;
+    if (!plusOk()) body = jnInviteHtml();
+    else if (!JN.entries) { jnLoad(); body = '<p class="jn-wait">Opening your journal…</p>'; }
+    else if (JN.open != null && jnCurrent()) body = jnEntryHtml(jnCurrent());
+    else { JN.open = null; body = jnHomeHtml(); }
+    $('list').innerHTML = `<section class="brief myday journal${plusOk() ? '' : ' writing'}" aria-label="Journal">${body}</section>`;
+    $('main').scrollTop = y; $('listView').scrollTop = ly;
+    const el = keepId && $(keepId);
+    if (el) { el.focus(); if (sel) try { el.setSelectionRange(sel[0], sel[1]); } catch {} }
+    if ($('jnText')) jnGrow($('jnText'));
+    if (JN.mode === 'map' && JN.open == null && $('jnMap')) jnMapDraw();
+    jnFillPhotos();
+  }
+  function jnInviteHtml() {
+    return `<section class="b-panel wr-invite"><p class="b-sub">The Reading Room Plus</p>
+      <h2>Your journal, next to your reading</h2>
+      <p>Write about your day where you already start it. Your journal is private: it stays on your devices and in your own iCloud Drive.</p>
+      <ul class="wr-feat"><li><b>Entries like Day One</b><span>Photos, tags, places and the weather</span></li><li><b>Your questions</b><span>Yesterday’s page, filled in with your calendar and reading</span></li>
+        <li><b>Look back</b><span>Calendar, On This Day, photos and a map</span></li><li><b>Bring Day One with you</b><span>Your whole Day One journal comes over</span></li></ul>
+      <div class="wr-acts"><button class="btn primary" type="button" data-plus>See the price and try it free</button></div></section>`;
+  }
+  const JN_MODES = [['timeline', 'Timeline'], ['calendar', 'Calendar'], ['otd', 'On This Day'], ['media', 'Photos'], ['map', 'Map']];
+  function jnHomeHtml() {
+    const list = jnFiltered(), st = jnStats(list), jrs = jnJournals(), tags = jnTagCounts();
+    const head = `<div class="md-top"><div class="md-top-row"><h2>${JN.jr === '*' ? 'Your journal' : esc(jnName(JN.jr))}</h2>
+        <div class="md-modes"><button class="btn primary" type="button" data-jn="new">New entry</button>
+          <div class="jn-tplwrap"><button class="btn" type="button" data-jn="tpl" aria-expanded="false" aria-haspopup="menu">From a template ▾</button>
+            <div class="jn-tplmenu" id="jnTplMenu" role="menu" hidden>${jnTemplates().map(t => `<button type="button" role="menuitem" data-jntpl="${esc(t.id)}"><b>${esc(t.name)}</b><small>${esc(t.note)}</small></button>`).join('')}
+              <button type="button" role="menuitem" data-jn="settings"><b>Edit templates…</b></button></div></div>
+          <button class="btn icon-only" type="button" data-jn="settings" title="Journal settings" aria-label="Journal settings">${ICONS.gear}</button></div></div>
+        <p class="jn-stats">${plural(st.entries, 'entry', 'entries')} · ${plural(st.days, 'day')}${st.cur ? ` · <b>${plural(st.cur, 'day')} in a row</b>` : ''}${st.longest > 1 ? ` · longest ${plural(st.longest, 'day')}` : ''}${JN.synced ? '' : ' · <button class="linkish" type="button" data-jn="syncinfo">On this device only</button>'}</p></div>`;
+    const tabs = `<div class="jn-tabs" role="tablist">${JN_MODES.map(([k, l]) => `<button type="button" role="tab" aria-selected="${JN.mode === k}" data-jnmode="${k}">${l}</button>`).join('')}</div>`;
+    const filt = `<div class="jn-filters">
+        <input class="n-field jn-q" id="jnQ" type="search" placeholder="Search your journal" value="${esc(JN.q)}" autocomplete="off" aria-label="Search your journal">
+        ${jrs.length > 1 ? `<select class="n-field" id="jnJr" aria-label="Journal"><option value="*">All journals</option>${jrs.map(j => `<option value="${esc(j.name)}"${JN.jr === j.name ? ' selected' : ''}>${esc(jnName(j.name))}</option>`).join('')}</select>` : ''}
+        ${tags.length ? `<select class="n-field" id="jnTag" aria-label="Tag"><option value="">All tags</option>${tags.map(([t, n]) => `<option value="${esc(t)}"${JN.tag === t ? ' selected' : ''}>${esc(t)} (${n})</option>`).join('')}</select>` : ''}
+        <button class="btn jn-starf${JN.starred ? ' on' : ''}" type="button" data-jn="starred" aria-pressed="${JN.starred}" title="Starred entries only">${JN_STAR}<span>Starred</span></button></div>`;
+    const err = JN.err ? `<p class="acct-note err">${esc(JN.err)}</p>` : '';
+    if (!(JN.entries || []).length) return head + `<section class="b-panel jn-first"><h3>Start your journal</h3>
+      <p>Write about today, or start from yesterday’s page: your questions, with yesterday’s calendar and what you read already filled in. Each entry keeps the place and the weather. Only you can see it.</p>
+      <div class="wr-acts"><button class="btn primary" type="button" data-jn="new">Write today’s entry</button><button class="btn" type="button" data-jntpl="yesterday">Yesterday’s page</button><button class="btn" type="button" data-jn="import">Bring in Day One</button></div></section>${err}`;
+    const page = JN.mode === 'calendar' ? jnCalHtml(list) : JN.mode === 'otd' ? jnOtdHtml(list) : JN.mode === 'media' ? jnMediaHtml(list) : JN.mode === 'map' ? jnMapHtml(list) : jnTimelineHtml(list);
+    return head + tabs + (JN.mode === 'otd' ? '' : filt) + err + page;
+  }
+  function jnTagCounts() {
+    const m = new Map(); for (const e of JN.entries || []) for (const t of e.tags || []) m.set(t, (m.get(t) || 0) + 1);
+    return [...m].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  }
+  function jnCard(e) {
+    const d = jnDate(e), { title, rest } = jnTitle(e), ph = (e.photos || [])[0];
+    const meta = [d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }), e.place?.name, jnWeatherText(e.weather)].filter(Boolean).map(esc).join(' · ');
+    const jrs = e.journal && JN.jr === '*' ? `<span class="jn-jr" style="--jc:${esc(jnColor(e.journal))}">${esc(jnName(e.journal))}</span>` : '';
+    return `<button class="jn-card" type="button" data-jnopen="${esc(e.id)}" style="--jc:${esc(jnColor(e.journal))}">
+      <span class="jn-when"><b>${d.getDate()}</b><small>${esc(d.toLocaleDateString(undefined, { weekday: 'short' }))}</small></span>
+      <span class="jn-body">${title ? `<span class="jn-title">${esc(title)}</span>` : ''}<span class="jn-snip">${esc(rest.slice(0, 220))}</span>
+        <span class="jn-meta">${e.starred ? `<span class="jn-star on" title="Starred">${JN_STAR}</span>` : ''}${meta}${(e.tags || []).length ? ` · ${(e.tags || []).map(t => `<span class="jn-tag">${esc(t)}</span>`).join(' ')}` : ''}${jrs}</span></span>
+      ${ph ? `<img class="jn-thumb" alt="" data-jnph="${esc(ph.name)}">` : ''}</button>`;
+  }
+  function jnTimelineHtml(list) {
+    if (!list.length) return '<p class="jn-none">No entries match. Clear the search or the filters to see them all.</p>';
+    let out = '', month = '';
+    for (const e of list.slice(0, JN.shown)) {
+      const m = jnDate(e).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+      if (m !== month) { out += `<h3 class="jn-month">${esc(m)}</h3>`; month = m; }
+      out += jnCard(e);
+    }
+    if (list.length > JN.shown) out += `<div class="jn-more"><button class="btn" type="button" data-jn="more">Show more (${(list.length - JN.shown).toLocaleString()} older)</button></div>`;
+    return `<div class="jn-list">${out}</div>`;
+  }
+  function jnCalHtml(list) {
+    const now = new Date(); JN.cal ||= { y: now.getFullYear(), m: now.getMonth() };
+    const { y, m } = JN.cal, first = new Date(y, m, 1), days = new Date(y, m + 1, 0).getDate();
+    const byDay = new Map(); for (const e of list) { const k = jnDay(e); byDay.set(k, [...(byDay.get(k) || []), e]); }
+    const start = first.getDay(), cells = [];
+    for (let i = 0; i < start; i++) cells.push('<span class="jn-cd pad"></span>');
+    for (let d = 1; d <= days; d++) {
+      const k = `${y}-${pad2(m + 1)}-${pad2(d)}`, n = (byDay.get(k) || []).length, ph = (byDay.get(k) || []).find(e => (e.photos || []).length)?.photos[0];
+      cells.push(`<button type="button" class="jn-cd${n ? ' has' : ''}${k === dayKey() ? ' today' : ''}${JN.day === k ? ' sel' : ''}" data-jnday="${k}" aria-label="${esc(new Date(y, m, d).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))}${n ? `, ${plural(n, 'entry', 'entries')}` : ''}">
+        ${ph ? `<img alt="" data-jnph="${esc(ph.name)}">` : ''}<span class="jn-dn">${d}</span>${n > 1 ? `<span class="jn-dc">${n}</span>` : ''}</button>`);
+    }
+    const wk = [...Array(7)].map((_, i) => new Date(2023, 0, 1 + i).toLocaleDateString(undefined, { weekday: 'narrow' }));
+    const inMonth = list.filter(e => { const d = jnDate(e); return d.getFullYear() === y && d.getMonth() === m; }).length;
+    const sel = JN.day ? (byDay.get(JN.day) || []) : [];
+    return `<div class="jn-cal"><div class="jn-calhead"><button class="btn icon-only" type="button" data-jncal="-1" aria-label="Previous month">‹</button>
+        <h3>${esc(first.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }))}</h3><button class="btn icon-only" type="button" data-jncal="1" aria-label="Next month">›</button>
+        <button class="linkish" type="button" data-jncal="0">This month</button><span class="jn-calc">${plural(inMonth, 'entry', 'entries')}</span></div>
+      <div class="jn-grid">${wk.map(w => `<span class="jn-wd">${esc(w)}</span>`).join('')}${cells.join('')}</div></div>
+      ${JN.day ? `<div class="jn-dayhead"><h3 class="jn-month">${esc(new Date(JN.day + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }))}</h3><button class="btn" type="button" data-jn="newday">Write for this day</button></div>
+        <div class="jn-list">${sel.length ? sel.map(jnCard).join('') : '<p class="jn-none">Nothing written this day.</p>'}</div>` : ''}`;
+  }
+  function jnOtdHtml(list) {
+    const d = JN.otd || new Date(), md = `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+    const hits = list.filter(e => jnDay(e).slice(5) === md && jnDate(e).getFullYear() < d.getFullYear());
+    const byYear = new Map(); for (const e of hits) { const y = jnDate(e).getFullYear(); byYear.set(y, [...(byYear.get(y) || []), e]); }
+    const years = [...byYear.keys()].sort((a, b) => b - a);
+    return `<div class="jn-calhead"><button class="btn icon-only" type="button" data-jnotd="-1" aria-label="The day before">‹</button>
+        <h3>${esc(d.toLocaleDateString(undefined, { month: 'long', day: 'numeric' }))}</h3><button class="btn icon-only" type="button" data-jnotd="1" aria-label="The day after">›</button>
+        ${dayKey(d) !== dayKey() ? '<button class="linkish" type="button" data-jnotd="0">Today</button>' : ''}</div>
+      ${years.length ? years.map(y => `<h3 class="jn-month">${plural(d.getFullYear() - y, 'year')} ago · ${y}</h3><div class="jn-list">${byYear.get(y).map(jnCard).join('')}</div>`).join('')
+        : `<p class="jn-none">Nothing from ${esc(d.toLocaleDateString(undefined, { month: 'long', day: 'numeric' }))} in years past yet. What you write today shows up here next year.</p>`}`;
+  }
+  function jnMediaHtml(list) {
+    const all = []; for (const e of list) for (const p of e.photos || []) all.push([e, p]);
+    if (!all.length) return '<p class="jn-none">No photos yet. Add some to an entry with Add photos.</p>';
+    return `<div class="jn-media">${all.slice(0, JN.shown * 3).map(([e, p]) => `<button type="button" data-jnopen="${esc(e.id)}" title="${esc(jnDate(e).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' }))}"><img alt="" data-jnph="${esc(p.name)}"></button>`).join('')}</div>
+      ${all.length > JN.shown * 3 ? `<div class="jn-more"><button class="btn" type="button" data-jn="more">Show more</button></div>` : ''}`;
+  }
+
+  // ---- one entry: read it, or write in it (new entries open ready to write)
+  function jnEntryHtml(e) {
+    const d = jnDate(e), jrs = jnJournals();
+    const photos = (e.photos || []).map((p, i) => `<span class="jn-ph"><button type="button" class="jn-phopen" data-jnshow="${i}" aria-label="Show photo ${i + 1}"><img alt="" data-jnph="${esc(p.name)}"></button>${JN.edit ? `<button type="button" class="jn-phx" data-jnphx="${i}" aria-label="Take out photo ${i + 1}">×</button>` : ''}</span>`).join('');
+    const tools = [['b', 'Bold', '<b>B</b>'], ['i', 'Italic', '<i>I</i>'], ['h', 'Heading', 'H'], ['ul', 'List', '•'], ['todo', 'Checklist', '☐'], ['q', 'Quote', '❝'], ['link', 'Link', '🔗']];
+    return `<div class="jn-entry" style="--jc:${esc(jnColor(e.journal))}">
+      <div class="jn-ebar"><button class="linkish jn-back" type="button" data-jn="back">← Journal</button>
+        <span class="jn-saved" id="jnSaved" aria-live="polite"></span>
+        <span class="jn-eacts">${JN.edit ? `<button class="btn" type="button" data-jn="done">Done</button>` : `<button class="btn" type="button" data-jn="edit">Edit</button>`}
+          <button class="btn icon-only jn-star${e.starred ? ' on' : ''}" type="button" data-jn="star" aria-pressed="${!!e.starred}" title="${e.starred ? 'Starred' : 'Star this entry'}" aria-label="Star">${JN_STAR}</button>
+          <button class="btn icon-only" type="button" data-jn="share" title="${IOS ? 'Share' : 'Copy as text'}" aria-label="${IOS ? 'Share' : 'Copy as text'}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg></button>
+          ${e.id ? `<button class="btn icon-only danger" type="button" data-jn="delete" title="Delete this entry" aria-label="Delete this entry"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button>` : ''}</span></div>
+      <div class="jn-emeta" id="jnMeta">${jnMetaHtml(e, d, jrs)}</div>
+      ${photos || JN.edit ? `<div class="jn-photos">${photos}${JN.edit ? `<button class="btn jn-addph" type="button" data-jn="photo">${photos ? '+ Photos' : 'Add photos'}</button><input type="file" id="jnFile" accept="image/*" multiple hidden>` : ''}</div>` : ''}
+      ${JN.edit ? `<div class="jn-tools" role="toolbar" aria-label="Formatting">${tools.map(([k, l, g]) => `<button type="button" data-jnfmt="${k}" title="${l}" aria-label="${l}">${g}</button>`).join('')}</div>
+        <textarea id="jnText" class="jn-text" placeholder="What’s on your mind?" spellcheck="true">${esc(e.text)}</textarea>
+        <label class="jn-tagsrow">Tags <input class="n-field" id="jnTags" type="text" value="${esc((e.tags || []).join(', '))}" placeholder="like work, family" autocomplete="off" list="jnTagList"></label>
+        <datalist id="jnTagList">${jnTagCounts().map(([t]) => `<option value="${esc(t)}">`).join('')}</datalist>`
+      : `<article class="jn-read" data-jn="edit" title="Click to write">${e.text.trim() ? jnMd(e.text) : '<p class="jn-none">Nothing written yet. Click to write.</p>'}</article>
+        ${(e.tags || []).length ? `<p class="jn-tagline">${e.tags.map(t => `<button type="button" class="jn-tag" data-jntagf="${esc(t)}">${esc(t)}</button>`).join(' ')}</p>` : ''}`}
+      <p class="jn-foot">${plural(String(e.text || '').trim().split(/\s+/).filter(Boolean).length, 'word')}${e.source === 'dayone' ? ' · from Day One' : ''}${e.modified ? ` · changed ${esc(new Date(e.modified).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}` : ''}</p></div>`;
+  }
+  function jnMetaHtml(e, d = jnDate(e), jrs = jnJournals()) {
+    const place = e.place ? `<button class="jn-chip" type="button" data-jn="place" title="${esc(e.place.label || e.place.name)}">${JN_PIN}${esc(e.place.name || e.place.label)}</button>` : `<button class="jn-chip add" type="button" data-jn="place">${JN_PIN}Add place</button>`;
+    const wx = jnWeatherText(e.weather);
+    const hi = e.weather?.high_c != null ? ` <small>H ${jnTemp(e.weather.high_c)} L ${jnTemp(e.weather.low_c)}</small>` : '';
+    return `<input class="jn-date" id="jnDate" type="datetime-local" value="${jnLocalInput(d)}" aria-label="Date and time">
+      <span class="jn-dateword">${esc(d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }))}</span>
+      ${jrs.length > 1 || JN.edit ? `<select id="jnEJr" class="jn-chip jn-jrpick" aria-label="Journal">${jrs.map(j => `<option value="${esc(j.name)}"${(e.journal || '') === j.name ? ' selected' : ''}>${esc(jnName(j.name))}</option>`).join('')}</select>` : ''}
+      ${place}${wx ? `<span class="jn-chip wx" title="${esc(e.place?.name ? 'Weather in ' + e.place.name : 'Weather')}">${esc(wx)}${hi}</span>` : e.place ? '<button class="jn-chip add" type="button" data-jn="wx">Add weather</button>' : ''}
+      ${JN.placeQ != null && JN.placeFound !== null ? jnPlacePickHtml(e) : ''}`;
+  }
+  function jnPlacePickHtml(e) {
+    const found = Array.isArray(JN.placeFound) ? JN.placeFound : [];
+    return `<div class="jn-placepick"><div class="row"><input class="n-field" id="jnPlaceQ" type="search" placeholder="Town or ZIP code" value="${esc(JN.placeQ || '')}" autocomplete="off"><button class="btn" type="button" data-jn="placefind">Find</button>
+        ${e.place ? '<button class="btn" type="button" data-jn="placex">No place</button>' : ''}<button class="linkish" type="button" data-jn="placeclose">Cancel</button></div>
+      ${typeof JN.placeFound === 'string' ? `<p class="acct-note err">${esc(JN.placeFound)}</p>` : ''}
+      ${found.length ? `<ul class="jn-found">${found.map((p, i) => `<li><button type="button" class="linkish" data-jnpl="${i}">${esc(p.label)}</button></li>`).join('')}</ul>` : ''}</div>`;
+  }
+  const jnPaintMeta = () => { const el = $('jnMeta'), e = jnCurrent(); if (el && e) { const f = document.activeElement?.id; el.innerHTML = jnMetaHtml(e); if (f && $(f) && el.contains($(f))) $(f).focus(); } };
+  function jnGrow(t) { if (!t) return; t.style.height = 'auto'; t.style.height = Math.max(260, t.scrollHeight + 4) + 'px'; }
+
+  // ---- photos: small copies for lists, the full one when opened
+  let jnPhBusy = false;
+  async function jnThumb(name) {
+    if (JN.thumbs.has(name)) return JN.thumbs.get(name);
+    let t = await invoke('journal_photo', { name, thumb: true }).catch(() => null);
+    if (!t) {
+      const full = await invoke('journal_photo', { name, thumb: false }).catch(() => null);
+      if (full) { t = await jnShrink(full, 480).catch(() => null) || full; if (t !== full) invoke('journal_thumb_save', { name, data: t }).catch(() => {}); }
+    }
+    JN.thumbs.set(name, t || '');
+    return t;
+  }
+  function jnShrink(src, max) {
+    return new Promise((ok, bad) => {
+      const i = new Image();
+      i.onload = () => {
+        if (!max) { ok({ w: i.naturalWidth, h: i.naturalHeight }); return; }
+        const s = Math.min(1, max / Math.max(i.naturalWidth, i.naturalHeight));
+        const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(i.naturalWidth * s)); c.height = Math.max(1, Math.round(i.naturalHeight * s));
+        const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(i, 0, 0, c.width, c.height);
+        ok({ url: c.toDataURL('image/jpeg', 0.8), w: i.naturalWidth, h: i.naturalHeight });
+      };
+      i.onerror = bad; i.src = src;
+    }).then(r => (max ? r.url : r));
+  }
+  async function jnFillPhotos() {
+    if (jnPhBusy) return; jnPhBusy = true;
+    try {
+      for (;;) {
+        const imgs = [...document.querySelectorAll('#list img[data-jnph]:not([src])')];
+        if (!imgs.length) break;
+        for (const img of imgs.slice(0, 12)) {
+          const name = img.dataset.jnph;
+          img.setAttribute('src', '');
+          const t = await jnThumb(name);
+          document.querySelectorAll(`#list img[data-jnph="${CSS.escape(name)}"]`).forEach(x => { if (t) x.src = t; else x.classList.add('missing'); });
+        }
+      }
+    } finally { jnPhBusy = false; }
+  }
+  async function jnShowPhoto(e, i) {
+    const p = (e.photos || [])[i]; if (!p) return;
+    const el = sheet('jnPhotoSheet', `<div class="jn-big"><img id="jnBig" alt=""><p class="jn-bignote" id="jnBigNote">Opening…</p></div>
+      <div class="row sheet-foot">${(e.photos || []).length > 1 ? `<button class="btn" type="button" id="jnPrev">‹ Before</button><span class="note">${i + 1} of ${e.photos.length}</span><button class="btn" type="button" id="jnNext">Next ›</button>` : ''}<button class="btn primary" type="button" id="jnBigClose">Close</button></div>`, 'Photo');
+    el.classList.add('jn-photo-overlay');
+    $('jnBigClose').onclick = () => { el.hidden = true; };
+    if ($('jnPrev')) { $('jnPrev').onclick = () => jnShowPhoto(e, (i - 1 + e.photos.length) % e.photos.length); $('jnNext').onclick = () => jnShowPhoto(e, (i + 1) % e.photos.length); }
+    try {
+      const url = JN.full.get(p.name) || await invoke('journal_photo', { name: p.name, thumb: false });
+      if (JN.full.size > 6) JN.full.delete(JN.full.keys().next().value);
+      JN.full.set(p.name, url); $('jnBig').src = url; $('jnBigNote').textContent = '';
+    } catch (err) { $('jnBigNote').textContent = msg(err); }
+  }
+  async function jnAddPhotos(files) {
+    const e = jnCurrent(); if (!e) return;
+    jnSaid('Adding photos…');
+    for (const f of files) {
+      try {
+        const full = await shrinkPhoto(f);
+        const small = await jnShrink(full, 0);
+        const thumb = await jnShrink(full, 480);
+        const name = await invoke('journal_photo_add', { data: full, thumb });
+        JN.thumbs.set(name, thumb);
+        (e.photos ||= []).push({ name, w: small.w, h: small.h });
+      } catch (err) { jnSaid(`Couldn’t add ${f.name}: ${msg(err)}`, true); }
+    }
+    await jnSave(e); jnPaint();
+  }
+
+  // ---- the map: OpenStreetMap through CARTO's map pictures, drawn here (no map library), a pin for each place
+  const JN_TILE = 256;
+  const jnProj = (lat, lon, z) => { const n = JN_TILE * 2 ** z, s = Math.sin(Math.max(-85, Math.min(85, lat)) * Math.PI / 180); return [(lon + 180) / 360 * n, (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n]; };
+  const jnUnproj = (x, y, z) => { const n = JN_TILE * 2 ** z; return [Math.atan(Math.sinh(Math.PI * (1 - 2 * y / n))) * 180 / Math.PI, x / n * 360 - 180]; };
+  const jnPlaced = list => list.filter(e => e.place && e.place.lat != null && e.place.lon != null && !isNaN(+e.place.lat));
+  function jnMapHtml(list) {
+    const pts = jnPlaced(list);
+    if (!pts.length) return '<p class="jn-none">No entries with a place yet. New entries take the town from Today’s weather; you can change it on each entry.</p>';
+    const sel = (JN.mapSel || []).map(jnEntry).filter(Boolean).sort((a, b) => jnDate(b) - jnDate(a));
+    return `<div class="jn-mapbox"><div class="jn-map" id="jnMap" role="application" aria-label="Map of your entries"><div class="jn-tiles" id="jnTiles"></div><div class="jn-pins" id="jnPins"></div></div>
+        <div class="jn-mapzoom"><button type="button" data-jnzoom="1" aria-label="Zoom in">+</button><button type="button" data-jnzoom="-1" aria-label="Zoom out">−</button><button type="button" data-jnzoom="fit" aria-label="Show all" title="Show all">⤢</button></div>
+        <p class="jn-attr">© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors © <a href="https://carto.com/attributions">CARTO</a></p></div>
+      <p class="jn-calc">${plural(pts.length, 'entry', 'entries')} with a place · ${plural(new Set(pts.map(e => `${(+e.place.lat).toFixed(2)},${(+e.place.lon).toFixed(2)}`)).size, 'place')}</p>
+      ${sel.length ? `<h3 class="jn-month">${esc(sel[0].place?.label || sel[0].place?.name || '')}</h3><div class="jn-list">${sel.map(jnCard).join('')}</div>` : '<p class="jn-none">Pick a pin to see what you wrote there.</p>'}`;
+  }
+  function jnMapFit(pts, w, h) {
+    let z = 15;
+    for (; z > 1; z--) {
+      const xy = pts.map(e => jnProj(+e.place.lat, +e.place.lon, z));
+      const xs = xy.map(p => p[0]), ys = xy.map(p => p[1]);
+      if (Math.max(...xs) - Math.min(...xs) < w - 80 && Math.max(...ys) - Math.min(...ys) < h - 80) {
+        const [lat, lon] = jnUnproj((Math.max(...xs) + Math.min(...xs)) / 2, (Math.max(...ys) + Math.min(...ys)) / 2, z);
+        return { z: Math.min(z, 12), lat, lon };
+      }
+    }
+    return { z: 2, lat: 30, lon: -40 };
+  }
+  function jnMapDraw() {
+    const box = $('jnMap'); if (!box) return;
+    const pts = jnPlaced(jnFiltered()), w = box.clientWidth, h = box.clientHeight;
+    if (!JN.map) JN.map = jnMapFit(pts, w, h);
+    const { z, lat, lon } = JN.map, [cx, cy] = jnProj(lat, lon, z), left = cx - w / 2, top = cy - h / 2;
+    const dark = document.documentElement.dataset.skin === 'midnight' || matchMedia('(prefers-color-scheme: dark)').matches;
+    const style = dark ? 'dark_all' : 'rastertiles/voyager', n = 2 ** z;
+    let tiles = '';
+    for (let tx = Math.floor(left / JN_TILE); tx <= Math.floor((left + w) / JN_TILE); tx++)
+      for (let ty = Math.max(0, Math.floor(top / JN_TILE)); ty <= Math.min(n - 1, Math.floor((top + h) / JN_TILE)); ty++) {
+        const wx = ((tx % n) + n) % n;
+        tiles += `<img alt="" draggable="false" src="https://${'abcd'[(wx + ty) % 4]}.basemaps.cartocdn.com/${style}/${z}/${wx}/${ty}${devicePixelRatio > 1 ? '@2x' : ''}.png" style="left:${Math.round(tx * JN_TILE - left)}px;top:${Math.round(ty * JN_TILE - top)}px">`;
+      }
+    $('jnTiles').innerHTML = tiles;
+    // pins close together on screen become one with a number
+    const groups = [];
+    for (const e of pts) {
+      const [x, y] = jnProj(+e.place.lat, +e.place.lon, z), px = x - left, py = y - top;
+      if (px < -20 || py < -20 || px > w + 20 || py > h + 20) continue;
+      const g = groups.find(g => Math.abs(g.x - px) < 28 && Math.abs(g.y - py) < 28);
+      if (g) g.ids.push(e.id); else groups.push({ x: px, y: py, ids: [e.id], name: e.place.name || '' });
+    }
+    $('jnPins').innerHTML = groups.map((g, i) => `<button type="button" class="jn-pin${g.ids.length > 1 ? ' many' : ''}${JN.mapSel && g.ids.some(id => JN.mapSel.includes(id)) ? ' sel' : ''}" data-jnpin="${i}" style="left:${Math.round(g.x)}px;top:${Math.round(g.y)}px" title="${esc(g.name)}${g.ids.length > 1 ? ` · ${g.ids.length} entries` : ''}">${g.ids.length > 1 ? g.ids.length : ''}</button>`).join('');
+    JN.mapGroups = groups;
+  }
+  function jnMapZoom(dz, at) {
+    const box = $('jnMap'); if (!box || !JN.map) return;
+    const z2 = Math.max(2, Math.min(17, JN.map.z + dz)); if (z2 === JN.map.z) return;
+    const w = box.clientWidth, h = box.clientHeight, [cx, cy] = jnProj(JN.map.lat, JN.map.lon, JN.map.z);
+    const ax = at ? at[0] - w / 2 : 0, ay = at ? at[1] - h / 2 : 0, k = 2 ** (z2 - JN.map.z);
+    const [lat, lon] = jnUnproj((cx + ax) * k - ax, (cy + ay) * k - ay, z2);
+    JN.map = { z: z2, lat, lon }; jnMapDraw();
+  }
+  let jnDrag = null;
+  document.addEventListener('pointerdown', e => {
+    const box = e.target.closest?.('#jnMap'); if (!box || e.target.closest('.jn-pin') || !JN.map) return;
+    jnDrag = { x: e.clientX, y: e.clientY, at: jnProj(JN.map.lat, JN.map.lon, JN.map.z), moved: false };
+    box.setPointerCapture?.(e.pointerId); box.classList.add('dragging');
+  });
+  document.addEventListener('pointermove', e => {
+    if (!jnDrag || !JN.map) return;
+    const dx = e.clientX - jnDrag.x, dy = e.clientY - jnDrag.y; if (Math.abs(dx) + Math.abs(dy) > 3) jnDrag.moved = true;
+    const [lat, lon] = jnUnproj(jnDrag.at[0] - dx, jnDrag.at[1] - dy, JN.map.z);
+    JN.map = { ...JN.map, lat: Math.max(-84, Math.min(84, lat)), lon }; jnMapDraw();
+  });
+  document.addEventListener('pointerup', () => { if (jnDrag) { $('jnMap')?.classList.remove('dragging'); jnDrag = null; } });
+  document.addEventListener('wheel', e => {
+    const box = e.target.closest?.('#jnMap'); if (!box) return;
+    e.preventDefault();
+    JN.wheel = (JN.wheel || 0) + e.deltaY;
+    if (Math.abs(JN.wheel) < 60) return;
+    const r = box.getBoundingClientRect(); jnMapZoom(JN.wheel < 0 ? 1 : -1, [e.clientX - r.left, e.clientY - r.top]); JN.wheel = 0;
+  }, { passive: false });
+  document.addEventListener('dblclick', e => { const box = e.target.closest?.('#jnMap'); if (!box || e.target.closest('.jn-pin')) return; const r = box.getBoundingClientRect(); jnMapZoom(1, [e.clientX - r.left, e.clientY - r.top]); });
+  window.addEventListener('resize', () => { if (S.view === 'journal' && JN.mode === 'map' && JN.open == null) jnMapDraw(); });
+  // a map picture that can't load (offline) leaves a blank square, not a broken-picture mark
+  document.addEventListener('error', e => { if (e.target?.closest?.('#jnTiles')) e.target.style.visibility = 'hidden'; }, true);
+
+  // ---- settings: journals, templates, Day One, sync
+  function jnSettings() {
+    const p = jnPrefs(), jrs = jnJournals(), tpls = p.templates || [];
+    const el = sheet('jnSet', `<h2>Journal settings</h2>
+      <h3 class="mk-h">Journals</h3>
+      <p class="note">Keep separate journals, like Work or Travel. Each has its own color.</p>
+      <ul class="jn-jrlist">${jrs.map((j, i) => `<li><input type="color" value="${esc(j.color || JN_COLORS[i % JN_COLORS.length])}" data-jnjc="${i}" aria-label="Color"><input class="n-field" type="text" value="${esc(jnName(j.name))}" data-jnjn="${i}" aria-label="Name"><label class="jn-def"><input type="radio" name="jnDef" value="${i}"${(p.default || '') === j.name ? ' checked' : ''}> New entries go here</label></li>`).join('')}</ul>
+      <div class="row"><input class="n-field" id="jnNewJr" type="text" placeholder="New journal’s name" autocomplete="off"><button class="btn" type="button" id="jnAddJr">Add journal</button></div>
+      <h3 class="mk-h">Templates</h3>
+      <p class="note">Your journal questions are a template already (change them in Settings › Your day). Add your own here: a name, then what goes in a new entry.</p>
+      <div id="jnTpls">${tpls.map((t, i) => `<div class="jn-tpl"><input class="n-field" type="text" value="${esc(t.name)}" data-jntn="${i}" placeholder="Name"><textarea rows="4" data-jntt="${i}" placeholder="What a new entry starts with">${esc(t.text)}</textarea><button class="linkish" type="button" data-jntx="${i}">Remove this template</button></div>`).join('')}</div>
+      <button class="btn" type="button" id="jnAddTpl">Add a template</button>
+      <h3 class="mk-h">Day One</h3>
+      <p class="note">In Day One, choose File › Export › JSON (on iPhone: Settings › Import/Export › Export › JSON) and save the .zip. Then pick it here. Entries, dates, tags, stars, places, weather and photos come over; bringing in the same export twice doesn’t double anything. Videos and audio stay in Day One.</p>
+      <button class="btn" type="button" id="jnImport">Bring in a Day One export…</button>
+      <h3 class="mk-h">On your devices</h3>
+      <p class="note">${JN.synced ? 'Your journal travels through your sync folder (Settings › Sync), so it’s the same on your Mac, iPhone and iPad. It’s kept as files in your own iCloud Drive and sent nowhere else.' : 'Your journal is on this device only. Turn on sync in Settings › Sync to have it on your other devices too; it travels through your own iCloud Drive.'} The place and the weather are looked up with Open-Meteo (just the town), and the map pictures come from CARTO.</p>
+      <button class="btn" type="button" id="jnExport">${IOS ? 'Share' : 'Save'} the whole journal as text</button>
+      <p class="acct-note" id="jnSetNote" aria-live="polite"></p>
+      <div class="row sheet-foot"><button class="btn primary" type="button" id="jnSetDone">Done</button></div>`, 'Journal settings');
+    const save = () => {
+      const list = jnJournals().map((j, i) => {
+        const nameEl = el.querySelector(`[data-jnjn="${i}"]`), colEl = el.querySelector(`[data-jnjc="${i}"]`);
+        // the first journal keeps its place; its shown name can change
+        if (j.name === '' && nameEl) { const v = nameEl.value.trim(); p.firstName = v && v !== 'Journal' ? v : undefined; }
+        return { name: j.name, color: colEl?.value || j.color };
+      });
+      p.journals = list;
+      const def = el.querySelector('input[name="jnDef"]:checked'); p.default = def ? list[+def.value]?.name || '' : '';
+      p.templates = [...el.querySelectorAll('[data-jntn]')].map(x => ({ name: x.value.trim(), text: el.querySelector(`[data-jntt="${x.dataset.jntn}"]`).value })).filter(t => t.name || t.text.trim()).map(t => ({ name: t.name || 'Template', text: t.text }));
+      savePrefs(); jnRepaint();
+    };
+    el.addEventListener('change', save);
+    el.addEventListener('input', e => { if (e.target.matches('[data-jntt],[data-jntn]')) { clearTimeout(el._t); el._t = setTimeout(save, 600); } });
+    $('jnAddJr').onclick = () => {
+      const n = $('jnNewJr').value.trim(); if (!n) return;
+      if (jnJournals().some(j => jnName(j.name).toLowerCase() === n.toLowerCase())) { $('jnSetNote').textContent = 'There’s a journal with that name already.'; return; }
+      save(); p.journals = [...jnJournals(), { name: n, color: JN_COLORS[jnJournals().length % JN_COLORS.length] }]; savePrefs(); jnSettings();
+    };
+    $('jnAddTpl').onclick = () => { save(); p.templates = [...(p.templates || []), { name: 'New template', text: '' }]; savePrefs(); jnSettings(); };
+    el.querySelectorAll('[data-jntx]').forEach(b => b.onclick = () => { save(); p.templates.splice(+b.dataset.jntx, 1); savePrefs(); jnSettings(); });
+    $('jnImport').onclick = () => jnImport($('jnSetNote'));
+    $('jnExport').onclick = () => jnExportAll();
+    $('jnSetDone').onclick = () => { save(); el.hidden = true; };
+  }
+  async function jnImport(note) {
+    const say = t => { if (note) note.textContent = t; else status(t); };
+    say('Bringing in your Day One journal. A big one with photos can take a minute…');
+    try {
+      const r = await invoke('journal_import_dayone');
+      if (!r) { say(''); return; }
+      const p = jnPrefs();
+      for (const j of r.journals || []) { const name = j === 'Journal' ? '' : j; if (!jnJournals().some(x => x.name === name)) p.journals = [...jnJournals(), { name, color: JN_COLORS[jnJournals().length % JN_COLORS.length] }]; }
+      savePrefs();
+      say(`Brought in ${plural(r.entries, 'entry', 'entries')} and ${plural(r.photos, 'photo')}${r.journals?.length ? ` from ${r.journals.map(j => `“${j}”`).join(', ')}` : ''}.${r.skipped ? ` ${plural(r.skipped, 'video or recording', 'videos and recordings')} stayed in Day One.` : ''}`);
+      JN.entries = null; JN.at = 0; await jnLoad(true);
+    } catch (e) { say(msg(e)); }
+  }
+  function jnEntryText(e) {
+    const d = jnDate(e);
+    const head = [d.toLocaleString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }), e.place?.label || e.place?.name, jnWeatherText(e.weather)].filter(Boolean).join(' · ');
+    return `${head}${(e.tags || []).length ? `\nTags: ${e.tags.join(', ')}` : ''}${e.starred ? '\n★ Starred' : ''}\n\n${e.text.trim()}\n`;
+  }
+  function jnExportAll() {
+    const list = [...(JN.entries || [])].sort((a, b) => jnDate(a) - jnDate(b));
+    exportText('Journal', `# Journal\n\n${list.map(e => `---\n\n${jnEntryText(e)}`).join('\n')}`);
+  }
+
+  // ---- clicks, typing and changes on the journal page
+  document.addEventListener('click', async ev => {
+    if (S.view !== 'journal' && !ev.target.closest('#jnSet')) return;
+    const t = ev.target;
+    const menu = $('jnTplMenu');
+    if (menu && !menu.hidden && !t.closest('.jn-tplwrap')) { menu.hidden = true; }
+    const mode = t.closest('[data-jnmode]'); if (mode) { JN.mode = mode.dataset.jnmode; JN.shown = 40; jnPaint(); return; }
+    const open = t.closest('[data-jnopen]'); if (open) { JN.open = open.dataset.jnopen; JN.edit = false; JN.placeFound = null; jnPaint(); $('main').scrollTo({ top: 0 }); $('listView').scrollTo({ top: 0 }); return; }
+    const tpl = t.closest('[data-jntpl]'); if (tpl) { if (menu) menu.hidden = true; jnFromTemplate(tpl.dataset.jntpl); return; }
+    const day = t.closest('[data-jnday]'); if (day) { JN.day = JN.day === day.dataset.jnday ? '' : day.dataset.jnday; jnPaint(); return; }
+    const cal = t.closest('[data-jncal]'); if (cal) { const n = +cal.dataset.jncal, now = new Date(); if (!n) JN.cal = { y: now.getFullYear(), m: now.getMonth() }; else { const d = new Date(JN.cal.y, JN.cal.m + n, 1); JN.cal = { y: d.getFullYear(), m: d.getMonth() }; } jnPaint(); return; }
+    const otd = t.closest('[data-jnotd]'); if (otd) { const n = +otd.dataset.jnotd; JN.otd = n ? addDays(JN.otd || new Date(), n) : null; jnPaint(); return; }
+    const zoom = t.closest('[data-jnzoom]'); if (zoom) { if (zoom.dataset.jnzoom === 'fit') { JN.map = null; jnMapDraw(); } else jnMapZoom(+zoom.dataset.jnzoom); return; }
+    const pin = t.closest('[data-jnpin]'); if (pin) { JN.mapSel = JN.mapGroups?.[+pin.dataset.jnpin]?.ids || null; jnPaint(); return; }
+    const show = t.closest('[data-jnshow]'); if (show) { jnShowPhoto(jnCurrent(), +show.dataset.jnshow); return; }
+    const phx = t.closest('[data-jnphx]'); if (phx) { const e = jnCurrent(); e.photos.splice(+phx.dataset.jnphx, 1); jnSave(e); jnPaint(); return; }
+    const tagf = t.closest('[data-jntagf]'); if (tagf) { JN.tag = tagf.dataset.jntagf; JN.open = null; JN.mode = 'timeline'; jnPaint(); return; }
+    const pl = t.closest('[data-jnpl]'); if (pl) {
+      const e = jnCurrent(), p = JN.placeFound[+pl.dataset.jnpl];
+      e.place = { name: p.name, label: p.label, lat: p.lat, lon: p.lon }; JN.placeFound = null; JN.placeQ = '';
+      await jnFetchWeather(e); jnPaintMeta(); jnSave(e); return;
+    }
+    const fmt = t.closest('[data-jnfmt]'); if (fmt) { jnFormat(fmt.dataset.jnfmt); return; }
+    const b = t.closest('[data-jn]'); if (!b) return;
+    const k = b.dataset.jn, e = jnCurrent();
+    if (k === 'new') { jnNew(); return; }
+    if (k === 'newday' && JN.day) { const d = new Date(JN.day + 'T12:00:00'), n = new Date(); d.setHours(n.getHours(), n.getMinutes(), 0, 0); jnNew({ date: d }); return; }
+    if (k === 'tpl') { if (menu) { menu.hidden = !menu.hidden; b.setAttribute('aria-expanded', String(!menu.hidden)); } return; }
+    if (k === 'settings') { if (menu) menu.hidden = true; jnSettings(); return; }
+    if (k === 'import') { jnImport(); return; }
+    if (k === 'syncinfo') { jnSettings(); return; }
+    if (k === 'starred') { JN.starred = !JN.starred; jnPaint(); return; }
+    if (k === 'more') { JN.shown += 60; jnPaint(); return; }
+    if (k === 'back') { jnClose(); return; }
+    if (!e) return;
+    if (k === 'edit') { if (window.getSelection()?.toString() || t.closest('a')) return; JN.edit = true; jnPaint(); $('jnText')?.focus(); return; }
+    if (k === 'done') { JN.edit = false; await jnSave(e); if (JN.open === '' && !e.id) { jnClose(); return; } jnPaint(); return; }
+    if (k === 'star') { e.starred = !e.starred; if (!jnEmpty(e)) jnSave(e); jnPaint(); return; }
+    if (k === 'share') { const text = jnEntryText(e); if (IOS && navigator.share) { try { await navigator.share({ text }); } catch {} } else { try { await navigator.clipboard.writeText(text); jnSaid('Copied as text'); } catch { jnSaid('Couldn’t copy', true); } } return; }
+    if (k === 'delete') {
+      const el = sheet('jnDel', `<h2>Delete this entry?</h2><p>It’s deleted on all your devices, with its photos, and can’t be brought back.</p>
+        <div class="row sheet-foot"><button class="btn" type="button" id="jnDelNo">Keep it</button><button class="btn danger" type="button" id="jnDelYes">Delete</button></div>`, 'Delete this entry');
+      $('jnDelNo').onclick = () => { el.hidden = true; };
+      $('jnDelYes').onclick = async () => {
+        el.hidden = true;
+        try { await invoke('journal_delete', { id: e.id }); JN.entries = JN.entries.filter(x => x.id !== e.id); JN.open = null; JN.edit = false; jnPaint(); status('Deleted the entry.'); }
+        catch (err) { status(msg(err), true); }
+      };
+      return;
+    }
+    if (k === 'photo') { $('jnFile')?.click(); return; }
+    if (k === 'place') { JN.placeFound = []; JN.placeQ = ''; jnPaintMeta(); setTimeout(() => $('jnPlaceQ')?.focus(), 30); return; }
+    if (k === 'placeclose') { JN.placeFound = null; jnPaintMeta(); return; }
+    if (k === 'placex') { e.place = null; e.weather = null; JN.placeFound = null; jnPaintMeta(); jnSave(e); return; }
+    if (k === 'placefind') { jnFindPlace(); return; }
+    if (k === 'wx') { b.disabled = true; await jnFetchWeather(e); jnPaintMeta(); jnSave(e); if (!e.weather) jnSaid('No weather was found for that day.', true); return; }
+  });
+  async function jnFindPlace() {
+    const q = ($('jnPlaceQ')?.value || '').trim(); JN.placeQ = q; if (!q) return;
+    try { JN.placeFound = await invoke('weather_place', { query: q }); } catch (err) { JN.placeFound = msg(err); }
+    jnPaintMeta();
+  }
+  document.addEventListener('keydown', ev => {
+    if (ev.target.id === 'jnPlaceQ' && ev.key === 'Enter') { ev.preventDefault(); jnFindPlace(); }
+    if (S.view === 'journal' && ev.target.id === 'jnText' && (ev.metaKey || ev.ctrlKey) && ['b', 'i'].includes(ev.key.toLowerCase())) { ev.preventDefault(); jnFormat(ev.key.toLowerCase()); }
+    if (S.view === 'journal' && ev.key === 'Escape' && JN.open != null && !document.querySelector('.overlay:not([hidden])')) { ev.preventDefault(); jnClose(); }
+  });
+  document.addEventListener('input', ev => {
+    if (S.view !== 'journal') return;
+    const t = ev.target, e = jnCurrent();
+    if (t.id === 'jnQ') { JN.q = t.value; JN.shown = 40; clearTimeout(JN.qt); JN.qt = setTimeout(jnPaint, 200); return; }
+    if (t.id === 'jnPlaceQ') { JN.placeQ = t.value; return; }
+    if (!e) return;
+    if (t.id === 'jnText') { e.text = t.value; jnGrow(t); jnSaid(''); jnSaveSoon(e); return; }
+    if (t.id === 'jnTags') { e.tags = t.value.split(',').map(x => x.trim()).filter(Boolean); jnSaveSoon(e); }
+  });
+  document.addEventListener('change', async ev => {
+    if (S.view !== 'journal') return;
+    const t = ev.target, e = jnCurrent();
+    if (t.id === 'jnJr') { JN.jr = t.value; JN.shown = 40; jnPaint(); return; }
+    if (t.id === 'jnTag') { JN.tag = t.value; JN.shown = 40; jnPaint(); return; }
+    if (!e) return;
+    if (t.id === 'jnFile') { const files = [...t.files]; t.value = ''; if (files.length) jnAddPhotos(files); return; }
+    if (t.id === 'jnEJr') { e.journal = t.value; jnSave(e); return; }
+    if (t.id === 'jnDate' && t.value) {
+      const before = jnDay(e), d = new Date(t.value);
+      if (isNaN(d)) return;
+      e.date = jnIso(d);
+      if (jnDay(e) !== before && e.place) await jnFetchWeather(e);
+      jnPaintMeta(); jnSave(e);
+    }
+  });
+  // the formatting buttons: wrap what's selected, or start the line
+  function jnFormat(k) {
+    const t = $('jnText'); if (!t) return;
+    const [a, b] = [t.selectionStart, t.selectionEnd], v = t.value, sel = v.slice(a, b);
+    const wrap = (l, r, ph) => { const s = sel || ph; t.setRangeText(l + s + r, a, b, 'end'); if (!sel) t.setSelectionRange(a + l.length, a + l.length + s.length); };
+    const line = pre => { const ls = v.lastIndexOf('\n', a - 1) + 1; t.setRangeText(pre, ls, ls, 'end'); };
+    if (k === 'b') wrap('**', '**', 'bold');
+    else if (k === 'i') wrap('*', '*', 'italic');
+    else if (k === 'h') line('## ');
+    else if (k === 'ul') line('- ');
+    else if (k === 'todo') line('- [ ] ');
+    else if (k === 'q') line('> ');
+    else if (k === 'link') wrap('[', '](https://)', 'link');
+    t.focus(); t.dispatchEvent(new Event('input', { bubbles: true }));
   }
 
   $('rulesBtn').onclick = openRules;

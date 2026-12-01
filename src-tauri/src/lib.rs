@@ -26,6 +26,7 @@ mod appicon;
 mod youtube;
 mod offline;
 mod daybook;
+mod journal;
 
 use futures::stream::{self, StreamExt};
 use rusqlite::Connection;
@@ -2374,6 +2375,230 @@ async fn weather_now(state: State<'_, Shared>, lat: f64, lon: f64, fahrenheit: b
     }))
 }
 
+// ---- Journal (journal.rs): private entries like Day One, kept here and in the sync folder
+
+fn journal_local(app: &AppHandle) -> Result<PathBuf, String> {
+    let d = app.path().app_data_dir().map_err(err)?.join("journal");
+    std::fs::create_dir_all(d.join("photos")).map_err(err)?;
+    std::fs::create_dir_all(d.join("thumbs")).map_err(err)?;
+    Ok(d)
+}
+
+fn journal_sync_dir(state: &Shared) -> Option<PathBuf> {
+    let conn = state.db.lock().unwrap();
+    sync_dir(&conn).filter(|d| d.is_dir())
+}
+
+#[derive(Serialize)]
+struct JournalAll {
+    entries: Vec<journal::Entry>,
+    /// is there a sync folder for the journal to travel through
+    synced: bool,
+}
+
+#[tauri::command]
+async fn journal_entries(state: State<'_, Shared>) -> Result<JournalAll, String> {
+    let synced = journal_sync_dir(state.inner()).is_some();
+    let conn = state.db.lock().unwrap();
+    Ok(JournalAll { entries: journal::all(&conn).map_err(err)?, synced })
+}
+
+/// Save an entry (new or changed). It's written to the sync folder right away.
+#[tauri::command]
+async fn journal_save(state: State<'_, Shared>, mut entry: journal::Entry) -> Result<journal::Entry, String> {
+    if entry.id.is_empty() {
+        let conn = state.db.lock().unwrap();
+        entry.id = conn.query_row("SELECT lower(hex(randomblob(10)))", [], |r| r.get(0)).map_err(err)?;
+    }
+    if !entry.id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return Err("That entry can't be saved.".into());
+    }
+    entry.modified = feeds::now_iso();
+    entry.tags = entry.tags.iter().map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect();
+    {
+        let conn = state.db.lock().unwrap();
+        journal::put(&conn, &entry).map_err(err)?;
+    }
+    if let Some(d) = journal_sync_dir(state.inner()) {
+        let _ = journal::write_entry_file(&d, &entry);
+    }
+    Ok(entry)
+}
+
+#[tauri::command]
+async fn journal_delete(state: State<'_, Shared>, id: String) -> Result<(), String> {
+    let gone = {
+        let conn = state.db.lock().unwrap();
+        let Some(mut e) = journal::get(&conn, &id).map_err(err)? else { return Ok(()) };
+        e.deleted = true;
+        e.text.clear();
+        e.photos.clear();
+        e.place = None;
+        e.weather = None;
+        e.modified = feeds::now_iso();
+        journal::put(&conn, &e).map_err(err)?;
+        e
+    };
+    if let Some(d) = journal_sync_dir(state.inner()) {
+        let _ = journal::write_entry_file(&d, &gone);
+    }
+    Ok(())
+}
+
+/// Bring in entries from your other devices and send this one's.
+#[tauri::command]
+async fn journal_sync(app: AppHandle, state: State<'_, Shared>) -> Result<journal::Synced, String> {
+    let Some(dir) = journal_sync_dir(state.inner()) else { return Ok(journal::Synced::default()) };
+    let local = journal_local(&app)?;
+    let st = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(mobile)]
+        {
+            let _ = std::fs::create_dir_all(journal::entries_dir(&dir));
+            let _ = app.icloud_folder().download(&journal::entries_dir(&dir).display().to_string());
+        }
+        #[cfg(not(mobile))]
+        let _ = &app;
+        let conn = st.db.lock().unwrap();
+        journal::sync(&conn, &dir, &local.join("photos"))
+    })
+    .await
+    .map_err(err)?
+}
+
+fn journal_mime(name: &str) -> &'static str {
+    match name.rsplit('.').next().unwrap_or("").to_lowercase().as_str() {
+        "png" => "image/png",
+        "gif" => "image/gif",
+        "heic" | "heif" => "image/heic",
+        "webp" => "image/webp",
+        _ => "image/jpeg",
+    }
+}
+
+fn data_url_bytes(data: &str) -> Result<Vec<u8>, String> {
+    use base64::Engine;
+    let b64 = data.split_once(',').map(|(_, b)| b).unwrap_or(data);
+    base64::engine::general_purpose::STANDARD.decode(b64.trim()).map_err(|_| "Couldn't read that picture.".to_string())
+}
+
+/// A new photo for an entry (already made smaller on the page) and its thumbnail. Returns its file name.
+#[tauri::command]
+async fn journal_photo_add(app: AppHandle, state: State<'_, Shared>, data: String, thumb: String) -> Result<String, String> {
+    use sha1::{Digest, Sha1};
+    let bytes = data_url_bytes(&data)?;
+    let mut h = Sha1::new();
+    h.update(&bytes);
+    let hex: String = h.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    let name = format!("{}.jpg", &hex[..20]);
+    let local = journal_local(&app)?;
+    journal::write_atomic(&local.join("photos").join(&name), &bytes).map_err(|_| "Couldn't save the photo.".to_string())?;
+    if !thumb.is_empty() {
+        let _ = journal::write_atomic(&local.join("thumbs").join(&name), &data_url_bytes(&thumb)?);
+    }
+    if let Some(d) = journal_sync_dir(state.inner()) {
+        let _ = journal::write_atomic(&journal::photos_dir(&d).join(&name), &bytes);
+    }
+    Ok(name)
+}
+
+/// A photo as a data: address (thumb: the small one, if it's been made; None when there's no small one yet).
+#[tauri::command]
+async fn journal_photo(app: AppHandle, state: State<'_, Shared>, name: String, thumb: bool) -> Result<Option<String>, String> {
+    use base64::Engine;
+    if !journal::safe_name(&name) {
+        return Err("No such photo.".into());
+    }
+    let local = journal_local(&app)?;
+    let small = local.join("thumbs").join(&name);
+    if thumb {
+        return Ok(std::fs::read(&small).ok().map(|b| format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(b))));
+    }
+    let full = local.join("photos").join(&name);
+    if !full.exists() {
+        // made on another device: copy it down from the sync folder
+        if let Some(d) = journal_sync_dir(state.inner()) {
+            let from = journal::photos_dir(&d).join(&name);
+            #[cfg(mobile)]
+            if !from.exists() {
+                let _ = app.icloud_folder().download_all(&journal::photos_dir(&d).display().to_string());
+            }
+            if let Ok(b) = std::fs::read(&from) {
+                let _ = journal::write_atomic(&full, &b);
+            }
+        }
+    }
+    let b = std::fs::read(&full).map_err(|_| "This photo hasn't come over from your other device yet.".to_string())?;
+    Ok(Some(format!("data:{};base64,{}", journal_mime(&name), base64::engine::general_purpose::STANDARD.encode(b))))
+}
+
+/// Keep the small copy of a photo the page made (for photos from Day One, which come without one).
+#[tauri::command]
+async fn journal_thumb_save(app: AppHandle, name: String, data: String) -> Result<(), String> {
+    if !journal::safe_name(&name) {
+        return Err("No such photo.".into());
+    }
+    let local = journal_local(&app)?;
+    journal::write_atomic(&local.join("thumbs").join(&name), &data_url_bytes(&data)?).map_err(err)
+}
+
+/// Bring in a Day One export (the .zip from Export › JSON in Day One). None when you cancel.
+#[tauri::command]
+async fn journal_import_dayone(app: AppHandle, state: State<'_, Shared>) -> Result<Option<journal::Imported>, String> {
+    let Some(file) = app.dialog().file().set_title("Bring in your Day One journal").add_filter("Day One export", &["zip", "json"]).blocking_pick_file() else {
+        return Ok(None);
+    };
+    let path = file.into_path().map_err(|_| "Couldn't open that file.".to_string())?;
+    let local = journal_local(&app)?;
+    let sync = journal_sync_dir(state.inner());
+    let st = state.inner().clone();
+    let now = feeds::now_iso();
+    tauri::async_runtime::spawn_blocking(move || {
+        let conn = st.db.lock().unwrap();
+        journal::import_dayone(&conn, &path, &local.join("photos"), sync.as_deref(), &now).map(Some)
+    })
+    .await
+    .map_err(err)?
+}
+
+/// The weather for an entry (always in Celsius; the page shows °F where that's used). For today: right now.
+/// For another day: that day's high and low, and what it was mostly like.
+#[tauri::command]
+async fn journal_weather(state: State<'_, Shared>, lat: f64, lon: f64, date: String, now: bool) -> Result<serde_json::Value, String> {
+    let ok_date = date.len() == 10 && date.chars().all(|c| c.is_ascii_digit() || c == '-');
+    if !ok_date {
+        return Err("That date can't be looked up.".into());
+    }
+    let days_ago = chrono::NaiveDate::parse_from_str(&date, "%Y-%m-%d")
+        .map(|d| (chrono::Local::now().date_naive() - d).num_days())
+        .map_err(|_| "That date can't be looked up.".to_string())?;
+    let base = if days_ago > 85 { "https://archive-api.open-meteo.com/v1/archive" } else { "https://api.open-meteo.com/v1/forecast" };
+    let mut u = url::Url::parse(base).expect("static url");
+    {
+        let mut q = u.query_pairs_mut();
+        q.append_pair("latitude", &format!("{lat:.3}"))
+            .append_pair("longitude", &format!("{lon:.3}"))
+            .append_pair("daily", "weather_code,temperature_2m_max,temperature_2m_min")
+            .append_pair("timezone", "auto")
+            .append_pair("start_date", &date)
+            .append_pair("end_date", &date);
+        if now && days_ago == 0 {
+            q.append_pair("current", "temperature_2m,weather_code,is_day");
+        }
+    }
+    let v = get_json(state.inner(), u.as_str()).await?;
+    let daily = v.get("daily").cloned().unwrap_or_default();
+    let first = |k: &str| daily.get(k).and_then(|a| a.get(0)).cloned().unwrap_or_default();
+    let (high, low) = (first("temperature_2m_max"), first("temperature_2m_min"));
+    if high.is_null() {
+        return Err("No weather was found for that day.".into());
+    }
+    let cur = v.get("current").cloned().unwrap_or_default();
+    let temp = cur.get("temperature_2m").cloned().filter(|t| !t.is_null()).unwrap_or_else(|| high.clone());
+    let code = cur.get("weather_code").cloned().filter(|t| !t.is_null()).unwrap_or_else(|| first("weather_code"));
+    Ok(serde_json::json!({ "temp_c": temp, "code": code, "high_c": high, "low_c": low, "now": !cur.is_null() }))
+}
+
 // ---- Today's calendar and reminders (daybook.rs) and journaling in Day One
 
 /// Today's events and reminders from this device. `ask` shows the system's OK prompt for anything not yet answered.
@@ -3180,6 +3405,15 @@ pub fn run() {
             let _ = (window, event);
         })
         .invoke_handler(tauri::generate_handler![
+            journal_entries,
+            journal_save,
+            journal_delete,
+            journal_sync,
+            journal_photo_add,
+            journal_photo,
+            journal_thumb_save,
+            journal_import_dayone,
+            journal_weather,
             reply_options,
             circles,
             social::social_accounts,

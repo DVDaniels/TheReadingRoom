@@ -1,0 +1,515 @@
+//! Journal: your private entries, like Day One. Each entry is kept here in the app's database and, when sync is on,
+//! as its own small file in the sync folder (Journal/entries/<id>.json) with its photos beside it
+//! (Journal/photos/). Every device writes the entries it changes and reads the others; for each entry the newest
+//! change wins. Deleting an entry leaves a small "deleted" file so the other devices drop it too.
+//! Nothing here is sent anywhere else.
+
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::HashMap;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct Photo {
+    /// file name in the photos folder, like 3f2a….jpg
+    pub name: String,
+    #[serde(default)]
+    pub w: u32,
+    #[serde(default)]
+    pub h: u32,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct Entry {
+    pub id: String,
+    /// which journal ("" is the first one, named Journal)
+    #[serde(default)]
+    pub journal: String,
+    /// when it's about: ISO 8601, like 2026-11-30T21:15:00-05:00
+    pub date: String,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub starred: bool,
+    /// { name, label, lat, lon }
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<Value>,
+    /// { temp_c, code, high_c, low_c, desc }
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weather: Option<Value>,
+    #[serde(default)]
+    pub photos: Vec<Photo>,
+    /// when it last changed (UTC ISO); the newest change wins between devices
+    #[serde(default)]
+    pub modified: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub deleted: bool,
+    /// "dayone" for entries brought over from Day One
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub source: String,
+}
+
+pub fn ensure(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS journal (id TEXT PRIMARY KEY, modified TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL);",
+    )
+}
+
+pub fn all(conn: &Connection) -> rusqlite::Result<Vec<Entry>> {
+    ensure(conn)?;
+    let mut st = conn.prepare("SELECT data FROM journal WHERE deleted = 0")?;
+    let rows = st.query_map([], |r| r.get::<_, String>(0))?;
+    let mut out = Vec::new();
+    for r in rows {
+        if let Ok(e) = serde_json::from_str::<Entry>(&r?) {
+            out.push(e);
+        }
+    }
+    out.sort_by(|a, b| b.date.cmp(&a.date));
+    Ok(out)
+}
+
+/// Every entry, deleted ones too (for writing the sync folder)
+fn every(conn: &Connection) -> rusqlite::Result<Vec<Entry>> {
+    ensure(conn)?;
+    let mut st = conn.prepare("SELECT data FROM journal")?;
+    let rows = st.query_map([], |r| r.get::<_, String>(0))?;
+    Ok(rows.filter_map(|r| r.ok()).filter_map(|t| serde_json::from_str::<Entry>(&t).ok()).collect())
+}
+
+pub fn get(conn: &Connection, id: &str) -> rusqlite::Result<Option<Entry>> {
+    ensure(conn)?;
+    let t: Option<String> = conn.query_row("SELECT data FROM journal WHERE id = ?1", [id], |r| r.get(0)).optional()?;
+    Ok(t.and_then(|t| serde_json::from_str(&t).ok()))
+}
+
+pub fn put(conn: &Connection, e: &Entry) -> rusqlite::Result<()> {
+    ensure(conn)?;
+    let data = serde_json::to_string(e).unwrap_or_default();
+    conn.execute(
+        "INSERT INTO journal (id, modified, deleted, data) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(id) DO UPDATE SET modified = excluded.modified, deleted = excluded.deleted, data = excluded.data",
+        params![e.id, e.modified, e.deleted as i64, data],
+    )?;
+    Ok(())
+}
+
+/// Keep `e` if it's newer than what's here. True when something changed.
+pub fn merge(conn: &Connection, e: &Entry) -> rusqlite::Result<bool> {
+    ensure(conn)?;
+    let have: Option<String> = conn.query_row("SELECT modified FROM journal WHERE id = ?1", [&e.id], |r| r.get(0)).optional()?;
+    if have.as_deref().is_some_and(|m| m >= e.modified.as_str()) {
+        return Ok(false);
+    }
+    put(conn, e)?;
+    Ok(true)
+}
+
+// ---- files
+
+pub fn entries_dir(sync: &Path) -> PathBuf {
+    sync.join("Journal").join("entries")
+}
+pub fn photos_dir(sync: &Path) -> PathBuf {
+    sync.join("Journal").join("photos")
+}
+
+/// Write a file all at once (a temporary file, then renamed), so another device never reads half of it.
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    if let Some(d) = path.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    let tmp = path.with_extension("part");
+    std::fs::write(&tmp, bytes)?;
+    std::fs::rename(&tmp, path)
+}
+
+fn safe_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 80 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+pub fn safe_name(name: &str) -> bool {
+    !name.is_empty() && name.len() <= 100 && !name.starts_with('.') && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
+}
+
+pub fn write_entry_file(sync: &Path, e: &Entry) -> std::io::Result<()> {
+    if !safe_id(&e.id) {
+        return Ok(());
+    }
+    let text = serde_json::to_vec_pretty(e).unwrap_or_default();
+    write_atomic(&entries_dir(sync).join(format!("{}.json", e.id)), &text)
+}
+
+#[derive(Default, Debug, Serialize)]
+pub struct Synced {
+    /// entries that came in from other devices (new, changed or deleted)
+    pub got: usize,
+    /// entries this device wrote to the folder
+    pub sent: usize,
+}
+
+/// Read the other devices' entries from the sync folder, keep the newer of each, and write any entry the folder
+/// doesn't have yet (or has an older copy of). Photos travel one way here (local to the folder); a photo that's
+/// only in the folder is copied down the first time it's shown.
+pub fn sync(conn: &Connection, sync: &Path, local_photos: &Path) -> Result<Synced, String> {
+    let dir = entries_dir(sync);
+    std::fs::create_dir_all(&dir).map_err(|_| "Couldn't make the Journal folder in your sync folder.".to_string())?;
+    let mut out = Synced::default();
+    let mut in_folder: HashMap<String, String> = HashMap::new();
+    if let Ok(rd) = std::fs::read_dir(&dir) {
+        for f in rd.flatten() {
+            let p = f.path();
+            if p.extension().and_then(|x| x.to_str()) != Some("json") {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(&p) else { continue };
+            let Ok(e) = serde_json::from_str::<Entry>(&text) else { continue };
+            if !safe_id(&e.id) {
+                continue;
+            }
+            in_folder.insert(e.id.clone(), e.modified.clone());
+            if merge(conn, &e).map_err(|e| e.to_string())? {
+                out.got += 1;
+            }
+        }
+    }
+    for e in every(conn).map_err(|e| e.to_string())? {
+        let newer = match in_folder.get(&e.id) {
+            Some(m) => m.as_str() < e.modified.as_str(),
+            None => true,
+        };
+        if newer && write_entry_file(sync, &e).is_ok() {
+            out.sent += 1;
+        }
+    }
+    // photos made on this device that the folder doesn't have yet
+    let pdir = photos_dir(sync);
+    if let Ok(rd) = std::fs::read_dir(local_photos) {
+        for f in rd.flatten() {
+            let p = f.path();
+            let Some(name) = p.file_name().and_then(|n| n.to_str()) else { continue };
+            if !p.is_file() || !safe_name(name) || name.ends_with(".part") {
+                continue;
+            }
+            let to = pdir.join(name);
+            if !to.exists() {
+                if let Ok(b) = std::fs::read(&p) {
+                    let _ = write_atomic(&to, &b);
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+// ---- Day One
+
+/// What came over from a Day One export
+#[derive(Default, Debug, Serialize)]
+pub struct Imported {
+    pub entries: usize,
+    pub photos: usize,
+    pub journals: Vec<String>,
+    /// videos, audio and PDFs, which the journal doesn't keep yet
+    pub skipped: usize,
+}
+
+/// Day One writes its text as Markdown with punctuation escaped (`1\. `, `\- `, `\!`); undo that, and take out the
+/// links that stand for photos, videos and audio (the journal shows photos above the text).
+pub fn dayone_text(t: &str) -> String {
+    let moment = regex::Regex::new(r"!\[[^\]]*\]\(dayone-moment:[^)]*\)\n?").expect("static regex");
+    let t = moment.replace_all(t, "");
+    let esc = regex::Regex::new(r"\\([\\`*_{}\[\]()#+\-.!>~|])").expect("static regex");
+    let t = esc.replace_all(&t, "$1");
+    let blank = regex::Regex::new(r"\n{3,}").expect("static regex");
+    blank.replace_all(t.trim(), "\n\n").into_owned()
+}
+
+fn num(v: &Value, k: &str) -> Option<f64> {
+    v.get(k).and_then(|x| x.as_f64())
+}
+fn s<'a>(v: &'a Value, k: &str) -> &'a str {
+    v.get(k).and_then(|x| x.as_str()).unwrap_or("")
+}
+
+/// One Day One entry as a journal entry. `journal` is the Day One journal's name. Photos are named by their md5,
+/// as in the export's photos folder.
+pub fn dayone_entry(v: &Value, journal: &str, now: &str) -> Option<Entry> {
+    let uuid = s(v, "uuid");
+    let date = s(v, "creationDate");
+    if uuid.is_empty() || date.is_empty() {
+        return None;
+    }
+    let id: String = format!("do-{}", uuid.to_lowercase()).chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
+    let place = v.get("location").and_then(|l| {
+        let (lat, lon) = (num(l, "latitude")?, num(l, "longitude")?);
+        let parts: Vec<&str> = [s(l, "placeName"), s(l, "localityName"), s(l, "administrativeArea"), s(l, "country")]
+            .into_iter()
+            .filter(|x| !x.is_empty())
+            .collect();
+        let mut seen: Vec<&str> = Vec::new();
+        for p in parts {
+            if !seen.contains(&p) {
+                seen.push(p);
+            }
+        }
+        let name = if !s(l, "localityName").is_empty() { s(l, "localityName") } else { seen.first().copied().unwrap_or("") };
+        Some(serde_json::json!({ "name": name, "label": seen.join(", "), "lat": lat, "lon": lon }))
+    });
+    let weather = v.get("weather").and_then(|w| {
+        let t = num(w, "temperatureCelsius")?;
+        let desc = s(w, "conditionsDescription");
+        Some(serde_json::json!({ "temp_c": t, "desc": desc, "code": dayone_code(s(w, "weatherCode")) }))
+    });
+    let photos = v
+        .get("photos")
+        .and_then(|p| p.as_array())
+        .map(|a| {
+            let mut a: Vec<&Value> = a.iter().collect();
+            a.sort_by_key(|p| p.get("orderInEntry").and_then(|x| x.as_i64()).unwrap_or(0));
+            a.into_iter()
+                .filter_map(|p| {
+                    let md5 = s(p, "md5");
+                    if md5.is_empty() {
+                        return None;
+                    }
+                    let ty = match s(p, "type") {
+                        "" => "jpeg",
+                        t => t,
+                    };
+                    Some(Photo { name: format!("{md5}.{ty}"), w: num(p, "width").unwrap_or(0.0) as u32, h: num(p, "height").unwrap_or(0.0) as u32 })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let tags = v
+        .get("tags")
+        .and_then(|t| t.as_array())
+        .map(|a| a.iter().filter_map(|x| x.as_str()).map(str::to_string).collect())
+        .unwrap_or_default();
+    let modified = match s(v, "modifiedDate") {
+        "" => now.to_string(),
+        m => m.to_string(),
+    };
+    Some(Entry {
+        id,
+        journal: if journal == "Journal" { String::new() } else { journal.to_string() },
+        date: date.to_string(),
+        text: dayone_text(s(v, "text")),
+        tags,
+        starred: v.get("starred").and_then(|x| x.as_bool()).unwrap_or(false),
+        place,
+        weather,
+        photos,
+        modified,
+        deleted: false,
+        source: "dayone".into(),
+    })
+}
+
+/// Day One's weather names as the WMO codes the app's weather uses (for the little picture)
+fn dayone_code(c: &str) -> i64 {
+    let c = c.to_lowercase();
+    if c.contains("thunder") || c.contains("storm") {
+        95
+    } else if c.contains("snow") || c.contains("sleet") || c.contains("flurr") {
+        73
+    } else if c.contains("rain") || c.contains("shower") {
+        63
+    } else if c.contains("drizzle") {
+        53
+    } else if c.contains("fog") || c.contains("haz") || c.contains("mist") {
+        45
+    } else if c.contains("partly") || c.contains("mostly-sunny") {
+        2
+    } else if c.contains("cloud") || c.contains("overcast") {
+        3
+    } else if c.contains("clear") || c.contains("sun") {
+        0
+    } else {
+        -1
+    }
+}
+
+/// Read a Day One export: the .zip Day One makes (one .json per journal, and a photos folder), or one of its .json
+/// files on its own. Entries keep their Day One id, so bringing the same export in twice doesn't double anything.
+pub fn import_dayone(conn: &Connection, file: &Path, local_photos: &Path, sync: Option<&Path>, now: &str) -> Result<Imported, String> {
+    let mut out = Imported::default();
+    let add = |conn: &Connection, journal: &str, text: &str, out: &mut Imported| -> Result<(), String> {
+        let v: Value = serde_json::from_str(text).map_err(|_| "That doesn't look like a Day One export (its JSON couldn't be read).".to_string())?;
+        let Some(list) = v.get("entries").and_then(|e| e.as_array()) else {
+            return Err("That doesn't look like a Day One export (no entries in it).".into());
+        };
+        for x in list {
+            for k in ["videos", "audios", "pdfAttachments"] {
+                out.skipped += x.get(k).and_then(|a| a.as_array()).map(|a| a.len()).unwrap_or(0);
+            }
+            if let Some(e) = dayone_entry(x, journal, now) {
+                // an entry you've changed here since bringing it in is kept as it is
+                if get(conn, &e.id).map_err(|e| e.to_string())?.is_none() {
+                    put(conn, &e).map_err(|e| e.to_string())?;
+                    if let Some(d) = sync {
+                        let _ = write_entry_file(d, &e);
+                    }
+                    out.entries += 1;
+                }
+            }
+        }
+        if !out.journals.iter().any(|j| j == journal) {
+            out.journals.push(journal.to_string());
+        }
+        Ok(())
+    };
+    let ext = file.extension().and_then(|x| x.to_str()).unwrap_or("").to_lowercase();
+    if ext == "json" {
+        let text = std::fs::read_to_string(file).map_err(|_| "Couldn't read that file.".to_string())?;
+        let name = file.file_stem().and_then(|x| x.to_str()).unwrap_or("Journal").to_string();
+        add(conn, &name, &text, &mut out)?;
+        return Ok(out);
+    }
+    let f = std::fs::File::open(file).map_err(|_| "Couldn't open that file.".to_string())?;
+    let mut zip = zip::ZipArchive::new(f).map_err(|_| "That isn't a .zip file Day One made. In Day One, choose Export › JSON, then pick the .zip it saves.".to_string())?;
+    std::fs::create_dir_all(local_photos).map_err(|_| "Couldn't make the photos folder.".to_string())?;
+    let mut saw_json = false;
+    for i in 0..zip.len() {
+        let mut z = zip.by_index(i).map_err(|_| "Part of that .zip couldn't be read.".to_string())?;
+        if z.is_dir() {
+            continue;
+        }
+        let path = z.enclosed_name().map(|p| p.to_path_buf()).unwrap_or_default();
+        let parts: Vec<String> = path.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+        if parts.iter().any(|p| p.starts_with("__MACOSX")) {
+            continue;
+        }
+        let name = parts.last().cloned().unwrap_or_default();
+        let folder = if parts.len() >= 2 { parts[parts.len() - 2].to_lowercase() } else { String::new() };
+        if name.to_lowercase().ends_with(".json") && folder != "photos" {
+            let mut text = String::new();
+            z.read_to_string(&mut text).map_err(|_| format!("Couldn't read {name} in the export."))?;
+            let journal = name.trim_end_matches(".json").trim_end_matches(".JSON").to_string();
+            add(conn, &journal, &text, &mut out)?;
+            saw_json = true;
+        } else if folder == "photos" && safe_name(&name) {
+            let to = local_photos.join(&name);
+            if !to.exists() {
+                let mut b = Vec::with_capacity(z.size() as usize);
+                z.read_to_end(&mut b).map_err(|_| format!("Couldn't read the photo {name}."))?;
+                write_atomic(&to, &b).map_err(|_| "Couldn't save a photo.".to_string())?;
+                if let Some(d) = sync {
+                    let _ = write_atomic(&photos_dir(d).join(&name), &b);
+                }
+                out.photos += 1;
+            }
+        }
+    }
+    if !saw_json {
+        return Err("No journal was found in that .zip. In Day One, choose Export › JSON, then pick the .zip it saves.".into());
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn db() -> Connection {
+        let c = Connection::open_in_memory().unwrap();
+        ensure(&c).unwrap();
+        c
+    }
+    fn entry(id: &str, modified: &str, text: &str) -> Entry {
+        Entry { id: id.into(), date: "2026-11-30T08:00:00-05:00".into(), text: text.into(), modified: modified.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn newest_change_wins() {
+        let c = db();
+        assert!(merge(&c, &entry("a", "2026-12-01T10:00:00Z", "first")).unwrap());
+        assert!(!merge(&c, &entry("a", "2026-12-01T09:00:00Z", "older")).unwrap());
+        assert!(merge(&c, &entry("a", "2026-12-01T11:00:00Z", "newer")).unwrap());
+        assert_eq!(get(&c, "a").unwrap().unwrap().text, "newer");
+        let mut d = entry("a", "2026-12-01T12:00:00Z", "");
+        d.deleted = true;
+        assert!(merge(&c, &d).unwrap());
+        assert!(all(&c).unwrap().is_empty());
+    }
+
+    #[test]
+    fn syncs_through_a_folder() {
+        let tmp = std::env::temp_dir().join(format!("rr-journal-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let (folder, ph1, ph2) = (tmp.join("sync"), tmp.join("p1"), tmp.join("p2"));
+        std::fs::create_dir_all(&ph1).unwrap();
+        std::fs::write(ph1.join("abc.jpg"), b"jpeg").unwrap();
+        let (mac, phone) = (db(), db());
+        put(&mac, &entry("e1", "2026-12-01T10:00:00Z", "from the Mac")).unwrap();
+        let r = sync(&mac, &folder, &ph1).unwrap();
+        assert_eq!((r.got, r.sent), (0, 1));
+        assert!(photos_dir(&folder).join("abc.jpg").exists());
+        let r = sync(&phone, &folder, &ph2).unwrap();
+        assert_eq!(r.got, 1);
+        assert_eq!(all(&phone).unwrap()[0].text, "from the Mac");
+        // the phone changes it; the Mac picks that up
+        put(&phone, &entry("e1", "2026-12-01T11:00:00Z", "edited on the phone")).unwrap();
+        sync(&phone, &folder, &ph2).unwrap();
+        let r = sync(&mac, &folder, &ph1).unwrap();
+        assert_eq!(r.got, 1);
+        assert_eq!(all(&mac).unwrap()[0].text, "edited on the phone");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn reads_day_one_entries() {
+        let v: Value = serde_json::from_str(r##"{
+          "uuid": "ABC123", "creationDate": "2025-03-04T13:05:00Z", "modifiedDate": "2025-03-05T01:00:00Z",
+          "text": "# A day\n\n![](dayone-moment://XYZ)\n\n1\\. First\\. Then \\- more\\!\n\n\n\nEnd",
+          "tags": ["work", "family"], "starred": true,
+          "location": {"localityName": "Fort Mill", "administrativeArea": "SC", "country": "United States", "latitude": 35.0, "longitude": -80.9, "placeName": "Home"},
+          "weather": {"temperatureCelsius": 21.5, "conditionsDescription": "Partly Cloudy", "weatherCode": "partly-cloudy-day"},
+          "photos": [{"identifier": "XYZ", "md5": "d41d8cd9", "type": "jpeg", "width": 800, "height": 600, "orderInEntry": 0}]
+        }"##).unwrap();
+        let e = dayone_entry(&v, "Journal", "now").unwrap();
+        assert_eq!(e.id, "do-abc123");
+        assert_eq!(e.journal, "");
+        assert_eq!(e.text, "# A day\n\n1. First. Then - more!\n\nEnd");
+        assert_eq!(e.tags, vec!["work", "family"]);
+        assert!(e.starred);
+        assert_eq!(e.photos[0].name, "d41d8cd9.jpeg");
+        let p = e.place.unwrap();
+        assert_eq!(p["name"], "Fort Mill");
+        assert_eq!(p["label"], "Home, Fort Mill, SC, United States");
+        assert_eq!(e.weather.unwrap()["code"], 2);
+        let w = dayone_entry(&v, "Work", "now").unwrap();
+        assert_eq!(w.journal, "Work");
+    }
+
+    #[test]
+    fn imports_a_day_one_zip() {
+        use std::io::Write;
+        let tmp = std::env::temp_dir().join(format!("rr-dayone-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let zpath = tmp.join("export.zip");
+        {
+            let f = std::fs::File::create(&zpath).unwrap();
+            let mut z = zip::ZipWriter::new(f);
+            let o = zip::write::SimpleFileOptions::default();
+            z.start_file("Journal.json", o).unwrap();
+            z.write_all(br#"{"metadata":{"version":"1.0"},"entries":[{"uuid":"U1","creationDate":"2025-01-01T12:00:00Z","text":"Hello","photos":[{"md5":"aa11","type":"jpeg"}],"videos":[{"md5":"v"}]}]}"#).unwrap();
+            z.start_file("photos/aa11.jpeg", o).unwrap();
+            z.write_all(b"img").unwrap();
+            z.finish().unwrap();
+        }
+        let c = db();
+        let r = import_dayone(&c, &zpath, &tmp.join("photos"), None, "now").unwrap();
+        assert_eq!((r.entries, r.photos, r.skipped), (1, 1, 1));
+        assert!(tmp.join("photos/aa11.jpeg").exists());
+        // twice: nothing new
+        let r = import_dayone(&c, &zpath, &tmp.join("photos"), None, "now").unwrap();
+        assert_eq!(r.entries, 0);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+}

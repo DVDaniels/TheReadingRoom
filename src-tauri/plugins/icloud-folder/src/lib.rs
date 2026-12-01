@@ -52,6 +52,8 @@ struct BookmarkArgs<'a> {
 #[derive(serde::Serialize)]
 struct PathArgs<'a> {
     path: &'a str,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    all: bool,
 }
 
 #[allow(dead_code)]
@@ -90,12 +92,26 @@ impl<R: Runtime> Folder<R> {
     pub fn download(&self, path: &str) -> Result<(), String> {
         #[cfg(target_os = "ios")]
         {
-            let _: serde::de::IgnoredAny = self.handle.run_mobile_plugin("download", PathArgs { path }).map_err(|e| e.to_string())?;
+            let _: serde::de::IgnoredAny = self.handle.run_mobile_plugin("download", PathArgs { path, all: false }).map_err(|e| e.to_string())?;
             return Ok(());
         }
         #[cfg(not(target_os = "ios"))]
         {
-            let _ = PathArgs { path };
+            let _ = PathArgs { path, all: false };
+            Err(ONLY_IOS.into())
+        }
+    }
+
+    /// Like download, for every file in the folder (photos too), not only .json files.
+    pub fn download_all(&self, path: &str) -> Result<(), String> {
+        #[cfg(target_os = "ios")]
+        {
+            let _: serde::de::IgnoredAny = self.handle.run_mobile_plugin("download", PathArgs { path, all: true }).map_err(|e| e.to_string())?;
+            return Ok(());
+        }
+        #[cfg(not(target_os = "ios"))]
+        {
+            let _ = PathArgs { path, all: true };
             Err(ONLY_IOS.into())
         }
     }
