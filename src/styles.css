@@ -3531,3 +3531,15 @@ html.ios .lt-check { width: 26px; height: 26px; }
 }
 /* with the list on the whole window, a story open beside it shows ← Back (to the full list) where Back already sits */
 @media (min-width: 1280px) { body.list-full-pref #rBack { visibility: visible; } }
+
+/* Reading across the whole window (Dec 1): the list column steps aside while a story is open (wide windows only) */
+.r-wide { display: none; }
+@media (min-width: 1280px) {
+  .r-wide { display: inline-grid; }
+  body.read-full main { grid-template-columns: minmax(0, 1fr) !important; }
+  body.read-full #listView { display: none !important; }
+  body.read-full #reader { grid-column: 1 !important; }
+  body.read-full #rBack { visibility: visible; }
+  body.read-full .r-wide[aria-pressed="true"] { color: var(--accent); }
+}
+@media (min-width: 1280px) { body.talk-reading .r-wide { display: none; } }

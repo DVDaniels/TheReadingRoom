@@ -564,7 +564,15 @@
     // opening a story still puts it beside the list, and closing it brings the full list back
     document.body.classList.toggle('list-full', store.get('listFull') === '1' && !S.readerId);
     document.body.classList.toggle('list-full-pref', store.get('listFull') === '1');
+    // Reading across the whole window (David, Dec 1): the list column steps aside while a story is open; remembered
+    const rf = store.get('readFull') === '1';
+    document.body.classList.toggle('read-full', rf && !!S.readerId);
+    const w = $('rWide');
+    if (w) { w.setAttribute('aria-pressed', String(rf)); w.title = rf ? 'Show the list again' : 'Hide the list and read across the window'; w.setAttribute('aria-label', rf ? 'Show the list' : 'Hide the list');
+      w.innerHTML = rf ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg>'
+        : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>'; }
   }
+  document.addEventListener('click', e => { if (e.target.closest('#rWide')) { store.set('readFull', store.get('readFull') === '1' ? '' : '1'); syncWide(); } });
   function setListFull(on) { store.set('listFull', on ? '1' : ''); syncWide(); renderList(); }
   document.addEventListener('click', e => {
     if (e.target.closest('#listFullOn')) setListFull(true);
