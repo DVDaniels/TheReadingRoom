@@ -3515,3 +3515,19 @@ html.ios .lt-check { width: 26px; height: 26px; }
 .story.later .thumb { width: 88px; aspect-ratio: 1; }
 .story.later .thumb.tile span { font-size: 26px; }
 .story.later .title { font-size: 18px; }
+
+/* The whole window for the list (wide windows, David, Dec 1): like a smaller window shows it, at a readable width.
+   Pages that already take the whole window (Today's front page, Discover and the like) are left alone. */
+.split-btn, .list-full-btn { display: none; }
+@media (min-width: 1280px) {
+  .list-full-btn { display: inline-flex; align-self: center; margin-top: 14px; }
+  body.list-full:not(.home):not(.discover-view) .split-btn { display: inline-grid; }
+  body.list-full:not(.home):not(.discover-view) main { grid-template-columns: minmax(0, 1fr); }
+  body.list-full:not(.home):not(.discover-view) .reader-empty { display: none !important; }
+  body.list-full:not(.home):not(.discover-view) #listView { border-right: 0; padding: 0 clamp(28px, 3.5vw, 64px) 56px; align-items: center; }
+  body.list-full:not(.home):not(.discover-view) #listView > * { width: 100%; max-width: 1100px; }
+  body.list-full:not(.home):not(.discover-view) .head h1 { font-size: 40px; }
+  body.list-full:not(.home):not(.discover-view) .tools .search { flex: 0 1 360px; }
+}
+/* with the list on the whole window, a story open beside it shows ← Back (to the full list) where Back already sits */
+@media (min-width: 1280px) { body.list-full-pref #rBack { visibility: visible; } }

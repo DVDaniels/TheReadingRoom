@@ -560,7 +560,16 @@
     // (Trending too: a story opened from it takes the whole window, with Back, instead of squeezing the page aside)
     document.body.classList.toggle('talk-reading', (S.view === 'talk' || S.view === 'trending') && !!S.readerId);
     document.body.classList.toggle('talk-view', S.view === 'talk');
+    // Wide windows (David, Dec 1): the list can take the whole window, like a smaller window shows it;
+    // opening a story still puts it beside the list, and closing it brings the full list back
+    document.body.classList.toggle('list-full', store.get('listFull') === '1' && !S.readerId);
+    document.body.classList.toggle('list-full-pref', store.get('listFull') === '1');
   }
+  function setListFull(on) { store.set('listFull', on ? '1' : ''); syncWide(); renderList(); }
+  document.addEventListener('click', e => {
+    if (e.target.closest('#listFullOn')) setListFull(true);
+    else if (e.target.closest('#listFullOff')) setListFull(false);
+  });
   // Conversations' title row: the tabs, New note and a refresh icon, pinned as you scroll
   function talkTabsInfo() {
     const tabsOn = TALK_TABS.filter(([k]) => k !== 'shared' || anySocial());
