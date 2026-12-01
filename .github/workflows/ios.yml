@@ -24,6 +24,8 @@ jobs:
       TUMBLR_SECRET: ${{ secrets.TUMBLR_SECRET }}
       FLICKR_KEY: ${{ secrets.FLICKR_KEY }}
       FLICKR_SECRET: ${{ secrets.FLICKR_SECRET }}
+      WPCOM_CLIENT_ID: ${{ secrets.WPCOM_CLIENT_ID }}
+      WPCOM_CLIENT_SECRET: ${{ secrets.WPCOM_CLIENT_SECRET }}
       APPLE_DEVELOPMENT_TEAM: ${{ secrets.APPLE_TEAM_ID }}
       API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
       API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
@@ -127,7 +129,7 @@ jobs:
         run: |
           umask 077
           : > src-tauri/build-keys.env
-          for k in MARGINALIA_KEY TUMBLR_KEY TUMBLR_SECRET FLICKR_KEY FLICKR_SECRET YOUTUBE_CLIENT_ID YOUTUBE_CLIENT_SECRET; do
+          for k in MARGINALIA_KEY TUMBLR_KEY TUMBLR_SECRET FLICKR_KEY FLICKR_SECRET YOUTUBE_CLIENT_ID YOUTUBE_CLIENT_SECRET WPCOM_CLIENT_ID WPCOM_CLIENT_SECRET; do
             v="${!k:-}"; [ -n "$v" ] && printf '%s=%s\n' "$k" "$v" >> src-tauri/build-keys.env
           done
           echo "::notice title=Keys for the build::$(cut -d= -f1 src-tauri/build-keys.env | tr '\n' ' ')"
@@ -149,7 +151,7 @@ jobs:
           # the keys must be inside the app, or Flickr, Tumblr and YouTube can't connect on iPhone (Nov 27)
           APP="$(ls -d "$ARCHIVE/Products/Applications/"*.app | head -1)"
           EXE="$APP/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Info.plist")"
-          for k in MARGINALIA_KEY FLICKR_KEY TUMBLR_KEY YOUTUBE_CLIENT_ID; do
+          for k in MARGINALIA_KEY FLICKR_KEY TUMBLR_KEY YOUTUBE_CLIENT_ID WPCOM_CLIENT_ID; do
             v="${!k:-}"; [ -z "$v" ] && continue
             if grep -a -q -F "$v" "$EXE"; then echo "::notice title=$k::is in the app"; else echo "::error title=$k::is NOT in the app, so it couldn't connect"; exit 1; fi
           done

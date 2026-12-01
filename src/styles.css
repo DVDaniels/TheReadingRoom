@@ -3461,3 +3461,6 @@ body.home .wfy { margin: 20px 0 24px; padding: 16px 20px 8px; }
 .wp-add { margin-top: 12px; }
 .wp-add > summary { cursor: pointer; color: var(--accent); font-weight: 500; }
 .wp-add[open] > summary { margin-bottom: 8px; }
+.wpcom { margin: 8px 0 14px; padding: 12px 14px; border-radius: 12px; background: var(--accent-soft); }
+.wpcom p { margin: 0 0 8px; }
+.wpcom .acct-sub { margin: 8px 0 0; }

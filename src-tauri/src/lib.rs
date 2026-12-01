@@ -3200,6 +3200,8 @@ pub fn run() {
             social::site_connect,
             social::site_switch,
             social::site_forget,
+            social::wpcom_begin,
+            social::wpcom_finish,
             tumblr::tumblr_begin,
             tumblr::tumblr_finish,
             tumblr::tumblr_pick_blog,

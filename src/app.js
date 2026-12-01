@@ -4385,7 +4385,12 @@
   }
 
   // ---- connecting accounts
-  const wpFormHtml = () => `<form class="acct-form" id="wpForm"><input id="wpSite" placeholder="yoursite.com" autocapitalize="off" spellcheck="false" autocomplete="url">
+  // On WordPress.com (free and every other plan): sign in there instead of making an Application Password (Nov 30)
+  const wpcomHtml = () => `<div class="wpcom"><p><b>On WordPress.com?</b> Sign in there and pick your blog: no password to make, and it works on the free plan.</p>
+        <form class="acct-form" id="wpcomForm"><button class="btn primary" type="submit">Sign in with WordPress.com</button></form>
+        <form class="acct-form" id="wpcomCodeForm" hidden><input id="wpcomCode" placeholder="Paste the code" autocapitalize="off" spellcheck="false"><button class="btn primary" type="submit">Connect</button></form>
+        <p class="acct-sub">Your own WordPress somewhere else? Use an Application Password below.</p></div>`;
+  const wpFormHtml = () => wpcomHtml() + `<form class="acct-form" id="wpForm"><input id="wpSite" placeholder="yoursite.com" autocapitalize="off" spellcheck="false" autocomplete="url">
         <input id="wpUser" placeholder="WordPress username" autocapitalize="off" spellcheck="false" autocomplete="username">
         <input id="wpPass" type="password" placeholder="xxxx xxxx xxxx xxxx xxxx xxxx" autocomplete="off"><button class="btn primary" type="submit">Connect</button></form>`;
   function accountsHtml() {
@@ -4396,11 +4401,11 @@
     return `<h2 id="socialTitle">Your site, Tumblr, Flickr, Mastodon &amp; Bluesky</h2>
       <p>Connect your own site and accounts to post notes and stories with your thoughts, and to see and answer the replies in Conversations. Sign-ins are kept in Apple’s Keychain and sync to your other Apple devices through iCloud Keychain; they’re sent only to your own site and servers.</p>
       <section class="acct"><h3>${ICONS.site}Your site <small class="acct-sub">WordPress</small></h3>${wp
-        ? `<p>Connected to <b>${esc(wp.name)}</b> (${esc(wp.site.replace(/^https?:\/\//, ''))}) as ${esc(wp.user)}. Notes go in a Notes category there.</p><div class="row"><button class="btn" data-disconnect="wordpress">Disconnect</button></div>
+        ? `<p>Connected to <b>${esc(wp.name)}</b> (${esc(wp.site.replace(/^https?:\/\//, ''))}) ${wp.wpcom ? ' through WordPress.com' : ''}${wp.user ? ` as ${esc(wp.user)}` : ''}. Notes go in a Notes category there.</p><div class="row"><button class="btn" data-disconnect="wordpress">Disconnect</button></div>
         ${(SOC.accounts.wordpress_sites || []).length > 1 ? `<ul class="wp-sites" aria-label="Your WordPress sites">${SOC.accounts.wordpress_sites.map(x => `<li><span><b>${esc(x.name || x.site)}</b> <small>${esc(x.site.replace(/^https?:\/\//, ''))}</small></span>${x.active ? '<span class="wp-on">In use</span>' : `<button class="btn" type="button" data-wpuse="${esc(x.site)}">Use this one</button><button class="linkish" type="button" data-wpforget="${esc(x.site)}">Remove</button>`}</li>`).join('')}</ul>
           <p class="acct-sub">Writing, notes, stats and comments work with the site in use. Switch any time here or at the top of Writing.</p>` : ''}
         <details class="wp-add"${SOC.wpAddOpen ? ' open' : ''}><summary>Add another WordPress site</summary>
-        <p>The site above stays connected. Make an Application Password on the other site the same way, then connect it here.</p>${wpFormHtml()}</details>`
+        <p>The site above stays connected.</p>${wpFormHtml()}</details>`
         : `<p>Post short notes to your own site first, then share copies that link back to it. Use an <b>Application Password</b>, not your real password: in WordPress open <button class="b-link" id="wpAppPw" type="button">Users › Profile › Application Passwords</button>, type “The Reading Room” and press Add. You can revoke it anytime.</p>
         ${wpFormHtml()}`}</section>
       ${tumblrAcctHtml()}
@@ -4551,6 +4556,21 @@
         $('tumblrForm').hidden = true; $('tumblrCodeForm').hidden = false; $('tumblrCode').focus();
         note('Sign in on Tumblr’s page and approve The Reading Room, then paste the code the next page shows.');
       } catch (err) { note(msg(err), true); }
+    });
+    $('wpcomForm')?.addEventListener('submit', async e => {
+      e.preventDefault(); note('Opening WordPress.com…');
+      try {
+        await invoke('open_external', { url: await invoke('wpcom_begin') });
+        $('wpcomForm').hidden = true; $('wpcomCodeForm').hidden = false; $('wpcomCode').focus();
+        note('Sign in on WordPress.com’s page, pick your blog and approve The Reading Room, then paste the code the next page shows.');
+      } catch (err) { note(msg(err), true); }
+    });
+    $('wpcomCodeForm')?.addEventListener('submit', async e => {
+      e.preventDefault(); note('Connecting to WordPress.com…');
+      try { SOC.accounts = await invoke('wpcom_finish', { code: $('wpcomCode').value }); SOC.wpAddOpen = false;
+        Object.assign(WR, { sub: '', cats: null, drafts: null, recent: null, future: null, at: 0, err: '', folder: null, folderKey: '', cal: null }); Object.assign(BLOG, { data: null, at: 0, loaded: false, failed: false, err: '' }); SOC.comments = null;
+        openAccounts(); renderRail(); }
+      catch (err) { note(msg(err), true); }
     });
     $('flickrForm')?.addEventListener('submit', async e => {
       e.preventDefault(); note('Opening Flickr…');

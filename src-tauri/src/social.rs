@@ -773,7 +773,7 @@ pub fn social_accounts() -> Accounts {
         bluesky: secret_get("bluesky").map(|v| json!({ "handle": format!("@{}", st(&v, "handle")) })),
         mastodon: secret_get("mastodon").map(|v| json!({ "handle": format!("@{}@{}", st(&v, "acct"), st(&v, "instance")) })),
         gab: secret_get("gab").map(|v| json!({ "handle": format!("@{}", st(&v, "acct")), "instance": st(&v, "instance") })),
-        wordpress: secret_get("wordpress").map(|v| json!({ "site": st(&v, "site"), "name": st(&v, "name"), "user": st(&v, "user") })),
+        wordpress: secret_get("wordpress").map(|v| json!({ "site": st(&v, "site"), "name": st(&v, "name"), "user": st(&v, "user"), "wpcom": wp_is_com(&v) })),
         wordpress_sites: wp_sites_list(),
         tumblr: crate::tumblr::account(),
         site: secret_get("wordpress")
@@ -1832,6 +1832,9 @@ pub async fn blog_stats() -> Result<Value, String> {
         return crate::tumblr::stats().await;
     }
     let Some(s) = secret_get("wordpress") else { return Ok(Value::Null) };
+    if wp_is_com(&s) {
+        return Ok(Value::Null); // no plugins on free WordPress.com sites, so no stats snippet
+    }
     let site = st(&s, "site");
     let req = wp_auth(client().get(format!("{site}/wp-json/reading-room/v1/stats")), &st(&s, "user"), &st(&s, "password"));
     match call(req).await {
@@ -1858,6 +1861,28 @@ fn wp_auth(req: reqwest::RequestBuilder, user: &str, pass: &str) -> reqwest::Req
     req.basic_auth(user, Some(pass)).header("X-Reading-Room-Auth", format!("Basic {token}"))
 }
 
+// ---- WordPress.com sites signed in with "Sign in with WordPress.com" (David, Nov 30: free WordPress.com blogs can't
+// make the Application Passwords self-hosted WordPress uses). They keep a token instead of a password, and the same
+// /wp/v2 calls go through WordPress.com's public API: /wp/v2/posts → public-api.wordpress.com/wp/v2/sites/{id}/posts.
+pub(crate) fn wp_is_com(s: &Value) -> bool {
+    !st(s, "token").is_empty()
+}
+fn wp_url(s: &Value, path: &str) -> String {
+    if wp_is_com(s) {
+        let id = s["blog_id"].as_i64().map(|n| n.to_string()).unwrap_or_else(|| st(s, "blog_id"));
+        // "/wp/v2/posts?x" → ns "wp/v2", rest "posts?x"
+        let p = path.trim_start_matches('/');
+        let mut parts = p.splitn(3, '/');
+        let (a, b, rest) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+        return format!("https://public-api.wordpress.com/{a}/{b}/sites/{id}/{rest}");
+    }
+    format!("{}/wp-json{path}", st(s, "site"))
+}
+fn wp_req(s: &Value, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
+    let req = client().request(method, wp_url(s, path));
+    if wp_is_com(s) { req.bearer_auth(st(s, "token")) } else { wp_auth(req, &st(s, "user"), &st(s, "password")) }
+}
+
 async fn wp_call(base: &str, user: &str, pass: &str, method: reqwest::Method, path: &str, body: Option<Value>) -> Result<Value, String> {
     let mut req = wp_auth(client().request(method, format!("{base}/wp-json{path}")), user, pass);
     if let Some(b) = &body {
@@ -1868,7 +1893,11 @@ async fn wp_call(base: &str, user: &str, pass: &str, method: reqwest::Method, pa
 
 async fn wp(method: reqwest::Method, path: &str, body: Option<Value>) -> Result<Value, String> {
     let s = secret_get("wordpress").ok_or("Connect your site first.")?;
-    wp_call(&st(&s, "site"), &st(&s, "user"), &st(&s, "password"), method, path, body).await
+    let mut req = wp_req(&s, method, path);
+    if let Some(b) = &body {
+        req = with_json(req, b);
+    }
+    call(req).await.map_err(wp_fail)
 }
 
 #[derive(Serialize, Default)]
@@ -2261,13 +2290,71 @@ pub async fn site_connect(site: String, user: String, password: String) -> Resul
     }
     let info = call(client().get(format!("{base}/wp-json/"))).await.unwrap_or(Value::Null);
     let name = Some(st(&info, "name")).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| url::Url::parse(&base).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default());
-    // Connecting another site keeps the one you had: it waits with your other sites until you switch back
+    wp_make_active(json!({ "site": base, "user": user, "password": password, "name": name }))?;
+    Ok(social_accounts())
+}
+
+/// Connecting another site keeps the one you had: it waits with your other sites until you switch back.
+fn wp_make_active(new: Value) -> Result<(), String> {
+    let base = st(&new, "site");
     let mut others: Vec<Value> = wp_others().into_iter().filter(|o| st(o, "site") != base).collect();
     if let Some(cur) = secret_get("wordpress").filter(|c| st(c, "site") != base) {
         others.insert(0, cur);
     }
-    secret_set("wordpress", &json!({ "site": base, "user": user, "password": password, "name": name }))?;
-    wp_others_set(&others)?;
+    secret_set("wordpress", &new)?;
+    wp_others_set(&others)
+}
+
+// ---- Sign in with WordPress.com: WordPress.com's own sign-in page opens in your browser; you pick the blog and
+// approve the app; WordPress.com sends you to readingroomapp.com/connect/wordpress/, which shows a code to paste back
+// (like Tumblr). Works on every WordPress.com plan, free included. The token is kept in the Keychain with your sites.
+const WPCOM_REDIRECT: &str = "https://readingroomapp.com/connect/wordpress/";
+fn wpcom_key() -> Result<(&'static str, &'static str), String> {
+    let k = option_env!("WPCOM_CLIENT_ID").unwrap_or("").trim();
+    let s = option_env!("WPCOM_CLIENT_SECRET").unwrap_or("").trim();
+    if k.is_empty() || s.is_empty() {
+        return Err("This version of the app can't sign in to WordPress.com yet.".into());
+    }
+    Ok((k, s))
+}
+
+/// Step one: the WordPress.com page where you pick your blog and approve the app.
+#[tauri::command]
+pub async fn wpcom_begin() -> Result<String, String> {
+    let (id, _) = wpcom_key()?;
+    let mut u = url::Url::parse("https://public-api.wordpress.com/oauth2/authorize").map_err(|e| e.to_string())?;
+    u.query_pairs_mut()
+        .append_pair("client_id", id)
+        .append_pair("redirect_uri", WPCOM_REDIRECT)
+        .append_pair("response_type", "code");
+    Ok(u.to_string())
+}
+
+/// Step two: the code readingroomapp.com showed (the whole address works too).
+#[tauri::command]
+pub async fn wpcom_finish(code: String) -> Result<Accounts, String> {
+    let (id, secret) = wpcom_key()?;
+    let t = code.trim();
+    let code = url::Url::parse(t).ok().and_then(|u| u.query_pairs().find(|(k, _)| k == "code").map(|(_, c)| c.trim().to_string()))
+        .unwrap_or_else(|| t.trim_start_matches("code=").split('&').next().unwrap_or("").trim().to_string());
+    if code.is_empty() {
+        return Err("Paste the code from the page that opened after you approved the app.".into());
+    }
+    let tok = call(client().post("https://public-api.wordpress.com/oauth2/token").form(&[
+        ("client_id", id), ("client_secret", secret), ("redirect_uri", WPCOM_REDIRECT), ("code", code.as_str()), ("grant_type", "authorization_code"),
+    ]))
+    .await
+    .map_err(|e| if e.0 == 400 || e.0 == 401 { "That code didn't work. Codes work once and only for a few minutes: press Sign in with WordPress.com again.".to_string() } else { explain(e) })?;
+    let token = st(&tok, "access_token");
+    let blog_id = tok["blog_id"].as_i64().or_else(|| st(&tok, "blog_id").parse().ok()).unwrap_or(0);
+    if token.is_empty() || blog_id == 0 {
+        return Err("WordPress.com didn't send a sign-in for a blog back. Try again, and pick your blog on its page.".into());
+    }
+    let info = call(client().get(format!("https://public-api.wordpress.com/rest/v1.1/sites/{blog_id}")).bearer_auth(&token)).await.map_err(explain)?;
+    let site = Some(st(&info, "URL")).filter(|u| !u.is_empty()).unwrap_or_else(|| st(&tok, "blog_url")).trim_end_matches('/').to_string();
+    let name = Some(st(&info, "name")).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| site.trim_start_matches("https://").to_string());
+    let me = call(client().get("https://public-api.wordpress.com/rest/v1.1/me").bearer_auth(&token)).await.unwrap_or(Value::Null);
+    wp_make_active(json!({ "site": site, "name": name, "user": st(&me, "username"), "password": "", "token": token, "blog_id": blog_id, "kind": "wpcom" }))?;
     Ok(social_accounts())
 }
 
@@ -2287,8 +2374,8 @@ fn wp_others_set(list: &[Value]) -> Result<(), String> {
 }
 fn wp_sites_list() -> Vec<Value> {
     let cur = secret_get("wordpress");
-    let mut out: Vec<Value> = cur.iter().map(|v| json!({ "site": st(v, "site"), "name": st(v, "name"), "active": true })).collect();
-    out.extend(wp_others().iter().map(|v| json!({ "site": st(v, "site"), "name": st(v, "name"), "active": false })));
+    let mut out: Vec<Value> = cur.iter().map(|v| json!({ "site": st(v, "site"), "name": st(v, "name"), "active": true, "wpcom": wp_is_com(v) })).collect();
+    out.extend(wp_others().iter().map(|v| json!({ "site": st(v, "site"), "name": st(v, "name"), "active": false, "wpcom": wp_is_com(v) })));
     out
 }
 
@@ -2586,7 +2673,7 @@ pub async fn site_note(title: Option<String>, text: String, link: String, link_t
     if !photo.is_empty() {
         let bytes = photo_bytes(&photo)?;
         let name = format!("note-{}.jpg", chrono::Utc::now().format("%Y%m%d-%H%M%S"));
-        let up = wp_auth(client().post(format!("{}/wp-json/wp/v2/media", st(&s, "site"))), &st(&s, "user"), &st(&s, "password"))
+        let up = wp_req(&s, reqwest::Method::POST, "/wp/v2/media")
             .header("Content-Type", "image/jpeg")
             .header("Content-Disposition", format!("attachment; filename=\"{name}\""))
             .body(bytes)
@@ -2627,7 +2714,7 @@ pub async fn site_note(title: Option<String>, text: String, link: String, link_t
             if let Some((bytes, kind)) = fetch_picture(&pic_url).await {
                 let ext = match kind.as_str() { "image/png" => "png", "image/webp" => "webp", "image/gif" => "gif", _ => "jpg" };
                 let name = format!("note-link-{}.{ext}", chrono::Utc::now().format("%Y%m%d-%H%M%S"));
-                let up = wp_auth(client().post(format!("{}/wp-json/wp/v2/media", st(&s, "site"))), &st(&s, "user"), &st(&s, "password"))
+                let up = wp_req(&s, reqwest::Method::POST, "/wp/v2/media")
                     .header("Content-Type", kind)
                     .header("Content-Disposition", format!("attachment; filename=\"{name}\""))
                     .body(bytes)
@@ -2859,7 +2946,7 @@ pub async fn site_post(id: Option<i64>, title: String, text: String, categories:
     if !photo.is_empty() {
         let bytes = photo_bytes(&photo)?;
         let name = format!("post-{}.jpg", chrono::Utc::now().format("%Y%m%d-%H%M%S"));
-        let up = wp_auth(client().post(format!("{}/wp-json/wp/v2/media", st(&s, "site"))), &st(&s, "user"), &st(&s, "password"))
+        let up = wp_req(&s, reqwest::Method::POST, "/wp/v2/media")
             .header("Content-Type", "image/jpeg")
             .header("Content-Disposition", format!("attachment; filename=\"{name}\""))
             .body(bytes)
@@ -2890,7 +2977,7 @@ pub async fn site_post_trash(id: i64) -> Result<(), String> {
         return crate::tumblr::delete(id).await;
     }
     let s = secret_get("wordpress").ok_or("Connect your site first.")?;
-    let req = wp_auth(client().request(reqwest::Method::DELETE, format!("{}/wp-json/wp/v2/posts/{id}", st(&s, "site"))), &st(&s, "user"), &st(&s, "password"));
+    let req = wp_req(&s, reqwest::Method::DELETE, &format!("/wp/v2/posts/{id}"));
     match call(req).await {
         Ok(_) => Ok(()),
         Err(e) => {
