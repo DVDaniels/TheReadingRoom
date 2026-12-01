@@ -2905,6 +2905,8 @@
   const VIDEO_STARTERS = [
     ['UCey_c7U86mJGz1VJWH5CYPA', 'iJustine', 'Tech, Apple gear and everyday life, with a lot of joy.'],
     ['UChQl2YkLt3dj-KDyGUBzcHw', 'Chris Pirillo', 'Decades of tech talk: gadgets, computers and the people who love them.'],
+    // (David, Nov 30: "a woman who reads books to her viewers")
+    ['UCsDghDG43xzVzFYs8mnumHw', 'Jessa Lynn ASMR', 'She reads books aloud to her viewers, softly.'],
   ];
   const ytFeed = id => `https://www.youtube.com/feeds/videos.xml?channel_id=${id}`;
   const followsChannel = id => S.feeds.some(f => (f.url || '').includes(id) || (f.site || '').includes(id));
