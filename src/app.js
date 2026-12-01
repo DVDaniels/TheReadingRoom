@@ -3523,15 +3523,21 @@
   // for the other indie platforms), the way Tumblr and YouTube have theirs.
   const SITE_SUBS = ['drafts', 'posts', 'notes', 'weeknotes'];
   const isSiteSub = k => SITE_SUBS.includes(k) || String(k).startsWith('cat-');
-  const siteTabName = () => { const s = wrSite(); return !s ? 'Your site' : s.kind === 'wordpress' ? 'WordPress' : siteApp() === 'your site’s own editor' ? (wrHost() || 'Your site') : siteApp(); };
+  const siteTabName = () => { const s = wrSite(); return !s ? 'Your site' : s.kind === 'wordpress' ? ((SOC.accounts?.wordpress_sites || []).length > 1 ? (s.name || wrHost() || 'WordPress') : 'WordPress') : siteApp() === 'your site’s own editor' ? (wrHost() || 'Your site') : siteApp(); };
   const siteIcon = () => wrSite()?.kind === 'wordpress' ? ICONS.wordpress : ICONS.site;
   function wrNavItems() {
     const mark = ''; // Plus shows once, on the Write heading (David, Nov 26)
     const it = { view: 'write', label: 'Writing', count: '', icon: ICONS.write, html: navButton('write', 'Writing', '', { icon: ICONS.write, mark }) };
     if (!wrSite()) return [it];
     if (!WR.at && !WR.busy) setTimeout(() => wrLoad(), 0);
-    return [it, ...siteNavItems(mark)];
+    // Each of your other WordPress sites gets its own line too (David, Nov 30): pressing one switches to it and opens it
+    const others = (SOC.accounts?.wordpress_sites || []).filter(x => !x.active).map(x => {
+      const label = x.name || wpHostOf(x.site);
+      return { view: 'site', label, count: '', icon: ICONS.wordpress, html: `<button type="button" data-wpgo="${esc(x.site)}" aria-current="false" title="Switch to ${esc(label)}"><span class="navicon">${ICONS.wordpress}</span><span class="name">${esc(label)}</span><span class="count"></span></button>` };
+    });
+    return [it, ...siteNavItems(mark), ...others];
   }
+  document.addEventListener('click', e => { const b = e.target.closest?.('[data-wpgo]'); if (!b) return; e.preventDefault(); wpSwitch(b.dataset.wpgo, () => selectView('site')); });
   function siteNavItems(mark) {
     const name = siteTabName(), icon = siteIcon();
     const site = { view: 'site', label: name, count: '', icon };
