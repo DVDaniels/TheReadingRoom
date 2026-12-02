@@ -9103,7 +9103,13 @@
         .catch(e => { (SOC.blogErr = SOC.blogErr || new Map()).set(host, msg(e)); b.disabled = false; b.textContent = k === 'blog' ? 'Read their blog' : 'Follow this site'; status(msg(e), true); renderList(); });
     }
   });
-  loadAccounts().then(() => { renderRail(); loadConversations(true); setTimeout(loadComments, 4000); }); // comments for Waiting for you on Today
+  loadAccounts().then(() => { renderRail(); loadConversations(true); setTimeout(loadComments, 4000); setTimeout(loadMentionsQuietly, 7000); }); // comments for Waiting for you on Today
+  // Mentions of your blog on Mastodon and Bluesky, for Waiting for you on Today too (they used to come only once you'd
+  // opened Conversations; David, Dec 2)
+  function loadMentionsQuietly() {
+    const d = myDomain(); if (!d || !anySocial() || SOC.mentions) return;
+    invoke('social_blog_mentions', { domain: d }).then(m => { SOC.mentions = m; youAlerts(); wfyRefresh(); renderRail(); }).catch(() => {});
+  }
   setInterval(() => { if (!document.hidden) loadConversations(true); if (S.prefs.youAlerts !== false) loadComments(); }, 15 * 60 * 1000);
 
   // ------------------------------------------------------------ Write back: reply to the writer, not the algorithm
