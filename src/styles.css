@@ -3713,11 +3713,11 @@ html[data-skin="midnight"] .journal .jn-tabs button[aria-selected="true"] { back
 /* Journal, Dec 2: your questions (## headings) as small labels, like Day One; Midnight keeps to its own colours
    (white and lavender, no journal green); the lock screen */
 .journal .jn-read h3 { display: inline-block; font-family: var(--font-ui); font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
-  padding: 7px 14px; border-radius: 999px; margin: 1.4em 0 .5em; color: var(--ink); background: color-mix(in srgb, var(--jc, var(--accent)) 12%, transparent); }
+  padding: 7px 14px; border-radius: 999px; margin: 1.4em 0 .5em; color: color-mix(in srgb, var(--jc, var(--accent)) 82%, var(--ink)); background: color-mix(in srgb, var(--jc, var(--accent)) 12%, transparent); }
 .journal .jn-read h3 + * { margin-top: 0; }
-html[data-skin="midnight"] .journal .jn-read h3 { background: var(--mn-raise); color: #fff; }
-html[data-skin="midnight"] .journal .jn-dateword, html[data-skin="midnight"] .journal .jn-when b, html[data-skin="midnight"] .journal .jn-read h2,
-html[data-skin="midnight"] .journal .jn-read h4 { color: var(--ink); }
+html[data-skin="midnight"] .journal .jn-read h3 { background: var(--mn-raise); color: var(--mn-lav); }
+html[data-skin="midnight"] .journal .jn-dateword, html[data-skin="midnight"] .journal .jn-when b { color: var(--ink); }
+html[data-skin="midnight"] .journal .jn-read h2, html[data-skin="midnight"] .journal .jn-read h4 { color: var(--mn-lav); }
 html[data-skin="midnight"] .journal .jn-read blockquote { border-left-color: var(--mn-lav); }
 html[data-skin="midnight"] .journal .jn-read a { color: var(--mn-lav); }
 .journal .jn-locked { max-width: 440px; margin: 48px auto; text-align: center; }
@@ -3872,3 +3872,25 @@ body.jn-focus .journal .jn-rich.jn-blank::before { left: 0; top: 0; }
 .journal .jn-rich a { cursor: text; }
 .journal .jn-linkrow { margin: 0 0 8px; }
 .journal .jn-linkrow .n-field { width: 100%; margin: 0; }
+
+/* headings in the journal's colour (David, Dec 2), lighter in dark mode so they read on the dark page */
+.journal .jn-read h2, .journal .jn-read h4 { color: var(--jc, var(--accent)); }
+@media (prefers-color-scheme: dark) { html:not([data-theme="light"]):not([data-theme="sepia"]):not([data-skin="midnight"]) .journal .jn-read :is(h2, h3, h4) { color: color-mix(in srgb, var(--jc, var(--accent)) 60%, #fff); } }
+html[data-theme="dark"]:not([data-skin="midnight"]) .journal .jn-read :is(h2, h3, h4) { color: color-mix(in srgb, var(--jc, var(--accent)) 60%, #fff); }
+/* the photo of the day: its photographer's name under the photos; "+ Journal" on Today's photo */
+.journal .jn-credit { margin: -4px 0 12px; font-size: 13px; color: var(--muted); }
+.journal .jn-credit a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.brief .b-potd-j { position: absolute; top: 8px; right: 46px; height: 30px; padding: 0 12px; border: 0; border-radius: 999px; background: rgba(0, 0, 0, .55); color: #fff; font: 600 13px var(--font-ui); cursor: pointer; }
+.brief .b-potd-j:hover, .brief .b-potd-x:hover { background: rgba(0, 0, 0, .75); }
+
+/* three heading sizes (David, Dec 2): H1 big, H2 the question label, H3 smaller */
+.journal .jn-read h2 { font-size: 28px; }
+.journal .jn-read h4 { font-size: 19px; }
+.journal .jn-tools button[data-jnfmt^="h"] { font-weight: 600; font-size: 12.5px; }
+@media (min-width: 1600px) {
+  .journal .jn-read h2 { font-size: calc(28px * var(--jz)); }
+  .journal .jn-read h4 { font-size: calc(19px * var(--jz)); }
+}
+/* in focus the words are bigger, so the headings grow with them */
+body.jn-focus .journal .jn-read h2 { font-size: 1.5em; }
+body.jn-focus .journal .jn-read h4 { font-size: 1.1em; }

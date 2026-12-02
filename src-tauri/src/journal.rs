@@ -19,6 +19,19 @@ pub struct Photo {
     pub w: u32,
     #[serde(default)]
     pub h: u32,
+    /// someone else's photo (Flickr's photo of the day): its title, who took it and its page, to credit them
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credit: Option<Credit>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct Credit {
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub by: String,
+    #[serde(default)]
+    pub url: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -280,7 +293,7 @@ pub fn dayone_entry(v: &Value, journal: &str, now: &str) -> Option<Entry> {
                         "" => "jpeg",
                         t => t,
                     };
-                    Some(Photo { name: format!("{md5}.{ty}"), w: num(p, "width").unwrap_or(0.0) as u32, h: num(p, "height").unwrap_or(0.0) as u32 })
+                    Some(Photo { name: format!("{md5}.{ty}"), w: num(p, "width").unwrap_or(0.0) as u32, h: num(p, "height").unwrap_or(0.0) as u32, credit: None })
                 })
                 .collect()
         })
@@ -422,6 +435,18 @@ mod tests {
     }
     fn entry(id: &str, modified: &str, text: &str) -> Entry {
         Entry { id: id.into(), date: "2026-11-30T08:00:00-05:00".into(), text: text.into(), modified: modified.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn photo_credit_is_kept() {
+        let c = db();
+        let mut e = entry("p", "2026-12-02T10:00:00Z", "");
+        e.photos = vec![Photo { name: "a.jpg".into(), w: 1024, h: 683, credit: Some(Credit { title: "Fog".into(), by: "Ana".into(), url: "https://www.flickr.com/photos/x/1/".into() }) }];
+        assert!(merge(&c, &e).unwrap());
+        assert_eq!(get(&c, "p").unwrap().unwrap().photos[0].credit.as_ref().unwrap().by, "Ana");
+        // a photo of your own has no credit, and its saved file doesn't mention one
+        let own: Photo = serde_json::from_str(r#"{"name":"b.jpg","w":1,"h":1}"#).unwrap();
+        assert!(own.credit.is_none() && !serde_json::to_string(&own).unwrap().contains("credit"));
     }
 
     #[test]

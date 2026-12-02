@@ -891,6 +891,7 @@
     return `<figure class="b-potd"><button class="b-potd-pic" type="button" data-potd="open" title="Open the photo">
         <img src="${esc(p.big || p.img)}" alt="${esc(p.title || 'Photo of the day')}" loading="lazy" referrerpolicy="no-referrer"></button>
       <figcaption><span class="b-potd-k">Photo of the day · Flickr Explore</span><b>${esc(p.title || 'Untitled')}</b><span>by <button class="linkish" type="button" data-potd="person">${esc(p.name || 'a Flickr photographer')}</button></span></figcaption>
+      ${jnHere() ? '<button class="b-potd-j" type="button" data-potd="journal" title="Start a journal entry with this photo">+ Journal</button>' : ''}
       <button class="b-potd-x" type="button" data-potd="hide" title="Hide for today" aria-label="Hide the photo of the day for today">×</button></figure>`;
   }
   document.addEventListener('click', e => {
@@ -898,6 +899,7 @@
     let kept = null; try { kept = JSON.parse(store.get('flPotd') || 'null'); } catch {}
     if (b.dataset.potd === 'hide') { store.set('potdHidden', new Date().toDateString()); renderList(); return; }
     if (!kept?.photo) return;
+    if (b.dataset.potd === 'journal') { const e = jnNew(); jnAddPotd(e, kept.photo); return; }
     if (b.dataset.potd === 'open') { flView([kept.photo, ...(kept.more || [])], 0); return; }
     if (b.dataset.potd === 'person' && kept.photo.owner) { selectView('flickr'); flPerson(kept.photo.owner); }
   });
@@ -13481,7 +13483,7 @@
   function jnEntryHtml(e) {
     const d = jnDate(e), jrs = jnJournals();
     const photos = (e.photos || []).map((p, i) => `<span class="jn-ph"><button type="button" class="jn-phopen" data-jnshow="${i}" aria-label="Show photo ${i + 1}"><img alt="" data-jnph="${esc(p.name)}"></button>${JN.edit ? `<button type="button" class="jn-phx" data-jnphx="${i}" aria-label="Take out photo ${i + 1}">×</button>` : ''}</span>`).join('');
-    const tools = [['b', 'Bold', '<b>B</b>'], ['i', 'Italic', '<i>I</i>'], ['h', 'Heading', 'H'], ['ul', 'List', '•'], ['todo', 'Checklist', '☐'], ['q', 'Quote', '❝'], ['link', 'Link', '🔗']];
+    const tools = [['b', 'Bold', '<b>B</b>'], ['i', 'Italic', '<i>I</i>'], ['h1', 'Big heading', 'H1'], ['h2', 'Question heading (like Day One)', 'H2'], ['h3', 'Small heading', 'H3'], ['ul', 'List', '•'], ['todo', 'Checklist', '☐'], ['q', 'Quote', '❝'], ['link', 'Link', '🔗']];
     const words = String(e.text || '').trim().split(/\s+/).filter(Boolean).length;
     if (JN.focus) return `<div class="jn-entry jn-focusing" style="--jc:${esc(jnColor(e.journal))}">
       <div class="jn-ebar"><button class="btn jn-focusbtn on" type="button" data-jn="focus" aria-pressed="true" title="Show the rest of the Journal (Esc)">Leave focus</button>
@@ -13499,7 +13501,8 @@
           <button class="btn icon-only jn-star${e.starred ? ' on' : ''}" type="button" data-jn="star" aria-pressed="${!!e.starred}" title="${e.starred ? 'Starred' : 'Star this entry'}" aria-label="Star">${JN_STAR}</button>
           ${e.id ? `<button class="btn icon-only danger" type="button" data-jn="delete" title="Delete this entry" aria-label="Delete this entry"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button>` : ''}</span></div>
       <div class="jn-emeta" id="jnMeta">${jnMetaHtml(e, d, jrs)}</div>
-      ${photos || JN.edit ? `<div class="jn-photos">${photos}${JN.edit ? `<button class="btn jn-addph" type="button" data-jn="photo">${photos ? '+ Photos' : 'Add photos'}</button><input type="file" id="jnFile" accept="image/*" multiple hidden>` : ''}</div>` : ''}
+      ${photos || JN.edit ? `<div class="jn-photos">${photos}${JN.edit ? `<button class="btn jn-addph" type="button" data-jn="photo">${photos ? '+ Photos' : 'Add photos'}</button><input type="file" id="jnFile" accept="image/*" multiple hidden>${SOC.accounts?.flickr && !(e.photos || []).some(p => p.credit) ? '<button class="btn jn-addph" type="button" data-jn="potd" title="Flickr Explore’s photo of the day, with its photographer’s name">Flickr photo of the day</button>' : ''}` : ''}</div>` : ''}
+      ${jnCreditsHtml(e)}
       ${JN.edit ? `<div class="jn-tools" role="toolbar" aria-label="Formatting">${tools.map(([k, l, g]) => `<button type="button" data-jnfmt="${k}" title="${l}" aria-label="${l}">${g}</button>`).join('')}</div>
         <div class="jn-linkrow" id="jnLinkRow" hidden><input class="n-field" id="jnLinkQ" type="url" placeholder="Paste a web address, then Return" autocomplete="off"></div>
         <div id="jnText" class="jn-text jn-read jn-rich" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Your entry" spellcheck="true" data-ph="What’s on your mind?">${jnMd(e.text)}</div>
@@ -13508,6 +13511,35 @@
       : `<article class="jn-read" data-jn="edit" title="Click to write">${e.text.trim() ? jnMd(e.text) : '<p class="jn-none">Nothing written yet. Click to write.</p>'}</article>
         ${(e.tags || []).length ? `<p class="jn-tagline">${e.tags.map(t => `<button type="button" class="jn-tag" data-jntagf="${esc(t)}">${esc(t)}</button>`).join(' ')}</p>` : ''}`}
       <p class="jn-foot">${plural(words, 'word')}${e.source === 'dayone' ? ' · from Day One' : ''}${e.modified ? ` · changed ${esc(new Date(e.modified).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}` : ''}</p></div>`;
+  }
+  // someone else's photo in an entry (Flickr's photo of the day) always shows whose it is
+  function jnCreditsHtml(e) {
+    const cs = (e.photos || []).map(p => p.credit).filter(c => c && c.url);
+    return cs.length ? `<p class="jn-credit">${cs.map(c => `Photo: ${c.title ? `“${esc(c.title)}” ` : ''}by <a href="${esc(c.url)}">${esc(c.by || 'a Flickr photographer')}</a> on Flickr`).join('<br>')}</p>` : '';
+  }
+  // Flickr Explore's photo of the day (the one leading Today) as an entry's photo, credited to its photographer
+  async function jnPotd() {
+    const day = new Date().toDateString();
+    try { const k = JSON.parse(store.get('flPotd') || 'null'); if (k?.day === day && k.photo) return k.photo; } catch {}
+    const r = await invoke('flickr_search', { text: '', page: 1 });
+    const list = (r?.photos || []).filter(p => p.big || p.img); if (!list.length) return null;
+    store.set('flPotd', JSON.stringify({ day, photo: list[0], more: list.slice(1, 12) }));
+    return list[0];
+  }
+  async function jnAddPotd(e, p) {
+    if (!e) return;
+    jnSaid('Getting the photo of the day…');
+    try {
+      p ||= await jnPotd(); if (!p) { jnSaid('Flickr didn’t send a photo of the day.', true); return; }
+      if ((e.photos || []).some(x => x.credit?.url === p.page)) { jnSaid('It’s already here.'); return; }
+      const data = await invoke('flickr_picture', { url: p.big || p.img });
+      const size = await jnShrink(data, 0), thumb = await jnShrink(data, 480);
+      const name = await invoke('journal_photo_add', { data, thumb });
+      JN.thumbs.set(name, thumb);
+      (e.photos ||= []).push({ name, w: size.w, h: size.h, credit: { title: p.title || '', by: p.name || '', url: p.page || '' } });
+      await jnSave(e); if (jnCurrent() === e) jnPaint();
+      jnSaid('Added the photo of the day');
+    } catch (err) { jnSaid(`Couldn’t add the photo of the day: ${msg(err)}`, true); }
   }
   function jnMetaHtml(e, d = jnDate(e), jrs = jnJournals()) {
     const place = e.place ? `<button class="jn-chip" type="button" data-jn="place" title="${esc(e.place.label || e.place.name)}">${JN_PIN}${esc(e.place.name || e.place.label)}</button>` : `<button class="jn-chip add" type="button" data-jn="place">${JN_PIN}Add place</button>`;
@@ -13596,13 +13628,13 @@
     const blk = jnBlockAt(t); if (!blk) return false;
     const r0 = document.createRange(); r0.selectNodeContents(blk); r0.setEnd(node, s.anchorOffset);
     const lead = r0.toString().replace(/\u00a0/g, ' ');
-    const kinds = { '# ': 'h3', '## ': 'h3', '### ': 'h4', '- ': 'ul', '* ': 'ul', '> ': 'q', '[] ': 'todo', '[ ] ': 'todo', '- [ ] ': 'todo', '1. ': 'ol' };
+    const kinds = { '# ': 'h1', '## ': 'h2', '### ': 'h3', '- ': 'ul', '* ': 'ul', '> ': 'q', '[] ': 'todo', '[ ] ': 'todo', '- [ ] ': 'todo', '1. ': 'ol' };
     const k = kinds[lead]; if (!k || before !== lead) return false;
     const rest = node.nodeValue.slice(s.anchorOffset), r = document.createRange();
     if (rest || node.nextSibling) { node.nodeValue = rest; r.setStart(node, 0); }
     else { const br = document.createElement('br'); node.replaceWith(br); r.setStartBefore(br); }
     r.collapse(true); s.removeAllRanges(); s.addRange(r);
-    setTimeout(() => jnFormat(k === 'h3' || k === 'h4' ? 'h' : k, true), 0); // (not from inside the input event)
+    setTimeout(() => jnFormat(k, true), 0); // (not from inside the input event)
     return true;
   }
   function jnGrow(t) { if (t) t.classList.toggle('jn-blank', !t.textContent.trim() && !t.querySelector('li, hr')); }
@@ -13927,7 +13959,7 @@
   function jnEntryText(e) {
     const d = jnDate(e);
     const head = [d.toLocaleString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }), e.place?.label || e.place?.name, jnWeatherText(e.weather)].filter(Boolean).join(' · ');
-    return `${head}${(e.tags || []).length ? `\nTags: ${e.tags.join(', ')}` : ''}${e.starred ? '\n★ Starred' : ''}\n\n${e.text.trim()}\n`;
+    return `${head}${(e.tags || []).length ? `\nTags: ${e.tags.join(', ')}` : ''}${e.starred ? '\n★ Starred' : ''}\n\n${e.text.trim()}\n${(e.photos || []).filter(p => p.credit?.url).map(p => `\nPhoto: ${p.credit.title ? `“${p.credit.title}” ` : ''}by ${p.credit.by} on Flickr, ${p.credit.url}`).join('')}${(e.photos || []).some(p => p.credit?.url) ? '\n' : ''}`;
   }
   function jnExportAll() {
     const list = [...(JN.entries || [])].sort((a, b) => jnDate(a) - jnDate(b));
@@ -13937,7 +13969,7 @@
   // ---- clicks, typing and changes on the journal page
   // a link in an entry opens the page (in the app's web window), and doesn't turn the entry into writing (David, Dec 2)
   document.addEventListener('click', ev => {
-    const l = ev.target.closest?.('.journal .jn-read a[href]'); if (!l) return;
+    const l = ev.target.closest?.('.journal .jn-read a[href], .journal .jn-credit a[href]'); if (!l) return;
     ev.preventDefault(); ev.stopPropagation();
     if (/^https?:/i.test(l.href)) openLink(l.href, l.textContent);
   }, true);
@@ -14005,6 +14037,7 @@
       return;
     }
     if (k === 'photo') { $('jnFile')?.click(); return; }
+    if (k === 'potd') { b.disabled = true; jnAddPotd(e); return; }
     if (k === 'place') { JN.placeFound = []; JN.placeQ = ''; jnPaintMeta(); setTimeout(() => $('jnPlaceQ')?.focus(), 30); return; }
     if (k === 'placeclose') { JN.placeFound = null; jnPaintMeta(); return; }
     if (k === 'placex') { e.place = null; e.weather = null; JN.placeFound = null; jnPaintMeta(); jnSave(e); return; }
@@ -14063,7 +14096,8 @@
     const list = () => inTag('UL') || inTag('OL');
     if (k === 'b') document.execCommand('bold');
     else if (k === 'i') document.execCommand('italic');
-    else if (k === 'h') document.execCommand('formatBlock', false, inTag('H3') || inTag('H4') || inTag('H2') ? '<p>' : '<h3>');
+    // H1 is a big heading (# in the saved text), H2 the small label your questions use (##), H3 a smaller heading (###)
+    else if (/^h[123]$/.test(k)) { const tag = 'H' + (+k[1] + 1); document.execCommand('formatBlock', false, inTag(tag) ? '<p>' : `<${tag.toLowerCase()}>`); }
     else if (k === 'q') document.execCommand('formatBlock', false, inTag('BLOCKQUOTE') ? '<p>' : '<blockquote>');
     else if (k === 'ul' || k === 'ol') {
       const l = list();
