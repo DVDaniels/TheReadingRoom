@@ -173,7 +173,7 @@ pub async fn micropub_finish(code: Option<String>, token: Option<String>) -> Res
     Ok(social_accounts())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn micropub_disconnect() -> Accounts {
     secret_delete(KEY);
     secret_delete(IDS);

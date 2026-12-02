@@ -2184,9 +2184,9 @@
     return false;
   }
   function streak() {
-    const goal = goalCfg().mins; let n = 0; const d = new Date();
+    const goal = Math.max(1, Number(goalCfg().mins) || 15); let n = 0; const d = new Date(); // never 0: every day would count and this would never stop
     if (dayMins(dayKey(d)) < goal) d.setDate(d.getDate() - 1); // today still counts toward the streak until midnight
-    while (dayMins(dayKey(d)) >= goal) { n++; d.setDate(d.getDate() - 1); }
+    while (n < 800 && dayMins(dayKey(d)) >= goal) { n++; d.setDate(d.getDate() - 1); }
     return n;
   }
   const finishedThisYear = () => Object.values(S.prefs.finished || {}).filter(at => (at || '').startsWith(String(new Date().getFullYear()))).length;

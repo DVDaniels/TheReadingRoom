@@ -198,7 +198,7 @@ pub async fn flickr_finish(code: String) -> Result<Accounts, String> {
 
 /// Forget the sign-in on this device (and your other devices, through iCloud Keychain). Flickr has no way for an
 /// app to take back its own sign-in; the app says where to do that on Flickr.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn flickr_disconnect() -> Accounts {
     secret_delete(KEY);
     social_accounts()

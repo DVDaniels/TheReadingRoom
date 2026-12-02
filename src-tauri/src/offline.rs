@@ -108,7 +108,7 @@ pub fn offline_path(app: AppHandle, url: String) -> Option<String> {
     p.exists().then(|| p.to_string_lossy().into_owned())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn offline_remove(app: AppHandle, url: String) -> Result<(), String> {
     let p = dir(&app)?.join(name(url.trim()));
     if p.exists() {
@@ -124,7 +124,7 @@ pub struct Usage {
 }
 
 /// How many saved files, and how much space they take.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn offline_usage(app: AppHandle) -> Usage {
     let mut u = Usage { count: 0, bytes: 0 };
     if let Ok(rd) = dir(&app).and_then(|d| std::fs::read_dir(d).map_err(|e| e.to_string())) {
@@ -139,7 +139,7 @@ pub fn offline_usage(app: AppHandle) -> Usage {
 }
 
 /// Remove every saved file (and any half-finished download).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn offline_clear(app: AppHandle) -> Result<(), String> {
     let d = dir(&app)?;
     for e in std::fs::read_dir(&d).map_err(|e| e.to_string())?.flatten() {

@@ -97,6 +97,12 @@ fn moved_mark(key: &str) -> String {
     format!("{key}.icloud")
 }
 
+/// Sign-ins whose "moved" mark this launch has already written.
+fn marked() -> &'static std::sync::Mutex<std::collections::HashSet<String>> {
+    static M: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> = std::sync::OnceLock::new();
+    M.get_or_init(Default::default)
+}
+
 fn secret_raw(key: &str) -> Option<String> {
     let local = local_get(key);
     match icloud::get(key) {
@@ -105,7 +111,10 @@ fn secret_raw(key: &str) -> Option<String> {
             if local.as_deref() != Some(v.as_str()) {
                 let _ = local_set(key, &v);
             }
-            let _ = local_set(&moved_mark(key), "1");
+            // the "moved" mark: written once per launch, not on every read (each write is a trip to the Keychain)
+            if marked().lock().map(|mut m| m.insert(key.to_string())).unwrap_or(true) {
+                let _ = local_set(&moved_mark(key), "1");
+            }
             Some(v)
         }
         Ok(None) => {
@@ -113,6 +122,7 @@ fn secret_raw(key: &str) -> Option<String> {
                 // it was in iCloud Keychain and has been removed there: disconnected on another device
                 local_delete(key);
                 local_delete(&moved_mark(key));
+                if let Ok(mut m) = marked().lock() { m.remove(key); }
                 None
             } else {
                 // signed in before syncing existed: move it up, once
@@ -142,6 +152,7 @@ pub(crate) fn secret_set(key: &str, v: &Value) -> Result<(), String> {
 }
 
 pub(crate) fn secret_delete(key: &str) {
+    if let Ok(mut m) = marked().lock() { m.remove(key); }
     icloud::delete(key);
     local_delete(key);
     local_delete(&moved_mark(key));
@@ -767,7 +778,7 @@ pub struct Accounts {
     site: Option<Value>,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn social_accounts() -> Accounts {
     Accounts {
         bluesky: secret_get("bluesky").map(|v| json!({ "handle": format!("@{}", st(&v, "handle")) })),
@@ -2871,7 +2882,7 @@ pub async fn site_post_get(id: i64) -> Result<Value, String> {
 
 /// Preview: the words you're writing as they'll go on your site (the same HTML Post sends), cleaned like an
 /// article so the app can show them. A player block shows as a link to the video, since players don't run here.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn site_preview(text: String) -> String {
     let base = secret_get("wordpress").map(|s| st(&s, "site")).unwrap_or_default();
     preview_html(&note_html(&text), &base)

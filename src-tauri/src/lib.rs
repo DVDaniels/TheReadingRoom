@@ -147,9 +147,11 @@ async fn refresh_feeds(app: AppHandle, only: Option<Vec<i64>>) {
         .await;
 
     let now = feeds::now_iso();
-    {
+    // One feed at a time, letting go of the database between feeds, so opening or marking a story
+    // never waits for hundreds of feeds to be stored.
+    for (feed, r) in results {
         let mut conn = st.db.lock().unwrap();
-        for (feed, r) in results {
+        {
             match r {
                 Ok(mut f) => {
                     if watch::is_watch(&feed.url) {
@@ -167,8 +169,8 @@ async fn refresh_feeds(app: AppHandle, only: Option<Vec<i64>>) {
                 }
             }
         }
-        let _ = db::set_meta(&conn, "last_refresh", &now);
     }
+    let _ = db::set_meta(&st.db.lock().unwrap(), "last_refresh", &now);
     st.refreshing.store(false, Ordering::SeqCst);
     st.sync_now.notify_one(); // newly downloaded stories may have marks from another Mac
     update_badge(&app);
@@ -681,7 +683,7 @@ fn email_feed(conn: &rusqlite::Connection) -> Result<db::Feed, String> {
 }
 
 /// The connected mailbox (without its password), or null.
-#[tauri::command]
+#[tauri::command(async)]
 fn email_account() -> Option<serde_json::Value> {
     email_account_saved().map(|a| a.public())
 }
@@ -714,7 +716,7 @@ async fn email_connect(state: State<'_, Shared>, account: email::Account) -> Res
 }
 
 /// Forget the mailbox on this device only. Emails already here stay.
-#[tauri::command]
+#[tauri::command(async)]
 fn email_disconnect() {
     social::local_delete(EMAIL_KEY);
     // the old shared sign-in, so this device doesn't take it up again
@@ -1415,7 +1417,7 @@ async fn share_inbox(app: AppHandle) -> Result<usize, String> {
 }
 
 /// What the Home Screen widgets show (a small JSON summary made by the app).
-#[tauri::command]
+#[tauri::command(async)]
 fn widget_data(json: String) {
     share::put_widget(&json);
 }
@@ -1985,16 +1987,14 @@ fn run_sync(app: &AppHandle) {
         }
         let peers = sync::read_peers(&dir, &me);
         let mut total = sync::Applied::default();
-        {
-            let mut conn = st.db.lock().unwrap();
-            if sync::join(&mut conn, &peers).map_err(err)? {
-                total.changes += 1;
-            }
-            for p in &peers {
-                let got = sync::merge(&mut conn, p).map_err(err)?;
-                total.changes += got.changes;
-                total.new_feeds.extend(got.new_feeds);
-            }
+        if sync::join(&mut st.db.lock().unwrap(), &peers).map_err(err)? {
+            total.changes += 1;
+        }
+        // one device at a time, letting go of the database in between, so opening a story never waits for all of them
+        for p in &peers {
+            let got = sync::merge(&mut st.db.lock().unwrap(), p).map_err(err)?;
+            total.changes += got.changes;
+            total.new_feeds.extend(got.new_feeds);
         }
         st.sync.lock().unwrap().peers = peers.iter().map(|p| (p.device_name.clone(), p.written_at.clone())).collect();
         publish(&st, &dir, &me)?;
@@ -2794,7 +2794,7 @@ async fn coin_search(state: State<'_, Shared>, query: String) -> Result<serde_js
 }
 
 /// Whether a Finnhub key is saved (the key itself never goes back to the page).
-#[tauri::command]
+#[tauri::command(async)]
 fn markets_key_status() -> bool {
     finnhub_key().is_some()
 }
