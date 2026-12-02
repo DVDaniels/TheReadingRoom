@@ -13082,7 +13082,7 @@
       .replace(/~~([^~]+)~~/g, '<s>$1</s>')
       .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (m, a, u) => `<a href="${u}">${a}</a>`)
       // a bare address, or one in square brackets as Day One leaves some, is a link too (David, Dec 2)
-      .replace(/(<a [^>]*>.*?<\/a>)|\[?\b(https?:\/\/[^\s<\]]+[^\s<\].,;:!?)'"])\]?/g, (m, done, u) => done || `<a href="${u}">${u.replace(/^https?:\/\/(www\.)?/, '').replace(/&amp;/g, '&').length > 60 ? esc(u.replace(/^https?:\/\/(www\.)?/, '').replace(/&amp;/g, '&').slice(0, 58)) + '…' : u.replace(/^https?:\/\/(www\.)?/, '')}</a>`);
+      .replace(/(<a [^>]*>.*?<\/a>)|\[?\b(https?:\/\/[^\s<\]]+[^\s<\].,;:!?)'"])\]?/g, (m, done, u) => done || `<a href="${u}" data-bare="1">${u.replace(/^https?:\/\/(www\.)?/, '').replace(/&amp;/g, '&').length > 60 ? esc(u.replace(/^https?:\/\/(www\.)?/, '').replace(/&amp;/g, '&').slice(0, 58)) + '…' : u.replace(/^https?:\/\/(www\.)?/, '')}</a>`);
   }
   function jnMd(text) {
     const out = []; let list = null, para = [];
@@ -13095,7 +13095,7 @@
       if ((m = l.match(/^\\?(#{1,6})\s+(.*)$/))) { endPara(); endList(); const n = Math.min(4, m[1].length + 1); out.push(`<h${n}>${jnInline(m[2].replace(/^(\\?#+\s*)+/, ''))}</h${n}>`); continue; }
       if (/^(-{3,}|\*{3,})$/.test(l.trim())) { endPara(); endList(); out.push('<hr>'); continue; }
       if ((m = l.match(/^>\s?(.*)$/))) { endPara(); endList(); out.push(`<blockquote>${jnInline(m[1])}</blockquote>`); continue; }
-      if ((m = l.match(/^\s*[-*+]\s+\[([ xX])\]\s+(.*)$/))) { endPara(); if (list !== 'ul') { endList(); out.push('<ul class="jn-check">'); list = 'ul'; } out.push(`<li class="${m[1] === ' ' ? '' : 'done'}"><span class="jn-box" aria-hidden="true"></span>${jnInline(m[2])}</li>`); continue; }
+      if ((m = l.match(/^\s*[-*+]\s+\[([ xX])\]\s+(.*)$/))) { endPara(); if (list !== 'ul') { endList(); out.push('<ul class="jn-check">'); list = 'ul'; } out.push(`<li class="${m[1] === ' ' ? '' : 'done'}">${jnInline(m[2])}</li>`); continue; }
       if ((m = l.match(/^\s*[-*+]\s+(.*)$/))) { endPara(); if (list !== 'ul') { endList(); out.push('<ul>'); list = 'ul'; } out.push(`<li>${jnInline(m[1])}</li>`); continue; }
       if ((m = l.match(/^\s*\d+[.)]\s+(.*)$/))) { endPara(); if (list !== 'ol') { endList(); out.push('<ol>'); list = 'ol'; } out.push(`<li>${jnInline(m[1])}</li>`); continue; }
       endList(); para.push(l);
@@ -13190,7 +13190,7 @@
     if (open) {
       if (S.view !== 'journal') selectView('journal'); // (it closes any open entry, so the new one is opened after)
       JN.draft = e; JN.open = ''; JN.edit = true; jnPaint();
-      setTimeout(() => { const t = $('jnText'); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }, 60); }
+      setTimeout(() => jnCaretEnd($('jnText')), 60); }
     jnFetchWeather(e).then(() => { if (JN.open === '' && JN.draft === e) jnPaintMeta(); else if (e.id) jnSave(e); });
     return e;
   }
@@ -13213,13 +13213,14 @@
     if (JN.focus) JN.edit = true;
     jnPaint();
     const t = $('jnText');
-    if (t) { t.focus(); if (JN.focus) { t.setSelectionRange(t.value.length, t.value.length); jnCaretIntoView(); } }
+    if (t) { jnCaretEnd(t); if (JN.focus) jnCaretIntoView(); }
   }
   // keep the line you're on off the bottom edge of the window
   function jnCaretIntoView() {
-    const t = $('jnText'), sc = scrollerOf(); if (!t || !sc) return;
-    const lines = t.value.slice(0, t.selectionEnd).split('\n').length, lh = parseFloat(getComputedStyle(t).lineHeight) || 30;
-    const y = t.getBoundingClientRect().top + Math.min(t.scrollHeight, lines * lh) - sc.getBoundingClientRect().top;
+    const t = $('jnText'), sc = scrollerOf(), s = getSelection(); if (!t || !sc || !s.rangeCount || !t.contains(s.anchorNode)) return;
+    let box = s.getRangeAt(0).getBoundingClientRect();
+    if (!box.height) { const b = jnBlockAt(t); box = (b && b.nodeType === 1 ? b : t).getBoundingClientRect(); }
+    const y = box.bottom - sc.getBoundingClientRect().top;
     if (y > sc.clientHeight * 0.6) sc.scrollTop += y - sc.clientHeight * 0.5;
   }
   document.addEventListener('mousemove', () => {
@@ -13300,8 +13301,8 @@
     $('list').innerHTML = `<section class="brief myday journal${plusOk() ? '' : ' writing'}" aria-label="Journal">${body}</section>`;
     $('main').scrollTop = y; $('listView').scrollTop = ly;
     const el = keepId && $(keepId);
-    if (el) { el.focus(); if (sel) try { el.setSelectionRange(sel[0], sel[1]); } catch {} }
-    if ($('jnText')) jnGrow($('jnText'));
+    if (el) { if (el.isContentEditable) jnCaretEnd(el); else { el.focus(); if (sel) try { el.setSelectionRange(sel[0], sel[1]); } catch {} } }
+    if ($('jnText')) { jnBoxes($('jnText')); jnGrow($('jnText')); }
     if ($('jnPass') && !keepId) setTimeout(() => $('jnPass')?.focus(), 30);
     if (JN.mode === 'map' && JN.open == null && $('jnMap')) jnMapDraw();
     jnFillPhotos();
@@ -13488,7 +13489,8 @@
         <span class="jn-fwords" id="jnWords">${plural(words, 'word')}</span></div>
       <p class="jn-fdate">${esc(d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))}</p>
       <div class="jn-tools" role="toolbar" aria-label="Formatting">${tools.map(([k, l, g]) => `<button type="button" data-jnfmt="${k}" title="${l}" aria-label="${l}">${g}</button>`).join('')}</div>
-      <textarea id="jnText" class="jn-text" placeholder="What’s on your mind?" spellcheck="true" aria-label="Your entry">${esc(e.text)}</textarea></div>`;
+      <div id="jnText" class="jn-text jn-read jn-rich" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Your entry" spellcheck="true" data-ph="What’s on your mind?">${jnMd(e.text)}</div>
+      <div class="jn-linkrow" id="jnLinkRow" hidden><input class="n-field" id="jnLinkQ" type="url" placeholder="Paste a web address, then Return" autocomplete="off"></div></div>`;
     return `<div class="jn-entry" style="--jc:${esc(jnColor(e.journal))}">
       <div class="jn-ebar"><button class="linkish jn-back" type="button" data-jn="back">← Journal</button>
         <span class="jn-saved" id="jnSaved" aria-live="polite"></span>
@@ -13499,7 +13501,8 @@
       <div class="jn-emeta" id="jnMeta">${jnMetaHtml(e, d, jrs)}</div>
       ${photos || JN.edit ? `<div class="jn-photos">${photos}${JN.edit ? `<button class="btn jn-addph" type="button" data-jn="photo">${photos ? '+ Photos' : 'Add photos'}</button><input type="file" id="jnFile" accept="image/*" multiple hidden>` : ''}</div>` : ''}
       ${JN.edit ? `<div class="jn-tools" role="toolbar" aria-label="Formatting">${tools.map(([k, l, g]) => `<button type="button" data-jnfmt="${k}" title="${l}" aria-label="${l}">${g}</button>`).join('')}</div>
-        <textarea id="jnText" class="jn-text" placeholder="What’s on your mind?" spellcheck="true">${esc(e.text)}</textarea>
+        <div class="jn-linkrow" id="jnLinkRow" hidden><input class="n-field" id="jnLinkQ" type="url" placeholder="Paste a web address, then Return" autocomplete="off"></div>
+        <div id="jnText" class="jn-text jn-read jn-rich" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Your entry" spellcheck="true" data-ph="What’s on your mind?">${jnMd(e.text)}</div>
         <label class="jn-tagsrow">Tags <input class="n-field" id="jnTags" type="text" value="${esc((e.tags || []).join(', '))}" placeholder="like work, family" autocomplete="off" list="jnTagList"></label>
         <datalist id="jnTagList">${jnTagCounts().map(([t]) => `<option value="${esc(t)}">`).join('')}</datalist>`
       : `<article class="jn-read" data-jn="edit" title="Click to write">${e.text.trim() ? jnMd(e.text) : '<p class="jn-none">Nothing written yet. Click to write.</p>'}</article>
@@ -13524,7 +13527,85 @@
       ${found.length ? `<ul class="jn-found">${found.map((p, i) => `<li><button type="button" class="linkish" data-jnpl="${i}">${esc(p.label)}</button></li>`).join('')}</ul>` : ''}</div>`;
   }
   const jnPaintMeta = () => { const el = $('jnMeta'), e = jnCurrent(); if (el && e) { const f = document.activeElement?.id; el.innerHTML = jnMetaHtml(e); if (f && $(f) && el.contains($(f))) $(f).focus(); } };
-  function jnGrow(t) { if (!t) return; t.style.height = 'auto'; t.style.height = Math.max(260, t.scrollHeight + 4) + 'px'; }
+  // ---- the editor shows the entry formatted, as it reads (David, Dec 2: no ## marks while writing); it's saved as
+  // Markdown, so sync, Day One import and export are unchanged
+  function jnCaretEnd(t) {
+    if (!t) return; t.focus();
+    const r = document.createRange(); r.selectNodeContents(t); r.collapse(false);
+    const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+  }
+  function jnToMd(root) {
+    const inl = n => {
+      if (n.nodeType === 3) return n.nodeValue.replace(/\u00a0/g, ' ');
+      if (n.nodeType !== 1) return '';
+      const tag = n.tagName, kids = () => [...n.childNodes].map(inl).join('');
+      if (tag === 'BR') return '\n';
+      const w = (m, x) => { const t = x.trim(); return t ? x.replace(t, m + t + m) : x; };
+      if (tag === 'B' || tag === 'STRONG') return w('**', kids());
+      if (tag === 'I' || tag === 'EM') return w('*', kids());
+      if (tag === 'S' || tag === 'STRIKE' || tag === 'DEL') return w('~~', kids());
+      if (tag === 'CODE') return '`' + n.textContent + '`';
+      if (tag === 'A') { const h = n.getAttribute('href') || '', t = kids(); return n.dataset.bare || !t.trim() || t === h ? h : `[${t}](${h})`; }
+      if (/^(UL|OL|P|DIV|H\d|BLOCKQUOTE)$/.test(tag)) return '\n' + blocks(n).join('\n') + '\n';
+      return kids();
+    };
+    const clean = t => t.replace(/[ \t]+\n/g, '\n').replace(/^\n+|\n+$/g, '');
+    const blocks = el => {
+      const out = []; let run = '';
+      const flush = () => { const t = clean(run); if (t.trim()) out.push(t); run = ''; };
+      for (const n of el.childNodes) {
+        const tag = n.nodeType === 1 ? n.tagName : '';
+        let m;
+        if ((m = tag.match(/^H(\d)$/))) { flush(); const t = clean(inl({ nodeType: 1, tagName: 'SPAN', classList: { contains: () => false }, childNodes: n.childNodes })).replace(/\n/g, ' ').trim(); if (t) out.push('#'.repeat(Math.max(1, +m[1] - 1)) + ' ' + t); }
+        else if (tag === 'UL' || tag === 'OL') {
+          flush(); const check = n.classList.contains('jn-check'); let i = 0;
+          const lines = [...n.querySelectorAll('li')].map(li => {
+            const own = [...li.childNodes].filter(c => !(c.nodeType === 1 && /^(UL|OL)$/.test(c.tagName)));
+            const t = clean(own.map(inl).join('')).replace(/\n+/g, ' ').trim();
+            return (check ? `- [${li.classList.contains('done') ? 'x' : ' '}] ` : tag === 'OL' ? `${++i}. ` : '- ') + t;
+          }).filter(l => !/^(- (\[.\] )?|\d+\. )$/.test(l));
+          if (lines.length) out.push(lines.join('\n'));
+        }
+        else if (tag === 'BLOCKQUOTE') { flush(); const t = clean([...n.childNodes].map(inl).join('')); if (t.trim()) out.push(t.split('\n').filter(l => l.trim()).map(l => '> ' + l).join('\n')); }
+        else if (tag === 'HR') { flush(); out.push('---'); }
+        else if (tag === 'P' || tag === 'DIV') { flush(); const sub = n.querySelector('ul, ol, h1, h2, h3, h4, blockquote, p, div, hr'); if (sub) out.push(...blocks(n)); else { const t = clean([...n.childNodes].map(inl).join('')); if (t.trim()) out.push(t); } }
+        else run += inl(n);
+      }
+      flush(); return out;
+    };
+    return blocks(root).join('\n\n');
+  }
+  // the block the caret is in (a direct child of the editor, or a list item)
+  function jnBlockAt(t) {
+    const s = getSelection(); if (!s.rangeCount) return null;
+    let n = s.anchorNode; if (!t.contains(n)) return null;
+    while (n && n.parentNode !== t && !(n.nodeType === 1 && n.tagName === 'LI')) n = n.parentNode;
+    return n;
+  }
+  // checklist boxes are drawn by the stylesheet (li::before), so Return and Delete can't leave stray ones; a new item
+  // starts unticked
+  function jnBoxes(t, newItem) {
+    t.querySelectorAll('.jn-box').forEach(b => b.remove());
+    if (newItem) { const li = jnBlockAt(t); if (li && li.tagName === 'LI' && !li.textContent.trim()) li.classList.remove('done'); }
+  }
+  // typing "## ", "- ", "> " or "[] " at the start of a line still works: it turns into the real thing
+  function jnShortcut(t) {
+    const s = getSelection(); if (!s.rangeCount || !s.isCollapsed) return false;
+    const node = s.anchorNode; if (node.nodeType !== 3) return false;
+    const before = node.nodeValue.slice(0, s.anchorOffset).replace(/\u00a0/g, ' ');
+    const blk = jnBlockAt(t); if (!blk) return false;
+    const r0 = document.createRange(); r0.selectNodeContents(blk); r0.setEnd(node, s.anchorOffset);
+    const lead = r0.toString().replace(/\u00a0/g, ' ');
+    const kinds = { '# ': 'h3', '## ': 'h3', '### ': 'h4', '- ': 'ul', '* ': 'ul', '> ': 'q', '[] ': 'todo', '[ ] ': 'todo', '- [ ] ': 'todo', '1. ': 'ol' };
+    const k = kinds[lead]; if (!k || before !== lead) return false;
+    const rest = node.nodeValue.slice(s.anchorOffset), r = document.createRange();
+    if (rest || node.nextSibling) { node.nodeValue = rest; r.setStart(node, 0); }
+    else { const br = document.createElement('br'); node.replaceWith(br); r.setStartBefore(br); }
+    r.collapse(true); s.removeAllRanges(); s.addRange(r);
+    setTimeout(() => jnFormat(k === 'h3' || k === 'h4' ? 'h' : k, true), 0); // (not from inside the input event)
+    return true;
+  }
+  function jnGrow(t) { if (t) t.classList.toggle('jn-blank', !t.textContent.trim() && !t.querySelector('li, hr')); }
 
   // ---- photos: small copies for lists, the full one when opened
   let jnPhBusy = false;
@@ -13908,7 +13989,7 @@
     if (k === 'back') { jnClose(); return; }
     if (k === 'focus') { jnSetFocus(!JN.focus); return; }
     if (!e) return;
-    if (k === 'edit') { if (window.getSelection()?.toString() || t.closest('a')) return; JN.edit = true; jnPaint(); $('jnText')?.focus(); return; }
+    if (k === 'edit') { if (window.getSelection()?.toString() || t.closest('a')) return; JN.edit = true; jnPaint(); jnCaretEnd($('jnText')); return; }
     if (k === 'done') { JN.edit = false; await jnSave(e); if (JN.open === '' && !e.id) { jnClose(); return; } jnPaint(); return; }
     if (k === 'star') { e.starred = !e.starred; if (!jnEmpty(e)) jnSave(e); jnPaint(); return; }
     if (k === 'share') { const text = jnEntryText(e); if (IOS && navigator.share) { try { await navigator.share({ text }); } catch {} } else { try { await navigator.clipboard.writeText(text); jnSaid('Copied as text'); } catch { jnSaid('Couldn’t copy', true); } } return; }
@@ -13948,8 +14029,9 @@
     if (t.id === 'jnPlaceQ') { JN.placeQ = t.value; return; }
     if (!e) return;
     if (t.id === 'jnText') {
-      e.text = t.value; jnGrow(t); jnSaid(''); jnSaveSoon(e);
-      if (JN.focus) { document.body.classList.remove('jn-stir'); const w = $('jnWords'); if (w) w.textContent = plural(t.value.trim().split(/\s+/).filter(Boolean).length, 'word'); jnCaretIntoView(); }
+      if (ev.inputType === 'insertText' && ev.data === ' ' && jnShortcut(t)) return; // (it comes back here)
+      jnBoxes(t, ev.inputType === 'insertParagraph'); e.text = jnToMd(t); jnGrow(t); jnSaid(''); jnSaveSoon(e);
+      if (JN.focus) { document.body.classList.remove('jn-stir'); const w = $('jnWords'); if (w) w.textContent = plural(e.text.trim().split(/\s+/).filter(Boolean).length, 'word'); jnCaretIntoView(); }
       return;
     }
     if (t.id === 'jnTags') { e.tags = t.value.split(',').map(x => x.trim()).filter(Boolean); jnSaveSoon(e); }
@@ -13970,21 +14052,82 @@
       jnPaintMeta(); jnSave(e);
     }
   });
-  // the formatting buttons: wrap what's selected, or start the line
-  function jnFormat(k) {
+  // the formatting buttons work like a word processor's: bold or italic what's selected, or turn the line into a
+  // heading, list, checklist or quote (pressing it again turns it back)
+  let jnLinkRange = null;
+  function jnFormat(k, quiet) {
     const t = $('jnText'); if (!t) return;
-    const [a, b] = [t.selectionStart, t.selectionEnd], v = t.value, sel = v.slice(a, b);
-    const wrap = (l, r, ph) => { const s = sel || ph; t.setRangeText(l + s + r, a, b, 'end'); if (!sel) t.setSelectionRange(a + l.length, a + l.length + s.length); };
-    const line = pre => { const ls = v.lastIndexOf('\n', a - 1) + 1; t.setRangeText(pre, ls, ls, 'end'); };
-    if (k === 'b') wrap('**', '**', 'bold');
-    else if (k === 'i') wrap('*', '*', 'italic');
-    else if (k === 'h') line('## ');
-    else if (k === 'ul') line('- ');
-    else if (k === 'todo') line('- [ ] ');
-    else if (k === 'q') line('> ');
-    else if (k === 'link') wrap('[', '](https://)', 'link');
-    t.focus(); t.dispatchEvent(new Event('input', { bubbles: true }));
+    if (!t.contains(getSelection().anchorNode)) jnCaretEnd(t);
+    document.execCommand('defaultParagraphSeparator', false, 'p');
+    const blk = jnBlockAt(t), inTag = tag => { let n = getSelection().anchorNode; while (n && n !== t) { if (n.nodeType === 1 && n.tagName === tag) return n; n = n.parentNode; } return null; };
+    const list = () => inTag('UL') || inTag('OL');
+    if (k === 'b') document.execCommand('bold');
+    else if (k === 'i') document.execCommand('italic');
+    else if (k === 'h') document.execCommand('formatBlock', false, inTag('H3') || inTag('H4') || inTag('H2') ? '<p>' : '<h3>');
+    else if (k === 'q') document.execCommand('formatBlock', false, inTag('BLOCKQUOTE') ? '<p>' : '<blockquote>');
+    else if (k === 'ul' || k === 'ol') {
+      const l = list();
+      if (l && l.classList.contains('jn-check')) { l.classList.remove('jn-check'); l.querySelectorAll('li.done').forEach(li => li.classList.remove('done')); }
+      else document.execCommand(k === 'ol' ? 'insertOrderedList' : 'insertUnorderedList');
+    }
+    else if (k === 'todo') {
+      let l = list();
+      if (l && l.classList.contains('jn-check')) document.execCommand('insertUnorderedList');
+      else { if (!l || l.tagName !== 'UL') document.execCommand('insertUnorderedList'); l = list(); if (l) { l.classList.add('jn-check'); jnBoxes(t); } }
+    }
+    else if (k === 'link') {
+      const s = getSelection(); jnLinkRange = s.rangeCount ? s.getRangeAt(0).cloneRange() : null;
+      const row = $('jnLinkRow'), q = $('jnLinkQ'); if (!row || !q) return;
+      const picked = s.toString().trim(); q.value = /^https?:\/\/\S+$/.test(picked) ? picked : '';
+      row.hidden = false; q.focus(); return;
+    }
+    void blk;
+    if (!quiet) t.focus();
+    t.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'formatBlock' }));
   }
+  function jnLinkApply() {
+    const q = $('jnLinkQ'), t = $('jnText'); let u = (q?.value || '').trim();
+    $('jnLinkRow').hidden = true; if (!t) return;
+    t.focus(); const s = getSelection();
+    if (jnLinkRange) { s.removeAllRanges(); s.addRange(jnLinkRange); }
+    if (u) {
+      if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
+      if (s.isCollapsed) document.execCommand('insertHTML', false, `<a href="${esc(u)}">${esc(u.replace(/^https?:\/\/(www\.)?/, ''))}</a>&nbsp;`);
+      else document.execCommand('createLink', false, u);
+      t.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'formatBlock' }));
+    }
+    jnLinkRange = null;
+  }
+  document.addEventListener('keydown', ev => {
+    if (ev.target.id === 'jnLinkQ') { if (ev.key === 'Enter') { ev.preventDefault(); jnLinkApply(); } else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); $('jnLinkRow').hidden = true; jnLinkRange = null; $('jnText')?.focus(); } }
+  }, true);
+  // Return at the end of a heading or a quote (or in an empty one) goes on with a plain paragraph
+  document.addEventListener('keydown', ev => {
+    if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing || ev.target.id !== 'jnText') return;
+    const t = ev.target, b = jnBlockAt(t), s = getSelection();
+    if (!b || b.nodeType !== 1 || !/^(H\d|BLOCKQUOTE)$/.test(b.tagName) || !s.isCollapsed) return;
+    const r = document.createRange(); r.selectNodeContents(b); r.setStart(s.anchorNode, s.anchorOffset);
+    if (r.toString().trim() && b.textContent.trim()) return; // in the middle: the usual split
+    ev.preventDefault();
+    if (!b.textContent.trim()) { document.execCommand('formatBlock', false, '<p>'); return; }
+    const p = document.createElement('p'); p.innerHTML = '<br>'; b.after(p);
+    const c = document.createRange(); c.setStart(p, 0); c.collapse(true); s.removeAllRanges(); s.addRange(c);
+    t.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertParagraph' }));
+  });
+  // pasting brings in the words, not another page's styling (Markdown that's pasted is shown formatted)
+  document.addEventListener('paste', ev => {
+    if (ev.target.closest?.('#jnText') == null) return;
+    ev.preventDefault();
+    const txt = ev.clipboardData?.getData('text/plain') || ''; if (!txt) return;
+    if (/^\s*(#{1,6}\s|[-*+]\s|>\s|\d+[.)]\s)/m.test(txt) || txt.includes('\n\n')) document.execCommand('insertHTML', false, jnMd(txt));
+    else document.execCommand('insertText', false, txt);
+  });
+  // a checklist box ticks when clicked, while writing too
+  document.addEventListener('mousedown', ev => {
+    const li = ev.target.closest?.('#jnText ul.jn-check > li'); if (!li || ev.target !== li || ev.clientX - li.getBoundingClientRect().left > parseFloat(getComputedStyle(li).paddingLeft)) return;
+    ev.preventDefault(); li.classList.toggle('done');
+    $('jnText').dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'formatBlock' }));
+  });
 
   $('rulesBtn').onclick = openRules;
   $('checkupBtn').onclick = openCheckup;

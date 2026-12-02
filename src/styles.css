@@ -3670,9 +3670,10 @@ html.ios .lt-check { width: 26px; height: 26px; }
 .journal .jn-read blockquote { margin: 0 0 .8em; padding-left: 14px; border-left: 3px solid var(--jc, var(--accent)); color: var(--muted); font-style: italic; }
 .journal .jn-read ul, .journal .jn-read ol { margin: 0 0 .8em; padding-left: 1.4em; }
 .journal .jn-read ul.jn-check { list-style: none; padding-left: .2em; }
-.journal .jn-read .jn-box { display: inline-block; width: 14px; height: 14px; margin-right: 8px; border: 1.5px solid var(--muted); border-radius: 4px; vertical-align: -1px; }
+.journal .jn-read ul.jn-check > li { position: relative; padding-left: 1.4em; }
+.journal .jn-read ul.jn-check > li::before { content: ''; position: absolute; left: 0; top: .4em; width: .8em; height: .8em; box-sizing: border-box; border: 1.5px solid var(--muted); border-radius: 4px; }
 .journal .jn-read li.done { color: var(--muted); text-decoration: line-through; }
-.journal .jn-read li.done .jn-box { background: var(--accent); border-color: var(--accent); }
+.journal .jn-read ul.jn-check > li.done::before { background: var(--accent); border-color: var(--accent); }
 .journal .jn-read a { color: var(--accent); }
 .journal .jn-read hr { border: 0; border-top: 1px solid var(--line); margin: 1.2em 0; }
 .journal .jn-tagline { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; }
@@ -3802,7 +3803,7 @@ html[data-skin="midnight"] .brief .b-potd { background: var(--mn-raise); }
 .journal .jn-focusbtn svg { width: 16px; height: 16px; }
 body.jn-focus .rail, body.jn-focus #listTop, body.jn-focus #banner, body.jn-focus #feedBar { display: none !important; }
 body.jn-focus .app { grid-template-columns: minmax(0, 1fr); }
-body.jn-focus .brief.journal { background: var(--bg); border-color: transparent; box-shadow: none; width: 100%; box-sizing: border-box; margin: 0; padding: 0 24px; min-height: 100%; }
+body.jn-focus .brief.journal { overflow: visible; background: var(--bg); border-color: transparent; box-shadow: none; width: 100%; box-sizing: border-box; margin: 0; padding: 0 24px; min-height: 100%; }
 body.jn-focus .journal .jn-entry { max-width: 680px; padding-bottom: 45vh; }
 body.jn-focus .journal .jn-ebar { background: var(--bg); backdrop-filter: none; padding: 14px 0 10px; }
 body.jn-focus .journal .jn-ebar > *, body.jn-focus .journal .jn-tools { opacity: .18; transition: opacity .35s ease; }
@@ -3837,3 +3838,37 @@ html.ios body.jn-focus .journal .jn-ebar { padding-top: max(14px, env(safe-area-
 }
 /* Narrow windows and iPhone: the photo comes first, right under the greeting */
 .brief > .b-potd { margin-top: 4px; }
+
+/* Big screens (David, Dec 2: on the 24-inch iMac he zoomed the Journal to about 120%): the Journal's words grow with
+   the window. --jz is 1 up to a MacBook-size window, then 1.1, then 1.2 at iMac widths; the column widens with it so
+   lines keep the same length. */
+.brief.journal { --jz: 1; }
+@media (min-width: 1600px) { .brief.journal { --jz: 1.1; } }
+@media (min-width: 1900px) { .brief.journal { --jz: 1.2; } }
+@media (min-width: 1600px) {
+  .journal .jn-entry, .journal .jn-statrow { max-width: calc(760px * var(--jz)); }
+  .journal .jn-month { font-size: calc(19px * var(--jz)); }
+  .journal .jn-when b { font-size: calc(26px * var(--jz)); }
+  .journal .jn-title { font-size: calc(17px * var(--jz)); }
+  .journal .jn-snip { font-size: calc(14px * var(--jz)); }
+  .journal .jn-meta { font-size: calc(12.5px * var(--jz)); }
+  .journal .jn-dateword { font-size: calc(26px * var(--jz)); }
+  .journal .jn-text, .journal .jn-read { font-size: calc(18px * var(--jz)); }
+  .journal .jn-read h2 { font-size: calc(26px * var(--jz)); }
+  .journal .jn-read h3 { font-size: calc(13px * var(--jz)); }
+  .journal .jn-read h4 { font-size: calc(18px * var(--jz)); }
+  .journal .jn-tools button { min-width: calc(32px * var(--jz)); height: calc(30px * var(--jz)); font-size: calc(14px * var(--jz)); }
+  body.jn-focus .journal .jn-entry { max-width: calc(680px * var(--jz)); }
+  body.jn-focus .journal .jn-text { font-size: calc(21px * var(--jz)); }
+  body.jn-focus .journal .jn-fdate, body.jn-focus .journal .jn-fwords { font-size: calc(13px * var(--jz)); }
+}
+
+/* The editor is the entry as it reads (formatted, no Markdown marks), made editable */
+.journal .jn-rich { position: relative; min-height: 260px; padding: 14px 18px; cursor: text; outline: none; overflow-wrap: anywhere; }
+.journal .jn-rich > :first-child { margin-top: 0; }
+.journal .jn-rich.jn-blank::before { content: attr(data-ph); position: absolute; left: 18px; top: 14px; color: var(--muted); pointer-events: none; }
+body.jn-focus .journal .jn-rich.jn-blank::before { left: 0; top: 0; }
+.journal .jn-rich ul.jn-check > li::before { cursor: pointer; }
+.journal .jn-rich a { cursor: text; }
+.journal .jn-linkrow { margin: 0 0 8px; }
+.journal .jn-linkrow .n-field { width: 100%; margin: 0; }
