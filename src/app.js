@@ -1534,6 +1534,7 @@
   function selectView(v) {
     if (v === 'search' && S.view === 'search' && SR.q) { srClear(); return; } // Search again: back to the plain page
     const was = S.view;
+    if (document.body.classList.contains('jn-focus')) { try { jnFocusOff(); } catch {} }
     if (v !== 'write' && document.body.classList.contains('wr-focus')) { document.body.classList.remove('wr-focus'); try { WR.focus = false; } catch {} }
     if (was !== undefined && String(was) !== String(v)) maybeAskReview(); // moving between views is a quiet moment too (the Mac rarely closes the reader)
     S.view = /^\d+$/.test(v) ? Number(v) : v;
@@ -13191,11 +13192,37 @@
   }
   const jnCurrent = () => JN.open === '' ? JN.draft : jnEntry(JN.open);
   function jnClose() {
+    jnFocusOff();
     const e = jnCurrent();
     if (e && !jnEmpty(e)) jnSave(e);
     JN.open = null; JN.edit = false; JN.draft = null; JN.placeQ = ''; JN.placeFound = null;
     jnPaint();
   }
+
+  // Focus: only the page you're writing on; the sidebar, bars, place and photos go away until Esc or "Leave focus".
+  // The formatting bar fades in when the pointer moves and out again while you type.
+  let jnStirT = 0;
+  function jnFocusOff() { JN.focus = false; document.body.classList.remove('jn-focus', 'jn-stir'); }
+  function jnSetFocus(on) {
+    const e = jnCurrent(); if (on && !e) return;
+    JN.focus = !!on; document.body.classList.toggle('jn-focus', JN.focus); document.body.classList.remove('jn-stir');
+    if (JN.focus) JN.edit = true;
+    jnPaint();
+    const t = $('jnText');
+    if (t) { t.focus(); if (JN.focus) { t.setSelectionRange(t.value.length, t.value.length); jnCaretIntoView(); } }
+  }
+  // keep the line you're on off the bottom edge of the window
+  function jnCaretIntoView() {
+    const t = $('jnText'), sc = scrollerOf(); if (!t || !sc) return;
+    const lines = t.value.slice(0, t.selectionEnd).split('\n').length, lh = parseFloat(getComputedStyle(t).lineHeight) || 30;
+    const y = t.getBoundingClientRect().top + Math.min(t.scrollHeight, lines * lh) - sc.getBoundingClientRect().top;
+    if (y > sc.clientHeight * 0.6) sc.scrollTop += y - sc.clientHeight * 0.5;
+  }
+  document.addEventListener('mousemove', () => {
+    if (!JN.focus) return;
+    document.body.classList.add('jn-stir'); clearTimeout(jnStirT);
+    jnStirT = setTimeout(() => document.body.classList.remove('jn-stir'), 2500);
+  }, { passive: true });
 
   // ---- templates: your journal questions (the same ones as My Day's page), yesterday's page filled in, and yours
   function jnTemplates() {
@@ -13260,6 +13287,7 @@
     const a = document.activeElement, keepId = a && a.id && a.closest?.('#list') ? a.id : '';
     const sel = keepId && typeof a.selectionStart === 'number' ? [a.selectionStart, a.selectionEnd] : null;
     let body;
+    if (JN.focus && (!plusOk() || jnLocked() || JN.open == null || !jnCurrent())) jnFocusOff();
     if (!plusOk()) body = jnInviteHtml();
     else if (jnLocked()) body = jnLockHtml();
     else if (!JN.entries) { jnLoad(); body = '<p class="jn-wait">Opening your journal…</p>'; }
@@ -13449,10 +13477,19 @@
     const d = jnDate(e), jrs = jnJournals();
     const photos = (e.photos || []).map((p, i) => `<span class="jn-ph"><button type="button" class="jn-phopen" data-jnshow="${i}" aria-label="Show photo ${i + 1}"><img alt="" data-jnph="${esc(p.name)}"></button>${JN.edit ? `<button type="button" class="jn-phx" data-jnphx="${i}" aria-label="Take out photo ${i + 1}">×</button>` : ''}</span>`).join('');
     const tools = [['b', 'Bold', '<b>B</b>'], ['i', 'Italic', '<i>I</i>'], ['h', 'Heading', 'H'], ['ul', 'List', '•'], ['todo', 'Checklist', '☐'], ['q', 'Quote', '❝'], ['link', 'Link', '🔗']];
+    const words = String(e.text || '').trim().split(/\s+/).filter(Boolean).length;
+    if (JN.focus) return `<div class="jn-entry jn-focusing" style="--jc:${esc(jnColor(e.journal))}">
+      <div class="jn-ebar"><button class="btn jn-focusbtn on" type="button" data-jn="focus" aria-pressed="true" title="Show the rest of the Journal (Esc)">Leave focus</button>
+        <span class="jn-saved" id="jnSaved" aria-live="polite"></span>
+        <span class="jn-fwords" id="jnWords">${plural(words, 'word')}</span></div>
+      <p class="jn-fdate">${esc(d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))}</p>
+      <div class="jn-tools" role="toolbar" aria-label="Formatting">${tools.map(([k, l, g]) => `<button type="button" data-jnfmt="${k}" title="${l}" aria-label="${l}">${g}</button>`).join('')}</div>
+      <textarea id="jnText" class="jn-text" placeholder="What’s on your mind?" spellcheck="true" aria-label="Your entry">${esc(e.text)}</textarea></div>`;
     return `<div class="jn-entry" style="--jc:${esc(jnColor(e.journal))}">
       <div class="jn-ebar"><button class="linkish jn-back" type="button" data-jn="back">← Journal</button>
         <span class="jn-saved" id="jnSaved" aria-live="polite"></span>
         <span class="jn-eacts">${JN.edit ? `<button class="btn" type="button" data-jn="done">Done</button>` : `<button class="btn" type="button" data-jn="edit">Edit</button>`}
+          <button class="btn icon-only jn-focusbtn" type="button" data-jn="focus" aria-pressed="false" title="Focus: hide everything but the page (⇧⌘F)" aria-label="Focus"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/></svg></button>
           <button class="btn icon-only jn-star${e.starred ? ' on' : ''}" type="button" data-jn="star" aria-pressed="${!!e.starred}" title="${e.starred ? 'Starred' : 'Star this entry'}" aria-label="Star">${JN_STAR}</button>
           ${e.id ? `<button class="btn icon-only danger" type="button" data-jn="delete" title="Delete this entry" aria-label="Delete this entry"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button>` : ''}</span></div>
       <div class="jn-emeta" id="jnMeta">${jnMetaHtml(e, d, jrs)}</div>
@@ -13463,7 +13500,7 @@
         <datalist id="jnTagList">${jnTagCounts().map(([t]) => `<option value="${esc(t)}">`).join('')}</datalist>`
       : `<article class="jn-read" data-jn="edit" title="Click to write">${e.text.trim() ? jnMd(e.text) : '<p class="jn-none">Nothing written yet. Click to write.</p>'}</article>
         ${(e.tags || []).length ? `<p class="jn-tagline">${e.tags.map(t => `<button type="button" class="jn-tag" data-jntagf="${esc(t)}">${esc(t)}</button>`).join(' ')}</p>` : ''}`}
-      <p class="jn-foot">${plural(String(e.text || '').trim().split(/\s+/).filter(Boolean).length, 'word')}${e.source === 'dayone' ? ' · from Day One' : ''}${e.modified ? ` · changed ${esc(new Date(e.modified).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}` : ''}</p></div>`;
+      <p class="jn-foot">${plural(words, 'word')}${e.source === 'dayone' ? ' · from Day One' : ''}${e.modified ? ` · changed ${esc(new Date(e.modified).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}` : ''}</p></div>`;
   }
   function jnMetaHtml(e, d = jnDate(e), jrs = jnJournals()) {
     const place = e.place ? `<button class="jn-chip" type="button" data-jn="place" title="${esc(e.place.label || e.place.name)}">${JN_PIN}${esc(e.place.name || e.place.label)}</button>` : `<button class="jn-chip add" type="button" data-jn="place">${JN_PIN}Add place</button>`;
@@ -13865,6 +13902,7 @@
     if (k === 'forgot') { if (await jnDeviceConfirm('reset your Journal passcode')) { jnUnlocked = true; jnTries = 0; jnLastUse = Date.now(); JN.resetCode = true; jnPaint(); jnSettings(); } return; }
     if (k === 'more') { JN.shown += 60; jnPaint(); return; }
     if (k === 'back') { jnClose(); return; }
+    if (k === 'focus') { jnSetFocus(!JN.focus); return; }
     if (!e) return;
     if (k === 'edit') { if (window.getSelection()?.toString() || t.closest('a')) return; JN.edit = true; jnPaint(); $('jnText')?.focus(); return; }
     if (k === 'done') { JN.edit = false; await jnSave(e); if (JN.open === '' && !e.id) { jnClose(); return; } jnPaint(); return; }
@@ -13896,7 +13934,8 @@
   document.addEventListener('keydown', ev => {
     if (ev.target.id === 'jnPlaceQ' && ev.key === 'Enter') { ev.preventDefault(); jnFindPlace(); }
     if (S.view === 'journal' && ev.target.id === 'jnText' && (ev.metaKey || ev.ctrlKey) && ['b', 'i'].includes(ev.key.toLowerCase())) { ev.preventDefault(); jnFormat(ev.key.toLowerCase()); }
-    if (S.view === 'journal' && ev.key === 'Escape' && JN.open != null && !document.querySelector('.overlay:not([hidden])')) { ev.preventDefault(); jnClose(); }
+    if (S.view === 'journal' && JN.open != null && jnCurrent() && (ev.metaKey || ev.ctrlKey) && ev.shiftKey && ev.key.toLowerCase() === 'f') { ev.preventDefault(); jnSetFocus(!JN.focus); return; }
+    if (S.view === 'journal' && ev.key === 'Escape' && JN.open != null && !document.querySelector('.overlay:not([hidden])')) { ev.preventDefault(); if (JN.focus) jnSetFocus(false); else jnClose(); }
   });
   document.addEventListener('input', ev => {
     if (S.view !== 'journal') return;
@@ -13904,7 +13943,11 @@
     if (t.id === 'jnQ') { JN.q = t.value; JN.shown = 40; clearTimeout(JN.qt); JN.qt = setTimeout(jnPaint, 200); return; }
     if (t.id === 'jnPlaceQ') { JN.placeQ = t.value; return; }
     if (!e) return;
-    if (t.id === 'jnText') { e.text = t.value; jnGrow(t); jnSaid(''); jnSaveSoon(e); return; }
+    if (t.id === 'jnText') {
+      e.text = t.value; jnGrow(t); jnSaid(''); jnSaveSoon(e);
+      if (JN.focus) { document.body.classList.remove('jn-stir'); const w = $('jnWords'); if (w) w.textContent = plural(t.value.trim().split(/\s+/).filter(Boolean).length, 'word'); jnCaretIntoView(); }
+      return;
+    }
     if (t.id === 'jnTags') { e.tags = t.value.split(',').map(x => x.trim()).filter(Boolean); jnSaveSoon(e); }
   });
   document.addEventListener('change', async ev => {

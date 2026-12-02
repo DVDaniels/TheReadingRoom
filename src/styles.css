@@ -3796,3 +3796,29 @@ html[data-skin="midnight"] .brief .b-jnudge { background: var(--mn-raise); }
 .brief .b-potd figcaption span:last-child { color: var(--muted); font-size: 14px; }
 .brief .b-potd-x { position: absolute; top: 8px; right: 8px; width: 30px; height: 30px; border: 0; border-radius: 50%; background: rgba(0, 0, 0, .55); color: #fff; font-size: 18px; cursor: pointer; }
 html[data-skin="midnight"] .brief .b-potd { background: var(--mn-raise); }
+
+/* Journal focus: only the page. The sidebar and top bar go, the page is centered and quiet; the bar and the
+   formatting buttons fade in when the pointer moves (body.jn-stir) and out again while you type. */
+.journal .jn-focusbtn svg { width: 16px; height: 16px; }
+body.jn-focus .rail, body.jn-focus #listTop, body.jn-focus #banner, body.jn-focus #feedBar { display: none !important; }
+body.jn-focus .app { grid-template-columns: minmax(0, 1fr); }
+body.jn-focus .brief.journal { background: var(--bg); border-color: transparent; box-shadow: none; width: 100%; box-sizing: border-box; margin: 0; padding: 0 24px; min-height: 100%; }
+body.jn-focus .journal .jn-entry { max-width: 680px; padding-bottom: 45vh; }
+body.jn-focus .journal .jn-ebar { background: var(--bg); backdrop-filter: none; padding: 14px 0 10px; }
+body.jn-focus .journal .jn-ebar > *, body.jn-focus .journal .jn-tools { opacity: .18; transition: opacity .35s ease; }
+body.jn-focus.jn-stir .journal .jn-ebar > *, body.jn-focus.jn-stir .journal .jn-tools,
+body.jn-focus .journal .jn-ebar:hover > *, body.jn-focus .journal .jn-tools:hover, body.jn-focus .journal .jn-ebar:focus-within > * { opacity: 1; }
+body.jn-focus .journal .jn-focusbtn.on { border-color: color-mix(in srgb, var(--accent) 40%, transparent); color: var(--accent); }
+body.jn-focus .journal .jn-fwords { margin-left: auto; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+body.jn-focus .journal .jn-fdate { margin: 9vh 0 14px; font-size: 13px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+body.jn-focus .journal .jn-tools { border: 0; background: none; padding: 0 0 6px; margin-left: -8px; }
+body.jn-focus .journal .jn-text { min-height: 50vh; padding: 0; border: 0; border-radius: 0; background: none; font-size: 21px; line-height: 1.75; caret-color: var(--accent); }
+body.jn-focus .journal .jn-text:focus { border: 0; }
+@media (max-width: 760px) {
+  body.jn-focus .brief.journal { padding: 0 18px; }
+  body.jn-focus .journal .jn-fdate { margin-top: 4vh; }
+  body.jn-focus .journal .jn-text { font-size: 19px; }
+  /* no pointer to wake them on a phone: keep the bar and buttons readable */
+  body.jn-focus .journal .jn-ebar > *, body.jn-focus .journal .jn-tools { opacity: .7; }
+}
+html.ios body.jn-focus .journal .jn-ebar { padding-top: max(14px, env(safe-area-inset-top)); }
