@@ -13030,7 +13030,7 @@
       const l = raw.replace(/\s+$/, '');
       let m;
       if (!l.trim()) { endPara(); endList(); continue; }
-      if ((m = l.match(/^(#{1,6})\s+(.*)$/))) { endPara(); endList(); const n = Math.min(4, m[1].length + 1); out.push(`<h${n}>${jnInline(m[2])}</h${n}>`); continue; }
+      if ((m = l.match(/^\\?(#{1,6})\s+(.*)$/))) { endPara(); endList(); const n = Math.min(4, m[1].length + 1); out.push(`<h${n}>${jnInline(m[2].replace(/^(\\?#+\s*)+/, ''))}</h${n}>`); continue; }
       if (/^(-{3,}|\*{3,})$/.test(l.trim())) { endPara(); endList(); out.push('<hr>'); continue; }
       if ((m = l.match(/^>\s?(.*)$/))) { endPara(); endList(); out.push(`<blockquote>${jnInline(m[1])}</blockquote>`); continue; }
       if ((m = l.match(/^\s*[-*+]\s+\[([ xX])\]\s+(.*)$/))) { endPara(); if (list !== 'ul') { endList(); out.push('<ul class="jn-check">'); list = 'ul'; } out.push(`<li class="${m[1] === ' ' ? '' : 'done'}"><span class="jn-box" aria-hidden="true"></span>${jnInline(m[2])}</li>`); continue; }
@@ -13201,6 +13201,7 @@
     const sel = keepId && typeof a.selectionStart === 'number' ? [a.selectionStart, a.selectionEnd] : null;
     let body;
     if (!plusOk()) body = jnInviteHtml();
+    else if (jnLocked()) body = jnLockHtml();
     else if (!JN.entries) { jnLoad(); body = '<p class="jn-wait">Opening your journal…</p>'; }
     else if (JN.open != null && jnCurrent()) body = jnEntryHtml(jnCurrent());
     else { JN.open = null; body = jnHomeHtml(); }
@@ -13209,6 +13210,7 @@
     const el = keepId && $(keepId);
     if (el) { el.focus(); if (sel) try { el.setSelectionRange(sel[0], sel[1]); } catch {} }
     if ($('jnText')) jnGrow($('jnText'));
+    if ($('jnPass') && !keepId) setTimeout(() => $('jnPass')?.focus(), 30);
     if (JN.mode === 'map' && JN.open == null && $('jnMap')) jnMapDraw();
     jnFillPhotos();
   }
@@ -13228,6 +13230,7 @@
           <div class="jn-tplwrap"><button class="btn" type="button" data-jn="tpl" aria-expanded="false" aria-haspopup="menu">From a template ▾</button>
             <div class="jn-tplmenu" id="jnTplMenu" role="menu" hidden>${jnTemplates().map(t => `<button type="button" role="menuitem" data-jntpl="${esc(t.id)}"><b>${esc(t.name)}</b><small>${esc(t.note)}</small></button>`).join('')}
               <button type="button" role="menuitem" data-jn="settings"><b>Edit templates…</b></button></div></div>
+          ${jnPrefs().lock ? `<button class="btn icon-only" type="button" data-jn="lock" title="Lock the Journal now" aria-label="Lock the Journal now">${JN_LOCK}</button>` : ''}
           <button class="btn icon-only" type="button" data-jn="settings" title="Journal settings" aria-label="Journal settings">${ICONS.gear}</button></div></div>
         <p class="jn-stats">${plural(st.entries, 'entry', 'entries')} · ${plural(st.days, 'day')}${st.cur ? ` · <b>${plural(st.cur, 'day')} in a row</b>` : ''}${st.longest > 1 ? ` · longest ${plural(st.longest, 'day')}` : ''}${JN.synced ? '' : ' · <button class="linkish" type="button" data-jn="syncinfo">On this device only</button>'}</p></div>`;
     const tabs = `<div class="jn-tabs" role="tablist">${JN_MODES.map(([k, l]) => `<button type="button" role="tab" aria-selected="${JN.mode === k}" data-jnmode="${k}">${l}</button>`).join('')}</div>`;
@@ -13317,7 +13320,6 @@
         <span class="jn-saved" id="jnSaved" aria-live="polite"></span>
         <span class="jn-eacts">${JN.edit ? `<button class="btn" type="button" data-jn="done">Done</button>` : `<button class="btn" type="button" data-jn="edit">Edit</button>`}
           <button class="btn icon-only jn-star${e.starred ? ' on' : ''}" type="button" data-jn="star" aria-pressed="${!!e.starred}" title="${e.starred ? 'Starred' : 'Star this entry'}" aria-label="Star">${JN_STAR}</button>
-          <button class="btn icon-only" type="button" data-jn="share" title="${IOS ? 'Share' : 'Copy as text'}" aria-label="${IOS ? 'Share' : 'Copy as text'}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg></button>
           ${e.id ? `<button class="btn icon-only danger" type="button" data-jn="delete" title="Delete this entry" aria-label="Delete this entry"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button>` : ''}</span></div>
       <div class="jn-emeta" id="jnMeta">${jnMetaHtml(e, d, jrs)}</div>
       ${photos || JN.edit ? `<div class="jn-photos">${photos}${JN.edit ? `<button class="btn jn-addph" type="button" data-jn="photo">${photos ? '+ Photos' : 'Add photos'}</button><input type="file" id="jnFile" accept="image/*" multiple hidden>` : ''}</div>` : ''}
@@ -13504,9 +13506,89 @@
   document.addEventListener('error', e => { if (e.target?.closest?.('#jnTiles')) e.target.style.visibility = 'hidden'; }, true);
 
   // ---- settings: journals, templates, Day One, sync
+  // ---- The lock (David, Dec 2: "password protected so that no one can access when I walk away"). A passcode you
+  // choose, kept only as a salted PBKDF2 hash in your settings (so it's the same on your Mac, iPhone and iPad).
+  // It locks when you leave the Journal, when the app is hidden or put away, and after a few minutes without use.
+  // It's a privacy screen for the app; the entries themselves stay plain files in your own iCloud Drive.
+  const JN_LOCK = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+  let jnUnlocked = false, jnTries = 0, jnWaitUntil = 0, jnLastUse = Date.now(), jnAwayAt = 0;
+  const jnLockMins = () => Number(jnPrefs().lockMins) || 5;
+  const jnLocked = () => !!jnPrefs().lock?.hash && !jnUnlocked;
+  const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
+  async function jnHash(code, salt) {
+    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(code), 'PBKDF2', false, ['deriveBits']);
+    return b64(await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: Uint8Array.from(atob(salt), c => c.charCodeAt(0)), iterations: 150000, hash: 'SHA-256' }, key, 256));
+  }
+  async function jnCheck(code) { const l = jnPrefs().lock; return !!l && (await jnHash(code, l.salt)) === l.hash; }
+  async function jnSetCode(code) {
+    const salt = b64(crypto.getRandomValues(new Uint8Array(16)));
+    jnPrefs().lock = { salt, hash: await jnHash(code, salt) }; savePrefs();
+  }
+  function jnLock() {
+    if (!jnPrefs().lock?.hash || !jnUnlocked) return;
+    const e = JN.edit && jnCurrent(); if (e && (e.id || e.text.trim())) { clearTimeout(jnSaveTimer); jnSave(e); }
+    jnUnlocked = false; JN.edit = false;
+    for (const id of ['jnSet', 'cardPanel']) { const el = $(id); if (el && id === 'jnSet') el.hidden = true; }
+    jnRepaint();
+  }
+  function jnLockHtml() {
+    const wait = Math.ceil((jnWaitUntil - Date.now()) / 1000);
+    return `<section class="b-panel jn-locked"><div class="jn-lockic">${JN_LOCK}</div><h2>Your journal is locked</h2>
+      <p>Enter your passcode to open it.</p>
+      <div class="row jn-lockrow"><input class="n-field" id="jnPass" type="password" inputmode="text" autocomplete="off" placeholder="Passcode" aria-label="Passcode"${wait > 0 ? ' disabled' : ''}>
+        <button class="btn primary" type="button" data-jn="unlock"${wait > 0 ? ' disabled' : ''}>Unlock</button></div>
+      <p class="acct-note${jnTries ? ' err' : ''}" id="jnPassNote" aria-live="polite">${wait > 0 ? `Too many tries. Try again in ${wait} seconds.` : jnTries ? 'That’s not it. Try again.' : ''}</p></section>`;
+  }
+  async function jnTryUnlock() {
+    const inp = $('jnPass'); if (!inp || Date.now() < jnWaitUntil) return;
+    const code = inp.value; if (!code) { inp.focus(); return; }
+    if (await jnCheck(code)) { jnUnlocked = true; jnTries = 0; jnLastUse = Date.now(); jnPaint(); return; }
+    jnTries++; inp.value = '';
+    if (jnTries >= 5) { jnWaitUntil = Date.now() + 30e3; setTimeout(() => { jnTries = 0; jnRepaint(); }, 30e3); }
+    jnPaint();
+  }
+  document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'jnPass') { e.preventDefault(); jnTryUnlock(); } });
+  // when it locks by itself
+  for (const ev of ['pointerdown', 'keydown', 'wheel', 'touchstart']) document.addEventListener(ev, () => { jnLastUse = Date.now(); }, { passive: true, capture: true });
+  setInterval(() => { if (jnUnlocked && Date.now() - jnLastUse > jnLockMins() * 60e3) jnLock(); }, 15e3);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) jnLock(); });
+  window.addEventListener('blur', () => { jnAwayAt = Date.now(); });
+  window.addEventListener('focus', () => { if (jnAwayAt && Date.now() - jnAwayAt > 60e3) jnLock(); jnAwayAt = 0; });
+  document.addEventListener('click', e => { const v = e.target.closest('#views [data-view]'); if (v && v.dataset.view !== 'journal') jnLock(); }, true);
+  function jnLockSettingsHtml() {
+    const on = !!jnPrefs().lock?.hash;
+    return `<h3 class="mk-h">Lock</h3>
+      <p class="note">${on ? `Your journal asks for its passcode when you come back to it. It locks when you leave the Journal, when the app is put away, and after ${jnLockMins()} minutes without use.` : 'Ask for a passcode before the journal opens, so no one can read it when you step away. It’s the same passcode on your Mac, iPhone and iPad.'}</p>
+      ${on ? `<div class="row"><label class="jn-lockmins">Lock after <select class="n-field" id="jnLockMins">${[1, 5, 15, 30].map(m => `<option value="${m}"${m === jnLockMins() ? ' selected' : ''}>${m} minute${m > 1 ? 's' : ''}</option>`).join('')}</select> without use</label></div>
+        <div class="row"><input class="n-field" id="jnOld" type="password" autocomplete="off" placeholder="Current passcode" aria-label="Current passcode"><input class="n-field" id="jnNew1" type="password" autocomplete="off" placeholder="New passcode" aria-label="New passcode"></div>
+        <div class="row"><button class="btn" type="button" id="jnChangeCode">Change passcode</button><button class="btn danger" type="button" id="jnLockOff">Turn the lock off</button></div>`
+      : `<div class="row"><input class="n-field" id="jnNew1" type="password" autocomplete="off" placeholder="Passcode (4 or more)" aria-label="Passcode"><input class="n-field" id="jnNew2" type="password" autocomplete="off" placeholder="Once more" aria-label="Passcode again"><button class="btn" type="button" id="jnLockOn">Turn on the lock</button></div>`}
+      <p class="acct-note" id="jnLockNote" aria-live="polite"></p>`;
+  }
+  function jnLockSettingsWire() {
+    const say = (t, bad) => { const n = $('jnLockNote'); if (n) { n.textContent = t; n.classList.toggle('err', !!bad); } };
+    if ($('jnLockOn')) $('jnLockOn').onclick = async () => {
+      const a = $('jnNew1').value, b = $('jnNew2').value;
+      if (a.length < 4) return say('Use at least 4 characters.', true);
+      if (a !== b) return say('The two don’t match.', true);
+      await jnSetCode(a); jnUnlocked = true; jnSettings(); $('jnLockNote').textContent = 'The lock is on. Don’t forget your passcode: there’s no way to get it back.';
+    };
+    if ($('jnLockMins')) $('jnLockMins').onchange = e => { jnPrefs().lockMins = Number(e.target.value); savePrefs(); };
+    if ($('jnChangeCode')) $('jnChangeCode').onclick = async () => {
+      if (!(await jnCheck($('jnOld').value))) return say('The current passcode isn’t right.', true);
+      const a = $('jnNew1').value; if (a.length < 4) return say('Use at least 4 characters for the new one.', true);
+      await jnSetCode(a); jnSettings(); $('jnLockNote').textContent = 'Passcode changed.';
+    };
+    if ($('jnLockOff')) $('jnLockOff').onclick = async () => {
+      if (!(await jnCheck($('jnOld').value))) return say('Enter your current passcode to turn the lock off.', true);
+      delete jnPrefs().lock; savePrefs(); jnSettings(); $('jnLockNote').textContent = 'The lock is off.'; jnRepaint();
+    };
+  }
   function jnSettings() {
+    if (jnLocked()) { jnRepaint(); return; }
     const p = jnPrefs(), jrs = jnJournals(), tpls = p.templates || [];
     const el = sheet('jnSet', `<h2>Journal settings</h2>
+      ${jnLockSettingsHtml()}
       <h3 class="mk-h">Journals</h3>
       <p class="note">Keep separate journals, like Work or Travel. Each has its own color.</p>
       <ul class="jn-jrlist">${jrs.map((j, i) => `<li><input type="color" value="${esc(j.color || JN_COLORS[i % JN_COLORS.length])}" data-jnjc="${i}" aria-label="Color"><input class="n-field" type="text" value="${esc(jnName(j.name))}" data-jnjn="${i}" aria-label="Name"><label class="jn-def"><input type="radio" name="jnDef" value="${i}"${(p.default || '') === j.name ? ' checked' : ''}> New entries go here</label></li>`).join('')}</ul>
@@ -13535,7 +13617,7 @@
       p.templates = [...el.querySelectorAll('[data-jntn]')].map(x => ({ name: x.value.trim(), text: el.querySelector(`[data-jntt="${x.dataset.jntn}"]`).value })).filter(t => t.name || t.text.trim()).map(t => ({ name: t.name || 'Template', text: t.text }));
       savePrefs(); jnRepaint();
     };
-    el.addEventListener('change', save);
+    el.addEventListener('change', e => { if (!e.target.closest('#jnLockMins, [type=password]')) save(); });
     el.addEventListener('input', e => { if (e.target.matches('[data-jntt],[data-jntn]')) { clearTimeout(el._t); el._t = setTimeout(save, 600); } });
     $('jnAddJr').onclick = () => {
       const n = $('jnNewJr').value.trim(); if (!n) return;
@@ -13547,6 +13629,7 @@
     $('jnImport').onclick = () => jnImport($('jnSetNote'));
     $('jnExport').onclick = () => jnExportAll();
     $('jnSetDone').onclick = () => { save(); el.hidden = true; };
+    jnLockSettingsWire();
   }
   async function jnImport(note) {
     const say = t => { if (note) note.textContent = t; else status(t); };
@@ -13603,6 +13686,8 @@
     if (k === 'import') { jnImport(); return; }
     if (k === 'syncinfo') { jnSettings(); return; }
     if (k === 'starred') { JN.starred = !JN.starred; jnPaint(); return; }
+    if (k === 'lock') { jnLock(); return; }
+    if (k === 'unlock') { jnTryUnlock(); return; }
     if (k === 'more') { JN.shown += 60; jnPaint(); return; }
     if (k === 'back') { jnClose(); return; }
     if (!e) return;

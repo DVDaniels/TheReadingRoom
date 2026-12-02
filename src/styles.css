@@ -3708,3 +3708,20 @@ html[data-skin="midnight"] .journal .jn-tabs button[aria-selected="true"] { back
   .journal .jn-tabs { flex-wrap: nowrap; overflow-x: auto; width: 100%; scrollbar-width: none; }
   .journal .jn-tabs button { white-space: nowrap; }
 }
+
+/* Journal, Dec 2: your questions (## headings) as small labels, like Day One; Midnight keeps to its own colours
+   (white and lavender, no journal green); the lock screen */
+.journal .jn-read h3 { display: inline-block; font-family: var(--font-ui); font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
+  padding: 7px 14px; border-radius: 999px; margin: 1.4em 0 .5em; color: var(--ink); background: color-mix(in srgb, var(--jc, var(--accent)) 12%, transparent); }
+.journal .jn-read h3 + * { margin-top: 0; }
+html[data-skin="midnight"] .journal .jn-read h3 { background: var(--mn-raise); color: #fff; }
+html[data-skin="midnight"] .journal .jn-dateword, html[data-skin="midnight"] .journal .jn-when b, html[data-skin="midnight"] .journal .jn-read h2,
+html[data-skin="midnight"] .journal .jn-read h4 { color: var(--ink); }
+html[data-skin="midnight"] .journal .jn-read blockquote { border-left-color: var(--mn-lav); }
+html[data-skin="midnight"] .journal .jn-read a { color: var(--mn-lav); }
+.journal .jn-locked { max-width: 440px; margin: 48px auto; text-align: center; }
+.journal .jn-lockic { display: grid; place-items: center; width: 56px; height: 56px; margin: 0 auto 10px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); }
+.journal .jn-lockic svg { width: 26px; height: 26px; }
+.journal .jn-lockrow { justify-content: center; }
+.journal .jn-lockrow input { max-width: 220px; }
+.jn-lockmins { display: inline-flex; align-items: center; gap: 8px; }
