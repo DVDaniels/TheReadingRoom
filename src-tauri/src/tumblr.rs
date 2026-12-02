@@ -102,7 +102,7 @@ pub async fn tumblr_finish(code: String) -> Result<Accounts, String> {
 }
 
 /// Post to another of your Tumblr blogs (when the account has more than one).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn tumblr_pick_blog(blog: String) -> Result<Accounts, String> {
     let mut s = secret_get(KEY).ok_or("Connect Tumblr first.")?;
     let b = s["blogs"].as_array().and_then(|a| a.iter().find(|b| st(b, "blog") == blog)).cloned().ok_or("That blog isn't on your Tumblr account.")?;
@@ -113,7 +113,7 @@ pub fn tumblr_pick_blog(blog: String) -> Result<Accounts, String> {
     Ok(social_accounts())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn tumblr_disconnect() -> Accounts {
     secret_delete(KEY);
     secret_delete(IDS);

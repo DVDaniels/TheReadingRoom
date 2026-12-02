@@ -561,7 +561,7 @@ mod tests {
     #[test]
     fn imports_a_day_one_zip() {
         use std::io::Write;
-        let tmp = std::env::temp_dir().join(format!("rr-dayone-{}", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("rr-dayone-photos-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(&tmp).unwrap();
         let zpath = tmp.join("export.zip");
