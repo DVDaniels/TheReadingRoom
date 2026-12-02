@@ -3822,3 +3822,18 @@ body.jn-focus .journal .jn-text:focus { border: 0; }
   body.jn-focus .journal .jn-ebar > *, body.jn-focus .journal .jn-tools { opacity: .7; }
 }
 html.ios body.jn-focus .journal .jn-ebar { padding-top: max(14px, env(safe-area-inset-top)); }
+/* Photo of the day leads Today (David, Dec 2): on a wide window it fills the right side where the lead story was,
+   with its caption over the bottom of the photo, and the stories start right away on the left */
+@media (min-width: 1280px) {
+  body.home .brief > .b-potd { grid-area: lead; align-self: stretch; min-height: 420px; margin: 0; background: #000; }
+  body.home .brief > .b-potd .b-potd-pic { position: absolute; inset: 0; height: 100%; }
+  body.home .brief > .b-potd .b-potd-pic img { width: 100%; height: 100%; max-height: none; object-fit: cover; }
+  body.home .brief > .b-potd figcaption { position: absolute; inset: auto 0 0 0; padding: 56px 20px 18px; color: #fff; pointer-events: none;
+    background: linear-gradient(to top, rgba(0, 0, 0, .72), rgba(0, 0, 0, .35) 60%, transparent); }
+  body.home .brief > .b-potd figcaption > * { pointer-events: auto; }
+  body.home .brief > .b-potd .b-potd-k, body.home .brief > .b-potd figcaption span:last-child { color: rgba(255, 255, 255, .8); }
+  body.home .brief > .b-potd figcaption b { font-size: 26px; text-shadow: 0 1px 2px rgba(0, 0, 0, .55); }
+  body.home .brief > .b-potd figcaption .linkish { color: #fff; }
+}
+/* Narrow windows and iPhone: the photo comes first, right under the greeting */
+.brief > .b-potd { margin-top: 4px; }

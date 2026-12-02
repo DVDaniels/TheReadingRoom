@@ -924,10 +924,14 @@
     const withPic = unread.filter(i => isWeb(i.image));
     const own = withPic.filter(i => !viaNews(i));
     const personLead = people.find(i => isWeb(i.image) && Date.now() - Date.parse(i.date) < 3 * DAY);
-    const lead = personLead || own[0] || withPic[0] || unread[0];
-    const peopleShown = people.filter(i => i !== lead).slice(0, 3); // one row
-    const seen = new Set([lead?.feed_id]);
-    const more = [];
+    // Photo of the day (David, Dec 2): when there is one, it's the first thing you see. It takes the big spot
+    // (right side on a wide window, top on a narrow one) and the lead story steps down to lead the tiles below.
+    const potd = potdHtml();
+    const pick = personLead || own[0] || withPic[0] || unread[0];
+    const lead = potd ? null : pick;
+    const peopleShown = people.filter(i => i !== pick).slice(0, 3); // one row
+    const seen = new Set([pick?.feed_id]);
+    const more = potd && pick ? [pick] : [];
     const want = isHome() ? 4 : 3;
     for (const i of [...own, ...withPic, ...unread]) {
       if (more.length >= want) break;
@@ -935,7 +939,7 @@
       seen.add(i.feed_id); more.push(i);
     }
     // Wide screens only: six more headlines as text, and a line about your reading
-    const perFeed = new Map([[lead?.feed_id, 1]]);
+    const perFeed = new Map([[pick?.feed_id, 1]]);
     const inBrief = isHome() ? unread.filter(i => {
       if (i === lead || more.includes(i) || peopleShown.includes(i)) return false;
       const n = perFeed.get(i.feed_id) || 0;
@@ -1003,7 +1007,7 @@
         <button class="brief-x" id="briefClose" type="button" aria-label="Hide the briefing for today" title="Hide for today">×</button></div>
       <p class="b-line">${line}</p>
       ${myDayOn() ? glanceHtml() : ''}${typeof jnTodayNudgeHtml === 'function' ? jnTodayNudgeHtml() : ''}
-      ${inBriefHtml}${leadHtml}${potdHtml()}${mkToday() ? mkLineHtml() : ''}${trendTileHtml()}${peopleHtml}${moreHtml}<div class="b-foot">${statsHtml}${mineHtml}${laterHtml}</div>
+      ${potd}${inBriefHtml}${leadHtml}${mkToday() ? mkLineHtml() : ''}${trendTileHtml()}${peopleHtml}${moreHtml}<div class="b-foot">${statsHtml}${mineHtml}${laterHtml}</div>
     </section>`;
   }
 
