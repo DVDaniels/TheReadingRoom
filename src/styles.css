@@ -3879,6 +3879,20 @@ body.jn-focus .journal .jn-rich.jn-blank::before { left: 0; top: 0; }
 html[data-theme="dark"]:not([data-skin="midnight"]) .journal .jn-read :is(h2, h3, h4) { color: color-mix(in srgb, var(--jc, var(--accent)) 60%, #fff); }
 /* the photo of the day: its photographer's name under the photos; "+ Journal" on Today's photo */
 .journal .jn-credit { margin: -4px 0 12px; font-size: 13px; color: var(--muted); }
+.journal .jn-recbtn { display: inline-flex; align-items: center; gap: 6px; }
+.journal .jn-recbtn.on { color: #fff; background: #c0392b; border-color: #c0392b; }
+.journal .jn-recbtn.on svg { animation: jn-rec 1.2s ease-in-out infinite; }
+@keyframes jn-rec { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .journal .jn-recbtn.on svg { animation: none; } }
+.journal .jn-auds { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin: 0 0 14px; }
+.journal .jn-aud { padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card, transparent); }
+.journal .jn-audrow { display: flex; align-items: center; gap: 10px; }
+.journal .jn-audrow audio { flex: 1; min-width: 0; width: 100%; height: 36px; }
+.journal .jn-audlen { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.journal .jn-audx { position: static; flex: none; }
+.journal .jn-said { margin: 8px 0 0; font-size: 15px; line-height: 1.5; font-style: italic; }
+.journal .jn-said.none, .journal .jn-said.busy { font-style: normal; font-size: 13px; color: var(--muted); }
+.journal .jn-aud .btn.small { margin-top: 8px; }
 .journal .jn-credit a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .brief .b-potd-j { position: absolute; top: 8px; right: 46px; height: 30px; padding: 0 12px; border: 0; border-radius: 999px; background: rgba(0, 0, 0, .55); color: #fff; font: 600 13px var(--font-ui); cursor: pointer; }
 .brief .b-potd-j:hover, .brief .b-potd-x:hover { background: rgba(0, 0, 0, .75); }
@@ -3912,3 +3926,16 @@ body.jn-focus .journal .jn-read h4 { font-size: 1.1em; }
 
 /* the entry's time beside its date */
 .journal .jn-time { margin-left: 10px; font-family: var(--font-ui); font-size: 14px; font-weight: 500; color: var(--muted); letter-spacing: 0; }
+
+/* the daily prompt and its library */
+.journal .jn-prompt { margin: 0 0 16px; padding: 16px 18px; border: 1px solid var(--line); border-left: 4px solid var(--accent, #3b6ea5); border-radius: 12px; background: var(--card, transparent); }
+.journal .jn-pk { margin: 0 0 4px; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.journal .jn-pq { margin: 0 0 12px; font-family: var(--serif, Georgia, serif); font-size: 1.3em; line-height: 1.35; }
+.journal .jn-pacts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.jn-plib { max-height: 60vh; overflow: auto; margin: 8px 0 12px; }
+.jn-plib details { border-bottom: 1px solid var(--line); }
+.jn-plib summary { padding: 10px 2px; font-weight: 600; cursor: pointer; }
+.jn-plib summary small { color: var(--muted); font-weight: 400; margin-left: 4px; }
+.jn-plib .jn-pitem { display: block; width: 100%; text-align: left; padding: 8px 10px; margin: 0 0 4px; border: 0; border-radius: 8px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.jn-plib .jn-pitem:hover, .jn-plib .jn-pitem:focus-visible { background: var(--hover, rgba(127,127,127,.12)); }
+.jn-poff { gap: 8px; align-items: center; font-size: 14px; }

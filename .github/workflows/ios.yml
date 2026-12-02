@@ -120,14 +120,15 @@ jobs:
             /usr/libexec/PlistBuddy -c "Delete :$K" "$PLIST" 2>/dev/null || true
             /usr/libexec/PlistBuddy -c "Add :$K string 'Today shows the reminders due today, read from Reminders on this device, and lets you tick them off. Nothing is sent anywhere.'" "$PLIST"
           done
-          # so the app can tell whether Day One is installed
-          /usr/libexec/PlistBuddy -c "Delete :LSApplicationQueriesSchemes" "$PLIST" 2>/dev/null || true
-          /usr/libexec/PlistBuddy -c "Add :LSApplicationQueriesSchemes array" -c "Add :LSApplicationQueriesSchemes:0 string dayone" "$PLIST"
           # Journal photos: the photo picker offers Take Photo, which needs these words or the app closes
           /usr/libexec/PlistBuddy -c "Delete :NSCameraUsageDescription" "$PLIST" 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string 'Take a photo for a journal entry or a note. It stays on your devices until you post it.'" "$PLIST"
           /usr/libexec/PlistBuddy -c "Delete :NSFaceIDUsageDescription" "$PLIST" 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Add :NSFaceIDUsageDescription string 'Open your Journal, or reset its passcode, with Face ID.'" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Delete :NSMicrophoneUsageDescription" "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string 'Record a voice note in a journal entry. It stays on your devices.'" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Delete :NSSpeechRecognitionUsageDescription" "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :NSSpeechRecognitionUsageDescription string 'Turn your journal voice notes into text, on this device. Nothing is sent anywhere.'" "$PLIST"
 
       - name: Hand the app its keys
         # iPhone builds compile the Rust code inside Xcode, which doesn't pass this job's environment through;
