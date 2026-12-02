@@ -14268,8 +14268,10 @@
     if (k === 'b') document.execCommand('bold');
     else if (k === 'i') document.execCommand('italic');
     // H1 is a big heading (# in the saved text), H2 the small label your questions use (##), H3 a smaller heading (###)
-    else if (/^h[123]$/.test(k)) { const tag = 'H' + (+k[1] + 1); document.execCommand('formatBlock', false, inTag(tag) ? '<p>' : `<${tag.toLowerCase()}>`); }
-    else if (k === 'q') document.execCommand('formatBlock', false, inTag('BLOCKQUOTE') ? '<p>' : '<blockquote>');
+    // (done by hand, not with formatBlock: Safari's formatBlock nested headings inside headings and lists, and could
+    // lock up the app — David, Dec 2)
+    else if (/^h[123]$/.test(k)) jnSetBlock(t, 'H' + (+k[1] + 1));
+    else if (k === 'q') jnSetBlock(t, 'BLOCKQUOTE');
     else if (k === 'ul' || k === 'ol') {
       const l = list();
       if (l && l.classList.contains('jn-check')) { l.classList.remove('jn-check'); l.querySelectorAll('li.done').forEach(li => li.classList.remove('done')); }
@@ -14290,6 +14292,52 @@
     if (!quiet) t.focus();
     t.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'formatBlock' }));
   }
+  // Make the paragraph the caret is in a heading or a quote (or back to a paragraph if it already is one). A list item
+  // comes out of its list. Old entries nested by Safari's formatBlock (a list inside a heading) are flattened.
+  const JN_BLOCK = /^(P|DIV|H[1-6]|BLOCKQUOTE|LI)$/;
+  function jnSetBlock(t, tag) {
+    const s = getSelection(); if (!s.rangeCount || !t.contains(s.anchorNode)) return;
+    const an = s.anchorNode, ao = s.anchorOffset;
+    let b = an.nodeType === 1 ? an : an.parentNode;
+    while (b && b !== t && !(b.nodeType === 1 && JN_BLOCK.test(b.tagName))) b = b.parentNode;
+    if (!b) return;
+    if (b === t) { // loose words right in the editor: gather the run around the caret into a paragraph
+      let n = an; while (n.parentNode !== t) n = n.parentNode;
+      const inline = x => x && !(x.nodeType === 1 && (JN_BLOCK.test(x.tagName) || /^(UL|OL|HR)$/.test(x.tagName)));
+      let first = n, last = n;
+      while (inline(first.previousSibling)) first = first.previousSibling;
+      while (inline(last.nextSibling)) last = last.nextSibling;
+      b = document.createElement('p'); first.before(b);
+      for (let x = first, stop = last.nextSibling; x && x !== stop;) { const nx = x.nextSibling; b.appendChild(x); x = nx; }
+    }
+    const to = b.tagName === tag ? 'P' : tag, el = document.createElement(to);
+    while (b.firstChild) {
+      const c = b.firstChild;
+      // a block inside (Safari's nesting): its words come along, the wrapper doesn't
+      if (c.nodeType === 1 && (JN_BLOCK.test(c.tagName) || /^(UL|OL)$/.test(c.tagName))) { if (el.childNodes.length) el.appendChild(document.createElement('br')); while (c.firstChild) el.appendChild(c.firstChild); c.remove(); }
+      else el.appendChild(c);
+    }
+    if (b.tagName === 'LI') {
+      const list = b.parentNode, after = [];
+      for (let x = b.nextSibling; x; x = x.nextSibling) after.push(x);
+      list.after(el);
+      let l2 = null; if (after.length) { l2 = list.cloneNode(false); after.forEach(x => l2.appendChild(x)); el.after(l2); }
+      b.remove(); if (!list.querySelector('li')) list.remove();
+      if (el.parentNode !== t) { // the list was inside a heading or paragraph (Safari's nesting): out to the top
+        let top = el; while (top.parentNode !== t) top = top.parentNode;
+        top.after(el); if (l2) el.after(l2);
+        if (!top.textContent.trim()) top.remove();
+      }
+    } else {
+      // a block nested in a heading or quote (more of Safari's nesting) moves out to the top
+      let top = b; while (top.parentNode !== t) top = top.parentNode;
+      if (top === b) b.replaceWith(el); else { top.after(el); b.remove(); if (!top.textContent.trim()) top.remove(); }
+    }
+    if (!el.textContent && !el.querySelector('br')) el.appendChild(document.createElement('br'));
+    const r = document.createRange();
+    try { if (el.contains(an)) r.setStart(an, Math.min(ao, an.nodeType === 3 ? an.length : an.childNodes.length)); else r.selectNodeContents(el); } catch { r.selectNodeContents(el); }
+    r.collapse(el.contains(an)); s.removeAllRanges(); s.addRange(r);
+  }
   function jnLinkApply() {
     const q = $('jnLinkQ'), t = $('jnText'); let u = (q?.value || '').trim();
     $('jnLinkRow').hidden = true; if (!t) return;
@@ -14303,6 +14351,8 @@
     }
     jnLinkRange = null;
   }
+  // pressing a formatting button doesn't take the caret out of the entry (it used to land at the end in Safari)
+  document.addEventListener('mousedown', ev => { if (ev.target.closest?.('[data-jnfmt]')) ev.preventDefault(); });
   document.addEventListener('keydown', ev => {
     if (ev.target.id === 'jnLinkQ') { if (ev.key === 'Enter') { ev.preventDefault(); jnLinkApply(); } else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); $('jnLinkRow').hidden = true; jnLinkRange = null; $('jnText')?.focus(); } }
   }, true);
@@ -14314,7 +14364,7 @@
     const r = document.createRange(); r.selectNodeContents(b); r.setStart(s.anchorNode, s.anchorOffset);
     if (r.toString().trim() && b.textContent.trim()) return; // in the middle: the usual split
     ev.preventDefault();
-    if (!b.textContent.trim()) { document.execCommand('formatBlock', false, '<p>'); return; }
+    if (!b.textContent.trim()) { jnSetBlock(t, b.tagName); t.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'formatBlock' })); return; }
     const p = document.createElement('p'); p.innerHTML = '<br>'; b.after(p);
     const c = document.createRange(); c.setStart(p, 0); c.collapse(true); s.removeAllRanges(); s.addRange(c);
     t.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertParagraph' }));
