@@ -867,6 +867,40 @@
     return brief + waitingHtml() + sections;
   }
 
+  // ---- Photo of the day from Flickr Explore (David, Dec 2), when your Flickr account is connected. Explore's top
+  // photo, picked once a day and kept for the day; it opens in the app's photo viewer. Hide it for the day with ×.
+  let potdAsked = '';
+  function potdHtml() {
+    if (!SOC.accounts?.flickr || hiddenViews().has('flickr')) return '';
+    const day = new Date().toDateString();
+    if (store.get('potdHidden') === day) return '';
+    let kept = null; try { kept = JSON.parse(store.get('flPotd') || 'null'); } catch {}
+    if (!kept || kept.day !== day) {
+      if (potdAsked !== day) {
+        potdAsked = day;
+        tauriInvoke('flickr_search', { text: '', page: 1 }).then(r => {
+          const list = (r?.photos || []).filter(p => p.big || p.img);
+          if (!list.length) return;
+          store.set('flPotd', JSON.stringify({ day, photo: list[0], more: list.slice(1, 12) }));
+          if (S.view === 'today') renderList();
+        }).catch(() => {});
+      }
+      return '';
+    }
+    const p = kept.photo;
+    return `<figure class="b-potd"><button class="b-potd-pic" type="button" data-potd="open" title="Open the photo">
+        <img src="${esc(p.big || p.img)}" alt="${esc(p.title || 'Photo of the day')}" loading="lazy" referrerpolicy="no-referrer"></button>
+      <figcaption><span class="b-potd-k">Photo of the day · Flickr Explore</span><b>${esc(p.title || 'Untitled')}</b><span>by <button class="linkish" type="button" data-potd="person">${esc(p.name || 'a Flickr photographer')}</button></span></figcaption>
+      <button class="b-potd-x" type="button" data-potd="hide" title="Hide for today" aria-label="Hide the photo of the day for today">×</button></figure>`;
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-potd]'); if (!b) return;
+    let kept = null; try { kept = JSON.parse(store.get('flPotd') || 'null'); } catch {}
+    if (b.dataset.potd === 'hide') { store.set('potdHidden', new Date().toDateString()); renderList(); return; }
+    if (!kept?.photo) return;
+    if (b.dataset.potd === 'open') { flView([kept.photo, ...(kept.more || [])], 0); return; }
+    if (b.dataset.potd === 'person' && kept.photo.owner) { selectView('flickr'); flPerson(kept.photo.owner); }
+  });
   function briefHtml() {
     if (S.view !== 'today' || S.q) return '';
     if (store.get('briefHidden') === new Date().toDateString()) {
@@ -969,7 +1003,7 @@
         <button class="brief-x" id="briefClose" type="button" aria-label="Hide the briefing for today" title="Hide for today">×</button></div>
       <p class="b-line">${line}</p>
       ${myDayOn() ? glanceHtml() : ''}${typeof jnTodayNudgeHtml === 'function' ? jnTodayNudgeHtml() : ''}
-      ${inBriefHtml}${leadHtml}${mkToday() ? mkLineHtml() : ''}${trendTileHtml()}${peopleHtml}${moreHtml}<div class="b-foot">${statsHtml}${mineHtml}${laterHtml}</div>
+      ${inBriefHtml}${leadHtml}${potdHtml()}${mkToday() ? mkLineHtml() : ''}${trendTileHtml()}${peopleHtml}${moreHtml}<div class="b-foot">${statsHtml}${mineHtml}${laterHtml}</div>
     </section>`;
   }
 
