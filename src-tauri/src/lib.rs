@@ -70,6 +70,9 @@ struct SyncInfo {
 const SYNC_EVERY: Duration = Duration::from_secs(30);
 
 type Shared = Arc<AppState>;
+// Commands that take the database lock run with #[tauri::command(async)], off the main thread (David, Dec 2: the
+// app locked up opening a story on Today). A plain #[tauri::command] runs on the main thread, so while a refresh or
+// a sync round held the database, opening a story (which marks it read) froze the whole window until they let go.
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -285,7 +288,7 @@ async fn list_check(app: AppHandle, state: State<'_, Shared>, url: String) -> Re
     Ok(serde_json::json!({ "added": a.new_ids.len(), "pending": a.pending, "left": a.left }))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn list_set_auto(state: State<'_, Shared>, url: String, on: bool) -> Result<(), String> {
     lists::set_auto(&state.db.lock().unwrap(), &url, on).map_err(err)?;
     changed(state.inner());
@@ -293,13 +296,13 @@ fn list_set_auto(state: State<'_, Shared>, url: String, on: bool) -> Result<(), 
 }
 
 /// Keep following a feed that left a list.
-#[tauri::command]
+#[tauri::command(async)]
 fn list_keep(state: State<'_, Shared>, url: String, feed_url: String) -> Result<(), String> {
     lists::keep(&state.db.lock().unwrap(), &url, &feed_url).map_err(err)
 }
 
 /// Follow (or let go of) the new feeds waiting in a list.
-#[tauri::command]
+#[tauri::command(async)]
 fn list_pending(app: AppHandle, state: State<'_, Shared>, url: String, follow: bool) -> Result<usize, String> {
     let ids = lists::take_pending(&state.db.lock().unwrap(), &url, follow).map_err(err)?;
     if !ids.is_empty() {
@@ -310,7 +313,7 @@ fn list_pending(app: AppHandle, state: State<'_, Shared>, url: String, follow: b
 }
 
 /// Stop following a list, keeping its feeds or unfollowing them too.
-#[tauri::command]
+#[tauri::command(async)]
 fn list_unfollow(app: AppHandle, state: State<'_, Shared>, url: String, remove_feeds: bool) -> Result<usize, String> {
     let n = lists::unsubscribe(&state.db.lock().unwrap(), &url, remove_feeds).map_err(err)?;
     changed(state.inner());
@@ -413,7 +416,7 @@ mod ios_badge {
 
 // ------------------------------------------------------------------ commands
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_state(state: State<'_, Shared>) -> Result<Snapshot, String> {
     let conn = state.db.lock().unwrap();
     Ok(Snapshot {
@@ -429,7 +432,7 @@ fn get_state(state: State<'_, Shared>) -> Result<Snapshot, String> {
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn mark(app: AppHandle, state: State<'_, Shared>, ids: Vec<String>, read: Option<bool>, saved: Option<bool>) -> Result<(), String> {
     let mut emails = vec![];
     {
@@ -875,7 +878,7 @@ async fn email_refresh(app: AppHandle, state: State<'_, Shared>) -> Result<serde
 
 /// Who a reply to this email goes to, and its subject.
 /// Who sent an email (for the header above it in the reader).
-#[tauri::command]
+#[tauri::command(async)]
 fn email_from(state: State<'_, Shared>, item_id: String) -> Result<serde_json::Value, String> {
     let conn = state.db.lock().unwrap();
     email_table(&conn).map_err(err)?;
@@ -889,7 +892,7 @@ fn email_from(state: State<'_, Shared>, item_id: String) -> Result<serde_json::V
     Ok(serde_json::json!({ "name": r.0, "address": r.1, "replyTo": r.2, "to": email_account_saved().map(|a| a.address) }))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn email_reply_to(state: State<'_, Shared>, item_id: String) -> Result<serde_json::Value, String> {
     let conn = state.db.lock().unwrap();
     email_table(&conn).map_err(err)?;
@@ -1122,7 +1125,7 @@ async fn email_newsletter_feed(state: State<'_, Shared>, item_id: String) -> Res
 
 /// What the Email tab needs to know about each email, by its link: newsletter or person, whether it can be
 /// unsubscribed from, its conversation, and its sender's address (to find their blog among your feeds).
-#[tauri::command]
+#[tauri::command(async)]
 fn email_meta_all(state: State<'_, Shared>) -> Result<serde_json::Value, String> {
     let conn = state.db.lock().unwrap();
     email_table(&conn).map_err(err)?;
@@ -1418,7 +1421,7 @@ fn widget_data(json: String) {
 }
 
 /// Search everything: the stories still in the app and the older ones it has let go.
-#[tauri::command]
+#[tauri::command(async)]
 fn search_all(state: State<'_, Shared>, q: String, limit: Option<i64>) -> Result<Vec<db::Found>, String> {
     let conn = state.db.lock().unwrap();
     db::search_all(&conn, &q, limit.unwrap_or(60).clamp(1, 300)).map_err(err)
@@ -1480,7 +1483,7 @@ fn print_page(app: AppHandle) -> Result<(), String> {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn remove_feed(app: AppHandle, state: State<'_, Shared>, id: i64) -> Result<(), String> {
     db::remove_feed(&state.db.lock().unwrap(), id).map_err(err)?;
     changed(state.inner());
@@ -1488,7 +1491,7 @@ fn remove_feed(app: AppHandle, state: State<'_, Shared>, id: i64) -> Result<(), 
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn rename_feed(state: State<'_, Shared>, id: i64, title: String) -> Result<(), String> {
     let title: String = title.trim().chars().take(120).collect();
     if title.is_empty() {
@@ -1531,7 +1534,7 @@ fn check_nesting(conn: &rusqlite::Connection, id: Option<i64>, parent: Option<i6
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn create_folder(state: State<'_, Shared>, name: String, parent: Option<i64>) -> Result<i64, String> {
     let name = clean_name(&name)?;
     let conn = state.db.lock().unwrap();
@@ -1548,7 +1551,7 @@ fn create_folder(state: State<'_, Shared>, name: String, parent: Option<i64>) ->
 }
 
 /// Put a folder inside another (or back at the top, with no parent).
-#[tauri::command]
+#[tauri::command(async)]
 fn set_folder_parent(state: State<'_, Shared>, id: i64, parent: Option<i64>) -> Result<(), String> {
     let conn = state.db.lock().unwrap();
     check_nesting(&conn, Some(id), parent)?;
@@ -1557,7 +1560,7 @@ fn set_folder_parent(state: State<'_, Shared>, id: i64, parent: Option<i64>) -> 
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn rename_folder(state: State<'_, Shared>, id: i64, name: String) -> Result<(), String> {
     let name = clean_name(&name)?;
     let conn = state.db.lock().unwrap();
@@ -1569,14 +1572,14 @@ fn rename_folder(state: State<'_, Shared>, id: i64, name: String) -> Result<(), 
     r
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn delete_folder(state: State<'_, Shared>, id: i64) -> Result<(), String> {
     let r = db::delete_folder(&state.db.lock().unwrap(), id).map_err(err);
     changed(state.inner());
     r
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn set_feed_folder(state: State<'_, Shared>, feed_id: i64, folder_id: Option<i64>) -> Result<(), String> {
     let r = db::set_feed_folder(&state.db.lock().unwrap(), feed_id, folder_id).map_err(err);
     changed(state.inner());
@@ -1904,7 +1907,7 @@ fn open_external(app: AppHandle, url: String) -> Result<(), String> {
     app.opener().open_url(url, None::<&str>).map_err(|_| "Couldn't hand that link to your Mac.".to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn add_highlight(state: State<'_, Shared>, item_id: String, text: String, note: Option<String>, start: i64) -> Result<i64, String> {
     let text = text.trim().to_string();
     if text.is_empty() {
@@ -1915,14 +1918,14 @@ fn add_highlight(state: State<'_, Shared>, item_id: String, text: String, note: 
     r
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn set_note(state: State<'_, Shared>, id: i64, note: String) -> Result<(), String> {
     let r = db::set_note(&state.db.lock().unwrap(), id, note.trim()).map_err(err);
     changed(state.inner());
     r
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn delete_highlight(state: State<'_, Shared>, id: i64) -> Result<(), String> {
     let r = db::delete_highlight(&state.db.lock().unwrap(), id).map_err(err);
     changed(state.inner());
@@ -2077,9 +2080,9 @@ fn start_sync(app: &AppHandle, state: &Shared, dir: PathBuf) -> Result<SyncStatu
     Ok(status_of(state))
 }
 
-#[tauri::command]
-fn sync_status(state: State<'_, Shared>) -> SyncStatus {
-    status_of(state.inner())
+#[tauri::command(async)]
+fn sync_status(state: State<'_, Shared>) -> Result<SyncStatus, String> {
+    Ok(status_of(state.inner()))
 }
 
 /// Ask for a folder. In the App Store version this is also what gives the app permission to use it,
@@ -2196,7 +2199,7 @@ fn reopen_sync_folder(conn: &Connection) {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn sync_turn_off(state: State<'_, Shared>) -> Result<SyncStatus, String> {
     db::delete_meta(&state.db.lock().unwrap(), "sync_dir").map_err(err)?;
     db::delete_meta(&state.db.lock().unwrap(), "sync_bookmark").map_err(err)?;
@@ -2213,7 +2216,7 @@ async fn sync_now(app: AppHandle, state: State<'_, Shared>) -> Result<SyncStatus
 }
 
 /// Reading preferences (people or publications, hidden news sources, your own site), shared with your other devices.
-#[tauri::command]
+#[tauri::command(async)]
 fn set_prefs(state: State<'_, Shared>, prefs: serde_json::Value) -> Result<(), String> {
     if !prefs.is_object() || prefs.to_string().len() > 200_000 {
         return Err("Those settings couldn't be saved.".into());
@@ -2228,7 +2231,7 @@ fn set_prefs(state: State<'_, Shared>, prefs: serde_json::Value) -> Result<(), S
 }
 
 /// Words and phrases whose stories you don't want to see (shared with your other devices).
-#[tauri::command]
+#[tauri::command(async)]
 fn set_mutes(state: State<'_, Shared>, words: Vec<String>) -> Result<Vec<String>, String> {
     let mut clean: Vec<String> = Vec::new();
     for w in words {
@@ -2856,10 +2859,10 @@ fn discover_cached(conn: &Connection) -> Option<discover::Report> {
     Some(r)
 }
 
-#[tauri::command]
-fn discover_get(state: State<'_, Shared>) -> serde_json::Value {
+#[tauri::command(async)]
+fn discover_get(state: State<'_, Shared>) -> Result<serde_json::Value, String> {
     let conn = state.db.lock().unwrap();
-    serde_json::json!({ "report": discover_cached(&conn), "running": state.discovering.load(Ordering::SeqCst) })
+    Ok(serde_json::json!({ "report": discover_cached(&conn), "running": state.discovering.load(Ordering::SeqCst) }))
 }
 
 /// A free audiobook from LibriVox: its chapters, reader and cover. Kept after the first look.
@@ -3004,7 +3007,7 @@ async fn discover_scan(app: AppHandle, state: State<'_, Shared>) -> Result<Optio
 }
 
 /// "Not for me": keep this site out of suggestions.
-#[tauri::command]
+#[tauri::command(async)]
 fn discover_hide(state: State<'_, Shared>, domain: String) -> Result<(), String> {
     let conn = state.db.lock().unwrap();
     let mut hidden: Vec<String> = discover_hidden(&conn).into_iter().collect();
