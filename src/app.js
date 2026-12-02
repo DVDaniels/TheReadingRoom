@@ -13419,6 +13419,17 @@
     const m = new Map(); for (const e of JN.entries || []) for (const t of e.tags || []) m.set(t, (m.get(t) || 0) + 1);
     return [...m].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   }
+  // On This Day shows each entry whole, as it reads (there are only a few; David, Dec 2); elsewhere a card is a summary
+  function jnCardFull(e) {
+    const d = jnDate(e);
+    const meta = [d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }), e.place?.name, jnWeatherText(e.weather)].filter(Boolean).map(esc).join(' · ');
+    const phs = (e.photos || []).map(p => `<img class="jn-thumb" alt="" data-jnph="${esc(p.name)}">`).join('');
+    return `<article class="jn-card jn-full" data-jnopen="${esc(e.id)}" style="--jc:${esc(jnColor(e.journal))}" title="Open this entry">
+      <span class="jn-when"><b>${d.getDate()}</b><small>${esc(d.toLocaleDateString(undefined, { weekday: 'short' }))}</small></span>
+      <div class="jn-body">${phs ? `<div class="jn-fullph">${phs}</div>` : ''}${jnCreditsHtml(e)}
+        <div class="jn-read">${String(e.text || '').trim() ? jnMd(e.text) : '<p class="jn-none">Nothing written.</p>'}</div>
+        <span class="jn-meta">${e.starred ? `<span class="jn-star on" title="Starred">${JN_STAR}</span>` : ''}${meta}${(e.tags || []).length ? ` · ${(e.tags || []).map(t => `<span class="jn-tag">${esc(t)}</span>`).join(' ')}` : ''}</span></div></article>`;
+  }
   function jnCard(e) {
     const d = jnDate(e), { title, rest } = jnTitle(e), ph = (e.photos || [])[0];
     const meta = [d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }), e.place?.name, jnWeatherText(e.weather)].filter(Boolean).map(esc).join(' · ');
@@ -13469,7 +13480,7 @@
     return `<div class="jn-calhead"><button class="btn icon-only" type="button" data-jnotd="-1" aria-label="The day before">‹</button>
         <h3>${esc(d.toLocaleDateString(undefined, { month: 'long', day: 'numeric' }))}</h3><button class="btn icon-only" type="button" data-jnotd="1" aria-label="The day after">›</button>
         ${dayKey(d) !== dayKey() ? '<button class="linkish" type="button" data-jnotd="0">Today</button>' : ''}</div>
-      ${years.length ? years.map(y => `<h3 class="jn-month">${plural(d.getFullYear() - y, 'year')} ago · ${y}</h3><div class="jn-list">${byYear.get(y).map(jnCard).join('')}</div>`).join('')
+      ${years.length ? years.map(y => `<h3 class="jn-month">${plural(d.getFullYear() - y, 'year')} ago · ${y}</h3><div class="jn-list">${byYear.get(y).map(jnCardFull).join('')}</div>`).join('')
         : `<p class="jn-none">Nothing from ${esc(d.toLocaleDateString(undefined, { month: 'long', day: 'numeric' }))} in years past yet. What you write today shows up here next year.</p>`}`;
   }
   // "Dec 1", or "Dec 1, 2019" for another year (on the Photos view's pictures, David, Dec 2)
@@ -13987,7 +13998,7 @@
     const hs = t.closest('[data-jnhas]'); if (hs) { const k = hs.dataset.jnhas; if (!k) { JN.has.clear(); JN.starred = false; JN.tag = ''; JN.q = ''; } else JN.has.has(k) ? JN.has.delete(k) : JN.has.add(k); JN.shown = 40; if (JN.mode === 'otd') JN.mode = 'timeline'; jnPaint(); if (k) { $('jnFilterMenu').hidden = false; } return; }
     const stb = t.closest('[data-jnstat]'); if (stb) { JN.mode = stb.dataset.jnstat; JN.shown = 40; jnPaint(); return; }
     const mode = t.closest('[data-jnmode]'); if (mode) { JN.mode = mode.dataset.jnmode; JN.shown = 40; jnPaint(); return; }
-    const open = t.closest('[data-jnopen]'); if (open) { JN.open = open.dataset.jnopen; JN.edit = false; JN.placeFound = null; jnPaint(); $('main').scrollTo({ top: 0 }); $('listView').scrollTo({ top: 0 }); return; }
+    const open = t.closest('[data-jnopen]'); if (open && !(open.classList.contains('jn-full') && (t.closest('a') || window.getSelection()?.toString()))) { JN.open = open.dataset.jnopen; JN.edit = false; JN.placeFound = null; jnPaint(); $('main').scrollTo({ top: 0 }); $('listView').scrollTo({ top: 0 }); return; }
     const tpl = t.closest('[data-jntpl]'); if (tpl) { if (menu) menu.hidden = true; jnFromTemplate(tpl.dataset.jntpl); return; }
     const day = t.closest('[data-jnday]'); if (day) { JN.day = JN.day === day.dataset.jnday ? '' : day.dataset.jnday; jnPaint(); return; }
     const cal = t.closest('[data-jncal]'); if (cal) { const n = +cal.dataset.jncal, now = new Date(); if (!n) JN.cal = { y: now.getFullYear(), m: now.getMonth() }; else { const d = new Date(JN.cal.y, JN.cal.m + n, 1); JN.cal = { y: d.getFullYear(), m: d.getMonth() }; } jnPaint(); return; }

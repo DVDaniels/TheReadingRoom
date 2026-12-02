@@ -3899,3 +3899,13 @@ body.jn-focus .journal .jn-read h4 { font-size: 1.1em; }
 .journal .jn-media button { position: relative; }
 .journal .jn-mdate { position: absolute; inset: auto 0 0 0; padding: 18px 8px 6px; text-align: left; font: 600 11.5px/1.2 var(--font-ui); color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, .5);
   background: linear-gradient(transparent, rgba(0, 0, 0, .55)); pointer-events: none; }
+
+/* On This Day: each entry whole */
+.journal .jn-card.jn-full { grid-template-columns: 46px minmax(0, 1fr); cursor: pointer; text-align: left; }
+.journal .jn-full .jn-read { margin: 2px 0 6px; font-size: 17px; }
+.journal .jn-full .jn-read > :first-child { margin-top: 0; }
+.journal .jn-full .jn-read > :last-child { margin-bottom: 0; }
+.journal .jn-fullph { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.journal .jn-fullph .jn-thumb { width: 140px; height: 105px; }
+.journal .jn-full .jn-credit { margin: 0 0 6px; }
+@media (max-width: 760px) { .journal .jn-card.jn-full { grid-template-columns: 38px minmax(0, 1fr); } .journal .jn-fullph .jn-thumb { width: 110px; height: 82px; } }
