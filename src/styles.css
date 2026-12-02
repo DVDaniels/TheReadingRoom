@@ -3884,10 +3884,10 @@ html[data-theme="dark"]:not([data-skin="midnight"]) .journal .jn-read :is(h2, h3
 .journal .jn-recbtn.on svg { animation: jn-rec 1.2s ease-in-out infinite; }
 @keyframes jn-rec { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .journal .jn-recbtn.on svg { animation: none; } }
-.journal .jn-auds { display: grid; gap: 10px; margin: 0 0 14px; }
+.journal .jn-auds { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin: 0 0 14px; }
 .journal .jn-aud { padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card, transparent); }
 .journal .jn-audrow { display: flex; align-items: center; gap: 10px; }
-.journal .jn-audrow audio { flex: 1; min-width: 0; height: 36px; }
+.journal .jn-audrow audio { flex: 1; min-width: 0; width: 100%; height: 36px; }
 .journal .jn-audlen { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .journal .jn-audx { position: static; flex: none; }
 .journal .jn-said { margin: 8px 0 0; font-size: 15px; line-height: 1.5; font-style: italic; }

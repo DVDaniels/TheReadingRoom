@@ -13610,11 +13610,11 @@
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
     catch (err) { jnSaid(err?.name === 'NotAllowedError' ? 'The Reading Room isn’t allowed to use the microphone. You can turn it on in System Settings › Privacy & Security › Microphone.' : `Couldn’t start recording: ${msg(err)}`, true); return; }
     const type = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find(t => MediaRecorder.isTypeSupported?.(t));
-    const mr = new MediaRecorder(stream, type ? { mimeType: type } : {}), chunks = [], t0 = Date.now();
+    const mr = new MediaRecorder(stream, type ? { mimeType: type } : {}), chunks = [], t0 = performance.now();
     mr.ondataavailable = ev => { if (ev.data?.size) chunks.push(ev.data); };
     mr.onstop = async () => {
       stream.getTracks().forEach(t => t.stop());
-      const secs = (Date.now() - t0) / 1000;
+      const secs = (performance.now() - t0) / 1000;
       if (secs < 1 || !chunks.length) { jnSaid('That was too short to keep.'); return; }
       jnSaid('Saving the recording…');
       try {
@@ -13628,7 +13628,7 @@
       } catch (err) { jnSaid(`Couldn’t save the recording: ${msg(err)}`, true); }
     };
     mr.start(1000);
-    JN.rec = { mr, e, t0, tick: setInterval(() => { const el = $('jnRecT'); if (el) el.textContent = jnSecs((Date.now() - t0) / 1000); }, 500) };
+    JN.rec = { mr, e, t0, tick: setInterval(() => { const el = $('jnRecT'); if (el) el.textContent = jnSecs((performance.now() - t0) / 1000); }, 500) };
     jnPaint(); jnSaid('Recording…');
   }
   function jnRecStop() {
