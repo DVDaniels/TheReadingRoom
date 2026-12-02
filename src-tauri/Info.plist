@@ -32,6 +32,11 @@
   <string>Today shows the reminders due today, read from Reminders on this device, and lets you tick them off. Nothing is sent anywhere.</string>
   <key>NSRemindersFullAccessUsageDescription</key>
   <string>Today shows the reminders due today, read from Reminders on this device, and lets you tick them off. Nothing is sent anywhere.</string>
+  <!-- voice notes in the Journal, turned into text on the device -->
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Record a voice note in a journal entry. It stays on your devices.</string>
+  <key>NSSpeechRecognitionUsageDescription</key>
+  <string>Turn your journal voice notes into text, on this device. Nothing is sent anywhere.</string>
   <key>NSHumanReadableCopyright</key>
   <string>© 2026 David Daniels</string>
 </dict>

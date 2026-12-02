@@ -2721,25 +2721,6 @@ async fn event_add(title: String, start: f64, end: f64, all_day: bool) -> Result
         .map_err(|_| "Couldn't reach Calendar.".to_string())?
 }
 
-/// Open Day One with a new entry filled in (its dayone://post link). Day One must be installed.
-#[tauri::command]
-fn day_one(app: AppHandle, text: String, journal: String, tags: String) -> Result<(), String> {
-    let mut u = url::Url::parse("dayone://post").expect("static url");
-    {
-        let mut q = u.query_pairs_mut();
-        q.append_pair("entry", text.trim());
-        if !journal.trim().is_empty() {
-            q.append_pair("journal", journal.trim());
-        }
-        if !tags.trim().is_empty() {
-            q.append_pair("tags", tags.trim());
-        }
-    }
-    // Day One reads spaces as %20, not +
-    let link = u.as_str().replace('+', "%20");
-    app.opener().open_url(link, None::<&str>).map_err(|_| "Couldn't open Day One. Is it installed on this device?".to_string())
-}
-
 // ---- Markets on Today: a few stocks (Finnhub, with your own free key) and coins (CoinGecko, no key)
 
 const FINNHUB_KEY: &str = "finnhub-key";
@@ -3634,7 +3615,6 @@ pub fn run() {
             reminder_add,
             event_add,
             email_from,
-            day_one,
             coin_search,
             markets_key_status,
             markets_key_set,

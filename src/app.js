@@ -10138,7 +10138,7 @@
     shareItem = it; hidePops();
     const menu = $('shareMenu');
     const ch = menu.querySelector('[data-share="chat"]'); if (ch) ch.hidden = !chatReady();
-    applyDayOne(); // your Journal or Day One, whichever is on now
+    applyDayOne(); // "Add to your Journal" shows when the Journal is on
     const tr = menu.querySelector('[data-share="translate"]'); if (tr) tr.hidden = String(it.id).startsWith('flickr-'); // a photo has nothing to translate
     placeNear(menu, anchor.getBoundingClientRect());
     const r = anchor.getBoundingClientRect(); // menus drop down, not up
@@ -11106,11 +11106,11 @@
   const pageDay = () => doPrefs().page === 'today' ? 'today' : 'yesterday';
   const DAYONE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/></svg>';
   function dayHtml(noEvents) {
-    if (!dayOn() && !doPrefs().on && !jnHere()) return '';
+    if (!dayOn() && !jnHere()) return '';
     if (dayOn() && (!DAYB.data || DAYB.day !== new Date().toDateString() || Date.now() - DAYB.at > 5 * 60 * 1000)) setTimeout(() => loadDay(), 0);
     const d = DAYB.data, dev = IOS ? 'this iPhone or iPad' : 'this Mac';
     const head = `<div class="bp-head"><h3 class="b-sub">${noEvents ? 'To do' : 'Your day'}</h3>${noEvents && remList() !== '*' ? `<span class="bp-meta">${esc(remList())} in Reminders</span>` : ''}<button class="linkish bp-edit" type="button" data-dayedit>Change</button></div>`;
-    const dayone = doPrefs().on || jnHere() ? `<div class="day-foot"><button class="btn day-one" type="button" data-dayone-page>${DAYONE_ICON}Write ${pageDay() === 'yesterday' ? 'yesterday’s' : 'today’s'} page${jnHere() ? '' : ' in Day One'}</button></div>` : '';
+    const dayone = jnHere() ? `<div class="day-foot"><button class="btn day-one" type="button" data-dayone-page>${DAYONE_ICON}Write ${pageDay() === 'yesterday' ? 'yesterday’s' : 'today’s'} page</button></div>` : '';
     if (dayOn() && !d) return `<section class="b-panel b-day">${head}<p class="day-note">Looking at your calendar…</p>${dayone}</section>`;
     const p = dayPrefs(), ask = [], denied = [];
     if (d) {
@@ -11154,12 +11154,11 @@
     if (e.target.closest('[data-dayone-page]')) { morningPage().then(t => dayOne(t, 'Morning', pageDay() === 'yesterday' ? addDays(new Date(), -1) : null)); return; }
   });
 
-  // Day One: a new entry filled in, through Day One's own dayone:// link. Day One opens and you finish it there.
+  // A page or a story for the journal: it goes to the Journal under Write (David, Dec 2: nothing sends you to Day One
+  // any more; bringing in a Day One export stays, in Journal settings)
   async function dayOne(text, tag, date) {
-    if (jnHere()) { jnFromApp(text, tag, date); return; }
-    const p = doPrefs(), tags = [p.tags || '', tag || ''].map(t => t.trim()).filter(Boolean).join(',');
-    try { await invoke('day_one', { text, journal: p.journal || '', tags }); }
-    catch (err) { status(msg(err)); }
+    if (!jnHere()) { status('Journal entries need the Journal, part of Plus. Turn it on under Write in the sidebar.', true); return; }
+    jnFromApp(text, tag, date);
   }
   // Your journal questions: the page about a day you've lived (yesterday's page in the morning, today's in the
   // evening) is these questions as headings, in your order, set in Your day › Day One. Under a few of them the app
@@ -11227,35 +11226,31 @@
   }
   const applyDayOne = () => {
     const b = document.querySelector('#shareMenu [data-share="dayone"]'); if (!b) return;
-    b.hidden = !doPrefs().on && !jnHere();
-    const label = [...b.childNodes].find(n => n.nodeType === 3); if (label) label.textContent = jnHere() ? 'Add to your Journal' : 'Journal in Day One';
+    b.hidden = !jnHere();
   };
 
   function openDaySettings() {
     const p = dayPrefs(), o = doPrefs();
-    const el = sheet('dayPanel', `<h2>Calendar, reminders and Day One</h2>
+    const el = sheet('dayPanel', `<h2>Calendar, reminders and journal pages</h2>
       <p>My Day can show your events and the reminders due today, read from Calendar and Reminders on each of your devices. They never leave the device. Each device asks your OK once.</p>
       <label class="c-net"><input type="checkbox" id="dayCal"${p.cal ? ' checked' : ''}>Today’s events from Calendar</label>
       <label class="c-net"><input type="checkbox" id="dayRem"${p.rem ? ' checked' : ''}>Reminders due today and overdue (tick them off right on My Day)</label>
       <label class="c-net"><input type="checkbox" id="dayUnd"${p.undated !== false ? ' checked' : ''}>Also reminders with no date (the newest five)</label>
       <label class="do-q" for="dayList">Reminders list <span class="hint">My Day shows this list, and tasks you put down go into it. “The Reading Room” is a list just for the app, made in Reminders the first time you add a task.</span></label>
       <select id="dayList" class="n-field"><option value="">The Reading Room (its own list)</option>${remList() !== RR_LIST && remList() !== '*' ? `<option value="${esc(remList())}" selected>${esc(remList())}</option>` : ''}<option value="*"${remList() === '*' ? ' selected' : ''}>All my lists (new tasks go to the default list)</option></select>
-      <h3 class="mk-h">Journal and Day One</h3>
-      <p class="note">The app can start journal entries for you: a page from My Day, and “Add to your Journal” in a story’s Share menu (with your highlights and notes). They go to the Journal under Write, or to Day One if you’d rather keep writing there.</p>
-      <div class="day-pick" role="radiogroup" aria-label="Journal entries go to"><label><input type="radio" name="doDest" value="app"${o.dest !== 'dayone' ? ' checked' : ''}>The Reading Room’s Journal <small>under Write in the sidebar (Plus)</small></label><label><input type="radio" name="doDest" value="dayone"${o.dest === 'dayone' ? ' checked' : ''}>Day One <small>Day One opens with the entry filled in; you finish it there</small></label></div>
-      <label class="c-net"><input type="checkbox" id="doOn"${o.on ? ' checked' : ''}>Show Day One buttons</label>
+      <h3 class="mk-h">Journal pages</h3>
+      <p class="note">The app can start journal entries for you: a page from My Day, and “Add to your Journal” in a story’s Share menu (with your highlights and notes). They go to your Journal under Write.</p>
       <p class="note" style="margin-bottom:4px">The morning page from My Day is about:</p>
-      <div class="day-pick" role="radiogroup" aria-label="The Day One page is about"><label><input type="radio" name="doPage" value="yesterday"${o.page !== 'today' ? ' checked' : ''}>Yesterday <small>for writing the next morning: your questions, with yesterday’s events and reading filled in</small></label><label><input type="radio" name="doPage" value="today"${o.page === 'today' ? ' checked' : ''}>Today <small>today’s weather, events, what’s due, markets and what you read yesterday</small></label></div>
-      <p class="note">In your Journal, yesterday’s page is dated yesterday. Day One dates the entry when it’s made, so there, change the date in Day One.</p>
+      <div class="day-pick" role="radiogroup" aria-label="The morning page is about"><label><input type="radio" name="doPage" value="yesterday"${o.page !== 'today' ? ' checked' : ''}>Yesterday <small>for writing the next morning: your questions, with yesterday’s events and reading filled in</small></label><label><input type="radio" name="doPage" value="today"${o.page === 'today' ? ' checked' : ''}>Today <small>today’s weather, events, what’s due, markets and what you read yesterday</small></label></div>
+      <p class="note">Yesterday’s page is dated yesterday in your Journal.</p>
       <label class="do-q" for="doQ">Your journal questions <span class="hint">(one per line; they head yesterday’s page and the evening page, and the app fills in what happened, what you read or heard, and what’s next)</span></label>
       <textarea id="doQ" rows="8">${esc(doQuestions().join('\n'))}</textarea>
       <p class="note"><button class="b-link" type="button" id="doQReset">Use the starting questions</button></p>
-      <div class="row"><input class="n-field" id="doJournal" type="text" placeholder="Journal (blank: your default journal)" value="${esc(o.journal || '')}" autocomplete="off" style="flex:1;min-width:160px"><input class="n-field" id="doTags" type="text" placeholder="Tags, like reading" value="${esc(o.tags || '')}" autocomplete="off" style="flex:1;min-width:120px"></div>
       <p class="acct-note" id="dayNote" aria-live="polite"></p>
-      <div class="row sheet-foot"><button class="btn" type="button" id="doTry">Try Day One</button><button class="btn primary" type="button" id="dayDone">Done</button></div>`, 'Calendar, reminders and Day One');
+      <div class="row sheet-foot"><button class="btn primary" type="button" id="dayDone">Done</button></div>`, 'Calendar, reminders and journal pages');
     const save = () => {
       S.prefs.day = { cal: $('dayCal').checked, rem: $('dayRem').checked, undated: $('dayUnd').checked, list: $('dayList').value || undefined };
-      S.prefs.dayone = { dest: el.querySelector('input[name="doDest"]:checked')?.value === 'dayone' ? 'dayone' : undefined, on: $('doOn').checked, journal: $('doJournal').value.trim(), tags: $('doTags').value.trim(), page: el.querySelector('input[name="doPage"]:checked')?.value || 'yesterday', questions: (() => { const q = $('doQ').value.split('\n').map(x => x.trim()).filter(Boolean); return q.length && q.join('\n') !== DAYONE_Q.join('\n') ? q.slice(0, 20) : undefined; })() };
+      S.prefs.dayone = { page: el.querySelector('input[name="doPage"]:checked')?.value || 'yesterday', questions: (() => { const q = $('doQ').value.split('\n').map(x => x.trim()).filter(Boolean); return q.length && q.join('\n') !== DAYONE_Q.join('\n') ? q.slice(0, 20) : undefined; })() };
       savePrefs(); applyDayOne(); DAYB.data = null; renderList();
     };
     el.addEventListener('change', save);
@@ -11267,7 +11262,6 @@
       for (const n of names) if (n && n.trim().toLowerCase() !== RR_LIST.toLowerCase() && !have.has(n)) { const o = document.createElement('option'); o.value = n; o.textContent = n; sel.insertBefore(o, star); }
     }).catch(() => {});
     $('doQReset').onclick = () => { $('doQ').value = DAYONE_Q.join('\n'); save(); };
-    $('doTry').onclick = () => { save(); dayOne('Hello from The Reading Room.', ''); $('dayNote').textContent = 'If Day One opened with a new entry, it works. You can delete that entry.'; };
     $('dayDone').onclick = () => { save(); el.hidden = true; if (dayOn()) loadDay(true); };
   }
   $('dayBtn').onclick = () => { closeSettings(); openDaySettings(); };
@@ -11430,7 +11424,7 @@
     const head = `<div class="md-top"><div class="md-top-row"><h2>${esc(greeting())}</h2>
         <div class="md-modes" role="group" aria-label="My Day view"><button type="button" class="linkish" data-md="mode" data-mode="${evening ? 'day' : 'evening'}">${evening ? 'Daytime view' : 'Evening view'}</button>
         <button type="button" class="linkish" data-md="week">Weekly Preview</button>${cmp().rituals.m.length ? '' : '<button type="button" class="linkish" data-md="edit">Rituals and goals</button>'}
-        <button type="button" class="linkish md-set" data-md="settings" title="Starting the day, goals and rituals, calendar and reminders, Day One and markets">${ICONS.gear || ''}My Day settings</button></div></div>
+        <button type="button" class="linkish md-set" data-md="settings" title="Starting the day, goals and rituals, calendar and reminders, journal pages and markets">${ICONS.gear || ''}My Day settings</button></div></div>
       <p class="b-date">${esc(g.date)}${esc(g.wx)}</p><p class="b-line">${esc(mdSummary(evening))}</p>
       ${MD.auto ? `<p class="md-auto" role="note">It’s before ${esc(mdHourName(mdUntil()))}, so The Reading Room opened on My Day. <button type="button" class="b-link" data-md="settings">Change this</button> <button type="button" class="b-link" data-md="autook" aria-label="Hide this note">OK</button></p>` : ''}</div>`;
     const weekCard = sunday && !w.done && !evening ? `<button class="md-weekcard" type="button" data-md="week"><b>Your Weekly Preview is ready</b><span>Ten minutes to look back at the week and point the next one. It ends with a page for Day One and a Weeknotes draft for your site.</span></button>` : '';
@@ -11824,7 +11818,7 @@
     const rit = c.rituals.e.length ? `<div class="cp-lab">Evening ritual</div><div class="cp-list">${c.rituals.e.map((t, i) => `<button class="cp-task sm${d.re?.[i] ? ' done' : ''}" type="button" aria-pressed="${!!d.re?.[i]}" data-md="rit" data-r="re" data-n="${i}"><span class="cp-box" aria-hidden="true">${d.re?.[i] ? '✓' : ''}</span><span class="cp-t">${esc(t)}</span></button>`).join('')}</div>`
       : `<p class="day-note">An evening ritual is a few small things you do to close the day. <button class="b-link" type="button" data-md="edit">Add yours</button></p>`;
     const notes = d.notes?.length ? `<div class="cp-lab">For tonight’s journal</div><ul class="ev-notes">${d.notes.map(x => `<li>${esc(x.t)} <time>${esc(new Date(x.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }))}</time></li>`).join('')}</ul>` : '';
-    const dayone = doPrefs().on || jnHere() ? `<div class="day-foot"><button class="btn day-one" type="button" data-md="dayone-today">${DAYONE_ICON}Write today’s page${jnHere() ? '' : ' in Day One'}</button></div>` : '';
+    const dayone = jnHere() ? `<div class="day-foot"><button class="btn day-one" type="button" data-md="dayone-today">${DAYONE_ICON}Write today’s page</button></div>` : '';
     return `<section class="b-panel b-cp" aria-label="How today went">
       <div class="bp-head"><h3 class="b-sub">How today went</h3></div>
       ${rit}${notes}${dayone}</section>`;
@@ -11991,10 +11985,10 @@
     const box = (k, l) => `<label><input type="checkbox" data-md="share" data-k="${k}"${sh[k] ? ' checked' : ''}> ${l}</label>`;
     return `<div class="md-grid">
       <section class="b-panel" aria-label="Your journal">
-        <div class="bp-head"><h3 class="b-sub">Your journal</h3><span class="bp-meta">Private · ${jnHere() ? 'your Journal' : 'Day One'}</span></div>
+        <div class="bp-head"><h3 class="b-sub">Your journal</h3><span class="bp-meta">Private${jnHere() ? ' · your Journal' : ''}</span></div>
         <pre class="wo-doc">${esc(wkDayOneText(wk, w))}</pre>
-        <p class="tm-tip">Tagged <b>Weekly Review</b>${jnHere() ? '' : ' in Day One'}. Everything here stays private.</p>
-        <div class="day-foot">${doPrefs().on || jnHere() ? `<button class="btn primary day-one" type="button" data-md="wk-dayone">${DAYONE_ICON}Save to ${jnHere() ? 'your Journal' : 'Day One'}</button>` : `<button class="btn" type="button" data-md="wk-copy-dayone">${IOS ? 'Share…' : 'Copy'}</button><span class="tm-tip"> To send it to Day One, turn on Day One in Settings › Your day.</span>`}</div>
+        <p class="tm-tip">${jnHere() ? 'Tagged <b>Weekly Review</b> in your Journal. ' : ''}Everything here stays private.</p>
+        <div class="day-foot">${jnHere() ? `<button class="btn primary day-one" type="button" data-md="wk-dayone">${DAYONE_ICON}Save to your Journal</button>` : `<button class="btn" type="button" data-md="wk-copy-dayone">${IOS ? 'Share…' : 'Copy'}</button><span class="tm-tip"> With the Journal on (Plus), it saves right into it.</span>`}</div>
       </section>
       <section class="b-panel" aria-label="Weeknotes">
         <div class="bp-head"><h3 class="b-sub">Weeknotes</h3><span class="bp-meta">Public · a draft blog post, in Weeknotes</span></div>
@@ -12129,7 +12123,7 @@
         <input class="n-field cm-done" type="number" min="0" max="100000" value="${esc(g.done || 0)}" aria-label="Done so far"${g.kind === 'count' ? '' : ' hidden'}>
         <button class="icon cm-x" type="button" data-cm="del" aria-label="Remove this goal" title="Remove">×</button></div>`;
     const el = sheet('compassPanel', `<h2>Goals and rituals</h2>
-      <p>A few goals for this season, each under a part of your life, and why they matter. The Weekly Preview looks at them every week, and they end your Day One page. They stay in the app and in your iCloud; nothing here goes on your site.</p>
+      <p>A few goals for this season, each under a part of your life, and why they matter. The Weekly Preview looks at them every week, and they end your journal page. They stay in the app and in your iCloud; nothing here goes on your site.</p>
       <datalist id="cmAccts">${MD_ACCTS.map(a => `<option value="${a}">`).join('')}</datalist>
       <div class="row"><input class="n-field" id="cmSeason" type="text" maxlength="40" value="${esc(c.season)}" placeholder="This season (or Q4, or 2027)" style="flex:1"></div>
       <h3 class="mk-h">Goals</h3>
@@ -12182,7 +12176,7 @@
       <h3 class="mk-h">What’s on My Day</h3>
       <ul class="set-list">
         <li><button class="set-item" type="button" data-mh="compass">Goals and rituals</button><span>Your goals for this season, why they matter, and your morning and evening rituals</span></li>
-        <li><button class="set-item" type="button" data-mh="day">Calendar, reminders and journaling</button><span>Events and reminders from this device, which reminders list, your journal questions, and the Journal or Day One</span></li>
+        <li><button class="set-item" type="button" data-mh="day">Calendar, reminders and journaling</button><span>Events and reminders from this device, which reminders list, your journal questions and pages</span></li>
         <li><button class="set-item" type="button" data-mh="markets">Markets</button><span>The stocks and coins you follow</span></li>
       </ul>
       <p class="note">Don’t need My Day? Turn it off in Settings › Show in the sidebar. Nothing is deleted. <button class="b-link" type="button" data-mh="settings">Open Settings</button></p>
@@ -13051,7 +13045,7 @@
   const jnPrefs = () => (S.prefs.journal ||= {});
   function jnOn() { return !hiddenViews().has('journal'); }
   // Where the app's journal buttons go: here (the default once there's a journal), or Day One (Settings › Your day)
-  function jnHere() { return plusOk() && jnOn() && doPrefs().dest !== 'dayone'; }
+  function jnHere() { return plusOk() && jnOn(); }
   function jnNavItem() { return { view: 'journal', label: 'Journal', count: '', icon: ICONS.journal }; }
 
   // ---- dates: kept as local time with its offset (2026-11-30T21:15:00-05:00)
@@ -13159,7 +13153,7 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden && S.view === 'journal') { JN.syncAt = 0; jnSync(); } });
   const jnRepaint = () => { if (S.view === 'journal') jnPaint(); };
   const jnEntry = id => (JN.entries || []).find(e => e.id === id);
-  const jnEmpty = e => !String(e.text || '').trim() && !(e.photos || []).length;
+  const jnEmpty = e => !String(e.text || '').trim() && !(e.photos || []).length && !(e.audio || []).length;
   let jnSaveTimer = 0;
   function jnSaveSoon(e) { clearTimeout(jnSaveTimer); jnSaveTimer = setTimeout(() => jnSave(e), 700); }
   // One save at a time for each entry (a new entry gets its id from the first), so typing fast never makes two
@@ -13198,6 +13192,7 @@
   }
   const jnCurrent = () => JN.open === '' ? JN.draft : jnEntry(JN.open);
   function jnClose() {
+    jnRecStop();
     jnFocusOff();
     const e = jnCurrent();
     if (e && !jnEmpty(e)) jnSave(e);
@@ -13230,6 +13225,59 @@
     document.body.classList.add('jn-stir'); clearTimeout(jnStirT);
     jnStirT = setTimeout(() => document.body.classList.remove('jn-stir'), 2500);
   }, { passive: true });
+
+  // ---- the daily prompt (David, Dec 2): one question a day, the same all day, from a library you can shuffle or browse
+  const JN_PROMPTS = [
+    ['Today', ['What made today different from yesterday?', 'What’s one thing you want to remember about today?', 'What took more energy than you expected today?', 'What was the best ten minutes of your day?', 'Who did you talk to today, and what stayed with you?', 'What did you put off today, and why?', 'What surprised you today?', 'What would you do over if you could replay today?', 'Where did your time go today?', 'What small thing went right today?', 'What did you notice on the way somewhere today?', 'What are you looking forward to tomorrow?', 'What did you eat today that was worth remembering?', 'How did you feel when you woke up, and how do you feel now?', 'What sound or smell will you remember from today?']],
+    ['Gratitude', ['Name three things you’re grateful for right now, and why each one.', 'Who made your life easier this week?', 'What’s something you own that you’re glad you have?', 'Which ordinary comfort do you take for granted?', 'Who taught you something you still use?', 'What’s a place you’re thankful exists?', 'What went well this week that you didn’t plan?', 'Who would you like to thank but haven’t yet?', 'What part of your routine do you secretly love?', 'What hard thing turned out to be a gift?']],
+    ['Reading', ['What did you read today that you keep thinking about?', 'Which writer would you like to have coffee with, and what would you ask?', 'What’s a sentence you read recently that you wish you’d written?', 'What did something you read this week change your mind about?', 'Which blog or newsletter do you open first, and why?', 'What book would you hand to a friend right now?', 'What did you read as a child that still shapes you?', 'What topic do you want to read more about this month?', 'Who on the web taught you something this week?', 'What did you stop reading, and what made you stop?']],
+    ['Looking back', ['What were you doing a year ago today?', 'What’s a memory from childhood that comes back often?', 'What’s the best advice you ever ignored?', 'Which year of your life would you visit again for a day?', 'What did you believe ten years ago that you don’t now?', 'Who were you closest to in school, and where are they now?', 'What’s a place you lived that you still dream about?', 'What was the first job you had, and what did it teach you?', 'What’s a mistake you’re now glad you made?', 'What did your family always say when you were growing up?', 'Describe a holiday you remember clearly.', 'What’s a song that takes you straight back somewhere?']],
+    ['Looking ahead', ['What would make next week a good week?', 'What’s one thing you want to learn this year?', 'Where do you hope to be living in five years?', 'What habit do you want to start, and what’s the first small step?', 'What are you saving up for, in money or in time?', 'What would you try if you knew it would work?', 'What’s a trip you want to take, and who would go with you?', 'What do you want to say yes to more often?', 'What do you want to say no to more often?', 'What would your best ordinary day look like?']],
+    ['Feelings', ['What’s weighing on you right now?', 'When did you last feel completely at ease?', 'What’s making you anxious, and what part of it can you control?', 'What made you laugh recently?', 'What are you proud of that nobody else knows about?', 'What do you need more of right now?', 'What are you avoiding feeling?', 'When did you feel most like yourself this week?', 'What would you tell a friend who felt the way you feel today?', 'What do you wish someone would ask you about?']],
+    ['People', ['Who do you miss, and what do you miss about them?', 'Describe someone you love as if to a stranger.', 'Who has shaped how you see the world?', 'What’s a conversation you keep replaying?', 'Who would you like to know better?', 'What do you admire in someone you disagree with?', 'Who makes you feel at home?', 'What’s something kind a stranger once did for you?', 'What did your parents get right?', 'Who do you owe a phone call?']],
+    ['Work and making', ['What did you make or finish this week?', 'What part of your work would you do even if no one paid you?', 'What’s a problem you’re stuck on, written out plainly?', 'What did you learn from something that went wrong?', 'What would you change about how you spend your working day?', 'What are you better at than you were a year ago?', 'What’s a project you keep meaning to start?', 'Who do you work best with, and why?', 'What does a good day of work feel like?', 'What would you build if you had a free month?']],
+    ['The world around you', ['Describe the view from where you’re sitting.', 'What’s the weather doing, and how is it changing your mood?', 'What’s changing in your neighborhood?', 'What’s a small pleasure of this season?', 'Where do you go when you need to think?', 'What did you see outside today that you’d normally miss?', 'What’s a local place you love that outsiders don’t know about?', 'What’s growing, blooming or falling where you live right now?', 'What does your town sound like early in the morning?', 'If you could live anywhere for a year, where would it be?']],
+    ['Just for fun', ['What’s your perfect lazy Sunday?', 'What would you name a boat if you had one?', 'What’s a food you could eat every day?', 'Describe your dream room in detail.', 'What’s a skill you’d like to have instantly?', 'What would your ten-year-old self think of you now?', 'What’s the best gift you ever got?', 'If today were a chapter in a book, what would it be called?', 'What’s a question you wish people asked you more?', 'What are three things that always cheer you up?']],
+  ];
+  const JN_ALLP = JN_PROMPTS.flatMap(([, qs]) => qs);
+  const jnDayNo = (d = new Date()) => Math.floor(new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 864e5);
+  // the same order for everyone, stepped through a day at a time (a stride that's coprime with the count, so every
+  // prompt comes up before any repeats); Shuffle moves today's on and remembers it until tomorrow
+  function jnPromptToday() {
+    let k = 0; try { const s = JSON.parse(store.get('jnPrompt') || 'null'); if (s?.day === jnDayNo()) k = s.k || 0; } catch {}
+    const n = JN_ALLP.length; let stride = 37; while (n % stride === 0) stride++;
+    return JN_ALLP[((jnDayNo() + k) * stride % n + n) % n];
+  }
+  function jnPromptHtml() {
+    if (store.get('jnPromptOff') === '1' || store.get('jnPromptSkip') === String(jnDayNo())) return '';
+    const p = jnPromptToday();
+    const done = (JN.entries || []).some(e => jnDay(e) === dayKey(new Date()) && String(e.text || '').includes(p));
+    if (done) return '';
+    return `<section class="jn-prompt" aria-label="Today’s prompt"><p class="jn-pk">Today’s prompt</p><p class="jn-pq">${esc(p)}</p>
+      <div class="jn-pacts"><button class="btn primary" type="button" data-jnprompt="write">Write about it</button><button class="btn" type="button" data-jnprompt="shuffle" title="Another prompt">Shuffle</button><button class="btn" type="button" data-jnprompt="browse">Browse prompts</button><span class="jn-barsp"></span><button class="linkish" type="button" data-jnprompt="skip">Not today</button></div></section>`;
+  }
+  const jnWritePrompt = p => jnNew({ text: `## ${p}\n\n` });
+  function jnPromptLibrary() {
+    const el = sheet('jnPromptSheet', `<h2>Prompts</h2><p class="note">Pick one to start an entry with it as the heading.</p>
+      <div class="jn-plib">${JN_PROMPTS.map(([cat, qs]) => `<details${cat === 'Today' ? ' open' : ''}><summary>${esc(cat)} <small>${qs.length}</small></summary>${qs.map(q => `<button type="button" class="jn-pitem" data-jnpick="${esc(q)}">${esc(q)}</button>`).join('')}</details>`).join('')}</div>
+      <label class="row jn-poff"><input type="checkbox" id="jnPromptOff"${store.get('jnPromptOff') === '1' ? ' checked' : ''}> Don’t show a prompt on the Journal’s home</label>
+      <div class="row sheet-foot"><button class="btn primary" type="button" id="jnPromptClose">Close</button></div>`, 'Prompts');
+    $('jnPromptClose').onclick = () => { el.hidden = true; };
+    $('jnPromptOff').onchange = ev => { store.set('jnPromptOff', ev.target.checked ? '1' : ''); jnRepaint(); };
+    el.querySelectorAll('[data-jnpick]').forEach(b => { b.onclick = () => { el.hidden = true; jnWritePrompt(b.dataset.jnpick); }; });
+  }
+  document.addEventListener('click', ev => {
+    const b = ev.target.closest('[data-jnprompt]'); if (!b) return;
+    const k = b.dataset.jnprompt;
+    if (k === 'write') { jnWritePrompt(jnPromptToday()); return; }
+    if (k === 'browse') { jnPromptLibrary(); return; }
+    if (k === 'skip') { store.set('jnPromptSkip', String(jnDayNo())); jnRepaint(); return; }
+    if (k === 'shuffle') {
+      let s = null; try { s = JSON.parse(store.get('jnPrompt') || 'null'); } catch {}
+      const k0 = s?.day === jnDayNo() ? s.k || 0 : 0;
+      store.set('jnPrompt', JSON.stringify({ day: jnDayNo(), k: k0 + 1 + Math.floor(Math.random() * 20) })); jnRepaint();
+    }
+  });
 
   // ---- templates: your journal questions (the same ones as My Day's page), yesterday's page filled in, and yours
   function jnTemplates() {
@@ -13307,13 +13355,13 @@
     if ($('jnText')) { jnBoxes($('jnText')); jnGrow($('jnText')); }
     if ($('jnPass') && !keepId) setTimeout(() => $('jnPass')?.focus(), 30);
     if (JN.mode === 'map' && JN.open == null && $('jnMap')) jnMapDraw();
-    jnFillPhotos();
+    jnFillPhotos(); jnFillAudio();
   }
   function jnInviteHtml() {
     return `<section class="b-panel wr-invite"><p class="b-sub">The Reading Room Plus</p>
       <h2>Your journal, next to your reading</h2>
       <p>Write about your day where you already start it. Your journal is private: it stays on your devices and in your own iCloud Drive.</p>
-      <ul class="wr-feat"><li><b>Entries like Day One</b><span>Photos, tags, places and the weather</span></li><li><b>Your questions</b><span>Yesterday’s page, filled in with your calendar and reading</span></li>
+      <ul class="wr-feat"><li><b>Full entries</b><span>Photos, tags, places and the weather</span></li><li><b>Your questions</b><span>Yesterday’s page, filled in with your calendar and reading</span></li>
         <li><b>Look back</b><span>Calendar, On This Day, photos and a map</span></li><li><b>Bring Day One with you</b><span>Your whole Day One journal comes over</span></li></ul>
       <div class="wr-acts"><button class="btn primary" type="button" data-plus>See the price and try it free</button></div></section>`;
   }
@@ -13346,6 +13394,7 @@
               <button type="button" role="menuitem" data-jn="new"><b>New entry</b></button>
               <p class="jn-mh">From a template</p>
               ${jnTemplates().map(t => `<button type="button" role="menuitem" data-jntpl="${esc(t.id)}"><b>${esc(t.name)}</b><small>${esc(t.note)}</small></button>`).join('')}
+              <button type="button" role="menuitem" data-jnprompt="browse"><b>Prompts</b><small>A question to write about, from the library</small></button>
               <p class="jn-mh">Sort by</p>
               <button type="button" role="menuitemradio" aria-checked="${JN.sort !== 'old'}" data-jnsort="new"><b>${JN.sort !== 'old' ? '✓ ' : ''}Newest first</b></button>
               <button type="button" role="menuitemradio" aria-checked="${JN.sort === 'old'}" data-jnsort="old"><b>${JN.sort === 'old' ? '✓ ' : ''}Oldest first</b></button>
@@ -13356,7 +13405,7 @@
           <button class="jn-ib jn-plus" type="button" data-jn="new" title="New entry" aria-label="New entry">${ic('<path d="M12 5v14M5 12h14"/>')}</button>
         </div></div>
       ${searchOpen ? `<div class="jn-searchrow"><input class="n-field jn-q" id="jnQ" type="search" placeholder="Search your journal" value="${esc(JN.q)}" autocomplete="off" aria-label="Search your journal"></div>` : ''}
-      ${jnNudgeHtml()}${JN.mode === 'timeline' ? jnCoverHtml() : ''}${jnJournalsHtml(jrs)}`;
+      ${jnNudgeHtml()}${JN.mode === 'timeline' ? jnPromptHtml() + jnCoverHtml() : ''}${jnJournalsHtml(jrs)}`;
     const tabs = '', filt = '';
     const err = JN.err ? `<p class="acct-note err">${esc(JN.err)}</p>` : '';
     if (!(JN.entries || []).length) return head + `<section class="b-panel jn-first"><h3>Start your journal</h3>
@@ -13496,7 +13545,7 @@
   function jnEntryHtml(e) {
     const d = jnDate(e), jrs = jnJournals();
     const photos = (e.photos || []).map((p, i) => `<span class="jn-ph"><button type="button" class="jn-phopen" data-jnshow="${i}" aria-label="Show photo ${i + 1}"><img alt="" data-jnph="${esc(p.name)}"></button>${JN.edit ? `<button type="button" class="jn-phx" data-jnphx="${i}" aria-label="Take out photo ${i + 1}">×</button>` : ''}</span>`).join('');
-    const tools = [['b', 'Bold', '<b>B</b>'], ['i', 'Italic', '<i>I</i>'], ['h1', 'Big heading', 'H1'], ['h2', 'Question heading (like Day One)', 'H2'], ['h3', 'Small heading', 'H3'], ['ul', 'List', '•'], ['todo', 'Checklist', '☐'], ['q', 'Quote', '❝'], ['link', 'Link', '🔗']];
+    const tools = [['b', 'Bold', '<b>B</b>'], ['i', 'Italic', '<i>I</i>'], ['h1', 'Big heading', 'H1'], ['h2', 'Question heading', 'H2'], ['h3', 'Small heading', 'H3'], ['ul', 'List', '•'], ['todo', 'Checklist', '☐'], ['q', 'Quote', '❝'], ['link', 'Link', '🔗']];
     const words = String(e.text || '').trim().split(/\s+/).filter(Boolean).length;
     if (JN.focus) return `<div class="jn-entry jn-focusing" style="--jc:${esc(jnColor(e.journal))}">
       <div class="jn-ebar"><button class="btn jn-focusbtn on" type="button" data-jn="focus" aria-pressed="true" title="Show the rest of the Journal (Esc)">Leave focus</button>
@@ -13514,8 +13563,9 @@
           <button class="btn icon-only jn-star${e.starred ? ' on' : ''}" type="button" data-jn="star" aria-pressed="${!!e.starred}" title="${e.starred ? 'Starred' : 'Star this entry'}" aria-label="Star">${JN_STAR}</button>
           ${e.id ? `<button class="btn icon-only danger" type="button" data-jn="delete" title="Delete this entry" aria-label="Delete this entry"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button>` : ''}</span></div>
       <div class="jn-emeta" id="jnMeta">${jnMetaHtml(e, d, jrs)}</div>
-      ${photos || JN.edit ? `<div class="jn-photos">${photos}${JN.edit ? `<button class="btn jn-addph" type="button" data-jn="photo">${photos ? '+ Photos' : 'Add photos'}</button><input type="file" id="jnFile" accept="image/*" multiple hidden>${SOC.accounts?.flickr && !(e.photos || []).some(p => p.credit) ? '<button class="btn jn-addph" type="button" data-jn="potd" title="Flickr Explore’s photo of the day, with its photographer’s name">Flickr photo of the day</button>' : ''}` : ''}</div>` : ''}
+      ${photos || JN.edit ? `<div class="jn-photos">${photos}${JN.edit ? `<button class="btn jn-addph" type="button" data-jn="photo">${photos ? '+ Photos' : 'Add photos'}</button><input type="file" id="jnFile" accept="image/*" multiple hidden>${SOC.accounts?.flickr && !(e.photos || []).some(p => p.credit) ? '<button class="btn jn-addph" type="button" data-jn="potd" title="Flickr Explore’s photo of the day, with its photographer’s name">Flickr photo of the day</button>' : ''}${jnCanRecord() ? `<button class="btn jn-addph jn-recbtn${JN.rec ? ' on' : ''}" type="button" data-jn="${JN.rec ? 'recstop' : 'rec'}" title="Record what you want to say. It’s turned into text on this device.">${JN_MIC}${JN.rec ? 'Stop <span id="jnRecT">0:00</span>' : 'Record'}</button>` : ''}` : ''}</div>` : ''}
       ${jnCreditsHtml(e)}
+      ${jnAudioHtml(e)}
       ${JN.edit ? `<div class="jn-tools" role="toolbar" aria-label="Formatting">${tools.map(([k, l, g]) => `<button type="button" data-jnfmt="${k}" title="${l}" aria-label="${l}">${g}</button>`).join('')}</div>
         <div class="jn-linkrow" id="jnLinkRow" hidden><input class="n-field" id="jnLinkQ" type="url" placeholder="Paste a web address, then Return" autocomplete="off"></div>
         <div id="jnText" class="jn-text jn-read jn-rich" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Your entry" spellcheck="true" data-ph="What’s on your mind?">${jnMd(e.text)}</div>
@@ -13525,6 +13575,78 @@
         ${(e.tags || []).length ? `<p class="jn-tagline">${e.tags.map(t => `<button type="button" class="jn-tag" data-jntagf="${esc(t)}">${esc(t)}</button>`).join(' ')}</p>` : ''}`}
       <p class="jn-foot">${plural(words, 'word')}${e.source === 'dayone' ? ' · from Day One' : ''}${e.modified ? ` · changed ${esc(new Date(e.modified).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}` : ''}</p></div>`;
   }
+  // ---- voice recordings (David, Dec 2): recorded here, kept with the entry and synced like photos, and turned into text by
+  // Apple's speech recognition on this device (nothing is sent anywhere). Each one shows a player and what was said.
+  const JN_MIC = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
+  const jnCanRecord = () => !!(navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
+  const jnSecs = s => `${Math.floor(s / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}`;
+  JN.said = new Set(); JN.audUrl = new Map();
+  function jnAudioHtml(e) {
+    const list = e.audio || []; if (!list.length) return '';
+    return `<div class="jn-auds">${list.map((a, i) => {
+      const busy = JN.said.has(a.name);
+      const said = busy ? '<p class="jn-said busy">Turning what you said into text…</p>'
+        : a.text ? `<p class="jn-said">“${esc(a.text)}”</p>`
+        : a.heard ? '<p class="jn-said none">No words were heard in this one.</p>'
+        : `<p class="jn-said none"><button class="linkish" type="button" data-jnsay="${i}">Turn into text</button></p>`;
+      return `<div class="jn-aud"><div class="jn-audrow"><audio controls preload="none" data-jnaud="${esc(a.name)}"></audio>${a.secs ? `<span class="jn-audlen">${jnSecs(a.secs)}</span>` : ''}${JN.edit ? `<button type="button" class="jn-phx jn-audx" data-jnaudx="${i}" aria-label="Take out recording ${i + 1}" title="Take out this recording">×</button>` : ''}</div>
+        ${said}${JN.edit && a.text && !String(e.text || '').includes(a.text) ? `<button class="btn small" type="button" data-jnsayin="${i}">Put it in the entry</button>` : ''}</div>`;
+    }).join('')}</div>`;
+  }
+  async function jnFillAudio() {
+    for (const el of document.querySelectorAll('#list audio[data-jnaud]:not([src])')) {
+      const name = el.dataset.jnaud; el.setAttribute('src', '');
+      try {
+        let url = JN.audUrl.get(name);
+        if (!url) { url = await invoke('journal_audio', { name }); if (JN.audUrl.size > 8) JN.audUrl.delete(JN.audUrl.keys().next().value); JN.audUrl.set(name, url); }
+        el.src = url;
+      } catch (err) { el.replaceWith(Object.assign(document.createElement('span'), { className: 'note', textContent: msg(err) })); }
+    }
+  }
+  const jnDataUrl = blob => new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => bad(r.error); r.readAsDataURL(blob); });
+  async function jnRecord(e) {
+    if (JN.rec) return;
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+    catch (err) { jnSaid(err?.name === 'NotAllowedError' ? 'The Reading Room isn’t allowed to use the microphone. You can turn it on in System Settings › Privacy & Security › Microphone.' : `Couldn’t start recording: ${msg(err)}`, true); return; }
+    const type = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find(t => MediaRecorder.isTypeSupported?.(t));
+    const mr = new MediaRecorder(stream, type ? { mimeType: type } : {}), chunks = [], t0 = Date.now();
+    mr.ondataavailable = ev => { if (ev.data?.size) chunks.push(ev.data); };
+    mr.onstop = async () => {
+      stream.getTracks().forEach(t => t.stop());
+      const secs = (Date.now() - t0) / 1000;
+      if (secs < 1 || !chunks.length) { jnSaid('That was too short to keep.'); return; }
+      jnSaid('Saving the recording…');
+      try {
+        const data = await jnDataUrl(new Blob(chunks, { type: mr.mimeType || type || 'audio/mp4' }));
+        const name = await invoke('journal_audio_add', { data });
+        JN.audUrl.set(name, data);
+        const a = { name, secs: Math.round(secs * 10) / 10, text: '' };
+        (e.audio ||= []).push(a);
+        await jnSave(e); if (jnCurrent() === e) jnPaint();
+        jnTranscribe(e, a);
+      } catch (err) { jnSaid(`Couldn’t save the recording: ${msg(err)}`, true); }
+    };
+    mr.start(1000);
+    JN.rec = { mr, e, t0, tick: setInterval(() => { const el = $('jnRecT'); if (el) el.textContent = jnSecs((Date.now() - t0) / 1000); }, 500) };
+    jnPaint(); jnSaid('Recording…');
+  }
+  function jnRecStop() {
+    const r = JN.rec; if (!r) return;
+    JN.rec = null; clearInterval(r.tick);
+    try { r.mr.stop(); } catch {}
+    if (S.view === 'journal' && jnCurrent() === r.e) jnPaint();
+  }
+  async function jnTranscribe(e, a) {
+    if (JN.said.has(a.name)) return;
+    JN.said.add(a.name); if (jnCurrent() === e) jnPaint();
+    try {
+      a.text = String(await invoke('journal_transcribe', { name: a.name }) || '').trim();
+      a.heard = true; await jnSave(e); jnSaid(a.text ? 'Turned it into text' : 'No words were heard.');
+    } catch (err) { jnSaid(msg(err), true); }
+    finally { JN.said.delete(a.name); if (jnCurrent() === e) jnPaint(); }
+  }
+
   // someone else's photo in an entry (Flickr's photo of the day) always shows whose it is
   function jnCreditsHtml(e) {
     const cs = (e.photos || []).map(p => p.credit).filter(c => c && c.url);
@@ -14041,6 +14163,13 @@
       await jnFetchWeather(e); jnPaintMeta(); jnSave(e); return;
     }
     const fmt = t.closest('[data-jnfmt]'); if (fmt) { jnFormat(fmt.dataset.jnfmt); return; }
+    const say = t.closest('[data-jnsay],[data-jnsayin],[data-jnaudx]');
+    if (say && jnCurrent()) {
+      const e = jnCurrent(), ds = say.dataset;
+      if (ds.jnsay != null) { const a = (e.audio || [])[+ds.jnsay]; if (a) jnTranscribe(e, a); return; }
+      if (ds.jnsayin != null) { const a = (e.audio || [])[+ds.jnsayin]; if (a?.text) { e.text = `${String(e.text || '').replace(/\s+$/, '')}${e.text?.trim() ? '\n\n' : ''}${a.text}\n`; await jnSave(e); jnPaint(); } return; }
+      e.audio.splice(+ds.jnaudx, 1); await jnSave(e); jnPaint(); return;
+    }
     const b = t.closest('[data-jn]'); if (!b) return;
     const k = b.dataset.jn, e = jnCurrent();
     if (k === 'new') { jnNew(); return; }
@@ -14078,6 +14207,8 @@
     }
     if (k === 'photo') { $('jnFile')?.click(); return; }
     if (k === 'potd') { b.disabled = true; jnAddPotd(e); return; }
+    if (k === 'rec') { jnRecord(e); return; }
+    if (k === 'recstop') { jnRecStop(); return; }
     if (k === 'place') { JN.placeFound = []; JN.placeQ = ''; jnPaintMeta(); setTimeout(() => $('jnPlaceQ')?.focus(), 30); return; }
     if (k === 'placeclose') { JN.placeFound = null; jnPaintMeta(); return; }
     if (k === 'placex') { e.place = null; e.weather = null; JN.placeFound = null; jnPaintMeta(); jnSave(e); return; }

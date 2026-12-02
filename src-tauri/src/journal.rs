@@ -35,6 +35,9 @@ pub struct Audio {
     /// the words, turned into text on the device ("" until then, or if nothing could be made out)
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub text: String,
+    /// it's been through speech recognition (so an empty text means nothing was said)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub heard: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -540,7 +543,7 @@ mod tests {
         std::fs::write(au1.join("rec.m4a"), b"m4a").unwrap();
         let (mac, phone) = (db(), db());
         let mut e = entry("e1", "2026-12-01T10:00:00Z", "from the Mac");
-        e.audio = vec![Audio { name: "rec.m4a".into(), secs: 3.5, text: "hello".into() }];
+        e.audio = vec![Audio { name: "rec.m4a".into(), secs: 3.5, text: "hello".into(), heard: true }];
         put(&mac, &e).unwrap();
         let r = sync(&mac, &folder, &ph1, &au1).unwrap();
         assert_eq!((r.got, r.sent), (0, 1));
