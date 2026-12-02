@@ -3894,3 +3894,8 @@ html[data-theme="dark"]:not([data-skin="midnight"]) .journal .jn-read :is(h2, h3
 /* in focus the words are bigger, so the headings grow with them */
 body.jn-focus .journal .jn-read h2 { font-size: 1.5em; }
 body.jn-focus .journal .jn-read h4 { font-size: 1.1em; }
+
+/* the Photos view: each picture's date, small, at its bottom */
+.journal .jn-media button { position: relative; }
+.journal .jn-mdate { position: absolute; inset: auto 0 0 0; padding: 18px 8px 6px; text-align: left; font: 600 11.5px/1.2 var(--font-ui); color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, .5);
+  background: linear-gradient(transparent, rgba(0, 0, 0, .55)); pointer-events: none; }

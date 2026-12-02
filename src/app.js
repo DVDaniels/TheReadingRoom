@@ -13472,10 +13472,12 @@
       ${years.length ? years.map(y => `<h3 class="jn-month">${plural(d.getFullYear() - y, 'year')} ago · ${y}</h3><div class="jn-list">${byYear.get(y).map(jnCard).join('')}</div>`).join('')
         : `<p class="jn-none">Nothing from ${esc(d.toLocaleDateString(undefined, { month: 'long', day: 'numeric' }))} in years past yet. What you write today shows up here next year.</p>`}`;
   }
+  // "Dec 1", or "Dec 1, 2019" for another year (on the Photos view's pictures, David, Dec 2)
+  const jnShortDate = d => d.toLocaleDateString(undefined, d.getFullYear() === new Date().getFullYear() ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' });
   function jnMediaHtml(list) {
     const all = []; for (const e of list) for (const p of e.photos || []) all.push([e, p]);
     if (!all.length) return '<p class="jn-none">No photos yet. Add some to an entry with Add photos.</p>';
-    return `<div class="jn-media">${all.slice(0, JN.shown * 3).map(([e, p]) => `<button type="button" data-jnopen="${esc(e.id)}" title="${esc(jnDate(e).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' }))}"><img alt="" data-jnph="${esc(p.name)}"></button>`).join('')}</div>
+    return `<div class="jn-media">${all.slice(0, JN.shown * 3).map(([e, p]) => `<button type="button" data-jnopen="${esc(e.id)}" title="${esc(jnDate(e).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' }))}"><img alt="" data-jnph="${esc(p.name)}"><span class="jn-mdate">${esc(jnShortDate(jnDate(e)))}</span></button>`).join('')}</div>
       ${all.length > JN.shown * 3 ? `<div class="jn-more"><button class="btn" type="button" data-jn="more">Show more</button></div>` : ''}`;
   }
 
