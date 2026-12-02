@@ -13662,6 +13662,12 @@
   }
 
   // ---- clicks, typing and changes on the journal page
+  // a link in an entry opens the page (in the app's web window), and doesn't turn the entry into writing (David, Dec 2)
+  document.addEventListener('click', ev => {
+    const l = ev.target.closest?.('.journal .jn-read a[href]'); if (!l) return;
+    ev.preventDefault(); ev.stopPropagation();
+    if (/^https?:/i.test(l.href)) openLink(l.href, l.textContent);
+  }, true);
   document.addEventListener('click', async ev => {
     if (S.view !== 'journal' && !ev.target.closest('#jnSet')) return;
     const t = ev.target;
