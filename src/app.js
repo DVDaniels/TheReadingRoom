@@ -891,6 +891,7 @@
     return `<figure class="b-potd"><button class="b-potd-pic" type="button" data-potd="open" title="Open the photo">
         <img src="${esc(p.big || p.img)}" alt="${esc(p.title || 'Photo of the day')}" loading="lazy" referrerpolicy="no-referrer"></button>
       <figcaption><span class="b-potd-k">Photo of the day · Flickr Explore</span><b>${esc(p.title || 'Untitled')}</b><span>by <button class="linkish" type="button" data-potd="person">${esc(p.name || 'a Flickr photographer')}</button></span></figcaption>
+      ${jnHere() ? '<button class="b-potd-j" type="button" data-potd="journal" title="Start a journal entry with this photo">+ Journal</button>' : ''}
       <button class="b-potd-x" type="button" data-potd="hide" title="Hide for today" aria-label="Hide the photo of the day for today">×</button></figure>`;
   }
   document.addEventListener('click', e => {
@@ -898,6 +899,7 @@
     let kept = null; try { kept = JSON.parse(store.get('flPotd') || 'null'); } catch {}
     if (b.dataset.potd === 'hide') { store.set('potdHidden', new Date().toDateString()); renderList(); return; }
     if (!kept?.photo) return;
+    if (b.dataset.potd === 'journal') { const e = jnNew(); jnAddPotd(e, kept.photo); return; }
     if (b.dataset.potd === 'open') { flView([kept.photo, ...(kept.more || [])], 0); return; }
     if (b.dataset.potd === 'person' && kept.photo.owner) { selectView('flickr'); flPerson(kept.photo.owner); }
   });
@@ -13082,7 +13084,7 @@
       .replace(/~~([^~]+)~~/g, '<s>$1</s>')
       .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (m, a, u) => `<a href="${u}">${a}</a>`)
       // a bare address, or one in square brackets as Day One leaves some, is a link too (David, Dec 2)
-      .replace(/(<a [^>]*>.*?<\/a>)|\[?\b(https?:\/\/[^\s<\]]+[^\s<\].,;:!?)'"])\]?/g, (m, done, u) => done || `<a href="${u}">${u.replace(/^https?:\/\/(www\.)?/, '').replace(/&amp;/g, '&').length > 60 ? esc(u.replace(/^https?:\/\/(www\.)?/, '').replace(/&amp;/g, '&').slice(0, 58)) + '…' : u.replace(/^https?:\/\/(www\.)?/, '')}</a>`);
+      .replace(/(<a [^>]*>.*?<\/a>)|\[?\b(https?:\/\/[^\s<\]]+[^\s<\].,;:!?)'"])\]?/g, (m, done, u) => done || `<a href="${u}" data-bare="1">${u.replace(/^https?:\/\/(www\.)?/, '').replace(/&amp;/g, '&').length > 60 ? esc(u.replace(/^https?:\/\/(www\.)?/, '').replace(/&amp;/g, '&').slice(0, 58)) + '…' : u.replace(/^https?:\/\/(www\.)?/, '')}</a>`);
   }
   function jnMd(text) {
     const out = []; let list = null, para = [];
@@ -13095,7 +13097,7 @@
       if ((m = l.match(/^\\?(#{1,6})\s+(.*)$/))) { endPara(); endList(); const n = Math.min(4, m[1].length + 1); out.push(`<h${n}>${jnInline(m[2].replace(/^(\\?#+\s*)+/, ''))}</h${n}>`); continue; }
       if (/^(-{3,}|\*{3,})$/.test(l.trim())) { endPara(); endList(); out.push('<hr>'); continue; }
       if ((m = l.match(/^>\s?(.*)$/))) { endPara(); endList(); out.push(`<blockquote>${jnInline(m[1])}</blockquote>`); continue; }
-      if ((m = l.match(/^\s*[-*+]\s+\[([ xX])\]\s+(.*)$/))) { endPara(); if (list !== 'ul') { endList(); out.push('<ul class="jn-check">'); list = 'ul'; } out.push(`<li class="${m[1] === ' ' ? '' : 'done'}"><span class="jn-box" aria-hidden="true"></span>${jnInline(m[2])}</li>`); continue; }
+      if ((m = l.match(/^\s*[-*+]\s+\[([ xX])\]\s+(.*)$/))) { endPara(); if (list !== 'ul') { endList(); out.push('<ul class="jn-check">'); list = 'ul'; } out.push(`<li class="${m[1] === ' ' ? '' : 'done'}">${jnInline(m[2])}</li>`); continue; }
       if ((m = l.match(/^\s*[-*+]\s+(.*)$/))) { endPara(); if (list !== 'ul') { endList(); out.push('<ul>'); list = 'ul'; } out.push(`<li>${jnInline(m[1])}</li>`); continue; }
       if ((m = l.match(/^\s*\d+[.)]\s+(.*)$/))) { endPara(); if (list !== 'ol') { endList(); out.push('<ol>'); list = 'ol'; } out.push(`<li>${jnInline(m[1])}</li>`); continue; }
       endList(); para.push(l);
@@ -13190,7 +13192,7 @@
     if (open) {
       if (S.view !== 'journal') selectView('journal'); // (it closes any open entry, so the new one is opened after)
       JN.draft = e; JN.open = ''; JN.edit = true; jnPaint();
-      setTimeout(() => { const t = $('jnText'); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }, 60); }
+      setTimeout(() => jnCaretEnd($('jnText')), 60); }
     jnFetchWeather(e).then(() => { if (JN.open === '' && JN.draft === e) jnPaintMeta(); else if (e.id) jnSave(e); });
     return e;
   }
@@ -13213,13 +13215,14 @@
     if (JN.focus) JN.edit = true;
     jnPaint();
     const t = $('jnText');
-    if (t) { t.focus(); if (JN.focus) { t.setSelectionRange(t.value.length, t.value.length); jnCaretIntoView(); } }
+    if (t) { jnCaretEnd(t); if (JN.focus) jnCaretIntoView(); }
   }
   // keep the line you're on off the bottom edge of the window
   function jnCaretIntoView() {
-    const t = $('jnText'), sc = scrollerOf(); if (!t || !sc) return;
-    const lines = t.value.slice(0, t.selectionEnd).split('\n').length, lh = parseFloat(getComputedStyle(t).lineHeight) || 30;
-    const y = t.getBoundingClientRect().top + Math.min(t.scrollHeight, lines * lh) - sc.getBoundingClientRect().top;
+    const t = $('jnText'), sc = scrollerOf(), s = getSelection(); if (!t || !sc || !s.rangeCount || !t.contains(s.anchorNode)) return;
+    let box = s.getRangeAt(0).getBoundingClientRect();
+    if (!box.height) { const b = jnBlockAt(t); box = (b && b.nodeType === 1 ? b : t).getBoundingClientRect(); }
+    const y = box.bottom - sc.getBoundingClientRect().top;
     if (y > sc.clientHeight * 0.6) sc.scrollTop += y - sc.clientHeight * 0.5;
   }
   document.addEventListener('mousemove', () => {
@@ -13300,8 +13303,8 @@
     $('list').innerHTML = `<section class="brief myday journal${plusOk() ? '' : ' writing'}" aria-label="Journal">${body}</section>`;
     $('main').scrollTop = y; $('listView').scrollTop = ly;
     const el = keepId && $(keepId);
-    if (el) { el.focus(); if (sel) try { el.setSelectionRange(sel[0], sel[1]); } catch {} }
-    if ($('jnText')) jnGrow($('jnText'));
+    if (el) { if (el.isContentEditable) jnCaretEnd(el); else { el.focus(); if (sel) try { el.setSelectionRange(sel[0], sel[1]); } catch {} } }
+    if ($('jnText')) { jnBoxes($('jnText')); jnGrow($('jnText')); }
     if ($('jnPass') && !keepId) setTimeout(() => $('jnPass')?.focus(), 30);
     if (JN.mode === 'map' && JN.open == null && $('jnMap')) jnMapDraw();
     jnFillPhotos();
@@ -13416,6 +13419,17 @@
     const m = new Map(); for (const e of JN.entries || []) for (const t of e.tags || []) m.set(t, (m.get(t) || 0) + 1);
     return [...m].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   }
+  // On This Day shows each entry whole, as it reads (there are only a few; David, Dec 2); elsewhere a card is a summary
+  function jnCardFull(e) {
+    const d = jnDate(e);
+    const meta = [d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }), e.place?.name, jnWeatherText(e.weather)].filter(Boolean).map(esc).join(' · ');
+    const phs = (e.photos || []).map(p => `<img class="jn-thumb" alt="" data-jnph="${esc(p.name)}">`).join('');
+    return `<article class="jn-card jn-full" data-jnopen="${esc(e.id)}" style="--jc:${esc(jnColor(e.journal))}" title="Open this entry">
+      <span class="jn-when"><b>${d.getDate()}</b><small>${esc(d.toLocaleDateString(undefined, { weekday: 'short' }))}</small></span>
+      <div class="jn-body">${phs ? `<div class="jn-fullph">${phs}</div>` : ''}${jnCreditsHtml(e)}
+        <div class="jn-read">${String(e.text || '').trim() ? jnMd(e.text) : '<p class="jn-none">Nothing written.</p>'}</div>
+        <span class="jn-meta">${e.starred ? `<span class="jn-star on" title="Starred">${JN_STAR}</span>` : ''}${meta}${(e.tags || []).length ? ` · ${(e.tags || []).map(t => `<span class="jn-tag">${esc(t)}</span>`).join(' ')}` : ''}</span></div></article>`;
+  }
   function jnCard(e) {
     const d = jnDate(e), { title, rest } = jnTitle(e), ph = (e.photos || [])[0];
     const meta = [d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }), e.place?.name, jnWeatherText(e.weather)].filter(Boolean).map(esc).join(' · ');
@@ -13466,13 +13480,15 @@
     return `<div class="jn-calhead"><button class="btn icon-only" type="button" data-jnotd="-1" aria-label="The day before">‹</button>
         <h3>${esc(d.toLocaleDateString(undefined, { month: 'long', day: 'numeric' }))}</h3><button class="btn icon-only" type="button" data-jnotd="1" aria-label="The day after">›</button>
         ${dayKey(d) !== dayKey() ? '<button class="linkish" type="button" data-jnotd="0">Today</button>' : ''}</div>
-      ${years.length ? years.map(y => `<h3 class="jn-month">${plural(d.getFullYear() - y, 'year')} ago · ${y}</h3><div class="jn-list">${byYear.get(y).map(jnCard).join('')}</div>`).join('')
+      ${years.length ? years.map(y => `<h3 class="jn-month">${plural(d.getFullYear() - y, 'year')} ago · ${y}</h3><div class="jn-list">${byYear.get(y).map(jnCardFull).join('')}</div>`).join('')
         : `<p class="jn-none">Nothing from ${esc(d.toLocaleDateString(undefined, { month: 'long', day: 'numeric' }))} in years past yet. What you write today shows up here next year.</p>`}`;
   }
+  // "Dec 1", or "Dec 1, 2019" for another year (on the Photos view's pictures, David, Dec 2)
+  const jnShortDate = d => d.toLocaleDateString(undefined, d.getFullYear() === new Date().getFullYear() ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' });
   function jnMediaHtml(list) {
     const all = []; for (const e of list) for (const p of e.photos || []) all.push([e, p]);
     if (!all.length) return '<p class="jn-none">No photos yet. Add some to an entry with Add photos.</p>';
-    return `<div class="jn-media">${all.slice(0, JN.shown * 3).map(([e, p]) => `<button type="button" data-jnopen="${esc(e.id)}" title="${esc(jnDate(e).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' }))}"><img alt="" data-jnph="${esc(p.name)}"></button>`).join('')}</div>
+    return `<div class="jn-media">${all.slice(0, JN.shown * 3).map(([e, p]) => `<button type="button" data-jnopen="${esc(e.id)}" title="${esc(jnDate(e).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' }))}"><img alt="" data-jnph="${esc(p.name)}"><span class="jn-mdate">${esc(jnShortDate(jnDate(e)))}</span></button>`).join('')}</div>
       ${all.length > JN.shown * 3 ? `<div class="jn-more"><button class="btn" type="button" data-jn="more">Show more</button></div>` : ''}`;
   }
 
@@ -13480,7 +13496,7 @@
   function jnEntryHtml(e) {
     const d = jnDate(e), jrs = jnJournals();
     const photos = (e.photos || []).map((p, i) => `<span class="jn-ph"><button type="button" class="jn-phopen" data-jnshow="${i}" aria-label="Show photo ${i + 1}"><img alt="" data-jnph="${esc(p.name)}"></button>${JN.edit ? `<button type="button" class="jn-phx" data-jnphx="${i}" aria-label="Take out photo ${i + 1}">×</button>` : ''}</span>`).join('');
-    const tools = [['b', 'Bold', '<b>B</b>'], ['i', 'Italic', '<i>I</i>'], ['h', 'Heading', 'H'], ['ul', 'List', '•'], ['todo', 'Checklist', '☐'], ['q', 'Quote', '❝'], ['link', 'Link', '🔗']];
+    const tools = [['b', 'Bold', '<b>B</b>'], ['i', 'Italic', '<i>I</i>'], ['h1', 'Big heading', 'H1'], ['h2', 'Question heading (like Day One)', 'H2'], ['h3', 'Small heading', 'H3'], ['ul', 'List', '•'], ['todo', 'Checklist', '☐'], ['q', 'Quote', '❝'], ['link', 'Link', '🔗']];
     const words = String(e.text || '').trim().split(/\s+/).filter(Boolean).length;
     if (JN.focus) return `<div class="jn-entry jn-focusing" style="--jc:${esc(jnColor(e.journal))}">
       <div class="jn-ebar"><button class="btn jn-focusbtn on" type="button" data-jn="focus" aria-pressed="true" title="Show the rest of the Journal (Esc)">Leave focus</button>
@@ -13488,7 +13504,8 @@
         <span class="jn-fwords" id="jnWords">${plural(words, 'word')}</span></div>
       <p class="jn-fdate">${esc(d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))}</p>
       <div class="jn-tools" role="toolbar" aria-label="Formatting">${tools.map(([k, l, g]) => `<button type="button" data-jnfmt="${k}" title="${l}" aria-label="${l}">${g}</button>`).join('')}</div>
-      <textarea id="jnText" class="jn-text" placeholder="What’s on your mind?" spellcheck="true" aria-label="Your entry">${esc(e.text)}</textarea></div>`;
+      <div id="jnText" class="jn-text jn-read jn-rich" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Your entry" spellcheck="true" data-ph="What’s on your mind?">${jnMd(e.text)}</div>
+      <div class="jn-linkrow" id="jnLinkRow" hidden><input class="n-field" id="jnLinkQ" type="url" placeholder="Paste a web address, then Return" autocomplete="off"></div></div>`;
     return `<div class="jn-entry" style="--jc:${esc(jnColor(e.journal))}">
       <div class="jn-ebar"><button class="linkish jn-back" type="button" data-jn="back">← Journal</button>
         <span class="jn-saved" id="jnSaved" aria-live="polite"></span>
@@ -13497,21 +13514,52 @@
           <button class="btn icon-only jn-star${e.starred ? ' on' : ''}" type="button" data-jn="star" aria-pressed="${!!e.starred}" title="${e.starred ? 'Starred' : 'Star this entry'}" aria-label="Star">${JN_STAR}</button>
           ${e.id ? `<button class="btn icon-only danger" type="button" data-jn="delete" title="Delete this entry" aria-label="Delete this entry"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button>` : ''}</span></div>
       <div class="jn-emeta" id="jnMeta">${jnMetaHtml(e, d, jrs)}</div>
-      ${photos || JN.edit ? `<div class="jn-photos">${photos}${JN.edit ? `<button class="btn jn-addph" type="button" data-jn="photo">${photos ? '+ Photos' : 'Add photos'}</button><input type="file" id="jnFile" accept="image/*" multiple hidden>` : ''}</div>` : ''}
+      ${photos || JN.edit ? `<div class="jn-photos">${photos}${JN.edit ? `<button class="btn jn-addph" type="button" data-jn="photo">${photos ? '+ Photos' : 'Add photos'}</button><input type="file" id="jnFile" accept="image/*" multiple hidden>${SOC.accounts?.flickr && !(e.photos || []).some(p => p.credit) ? '<button class="btn jn-addph" type="button" data-jn="potd" title="Flickr Explore’s photo of the day, with its photographer’s name">Flickr photo of the day</button>' : ''}` : ''}</div>` : ''}
+      ${jnCreditsHtml(e)}
       ${JN.edit ? `<div class="jn-tools" role="toolbar" aria-label="Formatting">${tools.map(([k, l, g]) => `<button type="button" data-jnfmt="${k}" title="${l}" aria-label="${l}">${g}</button>`).join('')}</div>
-        <textarea id="jnText" class="jn-text" placeholder="What’s on your mind?" spellcheck="true">${esc(e.text)}</textarea>
+        <div class="jn-linkrow" id="jnLinkRow" hidden><input class="n-field" id="jnLinkQ" type="url" placeholder="Paste a web address, then Return" autocomplete="off"></div>
+        <div id="jnText" class="jn-text jn-read jn-rich" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Your entry" spellcheck="true" data-ph="What’s on your mind?">${jnMd(e.text)}</div>
         <label class="jn-tagsrow">Tags <input class="n-field" id="jnTags" type="text" value="${esc((e.tags || []).join(', '))}" placeholder="like work, family" autocomplete="off" list="jnTagList"></label>
         <datalist id="jnTagList">${jnTagCounts().map(([t]) => `<option value="${esc(t)}">`).join('')}</datalist>`
       : `<article class="jn-read" data-jn="edit" title="Click to write">${e.text.trim() ? jnMd(e.text) : '<p class="jn-none">Nothing written yet. Click to write.</p>'}</article>
         ${(e.tags || []).length ? `<p class="jn-tagline">${e.tags.map(t => `<button type="button" class="jn-tag" data-jntagf="${esc(t)}">${esc(t)}</button>`).join(' ')}</p>` : ''}`}
       <p class="jn-foot">${plural(words, 'word')}${e.source === 'dayone' ? ' · from Day One' : ''}${e.modified ? ` · changed ${esc(new Date(e.modified).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}` : ''}</p></div>`;
   }
+  // someone else's photo in an entry (Flickr's photo of the day) always shows whose it is
+  function jnCreditsHtml(e) {
+    const cs = (e.photos || []).map(p => p.credit).filter(c => c && c.url);
+    return cs.length ? `<p class="jn-credit">${cs.map(c => `Photo: ${c.title ? `“${esc(c.title)}” ` : ''}by <a href="${esc(c.url)}">${esc(c.by || 'a Flickr photographer')}</a> on Flickr`).join('<br>')}</p>` : '';
+  }
+  // Flickr Explore's photo of the day (the one leading Today) as an entry's photo, credited to its photographer
+  async function jnPotd() {
+    const day = new Date().toDateString();
+    try { const k = JSON.parse(store.get('flPotd') || 'null'); if (k?.day === day && k.photo) return k.photo; } catch {}
+    const r = await invoke('flickr_search', { text: '', page: 1 });
+    const list = (r?.photos || []).filter(p => p.big || p.img); if (!list.length) return null;
+    store.set('flPotd', JSON.stringify({ day, photo: list[0], more: list.slice(1, 12) }));
+    return list[0];
+  }
+  async function jnAddPotd(e, p) {
+    if (!e) return;
+    jnSaid('Getting the photo of the day…');
+    try {
+      p ||= await jnPotd(); if (!p) { jnSaid('Flickr didn’t send a photo of the day.', true); return; }
+      if ((e.photos || []).some(x => x.credit?.url === p.page)) { jnSaid('It’s already here.'); return; }
+      const data = await invoke('flickr_picture', { url: p.big || p.img });
+      const size = await jnShrink(data, 0), thumb = await jnShrink(data, 480);
+      const name = await invoke('journal_photo_add', { data, thumb });
+      JN.thumbs.set(name, thumb);
+      (e.photos ||= []).push({ name, w: size.w, h: size.h, credit: { title: p.title || '', by: p.name || '', url: p.page || '' } });
+      await jnSave(e); if (jnCurrent() === e) jnPaint();
+      jnSaid('Added the photo of the day');
+    } catch (err) { jnSaid(`Couldn’t add the photo of the day: ${msg(err)}`, true); }
+  }
   function jnMetaHtml(e, d = jnDate(e), jrs = jnJournals()) {
     const place = e.place ? `<button class="jn-chip" type="button" data-jn="place" title="${esc(e.place.label || e.place.name)}">${JN_PIN}${esc(e.place.name || e.place.label)}</button>` : `<button class="jn-chip add" type="button" data-jn="place">${JN_PIN}Add place</button>`;
     const wx = jnWeatherText(e.weather);
     const hi = e.weather?.high_c != null ? ` <small>H ${jnTemp(e.weather.high_c)} L ${jnTemp(e.weather.low_c)}</small>` : '';
     return `<input class="jn-date" id="jnDate" type="datetime-local" value="${jnLocalInput(d)}" aria-label="Date and time">
-      <span class="jn-dateword">${esc(d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }))}</span>
+      <span class="jn-dateword">${esc(d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }))}<small class="jn-time">${esc(d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }))}</small></span>
       ${jrs.length > 1 || JN.edit ? `<select id="jnEJr" class="jn-chip jn-jrpick" aria-label="Journal">${jrs.map(j => `<option value="${esc(j.name)}"${(e.journal || '') === j.name ? ' selected' : ''}>${esc(jnName(j.name))}</option>`).join('')}</select>` : ''}
       ${place}${wx ? `<span class="jn-chip wx" title="${esc(e.place?.name ? 'Weather in ' + e.place.name : 'Weather')}">${esc(wx)}${hi}</span>` : e.place ? '<button class="jn-chip add" type="button" data-jn="wx">Add weather</button>' : ''}
       ${JN.placeQ != null && JN.placeFound !== null ? jnPlacePickHtml(e) : ''}`;
@@ -13524,7 +13572,85 @@
       ${found.length ? `<ul class="jn-found">${found.map((p, i) => `<li><button type="button" class="linkish" data-jnpl="${i}">${esc(p.label)}</button></li>`).join('')}</ul>` : ''}</div>`;
   }
   const jnPaintMeta = () => { const el = $('jnMeta'), e = jnCurrent(); if (el && e) { const f = document.activeElement?.id; el.innerHTML = jnMetaHtml(e); if (f && $(f) && el.contains($(f))) $(f).focus(); } };
-  function jnGrow(t) { if (!t) return; t.style.height = 'auto'; t.style.height = Math.max(260, t.scrollHeight + 4) + 'px'; }
+  // ---- the editor shows the entry formatted, as it reads (David, Dec 2: no ## marks while writing); it's saved as
+  // Markdown, so sync, Day One import and export are unchanged
+  function jnCaretEnd(t) {
+    if (!t) return; t.focus();
+    const r = document.createRange(); r.selectNodeContents(t); r.collapse(false);
+    const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+  }
+  function jnToMd(root) {
+    const inl = n => {
+      if (n.nodeType === 3) return n.nodeValue.replace(/\u00a0/g, ' ');
+      if (n.nodeType !== 1) return '';
+      const tag = n.tagName, kids = () => [...n.childNodes].map(inl).join('');
+      if (tag === 'BR') return '\n';
+      const w = (m, x) => { const t = x.trim(); return t ? x.replace(t, m + t + m) : x; };
+      if (tag === 'B' || tag === 'STRONG') return w('**', kids());
+      if (tag === 'I' || tag === 'EM') return w('*', kids());
+      if (tag === 'S' || tag === 'STRIKE' || tag === 'DEL') return w('~~', kids());
+      if (tag === 'CODE') return '`' + n.textContent + '`';
+      if (tag === 'A') { const h = n.getAttribute('href') || '', t = kids(); return n.dataset.bare || !t.trim() || t === h ? h : `[${t}](${h})`; }
+      if (/^(UL|OL|P|DIV|H\d|BLOCKQUOTE)$/.test(tag)) return '\n' + blocks(n).join('\n') + '\n';
+      return kids();
+    };
+    const clean = t => t.replace(/[ \t]+\n/g, '\n').replace(/^\n+|\n+$/g, '');
+    const blocks = el => {
+      const out = []; let run = '';
+      const flush = () => { const t = clean(run); if (t.trim()) out.push(t); run = ''; };
+      for (const n of el.childNodes) {
+        const tag = n.nodeType === 1 ? n.tagName : '';
+        let m;
+        if ((m = tag.match(/^H(\d)$/))) { flush(); const t = clean(inl({ nodeType: 1, tagName: 'SPAN', classList: { contains: () => false }, childNodes: n.childNodes })).replace(/\n/g, ' ').trim(); if (t) out.push('#'.repeat(Math.max(1, +m[1] - 1)) + ' ' + t); }
+        else if (tag === 'UL' || tag === 'OL') {
+          flush(); const check = n.classList.contains('jn-check'); let i = 0;
+          const lines = [...n.querySelectorAll('li')].map(li => {
+            const own = [...li.childNodes].filter(c => !(c.nodeType === 1 && /^(UL|OL)$/.test(c.tagName)));
+            const t = clean(own.map(inl).join('')).replace(/\n+/g, ' ').trim();
+            return (check ? `- [${li.classList.contains('done') ? 'x' : ' '}] ` : tag === 'OL' ? `${++i}. ` : '- ') + t;
+          }).filter(l => !/^(- (\[.\] )?|\d+\. )$/.test(l));
+          if (lines.length) out.push(lines.join('\n'));
+        }
+        else if (tag === 'BLOCKQUOTE') { flush(); const t = clean([...n.childNodes].map(inl).join('')); if (t.trim()) out.push(t.split('\n').filter(l => l.trim()).map(l => '> ' + l).join('\n')); }
+        else if (tag === 'HR') { flush(); out.push('---'); }
+        else if (tag === 'P' || tag === 'DIV') { flush(); const sub = n.querySelector('ul, ol, h1, h2, h3, h4, blockquote, p, div, hr'); if (sub) out.push(...blocks(n)); else { const t = clean([...n.childNodes].map(inl).join('')); if (t.trim()) out.push(t); } }
+        else run += inl(n);
+      }
+      flush(); return out;
+    };
+    return blocks(root).join('\n\n');
+  }
+  // the block the caret is in (a direct child of the editor, or a list item)
+  function jnBlockAt(t) {
+    const s = getSelection(); if (!s.rangeCount) return null;
+    let n = s.anchorNode; if (!t.contains(n)) return null;
+    while (n && n.parentNode !== t && !(n.nodeType === 1 && n.tagName === 'LI')) n = n.parentNode;
+    return n;
+  }
+  // checklist boxes are drawn by the stylesheet (li::before), so Return and Delete can't leave stray ones; a new item
+  // starts unticked
+  function jnBoxes(t, newItem) {
+    t.querySelectorAll('.jn-box').forEach(b => b.remove());
+    if (newItem) { const li = jnBlockAt(t); if (li && li.tagName === 'LI' && !li.textContent.trim()) li.classList.remove('done'); }
+  }
+  // typing "## ", "- ", "> " or "[] " at the start of a line still works: it turns into the real thing
+  function jnShortcut(t) {
+    const s = getSelection(); if (!s.rangeCount || !s.isCollapsed) return false;
+    const node = s.anchorNode; if (node.nodeType !== 3) return false;
+    const before = node.nodeValue.slice(0, s.anchorOffset).replace(/\u00a0/g, ' ');
+    const blk = jnBlockAt(t); if (!blk) return false;
+    const r0 = document.createRange(); r0.selectNodeContents(blk); r0.setEnd(node, s.anchorOffset);
+    const lead = r0.toString().replace(/\u00a0/g, ' ');
+    const kinds = { '# ': 'h1', '## ': 'h2', '### ': 'h3', '- ': 'ul', '* ': 'ul', '> ': 'q', '[] ': 'todo', '[ ] ': 'todo', '- [ ] ': 'todo', '1. ': 'ol' };
+    const k = kinds[lead]; if (!k || before !== lead) return false;
+    const rest = node.nodeValue.slice(s.anchorOffset), r = document.createRange();
+    if (rest || node.nextSibling) { node.nodeValue = rest; r.setStart(node, 0); }
+    else { const br = document.createElement('br'); node.replaceWith(br); r.setStartBefore(br); }
+    r.collapse(true); s.removeAllRanges(); s.addRange(r);
+    setTimeout(() => jnFormat(k, true), 0); // (not from inside the input event)
+    return true;
+  }
+  function jnGrow(t) { if (t) t.classList.toggle('jn-blank', !t.textContent.trim() && !t.querySelector('li, hr')); }
 
   // ---- photos: small copies for lists, the full one when opened
   let jnPhBusy = false;
@@ -13798,6 +13924,8 @@
       <h3 class="mk-h">Day One</h3>
       <p class="note">In Day One, choose File › Export › JSON (on iPhone: Settings › Import/Export › Export › JSON) and save the .zip. Then pick it here. Entries, dates, tags, stars, places, weather and photos come over; bringing in the same export twice doesn’t double anything. Videos and audio stay in Day One.</p>
       <button class="btn" type="button" id="jnImport">Bring in a Day One export…</button>
+      <p class="note">Entries without weather (Day One only kept it when it had your location) can have that day’s weather looked up, from where each one was written.${wxPlace() ? ` For entries with no place, <label><input type="checkbox" id="jnWxHome"> use ${esc(wxPlace().name)}</label>.` : ''}</p>
+      <button class="btn" type="button" id="jnWxFill">Look up missing weather</button>
       <h3 class="mk-h">On your devices</h3>
       <p class="note">${JN.synced ? 'Your journal travels through your sync folder (Settings › Sync), so it’s the same on your Mac, iPhone and iPad. It’s kept as files in your own iCloud Drive and sent nowhere else.' : 'Your journal is on this device only. Turn on sync in Settings › Sync to have it on your other devices too; it travels through your own iCloud Drive.'} The place and the weather are looked up with Open-Meteo (just the town), and the map pictures come from CARTO.</p>
       <button class="btn" type="button" id="jnExport">${IOS ? 'Share' : 'Save'} the whole journal as text</button>
@@ -13826,6 +13954,7 @@
     $('jnAddTpl').onclick = () => { save(); p.templates = [...(p.templates || []), { name: 'New template', text: '' }]; savePrefs(); jnSettings(); };
     el.querySelectorAll('[data-jntx]').forEach(b => b.onclick = () => { save(); p.templates.splice(+b.dataset.jntx, 1); savePrefs(); jnSettings(); });
     $('jnImport').onclick = () => jnImport($('jnSetNote'));
+    $('jnWxFill').onclick = () => jnFillWeather($('jnSetNote'), $('jnWxFill'), !!$('jnWxHome')?.checked);
     $('jnExport').onclick = () => jnExportAll();
     $('jnSetDone').onclick = () => { save(); el.hidden = true; JN.resetCode = false; };
     jnLockSettingsWire();
@@ -13839,14 +13968,38 @@
       const p = jnPrefs();
       for (const j of r.journals || []) { const name = j === 'Journal' ? '' : j; if (!jnJournals().some(x => x.name === name)) p.journals = [...jnJournals(), { name, color: JN_COLORS[jnJournals().length % JN_COLORS.length] }]; }
       savePrefs();
-      say(`Brought in ${plural(r.entries, 'entry', 'entries')} and ${plural(r.photos, 'photo')}${r.journals?.length ? ` from ${r.journals.map(j => `“${j}”`).join(', ')}` : ''}.${r.skipped ? ` ${plural(r.skipped, 'video or recording', 'videos and recordings')} stayed in Day One.` : ''}`);
+      say(`Brought in ${plural(r.entries, 'entry', 'entries')} and ${plural(r.photos, 'photo')}${r.filled ? `, and filled in the place or weather on ${plural(r.filled, 'entry', 'entries')} brought in before` : ''}${r.journals?.length ? ` from ${r.journals.map(j => `“${j}”`).join(', ')}` : ''}.${r.skipped ? ` ${plural(r.skipped, 'video or recording', 'videos and recordings')} stayed in Day One.` : ''}`);
       JN.entries = null; JN.at = 0; await jnLoad(true);
     } catch (e) { say(msg(e)); }
+  }
+  // the weather for entries that have none (Day One kept weather only when it had your location): from the entry's
+  // place, or (if you tick it) your Today town for entries with no place. One at a time, gently, for big journals.
+  let jnFilling = false;
+  async function jnFillWeather(note, btn, home) {
+    if (jnFilling) return;
+    if (!JN.entries) await jnLoad(true);
+    const hp = wxPlace(), todo = (JN.entries || []).filter(e => !e.weather && !e.deleted && ((e.place && e.place.lat != null) || (home && hp)));
+    const say = t => { if (note) note.textContent = t; };
+    if (!todo.length) { say('Every entry that has a place already has its weather.'); return; }
+    jnFilling = true; if (btn) btn.disabled = true;
+    let got = 0, i = 0;
+    for (const e of todo) {
+      i++; say(`Looking up the weather… ${i} of ${todo.length}`);
+      const place = e.place && e.place.lat != null ? e.place : { lat: hp.lat, lon: hp.lon };
+      try {
+        const w = await invoke('journal_weather', { lat: Number(place.lat), lon: Number(place.lon), date: jnDay(e), now: false });
+        e.weather = { temp_c: w.temp_c, code: w.code, high_c: w.high_c, low_c: w.low_c }; await jnSave(e); got++;
+      } catch { /* no weather that day */ }
+      await new Promise(r => setTimeout(r, 120));
+    }
+    jnFilling = false; if (btn) btn.disabled = false;
+    say(`Added the weather to ${plural(got, 'entry', 'entries')}${got < todo.length ? ` (${todo.length - got} had none to find)` : ''}.`);
+    jnRepaint();
   }
   function jnEntryText(e) {
     const d = jnDate(e);
     const head = [d.toLocaleString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }), e.place?.label || e.place?.name, jnWeatherText(e.weather)].filter(Boolean).join(' · ');
-    return `${head}${(e.tags || []).length ? `\nTags: ${e.tags.join(', ')}` : ''}${e.starred ? '\n★ Starred' : ''}\n\n${e.text.trim()}\n`;
+    return `${head}${(e.tags || []).length ? `\nTags: ${e.tags.join(', ')}` : ''}${e.starred ? '\n★ Starred' : ''}\n\n${e.text.trim()}\n${(e.photos || []).filter(p => p.credit?.url).map(p => `\nPhoto: ${p.credit.title ? `“${p.credit.title}” ` : ''}by ${p.credit.by} on Flickr, ${p.credit.url}`).join('')}${(e.photos || []).some(p => p.credit?.url) ? '\n' : ''}`;
   }
   function jnExportAll() {
     const list = [...(JN.entries || [])].sort((a, b) => jnDate(a) - jnDate(b));
@@ -13856,7 +14009,7 @@
   // ---- clicks, typing and changes on the journal page
   // a link in an entry opens the page (in the app's web window), and doesn't turn the entry into writing (David, Dec 2)
   document.addEventListener('click', ev => {
-    const l = ev.target.closest?.('.journal .jn-read a[href]'); if (!l) return;
+    const l = ev.target.closest?.('.journal .jn-read a[href], .journal .jn-credit a[href]'); if (!l) return;
     ev.preventDefault(); ev.stopPropagation();
     if (/^https?:/i.test(l.href)) openLink(l.href, l.textContent);
   }, true);
@@ -13872,7 +14025,7 @@
     const hs = t.closest('[data-jnhas]'); if (hs) { const k = hs.dataset.jnhas; if (!k) { JN.has.clear(); JN.starred = false; JN.tag = ''; JN.q = ''; } else JN.has.has(k) ? JN.has.delete(k) : JN.has.add(k); JN.shown = 40; if (JN.mode === 'otd') JN.mode = 'timeline'; jnPaint(); if (k) { $('jnFilterMenu').hidden = false; } return; }
     const stb = t.closest('[data-jnstat]'); if (stb) { JN.mode = stb.dataset.jnstat; JN.shown = 40; jnPaint(); return; }
     const mode = t.closest('[data-jnmode]'); if (mode) { JN.mode = mode.dataset.jnmode; JN.shown = 40; jnPaint(); return; }
-    const open = t.closest('[data-jnopen]'); if (open) { JN.open = open.dataset.jnopen; JN.edit = false; JN.placeFound = null; jnPaint(); $('main').scrollTo({ top: 0 }); $('listView').scrollTo({ top: 0 }); return; }
+    const open = t.closest('[data-jnopen]'); if (open && !(open.classList.contains('jn-full') && (t.closest('a') || window.getSelection()?.toString()))) { JN.open = open.dataset.jnopen; JN.edit = false; JN.placeFound = null; jnPaint(); $('main').scrollTo({ top: 0 }); $('listView').scrollTo({ top: 0 }); return; }
     const tpl = t.closest('[data-jntpl]'); if (tpl) { if (menu) menu.hidden = true; jnFromTemplate(tpl.dataset.jntpl); return; }
     const day = t.closest('[data-jnday]'); if (day) { JN.day = JN.day === day.dataset.jnday ? '' : day.dataset.jnday; jnPaint(); return; }
     const cal = t.closest('[data-jncal]'); if (cal) { const n = +cal.dataset.jncal, now = new Date(); if (!n) JN.cal = { y: now.getFullYear(), m: now.getMonth() }; else { const d = new Date(JN.cal.y, JN.cal.m + n, 1); JN.cal = { y: d.getFullYear(), m: d.getMonth() }; } jnPaint(); return; }
@@ -13908,7 +14061,7 @@
     if (k === 'back') { jnClose(); return; }
     if (k === 'focus') { jnSetFocus(!JN.focus); return; }
     if (!e) return;
-    if (k === 'edit') { if (window.getSelection()?.toString() || t.closest('a')) return; JN.edit = true; jnPaint(); $('jnText')?.focus(); return; }
+    if (k === 'edit') { if (window.getSelection()?.toString() || t.closest('a')) return; JN.edit = true; jnPaint(); jnCaretEnd($('jnText')); return; }
     if (k === 'done') { JN.edit = false; await jnSave(e); if (JN.open === '' && !e.id) { jnClose(); return; } jnPaint(); return; }
     if (k === 'star') { e.starred = !e.starred; if (!jnEmpty(e)) jnSave(e); jnPaint(); return; }
     if (k === 'share') { const text = jnEntryText(e); if (IOS && navigator.share) { try { await navigator.share({ text }); } catch {} } else { try { await navigator.clipboard.writeText(text); jnSaid('Copied as text'); } catch { jnSaid('Couldn’t copy', true); } } return; }
@@ -13924,6 +14077,7 @@
       return;
     }
     if (k === 'photo') { $('jnFile')?.click(); return; }
+    if (k === 'potd') { b.disabled = true; jnAddPotd(e); return; }
     if (k === 'place') { JN.placeFound = []; JN.placeQ = ''; jnPaintMeta(); setTimeout(() => $('jnPlaceQ')?.focus(), 30); return; }
     if (k === 'placeclose') { JN.placeFound = null; jnPaintMeta(); return; }
     if (k === 'placex') { e.place = null; e.weather = null; JN.placeFound = null; jnPaintMeta(); jnSave(e); return; }
@@ -13948,8 +14102,9 @@
     if (t.id === 'jnPlaceQ') { JN.placeQ = t.value; return; }
     if (!e) return;
     if (t.id === 'jnText') {
-      e.text = t.value; jnGrow(t); jnSaid(''); jnSaveSoon(e);
-      if (JN.focus) { document.body.classList.remove('jn-stir'); const w = $('jnWords'); if (w) w.textContent = plural(t.value.trim().split(/\s+/).filter(Boolean).length, 'word'); jnCaretIntoView(); }
+      if (ev.inputType === 'insertText' && ev.data === ' ' && jnShortcut(t)) return; // (it comes back here)
+      jnBoxes(t, ev.inputType === 'insertParagraph'); e.text = jnToMd(t); jnGrow(t); jnSaid(''); jnSaveSoon(e);
+      if (JN.focus) { document.body.classList.remove('jn-stir'); const w = $('jnWords'); if (w) w.textContent = plural(e.text.trim().split(/\s+/).filter(Boolean).length, 'word'); jnCaretIntoView(); }
       return;
     }
     if (t.id === 'jnTags') { e.tags = t.value.split(',').map(x => x.trim()).filter(Boolean); jnSaveSoon(e); }
@@ -13970,21 +14125,83 @@
       jnPaintMeta(); jnSave(e);
     }
   });
-  // the formatting buttons: wrap what's selected, or start the line
-  function jnFormat(k) {
+  // the formatting buttons work like a word processor's: bold or italic what's selected, or turn the line into a
+  // heading, list, checklist or quote (pressing it again turns it back)
+  let jnLinkRange = null;
+  function jnFormat(k, quiet) {
     const t = $('jnText'); if (!t) return;
-    const [a, b] = [t.selectionStart, t.selectionEnd], v = t.value, sel = v.slice(a, b);
-    const wrap = (l, r, ph) => { const s = sel || ph; t.setRangeText(l + s + r, a, b, 'end'); if (!sel) t.setSelectionRange(a + l.length, a + l.length + s.length); };
-    const line = pre => { const ls = v.lastIndexOf('\n', a - 1) + 1; t.setRangeText(pre, ls, ls, 'end'); };
-    if (k === 'b') wrap('**', '**', 'bold');
-    else if (k === 'i') wrap('*', '*', 'italic');
-    else if (k === 'h') line('## ');
-    else if (k === 'ul') line('- ');
-    else if (k === 'todo') line('- [ ] ');
-    else if (k === 'q') line('> ');
-    else if (k === 'link') wrap('[', '](https://)', 'link');
-    t.focus(); t.dispatchEvent(new Event('input', { bubbles: true }));
+    if (!t.contains(getSelection().anchorNode)) jnCaretEnd(t);
+    document.execCommand('defaultParagraphSeparator', false, 'p');
+    const blk = jnBlockAt(t), inTag = tag => { let n = getSelection().anchorNode; while (n && n !== t) { if (n.nodeType === 1 && n.tagName === tag) return n; n = n.parentNode; } return null; };
+    const list = () => inTag('UL') || inTag('OL');
+    if (k === 'b') document.execCommand('bold');
+    else if (k === 'i') document.execCommand('italic');
+    // H1 is a big heading (# in the saved text), H2 the small label your questions use (##), H3 a smaller heading (###)
+    else if (/^h[123]$/.test(k)) { const tag = 'H' + (+k[1] + 1); document.execCommand('formatBlock', false, inTag(tag) ? '<p>' : `<${tag.toLowerCase()}>`); }
+    else if (k === 'q') document.execCommand('formatBlock', false, inTag('BLOCKQUOTE') ? '<p>' : '<blockquote>');
+    else if (k === 'ul' || k === 'ol') {
+      const l = list();
+      if (l && l.classList.contains('jn-check')) { l.classList.remove('jn-check'); l.querySelectorAll('li.done').forEach(li => li.classList.remove('done')); }
+      else document.execCommand(k === 'ol' ? 'insertOrderedList' : 'insertUnorderedList');
+    }
+    else if (k === 'todo') {
+      let l = list();
+      if (l && l.classList.contains('jn-check')) document.execCommand('insertUnorderedList');
+      else { if (!l || l.tagName !== 'UL') document.execCommand('insertUnorderedList'); l = list(); if (l) { l.classList.add('jn-check'); jnBoxes(t); } }
+    }
+    else if (k === 'link') {
+      const s = getSelection(); jnLinkRange = s.rangeCount ? s.getRangeAt(0).cloneRange() : null;
+      const row = $('jnLinkRow'), q = $('jnLinkQ'); if (!row || !q) return;
+      const picked = s.toString().trim(); q.value = /^https?:\/\/\S+$/.test(picked) ? picked : '';
+      row.hidden = false; q.focus(); return;
+    }
+    void blk;
+    if (!quiet) t.focus();
+    t.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'formatBlock' }));
   }
+  function jnLinkApply() {
+    const q = $('jnLinkQ'), t = $('jnText'); let u = (q?.value || '').trim();
+    $('jnLinkRow').hidden = true; if (!t) return;
+    t.focus(); const s = getSelection();
+    if (jnLinkRange) { s.removeAllRanges(); s.addRange(jnLinkRange); }
+    if (u) {
+      if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
+      if (s.isCollapsed) document.execCommand('insertHTML', false, `<a href="${esc(u)}">${esc(u.replace(/^https?:\/\/(www\.)?/, ''))}</a>&nbsp;`);
+      else document.execCommand('createLink', false, u);
+      t.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'formatBlock' }));
+    }
+    jnLinkRange = null;
+  }
+  document.addEventListener('keydown', ev => {
+    if (ev.target.id === 'jnLinkQ') { if (ev.key === 'Enter') { ev.preventDefault(); jnLinkApply(); } else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); $('jnLinkRow').hidden = true; jnLinkRange = null; $('jnText')?.focus(); } }
+  }, true);
+  // Return at the end of a heading or a quote (or in an empty one) goes on with a plain paragraph
+  document.addEventListener('keydown', ev => {
+    if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing || ev.target.id !== 'jnText') return;
+    const t = ev.target, b = jnBlockAt(t), s = getSelection();
+    if (!b || b.nodeType !== 1 || !/^(H\d|BLOCKQUOTE)$/.test(b.tagName) || !s.isCollapsed) return;
+    const r = document.createRange(); r.selectNodeContents(b); r.setStart(s.anchorNode, s.anchorOffset);
+    if (r.toString().trim() && b.textContent.trim()) return; // in the middle: the usual split
+    ev.preventDefault();
+    if (!b.textContent.trim()) { document.execCommand('formatBlock', false, '<p>'); return; }
+    const p = document.createElement('p'); p.innerHTML = '<br>'; b.after(p);
+    const c = document.createRange(); c.setStart(p, 0); c.collapse(true); s.removeAllRanges(); s.addRange(c);
+    t.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertParagraph' }));
+  });
+  // pasting brings in the words, not another page's styling (Markdown that's pasted is shown formatted)
+  document.addEventListener('paste', ev => {
+    if (ev.target.closest?.('#jnText') == null) return;
+    ev.preventDefault();
+    const txt = ev.clipboardData?.getData('text/plain') || ''; if (!txt) return;
+    if (/^\s*(#{1,6}\s|[-*+]\s|>\s|\d+[.)]\s)/m.test(txt) || txt.includes('\n\n')) document.execCommand('insertHTML', false, jnMd(txt));
+    else document.execCommand('insertText', false, txt);
+  });
+  // a checklist box ticks when clicked, while writing too
+  document.addEventListener('mousedown', ev => {
+    const li = ev.target.closest?.('#jnText ul.jn-check > li'); if (!li || ev.target !== li || ev.clientX - li.getBoundingClientRect().left > parseFloat(getComputedStyle(li).paddingLeft)) return;
+    ev.preventDefault(); li.classList.toggle('done');
+    $('jnText').dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'formatBlock' }));
+  });
 
   $('rulesBtn').onclick = openRules;
   $('checkupBtn').onclick = openCheckup;

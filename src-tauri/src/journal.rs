@@ -19,6 +19,19 @@ pub struct Photo {
     pub w: u32,
     #[serde(default)]
     pub h: u32,
+    /// someone else's photo (Flickr's photo of the day): its title, who took it and its page, to credit them
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credit: Option<Credit>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct Credit {
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub by: String,
+    #[serde(default)]
+    pub url: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -211,6 +224,9 @@ pub fn sync(conn: &Connection, sync: &Path, local_photos: &Path) -> Result<Synce
 #[derive(Default, Debug, Serialize)]
 pub struct Imported {
     pub entries: usize,
+    /// entries brought in before that now have the place or weather they were missing (David, Dec 2)
+    #[serde(default)]
+    pub filled: usize,
     pub photos: usize,
     pub journals: Vec<String>,
     /// videos, audio and PDFs, which the journal doesn't keep yet
@@ -260,7 +276,7 @@ pub fn dayone_entry(v: &Value, journal: &str, now: &str) -> Option<Entry> {
         Some(serde_json::json!({ "name": name, "label": seen.join(", "), "lat": lat, "lon": lon }))
     });
     let weather = v.get("weather").and_then(|w| {
-        let t = num(w, "temperatureCelsius")?;
+        let t = num(w, "temperatureCelsius").or_else(|| num(w, "temperatureFahrenheit").map(|f| (f - 32.0) * 5.0 / 9.0))?;
         let desc = s(w, "conditionsDescription");
         Some(serde_json::json!({ "temp_c": t, "desc": desc, "code": dayone_code(s(w, "weatherCode")) }))
     });
@@ -280,7 +296,7 @@ pub fn dayone_entry(v: &Value, journal: &str, now: &str) -> Option<Entry> {
                         "" => "jpeg",
                         t => t,
                     };
-                    Some(Photo { name: format!("{md5}.{ty}"), w: num(p, "width").unwrap_or(0.0) as u32, h: num(p, "height").unwrap_or(0.0) as u32 })
+                    Some(Photo { name: format!("{md5}.{ty}"), w: num(p, "width").unwrap_or(0.0) as u32, h: num(p, "height").unwrap_or(0.0) as u32, credit: None })
                 })
                 .collect()
         })
@@ -348,13 +364,31 @@ pub fn import_dayone(conn: &Connection, file: &Path, local_photos: &Path, sync: 
                 out.skipped += x.get(k).and_then(|a| a.as_array()).map(|a| a.len()).unwrap_or(0);
             }
             if let Some(e) = dayone_entry(x, journal, now) {
-                // an entry you've changed here since bringing it in is kept as it is
-                if get(conn, &e.id).map_err(|e| e.to_string())?.is_none() {
-                    put(conn, &e).map_err(|e| e.to_string())?;
-                    if let Some(d) = sync {
-                        let _ = write_entry_file(d, &e);
+                // an entry you've changed here since bringing it in is kept as it is; only a place or weather it's
+                // missing is filled in from the export
+                match get(conn, &e.id).map_err(|e| e.to_string())? {
+                    None => {
+                        put(conn, &e).map_err(|e| e.to_string())?;
+                        if let Some(d) = sync {
+                            let _ = write_entry_file(d, &e);
+                        }
+                        out.entries += 1;
                     }
-                    out.entries += 1;
+                    Some(mut old) if !old.deleted && ((old.weather.is_none() && e.weather.is_some()) || (old.place.is_none() && e.place.is_some())) => {
+                        if old.weather.is_none() {
+                            old.weather = e.weather.clone();
+                        }
+                        if old.place.is_none() {
+                            old.place = e.place.clone();
+                        }
+                        old.modified = now.to_string();
+                        put(conn, &old).map_err(|e| e.to_string())?;
+                        if let Some(d) = sync {
+                            let _ = write_entry_file(d, &old);
+                        }
+                        out.filled += 1;
+                    }
+                    Some(_) => {}
                 }
             }
         }
@@ -422,6 +456,44 @@ mod tests {
     }
     fn entry(id: &str, modified: &str, text: &str) -> Entry {
         Entry { id: id.into(), date: "2026-11-30T08:00:00-05:00".into(), text: text.into(), modified: modified.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn dayone_import_fills_missing_weather() {
+        let tmp = std::env::temp_dir().join(format!("rr-dayone-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let c = db();
+        let with = r#"{"entries":[{"uuid":"ABC","creationDate":"2024-03-05T14:22:10Z","text":"Hi","location":{"latitude":35.0,"longitude":-80.9,"localityName":"Fort Mill"},"weather":{"temperatureCelsius":12.5,"conditionsDescription":"Partly Cloudy","weatherCode":"partly-cloudy"}}]}"#;
+        // brought in before without its weather and place
+        let mut old = dayone_entry(&serde_json::from_str::<Value>(with).unwrap()["entries"][0], "Journal", "2026-12-01T00:00:00Z").unwrap();
+        old.weather = None;
+        old.place = None;
+        old.text = "Changed here".into();
+        put(&c, &old).unwrap();
+        let f = tmp.join("Journal.json");
+        std::fs::write(&f, with).unwrap();
+        let r = import_dayone(&c, &f, &tmp.join("photos"), None, "2026-12-02T00:00:00Z").unwrap();
+        assert_eq!((r.entries, r.filled), (0, 1));
+        let e = get(&c, "do-abc").unwrap().unwrap();
+        assert_eq!(e.text, "Changed here");
+        assert_eq!(e.weather.unwrap()["temp_c"], 12.5);
+        assert_eq!(e.place.unwrap()["name"], "Fort Mill");
+        // a second time there's nothing more to fill
+        assert_eq!(import_dayone(&c, &f, &tmp.join("photos"), None, "2026-12-02T00:00:00Z").unwrap().filled, 0);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn photo_credit_is_kept() {
+        let c = db();
+        let mut e = entry("p", "2026-12-02T10:00:00Z", "");
+        e.photos = vec![Photo { name: "a.jpg".into(), w: 1024, h: 683, credit: Some(Credit { title: "Fog".into(), by: "Ana".into(), url: "https://www.flickr.com/photos/x/1/".into() }) }];
+        assert!(merge(&c, &e).unwrap());
+        assert_eq!(get(&c, "p").unwrap().unwrap().photos[0].credit.as_ref().unwrap().by, "Ana");
+        // a photo of your own has no credit, and its saved file doesn't mention one
+        let own: Photo = serde_json::from_str(r#"{"name":"b.jpg","w":1,"h":1}"#).unwrap();
+        assert!(own.credit.is_none() && !serde_json::to_string(&own).unwrap().contains("credit"));
     }
 
     #[test]
