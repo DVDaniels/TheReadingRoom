@@ -226,6 +226,13 @@ html[data-theme="sepia"] #viewTitle .sun { color: #D99A00; }
   background: var(--bg); border-bottom: 1px solid transparent; transition: border-color .15s;
   box-shadow: 0 0 0 100vmax var(--bg); clip-path: inset(0 -100vmax); display: flex; flex-direction: column; gap: 10px; }
 .listtop.stuck { border-bottom-color: var(--line); }
+/* Checking feeds: a thin bar under the title that fills as feeds answer */
+.refresh-bar { height: 3px; margin: -6px 0 -4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.refresh-bar[hidden] { display: none; }
+.refresh-bar > span { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 2px; transition: width .3s ease; }
+.refresh-bar.busy > span { width: 30%; animation: refresh-slide 1.2s ease-in-out infinite; }
+@keyframes refresh-slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+@media (prefers-reduced-motion: reduce) { .refresh-bar.busy > span { animation: none; width: 100%; opacity: .5; } }
 /* Clock and date, as on the Command Center */
 .clock { text-align: right; font-family: var(--font-mono); display: flex; flex-direction: column; gap: 4px; align-items: flex-end; padding-bottom: 2px; }
 .clock .time .sec { opacity: .45; }

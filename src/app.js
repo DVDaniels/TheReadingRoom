@@ -6,6 +6,9 @@
   // and liking (taking a like back stays free). Everything else goes straight through.
   const invoke = (cmd, args) => (cmd === 'site_note' || cmd === 'site_post' || cmd === 'site_post_publish' || cmd === 'tumblr_write' || cmd === 'tumblr_post' || cmd === 'tumblr_publish' || cmd === 'flickr_upload' || cmd === 'bsky_chat_send' || (cmd === 'site_like' && args?.on !== false)) && !plusOk() ? plusBlocked(cmd) : tauriInvoke(cmd, args);
   const { listen } = window.__TAURI__.event;
+  // Ask for the stories saved on this device first thing, before the many other launch requests (accounts, mail,
+  // weather…), so they're first in line and show at once. load() picks this up the first time.
+  let firstState = tauriInvoke('get_state'); firstState.catch(() => {});
 
   const $ = id => document.getElementById(id);
   // view: 'today' | 'all' | 'saved' | 'annotated' | 'recent' | 'folder:<id>' | <feed id number>
@@ -596,6 +599,13 @@
         <button class="btn icon-only" id="talkRefresh" type="button" title="Check again${checked ? ' · ' + checked : ''}" aria-label="Check again"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg></button></div>`;
   }
 
+  function paintRefreshBar() {
+    const bar = $('refreshBar'); if (!bar) return;
+    bar.hidden = !S.refreshing;
+    const pct = S.rTotal ? Math.max(4, Math.round(S.rDone / S.rTotal * 100)) : 0;
+    bar.classList.toggle('busy', !!S.refreshing && !S.rTotal); // before the count is known: a moving stripe
+    bar.firstElementChild.style.width = S.rTotal ? pct + '%' : '';
+  }
   function renderHead() {
     $('viewTitle').innerHTML = S.view === 'today'
       ? `<span class="sun" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.2" fill="currentColor"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg></span>Today`
@@ -611,7 +621,7 @@
     if ($('clock')) $('clock').hidden = S.view !== 'today';
     if (S.view === 'today') paintGoalChip();
     const a = S.lastRefresh ? ago(S.lastRefresh) : '';
-    const when = S.refreshing ? 'Checking feeds…' : S.lastRefresh ? (a === 'now' ? 'Checked just now' : `Checked ${a} ago`) : 'Not checked yet';
+    const when = S.refreshing ? (S.rTotal ? `Checking feeds… ${S.rDone} of ${S.rTotal}` : 'Checking feeds…') : S.lastRefresh ? (a === 'now' ? 'Checked just now' : `Checked ${a} ago`) : 'Not checked yet';
     const lead = S.view === 'saved' ? `${toGetTo().length} to get to · ${S.items.filter(i => i.saved && isDone(i)).length} done`
       : S.view === 'recent' ? `${S.items.filter(i => i.read_at).length} read recently`
       : S.view === 'annotated' ? `${S.highlights.length} ${S.highlights.length === 1 ? 'highlight' : 'highlights'} in ${new Set(S.highlights.map(h => h.item_id)).size} stories`
@@ -662,6 +672,7 @@
     $('markAll').hidden = !usesUnreadFilter();
     $('refresh').disabled = S.refreshing;
     $('refresh').textContent = S.refreshing ? 'Refreshing…' : 'Refresh';
+    paintRefreshBar();
 
     const bar = $('feedBar'), f = feedById(S.view), folder = folderOf(S.view);
     bar.classList.add('feedbar');
@@ -752,6 +763,7 @@
     if (S.view === 'recent') return ['Nothing read yet', 'Stories you open show up here, newest first.'];
     if (S.view === 'people' && !S.feeds.some(f => kindOf(f) === 'person')) return ['No people yet', 'Open any feed and set “This feed is” to A person. Discover finds more.'];
     if (S.view === 'annotated') return ['No highlights yet', 'Open a story, select a passage, and choose Highlight or Add note.'];
+    if (!loadedOnce) return ['Loading your stories', 'One moment.'];
     if (!S.items.length) return ['No stories yet', S.refreshing ? 'Checking your feeds now. Stories appear as they arrive.' : 'Press Refresh to pull the latest posts.'];
     if (S.view === 'today' && S.unreadOnly) return ['You’re caught up for today', 'Nothing new in the last 24 hours. “All” in the sidebar has older stories.'];
     if (S.unreadOnly) return ['You’re all caught up', 'Switch to “All” to see stories you’ve already read.'];
@@ -1481,9 +1493,21 @@
     showBanner(`<span><b>New to RSS?</b> A five-minute guide shows how it works and where to find good writers.</span>
       <span class="row"><button class="btn primary" data-view="guide">Read the guide</button><button class="icon" id="welcomeX" aria-label="No thanks" title="No thanks">×</button></span>`, false, 'welcome');
   }
-  async function load() {
+  // One reload at a time: a reload asked for while one is running runs once more after it (a refresh and a sync can
+  // ask many times in a row, and each reload redraws the whole list)
+  let loading = null, loadAgain = false;
+  function load() {
+    if (loading) { loadAgain = true; return loading; }
+    loading = (async () => {
+      try { do { loadAgain = false; await loadOnce(); } while (loadAgain); }
+      finally { loading = null; }
+    })();
+    return loading;
+  }
+  async function loadOnce() {
     try {
-      const s = await invoke('get_state');
+      const p = firstState || invoke('get_state'); firstState = null;
+      const s = await p;
       S.folders = s.folders; S.feeds = s.feeds; S.items = mailHide.size ? s.items.filter(i => !mailHide.has(i.id)) : s.items; S.highlights = s.highlights; S.refreshing = s.refreshing; S.lastRefresh = s.lastRefresh;
       S.mutes = s.mutes || []; S.lists = s.lists || []; S.prefs = s.prefs && typeof s.prefs === 'object' ? s.prefs : {};
       PLUS.prefsReady = true; plusGraceCheck();
@@ -10843,6 +10867,13 @@
 
   // events from the app: refresh finished, menu items
   listen('state-changed', load);
+  // How far a refresh has got: "Checking feeds… 12 of 140" and a thin bar under the title, without reloading the list
+  listen('refresh-progress', e => {
+    const p = e.payload || {};
+    S.refreshing = !!p.running; S.rDone = p.done || 0; S.rTotal = p.total || 0;
+    if (!p.running) S.lastRefresh = new Date().toISOString();
+    renderHead();
+  });
   // a read mark that didn't reach the mail server (it's kept here; the next check may set it back)
   listen('email-error', e => status(msg(e.payload ?? e), true));
   listen('menu-refresh', refresh);
