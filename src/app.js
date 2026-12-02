@@ -13559,7 +13559,7 @@
     const wx = jnWeatherText(e.weather);
     const hi = e.weather?.high_c != null ? ` <small>H ${jnTemp(e.weather.high_c)} L ${jnTemp(e.weather.low_c)}</small>` : '';
     return `<input class="jn-date" id="jnDate" type="datetime-local" value="${jnLocalInput(d)}" aria-label="Date and time">
-      <span class="jn-dateword">${esc(d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }))}</span>
+      <span class="jn-dateword">${esc(d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }))}<small class="jn-time">${esc(d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }))}</small></span>
       ${jrs.length > 1 || JN.edit ? `<select id="jnEJr" class="jn-chip jn-jrpick" aria-label="Journal">${jrs.map(j => `<option value="${esc(j.name)}"${(e.journal || '') === j.name ? ' selected' : ''}>${esc(jnName(j.name))}</option>`).join('')}</select>` : ''}
       ${place}${wx ? `<span class="jn-chip wx" title="${esc(e.place?.name ? 'Weather in ' + e.place.name : 'Weather')}">${esc(wx)}${hi}</span>` : e.place ? '<button class="jn-chip add" type="button" data-jn="wx">Add weather</button>' : ''}
       ${JN.placeQ != null && JN.placeFound !== null ? jnPlacePickHtml(e) : ''}`;
@@ -13924,6 +13924,8 @@
       <h3 class="mk-h">Day One</h3>
       <p class="note">In Day One, choose File › Export › JSON (on iPhone: Settings › Import/Export › Export › JSON) and save the .zip. Then pick it here. Entries, dates, tags, stars, places, weather and photos come over; bringing in the same export twice doesn’t double anything. Videos and audio stay in Day One.</p>
       <button class="btn" type="button" id="jnImport">Bring in a Day One export…</button>
+      <p class="note">Entries without weather (Day One only kept it when it had your location) can have that day’s weather looked up, from where each one was written.${wxPlace() ? ` For entries with no place, <label><input type="checkbox" id="jnWxHome"> use ${esc(wxPlace().name)}</label>.` : ''}</p>
+      <button class="btn" type="button" id="jnWxFill">Look up missing weather</button>
       <h3 class="mk-h">On your devices</h3>
       <p class="note">${JN.synced ? 'Your journal travels through your sync folder (Settings › Sync), so it’s the same on your Mac, iPhone and iPad. It’s kept as files in your own iCloud Drive and sent nowhere else.' : 'Your journal is on this device only. Turn on sync in Settings › Sync to have it on your other devices too; it travels through your own iCloud Drive.'} The place and the weather are looked up with Open-Meteo (just the town), and the map pictures come from CARTO.</p>
       <button class="btn" type="button" id="jnExport">${IOS ? 'Share' : 'Save'} the whole journal as text</button>
@@ -13952,6 +13954,7 @@
     $('jnAddTpl').onclick = () => { save(); p.templates = [...(p.templates || []), { name: 'New template', text: '' }]; savePrefs(); jnSettings(); };
     el.querySelectorAll('[data-jntx]').forEach(b => b.onclick = () => { save(); p.templates.splice(+b.dataset.jntx, 1); savePrefs(); jnSettings(); });
     $('jnImport').onclick = () => jnImport($('jnSetNote'));
+    $('jnWxFill').onclick = () => jnFillWeather($('jnSetNote'), $('jnWxFill'), !!$('jnWxHome')?.checked);
     $('jnExport').onclick = () => jnExportAll();
     $('jnSetDone').onclick = () => { save(); el.hidden = true; JN.resetCode = false; };
     jnLockSettingsWire();
@@ -13965,9 +13968,33 @@
       const p = jnPrefs();
       for (const j of r.journals || []) { const name = j === 'Journal' ? '' : j; if (!jnJournals().some(x => x.name === name)) p.journals = [...jnJournals(), { name, color: JN_COLORS[jnJournals().length % JN_COLORS.length] }]; }
       savePrefs();
-      say(`Brought in ${plural(r.entries, 'entry', 'entries')} and ${plural(r.photos, 'photo')}${r.journals?.length ? ` from ${r.journals.map(j => `“${j}”`).join(', ')}` : ''}.${r.skipped ? ` ${plural(r.skipped, 'video or recording', 'videos and recordings')} stayed in Day One.` : ''}`);
+      say(`Brought in ${plural(r.entries, 'entry', 'entries')} and ${plural(r.photos, 'photo')}${r.filled ? `, and filled in the place or weather on ${plural(r.filled, 'entry', 'entries')} brought in before` : ''}${r.journals?.length ? ` from ${r.journals.map(j => `“${j}”`).join(', ')}` : ''}.${r.skipped ? ` ${plural(r.skipped, 'video or recording', 'videos and recordings')} stayed in Day One.` : ''}`);
       JN.entries = null; JN.at = 0; await jnLoad(true);
     } catch (e) { say(msg(e)); }
+  }
+  // the weather for entries that have none (Day One kept weather only when it had your location): from the entry's
+  // place, or (if you tick it) your Today town for entries with no place. One at a time, gently, for big journals.
+  let jnFilling = false;
+  async function jnFillWeather(note, btn, home) {
+    if (jnFilling) return;
+    if (!JN.entries) await jnLoad(true);
+    const hp = wxPlace(), todo = (JN.entries || []).filter(e => !e.weather && !e.deleted && ((e.place && e.place.lat != null) || (home && hp)));
+    const say = t => { if (note) note.textContent = t; };
+    if (!todo.length) { say('Every entry that has a place already has its weather.'); return; }
+    jnFilling = true; if (btn) btn.disabled = true;
+    let got = 0, i = 0;
+    for (const e of todo) {
+      i++; say(`Looking up the weather… ${i} of ${todo.length}`);
+      const place = e.place && e.place.lat != null ? e.place : { lat: hp.lat, lon: hp.lon };
+      try {
+        const w = await invoke('journal_weather', { lat: Number(place.lat), lon: Number(place.lon), date: jnDay(e), now: false });
+        e.weather = { temp_c: w.temp_c, code: w.code, high_c: w.high_c, low_c: w.low_c }; await jnSave(e); got++;
+      } catch { /* no weather that day */ }
+      await new Promise(r => setTimeout(r, 120));
+    }
+    jnFilling = false; if (btn) btn.disabled = false;
+    say(`Added the weather to ${plural(got, 'entry', 'entries')}${got < todo.length ? ` (${todo.length - got} had none to find)` : ''}.`);
+    jnRepaint();
   }
   function jnEntryText(e) {
     const d = jnDate(e);
