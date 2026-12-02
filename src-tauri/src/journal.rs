@@ -24,6 +24,19 @@ pub struct Photo {
     pub credit: Option<Credit>,
 }
 
+/// A voice recording in an entry (David, Dec 2), with what was said, as the device heard it
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct Audio {
+    /// file name in the audio folder, like 3f2a….m4a
+    pub name: String,
+    /// how long, in seconds
+    #[serde(default)]
+    pub secs: f64,
+    /// the words, turned into text on the device ("" until then, or if nothing could be made out)
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub text: String,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct Credit {
     #[serde(default)]
@@ -56,6 +69,8 @@ pub struct Entry {
     pub weather: Option<Value>,
     #[serde(default)]
     pub photos: Vec<Photo>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub audio: Vec<Audio>,
     /// when it last changed (UTC ISO); the newest change wins between devices
     #[serde(default)]
     pub modified: String,
@@ -127,6 +142,9 @@ pub fn merge(conn: &Connection, e: &Entry) -> rusqlite::Result<bool> {
 pub fn entries_dir(sync: &Path) -> PathBuf {
     sync.join("Journal").join("entries")
 }
+pub fn audio_dir(sync: &Path) -> PathBuf {
+    sync.join("Journal").join("audio")
+}
 pub fn photos_dir(sync: &Path) -> PathBuf {
     sync.join("Journal").join("photos")
 }
@@ -167,7 +185,7 @@ pub struct Synced {
 /// Read the other devices' entries from the sync folder, keep the newer of each, and write any entry the folder
 /// doesn't have yet (or has an older copy of). Photos travel one way here (local to the folder); a photo that's
 /// only in the folder is copied down the first time it's shown.
-pub fn sync(conn: &Connection, sync: &Path, local_photos: &Path) -> Result<Synced, String> {
+pub fn sync(conn: &Connection, sync: &Path, local_photos: &Path, local_audio: &Path) -> Result<Synced, String> {
     let dir = entries_dir(sync);
     std::fs::create_dir_all(&dir).map_err(|_| "Couldn't make the Journal folder in your sync folder.".to_string())?;
     let mut out = Synced::default();
@@ -198,16 +216,16 @@ pub fn sync(conn: &Connection, sync: &Path, local_photos: &Path) -> Result<Synce
             out.sent += 1;
         }
     }
-    // photos made on this device that the folder doesn't have yet
-    let pdir = photos_dir(sync);
-    if let Ok(rd) = std::fs::read_dir(local_photos) {
+    // photos and recordings made on this device that the folder doesn't have yet
+    for (local, dir) in [(local_photos, photos_dir(sync)), (local_audio, audio_dir(sync))] {
+        let Ok(rd) = std::fs::read_dir(local) else { continue };
         for f in rd.flatten() {
             let p = f.path();
             let Some(name) = p.file_name().and_then(|n| n.to_str()) else { continue };
             if !p.is_file() || !safe_name(name) || name.ends_with(".part") {
                 continue;
             }
-            let to = pdir.join(name);
+            let to = dir.join(name);
             if !to.exists() {
                 if let Ok(b) = std::fs::read(&p) {
                     let _ = write_atomic(&to, &b);
@@ -320,6 +338,7 @@ pub fn dayone_entry(v: &Value, journal: &str, now: &str) -> Option<Entry> {
         place,
         weather,
         photos,
+        audio: Vec::new(),
         modified,
         deleted: false,
         source: "dayone".into(),
@@ -460,7 +479,7 @@ mod tests {
 
     #[test]
     fn dayone_import_fills_missing_weather() {
-        let tmp = std::env::temp_dir().join(format!("rr-dayone-{}", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("rr-dayone-fill-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(&tmp).unwrap();
         let c = db();
@@ -516,18 +535,25 @@ mod tests {
         let (folder, ph1, ph2) = (tmp.join("sync"), tmp.join("p1"), tmp.join("p2"));
         std::fs::create_dir_all(&ph1).unwrap();
         std::fs::write(ph1.join("abc.jpg"), b"jpeg").unwrap();
+        let (au1, au2) = (tmp.join("a1"), tmp.join("a2"));
+        std::fs::create_dir_all(&au1).unwrap();
+        std::fs::write(au1.join("rec.m4a"), b"m4a").unwrap();
         let (mac, phone) = (db(), db());
-        put(&mac, &entry("e1", "2026-12-01T10:00:00Z", "from the Mac")).unwrap();
-        let r = sync(&mac, &folder, &ph1).unwrap();
+        let mut e = entry("e1", "2026-12-01T10:00:00Z", "from the Mac");
+        e.audio = vec![Audio { name: "rec.m4a".into(), secs: 3.5, text: "hello".into() }];
+        put(&mac, &e).unwrap();
+        let r = sync(&mac, &folder, &ph1, &au1).unwrap();
         assert_eq!((r.got, r.sent), (0, 1));
         assert!(photos_dir(&folder).join("abc.jpg").exists());
-        let r = sync(&phone, &folder, &ph2).unwrap();
+        assert!(audio_dir(&folder).join("rec.m4a").exists());
+        let r = sync(&phone, &folder, &ph2, &au2).unwrap();
         assert_eq!(r.got, 1);
         assert_eq!(all(&phone).unwrap()[0].text, "from the Mac");
+        assert_eq!(all(&phone).unwrap()[0].audio[0].text, "hello");
         // the phone changes it; the Mac picks that up
         put(&phone, &entry("e1", "2026-12-01T11:00:00Z", "edited on the phone")).unwrap();
-        sync(&phone, &folder, &ph2).unwrap();
-        let r = sync(&mac, &folder, &ph1).unwrap();
+        sync(&phone, &folder, &ph2, &au2).unwrap();
+        let r = sync(&mac, &folder, &ph1, &au1).unwrap();
         assert_eq!(r.got, 1);
         assert_eq!(all(&mac).unwrap()[0].text, "edited on the phone");
         let _ = std::fs::remove_dir_all(&tmp);

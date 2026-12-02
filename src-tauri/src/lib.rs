@@ -28,6 +28,7 @@ mod offline;
 mod daybook;
 mod deviceauth;
 mod journal;
+mod speech;
 
 use futures::stream::{self, StreamExt};
 use rusqlite::Connection;
@@ -2382,6 +2383,7 @@ fn journal_local(app: &AppHandle) -> Result<PathBuf, String> {
     let d = app.path().app_data_dir().map_err(err)?.join("journal");
     std::fs::create_dir_all(d.join("photos")).map_err(err)?;
     std::fs::create_dir_all(d.join("thumbs")).map_err(err)?;
+    std::fs::create_dir_all(d.join("audio")).map_err(err)?;
     Ok(d)
 }
 
@@ -2461,7 +2463,7 @@ async fn journal_sync(app: AppHandle, state: State<'_, Shared>) -> Result<journa
         #[cfg(not(mobile))]
         let _ = &app;
         let conn = st.db.lock().unwrap();
-        journal::sync(&conn, &dir, &local.join("photos"))
+        journal::sync(&conn, &dir, &local.join("photos"), &local.join("audio"))
     })
     .await
     .map_err(err)?
@@ -2501,6 +2503,70 @@ async fn journal_photo_add(app: AppHandle, state: State<'_, Shared>, data: Strin
         let _ = journal::write_atomic(&journal::photos_dir(&d).join(&name), &bytes);
     }
     Ok(name)
+}
+
+/// A voice recording for an entry (made on the page with the microphone), as a data: address. Returns its file name.
+#[tauri::command]
+async fn journal_audio_add(app: AppHandle, state: State<'_, Shared>, data: String) -> Result<String, String> {
+    use sha1::{Digest, Sha1};
+    let bytes = data_url_bytes(&data)?;
+    if bytes.len() < 64 {
+        return Err("Nothing was recorded.".into());
+    }
+    let mut h = Sha1::new();
+    h.update(&bytes);
+    let hex: String = h.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    // WebKit records AAC in an MP4 box; other engines record WebM
+    let ext = if data.starts_with("data:audio/webm") { "webm" } else { "m4a" };
+    let name = format!("{}.{ext}", &hex[..20]);
+    let local = journal_local(&app)?;
+    journal::write_atomic(&local.join("audio").join(&name), &bytes).map_err(|_| "Couldn't save the recording.".to_string())?;
+    if let Some(d) = journal_sync_dir(state.inner()) {
+        let _ = journal::write_atomic(&journal::audio_dir(&d).join(&name), &bytes);
+    }
+    Ok(name)
+}
+
+/// Where a recording is on this device, copying it down from the sync folder if it was made on another one
+fn journal_audio_path(app: &AppHandle, state: &Shared, name: &str) -> Result<PathBuf, String> {
+    if !journal::safe_name(name) {
+        return Err("No such recording.".into());
+    }
+    let full = journal_local(app)?.join("audio").join(name);
+    if !full.exists() {
+        if let Some(d) = journal_sync_dir(state) {
+            let from = journal::audio_dir(&d).join(name);
+            #[cfg(mobile)]
+            if !from.exists() {
+                let _ = app.icloud_folder().download_all(&journal::audio_dir(&d).display().to_string());
+            }
+            if let Ok(b) = std::fs::read(&from) {
+                let _ = journal::write_atomic(&full, &b);
+            }
+        }
+    }
+    if full.exists() {
+        Ok(full)
+    } else {
+        Err("This recording hasn't come over from your other device yet.".into())
+    }
+}
+
+/// A recording as a data: address, to play
+#[tauri::command]
+async fn journal_audio(app: AppHandle, state: State<'_, Shared>, name: String) -> Result<String, String> {
+    use base64::Engine;
+    let p = journal_audio_path(&app, state.inner(), &name)?;
+    let b = std::fs::read(&p).map_err(|_| "Couldn't read the recording.".to_string())?;
+    let mime = if name.ends_with(".webm") { "audio/webm" } else { "audio/mp4" };
+    Ok(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(b)))
+}
+
+/// What was said in a recording, as text, by Apple's speech recognition on the device (nothing is sent anywhere)
+#[tauri::command]
+async fn journal_transcribe(app: AppHandle, state: State<'_, Shared>, name: String) -> Result<String, String> {
+    let p = journal_audio_path(&app, state.inner(), &name)?;
+    tauri::async_runtime::spawn_blocking(move || speech::transcribe(&p)).await.map_err(err)?
 }
 
 /// A photo as a data: address (thumb: the small one, if it's been made; None when there's no small one yet).
@@ -3423,6 +3489,9 @@ pub fn run() {
             journal_sync,
             journal_photo_add,
             journal_photo,
+            journal_audio_add,
+            journal_audio,
+            journal_transcribe,
             journal_thumb_save,
             journal_import_dayone,
             journal_weather,
