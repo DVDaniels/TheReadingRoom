@@ -13447,6 +13447,13 @@
     }
     return { z: 2, lat: 30, lon: -40 };
   }
+  // CARTO's tiles now ask for a key (free: 1 million tiles a month for an app like this); without one they still
+  // come from the old address. The key goes in at build time (CARTO_KEY), like the app's other keys.
+  function jnTileUrl(style, z, x, y) {
+    const r = devicePixelRatio > 1 ? '@2x' : '', key = APP?.map_key;
+    return key ? `https://basemaps.cartocdn.com/rastertiles/${style.replace('rastertiles/', '')}/${z}/${x}/${y}${r}.png?key=${encodeURIComponent(key)}`
+      : `https://${'abcd'[(x + y) % 4]}.basemaps.cartocdn.com/${style}/${z}/${x}/${y}${r}.png`;
+  }
   function jnMapDraw() {
     const box = $('jnMap'); if (!box) return;
     const pts = jnPlaced(jnFiltered()), w = box.clientWidth, h = box.clientHeight;
@@ -13458,7 +13465,7 @@
     for (let tx = Math.floor(left / JN_TILE); tx <= Math.floor((left + w) / JN_TILE); tx++)
       for (let ty = Math.max(0, Math.floor(top / JN_TILE)); ty <= Math.min(n - 1, Math.floor((top + h) / JN_TILE)); ty++) {
         const wx = ((tx % n) + n) % n;
-        tiles += `<img alt="" draggable="false" src="https://${'abcd'[(wx + ty) % 4]}.basemaps.cartocdn.com/${style}/${z}/${wx}/${ty}${devicePixelRatio > 1 ? '@2x' : ''}.png" style="left:${Math.round(tx * JN_TILE - left)}px;top:${Math.round(ty * JN_TILE - top)}px">`;
+        tiles += `<img alt="" draggable="false" src="${jnTileUrl(style, z, wx, ty)}" style="left:${Math.round(tx * JN_TILE - left)}px;top:${Math.round(ty * JN_TILE - top)}px">`;
       }
     $('jnTiles').innerHTML = tiles;
     // pins close together on screen become one with a number

@@ -24,6 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       MARGINALIA_KEY: ${{ secrets.MARGINALIA_KEY }}
+      CARTO_KEY: ${{ secrets.CARTO_KEY }}
       TUMBLR_KEY: ${{ secrets.TUMBLR_KEY }}
       TUMBLR_SECRET: ${{ secrets.TUMBLR_SECRET }}
       FLICKR_KEY: ${{ secrets.FLICKR_KEY }}

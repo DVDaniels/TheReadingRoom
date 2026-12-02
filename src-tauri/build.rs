@@ -3,7 +3,7 @@
 // step, which doesn't pass that environment through, so those builds came out without any keys ("This version of
 // the app can't connect to Flickr yet", David, Nov 27). The workflows therefore also write them to
 // src-tauri/build-keys.env (never committed: .gitignore), and this hands them to the compiler either way.
-const KEYS: [&str; 9] = ["MARGINALIA_KEY", "TUMBLR_KEY", "TUMBLR_SECRET", "FLICKR_KEY", "FLICKR_SECRET", "YOUTUBE_CLIENT_ID", "YOUTUBE_CLIENT_SECRET", "WPCOM_CLIENT_ID", "WPCOM_CLIENT_SECRET"];
+const KEYS: [&str; 10] = ["CARTO_KEY", "MARGINALIA_KEY", "TUMBLR_KEY", "TUMBLR_SECRET", "FLICKR_KEY", "FLICKR_SECRET", "YOUTUBE_CLIENT_ID", "YOUTUBE_CLIENT_SECRET", "WPCOM_CLIENT_ID", "WPCOM_CLIENT_SECRET"];
 
 fn main() {
     let dir = std::env::var("CARGO_MANIFEST_DIR").unwrap_or_else(|_| ".".into());

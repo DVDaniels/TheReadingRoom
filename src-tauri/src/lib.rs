@@ -3032,7 +3032,9 @@ async fn reply_options(state: State<'_, Shared>, item_id: String) -> Result<repl
 #[tauri::command]
 fn app_info() -> serde_json::Value {
     let platform = if cfg!(target_os = "ios") { "ios" } else if cfg!(target_os = "macos") { "macos" } else { "other" };
-    serde_json::json!({ "platform": platform, "mobile": cfg!(mobile), "version": env!("CARGO_PKG_VERSION") })
+    // the Journal's map tiles: CARTO's key (CARTO_KEY at build time; tile keys are public by design)
+    let map_key = option_env!("CARTO_KEY").map(str::trim).unwrap_or("");
+    serde_json::json!({ "platform": platform, "mobile": cfg!(mobile), "version": env!("CARGO_PKG_VERSION"), "map_key": map_key })
 }
 
 #[tauri::command]

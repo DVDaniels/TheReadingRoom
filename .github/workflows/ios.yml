@@ -20,6 +20,7 @@ jobs:
     runs-on: macos-latest
     env:
       MARGINALIA_KEY: ${{ secrets.MARGINALIA_KEY }}
+      CARTO_KEY: ${{ secrets.CARTO_KEY }}
       TUMBLR_KEY: ${{ secrets.TUMBLR_KEY }}
       TUMBLR_SECRET: ${{ secrets.TUMBLR_SECRET }}
       FLICKR_KEY: ${{ secrets.FLICKR_KEY }}
@@ -132,7 +133,7 @@ jobs:
         run: |
           umask 077
           : > src-tauri/build-keys.env
-          for k in MARGINALIA_KEY TUMBLR_KEY TUMBLR_SECRET FLICKR_KEY FLICKR_SECRET YOUTUBE_CLIENT_ID YOUTUBE_CLIENT_SECRET WPCOM_CLIENT_ID WPCOM_CLIENT_SECRET; do
+          for k in CARTO_KEY MARGINALIA_KEY TUMBLR_KEY TUMBLR_SECRET FLICKR_KEY FLICKR_SECRET YOUTUBE_CLIENT_ID YOUTUBE_CLIENT_SECRET WPCOM_CLIENT_ID WPCOM_CLIENT_SECRET; do
             v="${!k:-}"; [ -n "$v" ] && printf '%s=%s\n' "$k" "$v" >> src-tauri/build-keys.env
           done
           echo "::notice title=Keys for the build::$(cut -d= -f1 src-tauri/build-keys.env | tr '\n' ' ')"
