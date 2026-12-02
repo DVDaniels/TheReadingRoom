@@ -13561,7 +13561,7 @@
         <span class="jn-eacts">${JN.edit ? `<button class="btn" type="button" data-jn="done">Done</button>` : `<button class="btn" type="button" data-jn="edit">Edit</button>`}
           <button class="btn icon-only jn-focusbtn" type="button" data-jn="focus" aria-pressed="false" title="Focus: hide everything but the page (⇧⌘F)" aria-label="Focus"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/></svg></button>
           <button class="btn icon-only jn-star${e.starred ? ' on' : ''}" type="button" data-jn="star" aria-pressed="${!!e.starred}" title="${e.starred ? 'Starred' : 'Star this entry'}" aria-label="Star">${JN_STAR}</button>
-          ${e.id ? `<button class="btn icon-only danger" type="button" data-jn="delete" title="Delete this entry" aria-label="Delete this entry"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button>` : ''}</span></div>
+          ${e.id || JN.edit ? `<button class="btn icon-only danger" type="button" data-jn="delete" title="${e.id ? 'Delete this entry' : 'Throw away this entry'}" aria-label="${e.id ? 'Delete this entry' : 'Throw away this entry'}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button>` : ''}</span></div>
       <div class="jn-emeta" id="jnMeta">${jnMetaHtml(e, d, jrs)}</div>
       ${photos || JN.edit ? `<div class="jn-photos">${photos}${JN.edit ? `<button class="btn jn-addph" type="button" data-jn="photo">${photos ? '+ Photos' : 'Add photos'}</button><input type="file" id="jnFile" accept="image/*" multiple hidden>${SOC.accounts?.flickr && !(e.photos || []).some(p => p.credit) ? '<button class="btn jn-addph" type="button" data-jn="potd" title="Flickr Explore’s photo of the day, with its photographer’s name">Flickr photo of the day</button>' : ''}${jnCanRecord() ? `<button class="btn jn-addph jn-recbtn${JN.rec ? ' on' : ''}" type="button" data-jn="${JN.rec ? 'recstop' : 'rec'}" title="Record what you want to say. It’s turned into text on this device.">${JN_MIC}${JN.rec ? 'Stop <span id="jnRecT">0:00</span>' : 'Record'}</button>` : ''}` : ''}</div>` : ''}
       ${jnCreditsHtml(e)}
@@ -13667,14 +13667,24 @@
     try {
       p ||= await jnPotd(); if (!p) { jnSaid('Flickr didn’t send a photo of the day.', true); return; }
       if ((e.photos || []).some(x => x.credit?.url === p.page)) { jnSaid('It’s already here.'); return; }
-      const data = await invoke('flickr_picture', { url: p.big || p.img });
+      // the big size first, then the regular one (not every photo has the big size)
+      let data = null, last = null;
+      for (const url of [...new Set([p.big, p.img].filter(Boolean))]) { try { data = await invoke('flickr_picture', { url }); break; } catch (err) { last = err; } }
+      if (!data) throw last || new Error('Flickr didn’t send the picture.');
       const size = await jnShrink(data, 0), thumb = await jnShrink(data, 480);
       const name = await invoke('journal_photo_add', { data, thumb });
       JN.thumbs.set(name, thumb);
       (e.photos ||= []).push({ name, w: size.w, h: size.h, credit: { title: p.title || '', by: p.name || '', url: p.page || '' } });
       await jnSave(e); if (jnCurrent() === e) jnPaint();
       jnSaid('Added the photo of the day');
-    } catch (err) { jnSaid(`Couldn’t add the photo of the day: ${msg(err)}`, true); }
+    } catch (err) {
+      // the entry still gets the photo's name and a link, so it isn't left blank (and unsaveable) — David, Dec 2
+      if (p && p.page && !String(e.text || '').includes(p.page)) {
+        e.text = `${String(e.text || '').replace(/\s+$/, '')}${e.text?.trim() ? '\n\n' : ''}Flickr’s photo of the day: [${p.title || 'Untitled'}](${p.page}) by ${p.name || 'a Flickr photographer'}\n\n`;
+        await jnSave(e); if (jnCurrent() === e) jnPaint();
+      }
+      const t = `Couldn’t bring in the photo of the day: ${msg(err)}`; jnSaid(t, true); status(t, true);
+    }
   }
   function jnMetaHtml(e, d = jnDate(e), jrs = jnJournals()) {
     const place = e.place ? `<button class="jn-chip" type="button" data-jn="place" title="${esc(e.place.label || e.place.name)}">${JN_PIN}${esc(e.place.name || e.place.label)}</button>` : `<button class="jn-chip add" type="button" data-jn="place">${JN_PIN}Add place</button>`;
@@ -13698,6 +13708,12 @@
   // Markdown, so sync, Day One import and export are unchanged
   function jnCaretEnd(t) {
     if (!t) return; t.focus();
+    // an entry that ends with a heading (a prompt, your questions) gets a line under it, so what you type isn't the heading
+    const last = t.lastElementChild;
+    if (last && /^(H\d|BLOCKQUOTE|HR)$/.test(last.tagName) && !(last.nextSibling && last.nextSibling.textContent.trim())) {
+      const p = document.createElement('p'); p.innerHTML = '<br>'; t.appendChild(p);
+      const r = document.createRange(); r.setStart(p, 0); r.collapse(true); const s = getSelection(); s.removeAllRanges(); s.addRange(r); return;
+    }
     const r = document.createRange(); r.selectNodeContents(t); r.collapse(false);
     const s = getSelection(); s.removeAllRanges(); s.addRange(r);
   }
@@ -13745,9 +13761,28 @@
   // the block the caret is in (a direct child of the editor, or a list item)
   function jnBlockAt(t) {
     const s = getSelection(); if (!s.rangeCount) return null;
-    let n = s.anchorNode; if (!t.contains(n)) return null;
-    while (n && n.parentNode !== t && !(n.nodeType === 1 && n.tagName === 'LI')) n = n.parentNode;
+    let n = s.anchorNode; if (!t.contains(n) || n === t) return null;
+    // the innermost paragraph, heading, quote or list item (Safari sometimes puts paragraphs inside paragraphs)
+    for (let x = n; x && x !== t; x = x.parentNode) if (x.nodeType === 1 && /^(P|DIV|H[1-6]|LI|BLOCKQUOTE)$/.test(x.tagName)) return x;
+    while (n && n.parentNode !== t) n = n.parentNode;
     return n;
+  }
+  // Safari's editing can leave a list or paragraph inside a paragraph (after Return twice in a list, say): lift them
+  // out, so the page stays one block after another and the caret stays where it was
+  function jnTidy(t) {
+    const bad = [...t.children].filter(c => /^(P|DIV)$/.test(c.tagName) && c.querySelector(':scope > p, :scope > div, :scope > ul, :scope > ol, :scope > h2, :scope > h3, :scope > h4, :scope > blockquote'));
+    if (!bad.length) return;
+    const s = getSelection(), an = s.rangeCount ? s.anchorNode : null, ao = s.rangeCount ? s.anchorOffset : 0;
+    for (const w of bad) {
+      let run = null;
+      for (const c of [...w.childNodes]) {
+        if (c.nodeType === 1 && /^(P|DIV|UL|OL|H[1-6]|BLOCKQUOTE|HR)$/.test(c.tagName)) { run = null; w.before(c); }
+        else if (c.nodeType === 3 && !c.nodeValue.trim() && !run) c.remove();
+        else { if (!run) { run = document.createElement('p'); w.before(run); } run.appendChild(c); }
+      }
+      w.remove();
+    }
+    if (an && t.contains(an)) { try { const r = document.createRange(); r.setStart(an, Math.min(ao, an.nodeType === 3 ? an.length : an.childNodes.length)); r.collapse(true); s.removeAllRanges(); s.addRange(r); } catch {} }
   }
   // checklist boxes are drawn by the stylesheet (li::before), so Return and Delete can't leave stray ones; a new item
   // starts unticked
@@ -14194,6 +14229,7 @@
     if (k === 'done') { JN.edit = false; await jnSave(e); if (JN.open === '' && !e.id) { jnClose(); return; } jnPaint(); return; }
     if (k === 'star') { e.starred = !e.starred; if (!jnEmpty(e)) jnSave(e); jnPaint(); return; }
     if (k === 'share') { const text = jnEntryText(e); if (IOS && navigator.share) { try { await navigator.share({ text }); } catch {} } else { try { await navigator.clipboard.writeText(text); jnSaid('Copied as text'); } catch { jnSaid('Couldn’t copy', true); } } return; }
+    if (k === 'delete' && !e.id) { clearTimeout(jnSaveTimer); jnRecStop(); JN.draft = null; JN.open = null; JN.edit = false; jnFocusOff(); jnPaint(); status('Threw away the new entry.'); return; }
     if (k === 'delete') {
       const el = sheet('jnDel', `<h2>Delete this entry?</h2><p>It’s deleted on all your devices, with its photos, and can’t be brought back.</p>
         <div class="row sheet-foot"><button class="btn" type="button" id="jnDelNo">Keep it</button><button class="btn danger" type="button" id="jnDelYes">Delete</button></div>`, 'Delete this entry');
@@ -14234,7 +14270,7 @@
     if (!e) return;
     if (t.id === 'jnText') {
       if (ev.inputType === 'insertText' && ev.data === ' ' && jnShortcut(t)) return; // (it comes back here)
-      jnBoxes(t, ev.inputType === 'insertParagraph'); e.text = jnToMd(t); jnGrow(t); jnSaid(''); jnSaveSoon(e);
+      jnTidy(t); jnBoxes(t, ev.inputType === 'insertParagraph'); e.text = jnToMd(t); jnGrow(t); jnSaid(''); jnSaveSoon(e);
       if (JN.focus) { document.body.classList.remove('jn-stir'); const w = $('jnWords'); if (w) w.textContent = plural(e.text.trim().split(/\s+/).filter(Boolean).length, 'word'); jnCaretIntoView(); }
       return;
     }
@@ -14275,12 +14311,15 @@
     else if (k === 'ul' || k === 'ol') {
       const l = list();
       if (l && l.classList.contains('jn-check')) { l.classList.remove('jn-check'); l.querySelectorAll('li.done').forEach(li => li.classList.remove('done')); }
-      else document.execCommand(k === 'ol' ? 'insertOrderedList' : 'insertUnorderedList');
+      else if (l) document.execCommand(k === 'ol' ? 'insertOrderedList' : 'insertUnorderedList');
+      else jnMakeList(t, k === 'ol' ? 'OL' : 'UL', false);
     }
     else if (k === 'todo') {
       let l = list();
       if (l && l.classList.contains('jn-check')) document.execCommand('insertUnorderedList');
-      else { if (!l || l.tagName !== 'UL') document.execCommand('insertUnorderedList'); l = list(); if (l) { l.classList.add('jn-check'); jnBoxes(t); } }
+      else if (l && l.tagName === 'UL') { l.classList.add('jn-check'); jnBoxes(t); }
+      else if (l) document.execCommand('insertUnorderedList');
+      else jnMakeList(t, 'UL', true);
     }
     else if (k === 'link') {
       const s = getSelection(); jnLinkRange = s.rangeCount ? s.getRangeAt(0).cloneRange() : null;
@@ -14292,6 +14331,20 @@
     if (!quiet) t.focus();
     t.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'formatBlock' }));
   }
+  // A new list from the paragraph the caret is in, made by hand: Safari's own list command joins it to a list just above
+  // (so a checklist under a list turned the whole list into a checklist)
+  function jnMakeList(t, tag, check) {
+    const s = getSelection(), b = jnBlockAt(t);
+    if (!b || b.nodeType !== 1 || b.tagName === 'LI') { document.execCommand(tag === 'OL' ? 'insertOrderedList' : 'insertUnorderedList'); if (check) { const l = getSelection().anchorNode?.parentElement?.closest('ul'); if (l) l.classList.add('jn-check'); } return; }
+    const an = s.anchorNode, ao = s.anchorOffset;
+    const l = document.createElement(tag), li = document.createElement('li'); if (check) l.className = 'jn-check';
+    while (b.firstChild) li.appendChild(b.firstChild);
+    if (!li.textContent && !li.querySelector('br')) li.appendChild(document.createElement('br'));
+    l.appendChild(li); b.replaceWith(l);
+    const r = document.createRange();
+    try { if (li.contains(an)) r.setStart(an, Math.min(ao, an.nodeType === 3 ? an.length : an.childNodes.length)); else r.setStart(li, 0); } catch { r.setStart(li, 0); }
+    r.collapse(true); s.removeAllRanges(); s.addRange(r);
+  }
   // Make the paragraph the caret is in a heading or a quote (or back to a paragraph if it already is one). A list item
   // comes out of its list. Old entries nested by Safari's formatBlock (a list inside a heading) are flattened.
   const JN_BLOCK = /^(P|DIV|H[1-6]|BLOCKQUOTE|LI)$/;
@@ -14302,7 +14355,9 @@
     while (b && b !== t && !(b.nodeType === 1 && JN_BLOCK.test(b.tagName))) b = b.parentNode;
     if (!b) return;
     if (b === t) { // loose words right in the editor: gather the run around the caret into a paragraph
-      let n = an; while (n.parentNode !== t) n = n.parentNode;
+      let n = an === t ? (t.childNodes[ao] || t.childNodes[ao - 1]) : an;
+      if (!n) { n = document.createElement('br'); t.appendChild(n); }
+      while (n.parentNode !== t) n = n.parentNode;
       const inline = x => x && !(x.nodeType === 1 && (JN_BLOCK.test(x.tagName) || /^(UL|OL|HR)$/.test(x.tagName)));
       let first = n, last = n;
       while (inline(first.previousSibling)) first = first.previousSibling;
