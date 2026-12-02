@@ -5524,7 +5524,7 @@
         <span class="grip-dots" aria-hidden="true"></span><div class="grip-t"><h2>${it ? 'Note about this' : 'New note'}</h2>
         <small>Drag here to move it out of the way. The page behind still works.</small></div>
         <button class="b-link n-fold" id="nFold" type="button">Tuck away</button></div>
-      ${it ? `<div class="c-card">${isWeb(it.image) ? `<img src="${esc(it.image)}" alt="" referrerpolicy="no-referrer">` : ''}<div><b>${esc(headline(it))}</b><span>${esc(srcLabel(it) || f?.title || '')}</span></div></div>` : ''}
+      ${it ? `<div class="c-card">${isWeb(it.image) ? `<img src="${esc(it.image)}" alt="" referrerpolicy="no-referrer">` : ''}<div><b>${esc(headline(it))}</b><span>${esc(srcLabel(it) || f?.title || it.byline || '')}</span></div></div>` : ''}
       <input class="n-field n-title" id="nTitle" type="text" placeholder="Title (optional)" maxlength="200" autocomplete="off">
       <textarea id="nText" rows="5" placeholder="${it ? 'What did you think? Mention the writer to let them know.' : 'What’s on your mind?'}"></textarea>
       <div class="n-tools">${quote ? '<button class="b-link" id="nQuote" type="button">Add your highlight as a quote</button>' : ''}
@@ -5596,6 +5596,7 @@
       $('nNote').innerHTML = 'Your unfinished note is back. <button class="b-link" id="nDiscard" type="button">Start over</button>';
       $('nDiscard').onclick = () => { forget(); $('nTitle').value = text.value = $('nAlt').value = ''; photo = ''; $('nPhotoBox').hidden = true; $('nPhotoBtn').hidden = false; say(''); count(); text.focus(); };
     }
+    if (give?.text && !text.value.trim()) { text.value = give.text; text.focus(); text.setSelectionRange(text.value.length, text.value.length); count(); }
     if (give?.photo) { flSet(give.photo, give.alt); text.focus(); }
     // The note floats: drag it aside and the video or article behind it still plays, scrolls and takes clicks
     // (David, Nov 24). So a tap outside no longer closes it; Close (or Escape) does, and keeps the note for next time.
@@ -5636,7 +5637,7 @@
           const copy = home && t ? (words ? `${t}\n\n${words}` : t) : words;
           const res = await invoke('social_share_note', { networks: picks, text: copy, link: home || link(), title: home ? (t || `A note on ${wp.name || 'my site'}`) : (it ? headline(it) : ''), photo, alt, video: home ? link() : '', videoTitle: it ? headline(it) : '',
             // the post the note is about becomes the copy's card (Bluesky) or preview (Mastodon); the link home goes in the words
-            about: home ? link() : '', aboutTitle: it ? headline(it) : '', aboutSite: it ? (srcLabel(it) || f?.title || '') : '', aboutImage: it && isWeb(it.image) ? it.image : '' });
+            about: home ? link() : '', aboutTitle: it ? headline(it) : '', aboutSite: it ? (srcLabel(it) || f?.title || (String(it.id).startsWith('flickr-person-') ? 'Flickr' : '')) : '', aboutImage: it && isWeb(it.image) ? it.image : '' });
           shared = res.filter(r => !r.error).map(r => NET[r.network]); bad = res.filter(r => r.error);
           warned = res.filter(r => !r.error && r.warning).map(r => `${NET[r.network]}: ${r.warning}`);
         }
@@ -5679,7 +5680,7 @@
     const f = it && feedById(it.feed_id);
     const quote = it ? S.highlights.find(h => h.item_id === it.id)?.text || '' : '';
     const el = sheet('composePanel', `<h2>${it ? 'Share with your thoughts' : 'New post'}</h2>
-      ${it ? `<div class="c-card">${isWeb(it.image) ? `<img src="${esc(it.image)}" alt="" referrerpolicy="no-referrer">` : ''}<div><b>${esc(headline(it))}</b><span>${esc(srcLabel(it) || f?.title || '')}</span></div></div>` : ''}
+      ${it ? `<div class="c-card">${isWeb(it.image) ? `<img src="${esc(it.image)}" alt="" referrerpolicy="no-referrer">` : ''}<div><b>${esc(headline(it))}</b><span>${esc(srcLabel(it) || f?.title || it.byline || '')}</span></div></div>` : ''}
       <textarea id="cText" rows="5" placeholder="${it ? 'What did you think? Mention the writer to let them know.' : 'What’s on your mind?'}"></textarea>
       ${quote ? `<button class="b-link c-quote" id="cQuote" type="button">Add your highlight as a quote</button>` : ''}
       <div class="c-nets">${nets.map(n => `<label class="c-net"><input type="checkbox" value="${n}"${chosen.has(n) ? ' checked' : ''}>${ICON_NET[n]}${NET[n]} <small>${esc(SOC.accounts[n].handle)}</small></label>`).join('')}
@@ -7537,6 +7538,20 @@
     if (k === 'pshow') { FL.pShow += 30; flPaint(); return; }
     // their Flickr page in the app's web window on the Mac (David, Nov 27: "open the mini browser we made"); Safari on
     // iPhone and iPad. Coming back to the app checks again who you follow (the focus listener below).
+    // Share a photographer you found (David, Dec 2): a note on your site, which shows in your readers' Neighborhood,
+    // with copies to Mastodon and Bluesky. It links to their Flickr and shows one of their photos as the card;
+    // their photo isn't uploaded to your site (it's theirs).
+    if (k === 'sharep' && FL.person?.data) {
+      const d = FL.person.data, ph = d.photos?.[0];
+      const who = [d.handle && d.handle !== d.name ? d.handle : '', d.location].filter(Boolean).join(', ');
+      const card = { id: 'flickr-person-' + d.nsid, link: d.site, title: `${d.name} on Flickr`, image: ph?.img || ph?.thumb || '', feed_id: null, byline: who };
+      if (!SOC.accounts.site) {
+        if (anySocial()) { openCompose(card, null, true); return; }
+        openAccounts(); status('Connect your site, Mastodon or Bluesky first.'); return;
+      }
+      openNote(card, { text: `Found a photographer worth following: ${d.name}${who ? ` (${who})` : ''} on Flickr.\n\n` });
+      return;
+    }
     if (k === 'flfollow' && isWeb(b.dataset.url)) { FL.flWait = b.dataset.nsid; openWeb(b.dataset.url); flPaint(); return; }
     if (k === 'flweb' && isWeb(b.dataset.url)) { openWeb(b.dataset.url); return; }
     if (k === 'flcheck') { FL.flWait = b.dataset.nsid || FL.flWait; flPeopleLoad(true); flPaint(); return; }
@@ -8157,7 +8172,7 @@
     const waitTip = !d.me && !c && FL.flWait === d.nsid ? `<p class="tm-tip fl-waittip">Flickr doesn’t let apps follow people for you, so their Flickr page opened in a window: press Follow there (sign in to Flickr in that window the first time). ${FL.people.busy ? 'Checking…' : `<button class="b-link" type="button" data-fl="flcheck" data-nsid="${esc(d.nsid)}">I followed them</button>`}</p>` : '';
     return `${back}<section class="b-panel fl-person" aria-label="${esc(d.name)} on Flickr"><div class="flp-head"><span class="nb-av lg"><img class="nb-face-img" src="${esc(d.face)}" alt="" referrerpolicy="no-referrer">${esc((d.name || '?')[0].toUpperCase())}</span>
         <div><h2>${esc(d.name)}</h2><p class="flp-sub">${esc(d.handle)}${d.location ? ` · ${esc(d.location)}` : ''}${d.count ? ` · ${nfmt(d.count)} photos` : ''}</p>${d.about ? `<p class="flp-about">${esc(d.about)}</p>` : ''}
-        <div class="tb-acts">${onFlickr}${follow}${c || d.me ? `<button class="btn" type="button" data-fl="open" data-url="${esc(d.site)}">Open on Flickr</button>` : ''}</div>${waitTip}
+        <div class="tb-acts">${onFlickr}${follow}${c || d.me ? `<button class="btn" type="button" data-fl="open" data-url="${esc(d.site)}">Open on Flickr</button>` : ''}${d.me ? '' : '<button class="btn" type="button" data-fl="sharep" title="Tell people about this photographer: a note on your site, with copies to Mastodon and Bluesky">Share…</button>'}</div>${waitTip}
         ${d.me ? '' : `<p class="tm-tip">${c ? '' : 'Follow on Flickr puts their new photos in Contacts, friends-only ones too once they call you a friend. '}Follow in The Reading Room adds their public photos to your feeds, like a blog.</p>`}</div></div>
       <div class="nb-chips">${[['photos', 'Photos'], ['albums', 'Albums']].map(([k, l]) => `<button class="nb-chip" type="button" data-fl="ptab" data-k="${k}" aria-pressed="${(P.tab || 'photos') === k}">${l}</button>`).join('')}</div>
       ${P.tab === 'albums' ? flPersonAlbumsHtml(P)
