@@ -3774,3 +3774,14 @@ html[data-skin="midnight"] .journal .jn-views, html[data-skin="midnight"] .journ
 html[data-skin="midnight"] .journal .jn-views button[aria-selected="true"], html[data-skin="midnight"] .journal .jn-ib.on { background: var(--mn-hover); color: #fff; box-shadow: none; }
 html[data-skin="midnight"] .journal .jn-ib em { background: var(--mn-lav); color: #000; }
 .journal .jn-tplmenu .jn-tagrow { flex-direction: row; justify-content: space-between; align-items: baseline; }
+.journal .jn-nudge { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 4px 0 12px; padding: 14px 16px; border-radius: 14px; background: var(--accent-soft); }
+.journal .jn-nudge b { display: block; font-size: 15px; }
+.journal .jn-nudge span { color: var(--muted); font-size: 14px; }
+.journal .jn-nudgeacts { display: flex; align-items: center; gap: 14px; }
+html[data-skin="midnight"] .journal .jn-nudge { background: var(--mn-raise); border-left: 3px solid var(--mn-lav); border-radius: 0 14px 14px 0; }
+.brief .b-jnudge { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 10px 0 4px; padding: 10px 14px; border-radius: 12px; background: var(--accent-soft); }
+.brief .b-jnudge > span:first-child { display: inline-flex; align-items: center; gap: 8px; }
+.brief .b-jnudge svg { width: 18px; height: 18px; flex: none; }
+.brief .b-jnudge b { font-weight: 600; font-size: 14.5px; }
+.brief .b-jacts { display: inline-flex; align-items: center; gap: 12px; }
+html[data-skin="midnight"] .brief .b-jnudge { background: var(--mn-raise); }

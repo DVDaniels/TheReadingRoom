@@ -968,7 +968,7 @@
       <div class="b-top"><h2>${esc(greeting())}</h2><p class="b-date">${esc(date)}</p>
         <button class="brief-x" id="briefClose" type="button" aria-label="Hide the briefing for today" title="Hide for today">×</button></div>
       <p class="b-line">${line}</p>
-      ${myDayOn() ? glanceHtml() : ''}
+      ${myDayOn() ? glanceHtml() : ''}${typeof jnTodayNudgeHtml === 'function' ? jnTodayNudgeHtml() : ''}
       ${inBriefHtml}${leadHtml}${mkToday() ? mkLineHtml() : ''}${trendTileHtml()}${peopleHtml}${moreHtml}<div class="b-foot">${statsHtml}${mineHtml}${laterHtml}</div>
     </section>`;
   }
@@ -13266,7 +13266,7 @@
           <button class="jn-ib jn-plus" type="button" data-jn="new" title="New entry" aria-label="New entry">${ic('<path d="M12 5v14M5 12h14"/>')}</button>
         </div></div>
       ${searchOpen ? `<div class="jn-searchrow"><input class="n-field jn-q" id="jnQ" type="search" placeholder="Search your journal" value="${esc(JN.q)}" autocomplete="off" aria-label="Search your journal"></div>` : ''}
-      ${JN.mode === 'timeline' ? jnCoverHtml() : ''}${jnJournalsHtml(jrs)}`;
+      ${jnNudgeHtml()}${JN.mode === 'timeline' ? jnCoverHtml() : ''}${jnJournalsHtml(jrs)}`;
     const tabs = '', filt = '';
     const err = JN.err ? `<p class="acct-note err">${esc(JN.err)}</p>` : '';
     if (!(JN.entries || []).length) return head + `<section class="b-panel jn-first"><h3>Start your journal</h3>
@@ -13274,6 +13274,32 @@
       <div class="wr-acts"><button class="btn primary" type="button" data-jn="new">Write today’s entry</button><button class="btn" type="button" data-jntpl="yesterday">Yesterday’s page</button><button class="btn" type="button" data-jn="import">Bring in Day One</button></div></section>${err}`;
     const page = JN.mode === 'calendar' ? jnCalHtml(list) : JN.mode === 'otd' ? jnOtdHtml(list) : JN.mode === 'media' ? jnMediaHtml(list) : JN.mode === 'map' ? jnMapHtml(list) : jnTimelineHtml(list);
     return head + err + page;
+  }
+  // No entry for yesterday? A note at the top offers yesterday's page (David, Dec 2). "Skip yesterday" hides it
+  // until the next day; it doesn't show before you've written anything at all.
+  // On Today, the front door (David, Dec 2): the same reminder as one line in the briefing, with Skip.
+  // It only says that nothing was written; no entry text shows, so the Journal's lock isn't needed for it.
+  let jnTodayAsked = false;
+  function jnTodayNudgeHtml() {
+    if (!jnHere()) return '';
+    if (!JN.entries) { if (!jnTodayAsked) { jnTodayAsked = true; jnLoad().then(() => { if (S.view === 'today') render(); }); } return ''; }
+    const y = dayKey(addDays(new Date(), -1));
+    if (!JN.entries.length || JN.entries.some(e => jnDay(e) === y) || store.get('jnNudgeSkip') === y) return '';
+    const name = addDays(new Date(), -1).toLocaleDateString(undefined, { weekday: 'long' });
+    return `<div class="b-jnudge" role="group" aria-label="Your journal"><span>${ICONS.journal}<b>Nothing in your journal for ${esc(name)} yet.</b></span>
+      <span class="b-jacts"><button class="btn primary" type="button" data-jntoday="write">Write yesterday’s page</button><button class="linkish" type="button" data-jntoday="skip">Skip</button></span></div>`;
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-jntoday]'); if (!b) return;
+    if (b.dataset.jntoday === 'skip') { store.set('jnNudgeSkip', dayKey(addDays(new Date(), -1))); render(); return; }
+    jnFromTemplate('yesterday');
+  });
+  function jnNudgeHtml() {
+    const y = dayKey(addDays(new Date(), -1));
+    if (!(JN.entries || []).length || JN.entries.some(e => jnDay(e) === y) || store.get('jnNudgeSkip') === y) return '';
+    const name = addDays(new Date(), -1).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+    return `<section class="jn-nudge"><div><b>Nothing written for yesterday</b><span>${esc(name)}. Your questions are ready, with yesterday’s calendar and reading filled in.</span></div>
+      <div class="jn-nudgeacts"><button class="btn primary" type="button" data-jntpl="yesterday">Write yesterday’s page</button><button class="linkish" type="button" data-jn="nudgeskip">Skip yesterday</button></div></section>`;
   }
   const JN_HAS_SAY = { photo: 'With photos', place: 'With a place', tagged: 'With tags', untagged: 'Without tags', checklist: 'With a checklist', otd: 'On this day in past years' };
   const JN_HAS = [['photo', 'Photos'], ['place', 'A place'], ['tagged', 'Tags'], ['untagged', 'No tags'], ['checklist', 'A checklist'], ['otd', 'On this day in past years']];
@@ -13777,6 +13803,7 @@
     if (k === 'syncinfo') { jnSettings(); return; }
     if (k === 'starred') { JN.starred = !JN.starred; jnPaint(); if (b.closest('#jnFilterMenu') && $('jnFilterMenu')) $('jnFilterMenu').hidden = false; return; }
     if (k === 'lock') { jnLock(); return; }
+    if (k === 'nudgeskip') { store.set('jnNudgeSkip', dayKey(addDays(new Date(), -1))); jnPaint(); return; }
     if (k === 'search') { JN.searchOpen = !(JN.searchOpen || JN.q); if (!JN.searchOpen) JN.q = ''; jnPaint(); if (JN.searchOpen) setTimeout(() => $('jnQ')?.focus(), 20); return; }
     if (k === 'unlock') { jnTryUnlock(); return; }
     if (k === 'unlockdev') { if (await jnDeviceConfirm('open your Journal')) { jnUnlocked = true; jnTries = 0; jnLastUse = Date.now(); jnPaint(); } return; }
