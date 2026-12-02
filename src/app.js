@@ -12982,7 +12982,7 @@
   // sync folder (journal.rs), so the Mac and the iPhone keep the same journal. Part of Plus, under Write.
   const JN = { entries: null, synced: false, busy: false, err: '', mode: 'timeline', q: '', tag: '', jr: '*', starred: false,
     open: null, edit: false, draft: null, cal: null, day: '', otd: null, mapSel: null, map: null, shown: 40,
-    thumbs: new Map(), full: new Map(), placeQ: '', placeFound: null, at: 0, syncAt: 0 };
+    thumbs: new Map(), full: new Map(), placeQ: '', placeFound: null, at: 0, syncAt: 0, sort: 'new', has: new Set() };
   ICONS.journal = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h11a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6z"/><path d="M6 3v18M4 7h4M4 12h4M4 17h4"/><path d="M11 8h5"/></svg>';
   const JN_STAR = '<svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/></svg>';
   const JN_PIN = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6-5.7-6-11a6 6 0 0 1 12 0c0 5.3-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/></svg>';
@@ -13041,7 +13041,7 @@
     endPara(); endList();
     return out.join('');
   }
-  const jnPlain = t => String(t || '').replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/^\s*[-*+]\s+\[[ xX]\]\s+/gm, '').replace(/^\s*(#{1,6}|>|[-*+]|\d+[.)])\s+/gm, '').replace(/[*_`~]/g, '');
+  const jnPlain = t => String(t || '').replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/^\s*[-*+]\s+\[[ xX]\]\s+/gm, '').replace(/^\s*(\\?#{1,6}\s+)+/gm, '').replace(/^\s*(>|[-*+]|\d+[.)])\s+/gm, '').replace(/[*_`~]/g, '');
   function jnTitle(e) {
     const lines = jnPlain(e.text).split('\n').map(x => x.trim()).filter(Boolean);
     const first = lines[0] || '';
@@ -13178,9 +13178,12 @@
   // ---- what's shown: filters, then the counts
   function jnFiltered() {
     const q = JN.q.trim().toLowerCase();
-    return (JN.entries || []).filter(e => (JN.jr === '*' || (e.journal || '') === JN.jr) && (!JN.starred || e.starred) && (!JN.tag || (e.tags || []).includes(JN.tag))
+    const md = dayKey(new Date()).slice(5), thisYear = String(new Date().getFullYear());
+    const has = { photo: e => (e.photos || []).length > 0, place: e => !!(e.place?.name || e.place?.label), tagged: e => (e.tags || []).length > 0,
+      untagged: e => !(e.tags || []).length, checklist: e => /^\s*[-*+]\s+\[[ xX]\]/m.test(e.text || ''), otd: e => jnDay(e).slice(5) === md && !jnDay(e).startsWith(thisYear) };
+    return (JN.entries || []).filter(e => (JN.jr === '*' || (e.journal || '') === JN.jr) && (!JN.starred || e.starred) && (!JN.tag || (e.tags || []).includes(JN.tag)) && [...JN.has].every(k => !has[k] || has[k](e))
       && (!q || e.text.toLowerCase().includes(q) || (e.tags || []).some(t => t.toLowerCase().includes(q)) || (e.place?.label || e.place?.name || '').toLowerCase().includes(q)))
-      .sort((a, b) => jnDate(b) - jnDate(a));
+      .sort((a, b) => JN.sort === 'old' ? jnDate(a) - jnDate(b) : jnDate(b) - jnDate(a));
   }
   function jnStats(list) {
     const days = [...new Set(list.map(jnDay))].sort();
@@ -13225,26 +13228,63 @@
   const JN_MODES = [['timeline', 'Timeline'], ['calendar', 'Calendar'], ['otd', 'On This Day'], ['media', 'Photos'], ['map', 'Map']];
   function jnHomeHtml() {
     const list = jnFiltered(), st = jnStats(list), jrs = jnJournals(), tags = jnTagCounts();
-    const head = `<div class="md-top"><div class="md-top-row"><h2>${JN.jr === '*' ? 'Your journal' : esc(jnName(JN.jr))}</h2>
-        <div class="md-modes"><button class="btn primary" type="button" data-jn="new">New entry</button>
-          <div class="jn-tplwrap"><button class="btn" type="button" data-jn="tpl" aria-expanded="false" aria-haspopup="menu">From a template ▾</button>
-            <div class="jn-tplmenu" id="jnTplMenu" role="menu" hidden>${jnTemplates().map(t => `<button type="button" role="menuitem" data-jntpl="${esc(t.id)}"><b>${esc(t.name)}</b><small>${esc(t.note)}</small></button>`).join('')}
-              <button type="button" role="menuitem" data-jn="settings"><b>Edit templates…</b></button></div></div>
-          ${jnPrefs().lock ? `<button class="btn icon-only" type="button" data-jn="lock" title="Lock the Journal now" aria-label="Lock the Journal now">${JN_LOCK}</button>` : ''}
-          <button class="btn icon-only" type="button" data-jn="settings" title="Journal settings" aria-label="Journal settings">${ICONS.gear}</button></div></div>
-        <p class="jn-stats">${plural(st.entries, 'entry', 'entries')} · ${plural(st.days, 'day')}${st.cur ? ` · <b>${plural(st.cur, 'day')} in a row</b>` : ''}${st.longest > 1 ? ` · longest ${plural(st.longest, 'day')}` : ''}${JN.synced ? '' : ' · <button class="linkish" type="button" data-jn="syncinfo">On this device only</button>'}</p></div>`;
+    const head = jnCoverHtml() + jnJournalsHtml(jrs) + `<div class="jn-bar">
+        <button class="btn primary" type="button" data-jn="new">+ New entry</button>
+        <div class="jn-tplwrap"><button class="btn" type="button" data-jn="tpl" aria-expanded="false" aria-haspopup="menu">From a template ▾</button>
+          <div class="jn-tplmenu" id="jnTplMenu" role="menu" hidden>${jnTemplates().map(t => `<button type="button" role="menuitem" data-jntpl="${esc(t.id)}"><b>${esc(t.name)}</b><small>${esc(t.note)}</small></button>`).join('')}
+            <button type="button" role="menuitem" data-jn="settings"><b>Edit templates…</b></button></div></div>
+        <span class="jn-barsp"></span>
+        ${JN.synced ? '' : '<button class="linkish jn-dev" type="button" data-jn="settings">On this device only</button>'}
+        ${jnPrefs().lock ? `<button class="btn icon-only" type="button" data-jn="lock" title="Lock the Journal now" aria-label="Lock the Journal now">${JN_LOCK}</button>` : ''}
+        <div class="jn-tplwrap"><button class="btn icon-only" type="button" data-jnpop="more" aria-haspopup="menu" aria-expanded="false" title="More" aria-label="More">•••</button>
+          <div class="jn-tplmenu jn-right" id="jnMoreMenu" role="menu" hidden>
+            <button type="button" role="menuitem" data-jn="new"><b>New entry</b></button>
+            <button type="button" role="menuitem" data-jn="settings"><b>Journal settings</b><small>Journals, colors, the lock, templates, Day One</small></button>
+            <p class="jn-mh">Sort by</p>
+            <button type="button" role="menuitemradio" aria-checked="${JN.sort !== 'old'}" data-jnsort="new"><b>${JN.sort !== 'old' ? '✓ ' : ''}Newest first</b></button>
+            <button type="button" role="menuitemradio" aria-checked="${JN.sort === 'old'}" data-jnsort="old"><b>${JN.sort === 'old' ? '✓ ' : ''}Oldest first</b></button>
+            <p class="jn-mh">Export</p>
+            <button type="button" role="menuitem" data-jn="exportall"><b>${IOS ? 'Share' : 'Save'} the journal as text</b></button>
+          </div></div></div>`;
     const tabs = `<div class="jn-tabs" role="tablist">${JN_MODES.map(([k, l]) => `<button type="button" role="tab" aria-selected="${JN.mode === k}" data-jnmode="${k}">${l}</button>`).join('')}</div>`;
     const filt = `<div class="jn-filters">
         <input class="n-field jn-q" id="jnQ" type="search" placeholder="Search your journal" value="${esc(JN.q)}" autocomplete="off" aria-label="Search your journal">
-        ${jrs.length > 1 ? `<select class="n-field" id="jnJr" aria-label="Journal"><option value="*">All journals</option>${jrs.map(j => `<option value="${esc(j.name)}"${JN.jr === j.name ? ' selected' : ''}>${esc(jnName(j.name))}</option>`).join('')}</select>` : ''}
+        ${false ? `<select class="n-field" id="jnJr" aria-label="Journal"><option value="*">All journals</option>${jrs.map(j => `<option value="${esc(j.name)}"${JN.jr === j.name ? ' selected' : ''}>${esc(jnName(j.name))}</option>`).join('')}</select>` : ''}
         ${tags.length ? `<select class="n-field" id="jnTag" aria-label="Tag"><option value="">All tags</option>${tags.map(([t, n]) => `<option value="${esc(t)}"${JN.tag === t ? ' selected' : ''}>${esc(t)} (${n})</option>`).join('')}</select>` : ''}
-        <button class="btn jn-starf${JN.starred ? ' on' : ''}" type="button" data-jn="starred" aria-pressed="${JN.starred}" title="Starred entries only">${JN_STAR}<span>Starred</span></button></div>`;
+        <button class="btn jn-starf${JN.starred ? ' on' : ''}" type="button" data-jn="starred" aria-pressed="${JN.starred}" title="Starred entries only">${JN_STAR}<span>Starred</span></button>
+        <div class="jn-tplwrap"><button class="btn${JN.has.size ? ' on' : ''}" type="button" data-jnpop="filter" aria-haspopup="menu" aria-expanded="false">Filter${JN.has.size ? ` (${JN.has.size})` : ''} ▾</button>
+          <div class="jn-tplmenu jn-right" id="jnFilterMenu" role="menu" hidden><p class="jn-mh">Show entries with</p>
+            ${JN_HAS.map(([k, l]) => `<button type="button" role="menuitemcheckbox" aria-checked="${JN.has.has(k)}" data-jnhas="${k}"><b>${JN.has.has(k) ? '✓ ' : ''}${l}</b></button>`).join('')}
+            ${JN.has.size || JN.starred || JN.tag || JN.q ? '<button type="button" role="menuitem" class="jn-clear" data-jnhas=""><b>Clear all filters</b></button>' : ''}</div></div></div>`;
     const err = JN.err ? `<p class="acct-note err">${esc(JN.err)}</p>` : '';
     if (!(JN.entries || []).length) return head + `<section class="b-panel jn-first"><h3>Start your journal</h3>
       <p>Write about today, or start from yesterday’s page: your questions, with yesterday’s calendar and what you read already filled in. Each entry keeps the place and the weather. Only you can see it.</p>
       <div class="wr-acts"><button class="btn primary" type="button" data-jn="new">Write today’s entry</button><button class="btn" type="button" data-jntpl="yesterday">Yesterday’s page</button><button class="btn" type="button" data-jn="import">Bring in Day One</button></div></section>${err}`;
     const page = JN.mode === 'calendar' ? jnCalHtml(list) : JN.mode === 'otd' ? jnOtdHtml(list) : JN.mode === 'media' ? jnMediaHtml(list) : JN.mode === 'map' ? jnMapHtml(list) : jnTimelineHtml(list);
     return head + tabs + (JN.mode === 'otd' ? '' : filt) + err + page;
+  }
+  const JN_HAS = [['photo', 'Photos'], ['place', 'A place'], ['tagged', 'Tags'], ['untagged', 'No tags'], ['checklist', 'A checklist'], ['otd', 'On this day in past years']];
+  // Day One's cover: the journal, its years, what it's for, and its numbers
+  function jnCoverHtml() {
+    const all = (JN.entries || []).filter(e => JN.jr === '*' || (e.journal || '') === JN.jr), st = jnStats(all);
+    const years = all.map(e => jnDate(e).getFullYear()).sort((a, b) => a - b);
+    const span = years.length ? (years[0] === years[years.length - 1] ? String(years[0]) : `${years[0]}–${years[years.length - 1]}`) : '';
+    const media = all.reduce((n, e) => n + (e.photos || []).length, 0);
+    const md = dayKey(new Date()).slice(5), y = String(new Date().getFullYear());
+    const otd = all.filter(e => jnDay(e).slice(5) === md && !jnDay(e).startsWith(y)).length;
+    const jr = JN.jr === '*' ? null : jnJournals().find(j => j.name === JN.jr);
+    const name = JN.jr === '*' ? 'All entries' : jnName(JN.jr), desc = JN.jr === '*' ? 'Every journal together' : jr?.desc || '';
+    const color = JN.jr === '*' ? 'var(--muted)' : jnColor(JN.jr);
+    const tile = (n, l, k) => `<button type="button" class="jn-stat"${k ? ` data-jnstat="${k}"` : ' disabled'}><span>${l}</span><b>${typeof n === 'number' ? n.toLocaleString() : n}</b></button>`;
+    return `<section class="jn-cover"><div class="jn-book" style="--jc:${esc(color)}" aria-hidden="true"></div>
+      <h2>${esc(name)}</h2>${span ? `<p class="jn-span">${span}</p>` : ''}${desc ? `<p class="jn-desc">${esc(desc)}</p>` : ''}
+      <div class="jn-statrow">${tile(st.entries, 'Entries')}${tile(st.cur, 'Current streak')}${tile(media, 'Media', 'media')}${tile(st.days, 'Days', 'calendar')}${tile(otd, 'On this day', 'otd')}</div></section>`;
+  }
+  function jnJournalsHtml(jrs) {
+    if (jrs.length < 2) return '';
+    const n = name => (JN.entries || []).filter(e => (e.journal || '') === name).length;
+    const b = (k, label, color, count) => `<button type="button" class="jn-jrb" data-jnjr="${esc(k)}" aria-pressed="${JN.jr === k}" style="--jc:${color}"><i></i><span>${esc(label)}</span><em>${count.toLocaleString()}</em></button>`;
+    return `<div class="jn-jrs" role="toolbar" aria-label="Journals">${b('*', 'All entries', 'var(--muted)', (JN.entries || []).length)}${jrs.map(j => b(j.name, jnName(j.name), esc(jnColor(j.name)), n(j.name))).join('')}</div>`;
   }
   function jnTagCounts() {
     const m = new Map(); for (const e of JN.entries || []) for (const t of e.tags || []) m.set(t, (m.get(t) || 0) + 1);
@@ -13598,7 +13638,7 @@
       ${jnLockSettingsHtml()}
       <h3 class="mk-h">Journals</h3>
       <p class="note">Keep separate journals, like Work or Travel. Each has its own color.</p>
-      <ul class="jn-jrlist">${jrs.map((j, i) => `<li><input type="color" value="${esc(j.color || JN_COLORS[i % JN_COLORS.length])}" data-jnjc="${i}" aria-label="Color"><input class="n-field" type="text" value="${esc(jnName(j.name))}" data-jnjn="${i}" aria-label="Name"><label class="jn-def"><input type="radio" name="jnDef" value="${i}"${(p.default || '') === j.name ? ' checked' : ''}> New entries go here</label></li>`).join('')}</ul>
+      <ul class="jn-jrlist">${jrs.map((j, i) => `<li><input type="color" value="${esc(j.color || JN_COLORS[i % JN_COLORS.length])}" data-jnjc="${i}" aria-label="Color"><input class="n-field" type="text" value="${esc(jnName(j.name))}" data-jnjn="${i}" aria-label="Name"><input class="n-field jn-jrdesc" type="text" value="${esc(j.desc || '')}" data-jnjd="${i}" placeholder="What it’s for, like “My daily journal”" aria-label="Description"><label class="jn-def"><input type="radio" name="jnDef" value="${i}"${(p.default || '') === j.name ? ' checked' : ''}> New entries go here</label></li>`).join('')}</ul>
       <div class="row"><input class="n-field" id="jnNewJr" type="text" placeholder="New journal’s name" autocomplete="off"><button class="btn" type="button" id="jnAddJr">Add journal</button></div>
       <h3 class="mk-h">Templates</h3>
       <p class="note">Your journal questions are a template already (change them in Settings › Your day). Add your own here: a name, then what goes in a new entry.</p>
@@ -13617,7 +13657,8 @@
         const nameEl = el.querySelector(`[data-jnjn="${i}"]`), colEl = el.querySelector(`[data-jnjc="${i}"]`);
         // the first journal keeps its place; its shown name can change
         if (j.name === '' && nameEl) { const v = nameEl.value.trim(); p.firstName = v && v !== 'Journal' ? v : undefined; }
-        return { name: j.name, color: colEl?.value || j.color };
+        const dEl = el.querySelector(`[data-jnjd="${i}"]`), desc = (dEl ? dEl.value : j.desc || '').trim().slice(0, 120);
+        return { name: j.name, color: colEl?.value || j.color, ...(desc ? { desc } : {}) };
       });
       p.journals = list;
       const def = el.querySelector('input[name="jnDef"]:checked'); p.default = def ? list[+def.value]?.name || '' : '';
@@ -13625,7 +13666,7 @@
       savePrefs(); jnRepaint();
     };
     el.addEventListener('change', e => { if (!e.target.closest('#jnLockMins, [type=password]')) save(); });
-    el.addEventListener('input', e => { if (e.target.matches('[data-jntt],[data-jntn]')) { clearTimeout(el._t); el._t = setTimeout(save, 600); } });
+    el.addEventListener('input', e => { if (e.target.matches('[data-jntt],[data-jntn],[data-jnjd]')) { clearTimeout(el._t); el._t = setTimeout(save, 600); } });
     $('jnAddJr').onclick = () => {
       const n = $('jnNewJr').value.trim(); if (!n) return;
       if (jnJournals().some(j => jnName(j.name).toLowerCase() === n.toLowerCase())) { $('jnSetNote').textContent = 'There’s a journal with that name already.'; return; }
@@ -13673,6 +13714,12 @@
     const t = ev.target;
     const menu = $('jnTplMenu');
     if (menu && !menu.hidden && !t.closest('.jn-tplwrap')) { menu.hidden = true; }
+    for (const id of ['jnMoreMenu', 'jnFilterMenu']) { const m = $(id); if (m && !m.hidden && !t.closest('#' + id) && !t.closest('[data-jnpop]')) m.hidden = true; }
+    const pop = t.closest('[data-jnpop]'); if (pop) { const m = $(pop.dataset.jnpop === 'more' ? 'jnMoreMenu' : 'jnFilterMenu'); if (m) { m.hidden = !m.hidden; pop.setAttribute('aria-expanded', String(!m.hidden)); } return; }
+    const jrb = t.closest('[data-jnjr]'); if (jrb) { JN.jr = jrb.dataset.jnjr; JN.shown = 40; jnPaint(); return; }
+    const srt = t.closest('[data-jnsort]'); if (srt) { JN.sort = srt.dataset.jnsort; JN.shown = 40; jnPaint(); return; }
+    const hs = t.closest('[data-jnhas]'); if (hs) { const k = hs.dataset.jnhas; if (!k) { JN.has.clear(); JN.starred = false; JN.tag = ''; JN.q = ''; } else JN.has.has(k) ? JN.has.delete(k) : JN.has.add(k); JN.shown = 40; if (JN.mode === 'otd') JN.mode = 'timeline'; jnPaint(); if (k) { $('jnFilterMenu').hidden = false; } return; }
+    const stb = t.closest('[data-jnstat]'); if (stb) { JN.mode = stb.dataset.jnstat; JN.shown = 40; jnPaint(); return; }
     const mode = t.closest('[data-jnmode]'); if (mode) { JN.mode = mode.dataset.jnmode; JN.shown = 40; jnPaint(); return; }
     const open = t.closest('[data-jnopen]'); if (open) { JN.open = open.dataset.jnopen; JN.edit = false; JN.placeFound = null; jnPaint(); $('main').scrollTo({ top: 0 }); $('listView').scrollTo({ top: 0 }); return; }
     const tpl = t.closest('[data-jntpl]'); if (tpl) { if (menu) menu.hidden = true; jnFromTemplate(tpl.dataset.jntpl); return; }
@@ -13696,6 +13743,7 @@
     if (k === 'newday' && JN.day) { const d = new Date(JN.day + 'T12:00:00'), n = new Date(); d.setHours(n.getHours(), n.getMinutes(), 0, 0); jnNew({ date: d }); return; }
     if (k === 'tpl') { if (menu) { menu.hidden = !menu.hidden; b.setAttribute('aria-expanded', String(!menu.hidden)); } return; }
     if (k === 'settings') { if (menu) menu.hidden = true; jnSettings(); return; }
+    if (k === 'exportall') { jnExportAll(); return; }
     if (k === 'import') { jnImport(); return; }
     if (k === 'syncinfo') { jnSettings(); return; }
     if (k === 'starred') { JN.starred = !JN.starred; jnPaint(); return; }
