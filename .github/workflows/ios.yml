@@ -126,6 +126,8 @@ jobs:
           # Journal photos: the photo picker offers Take Photo, which needs these words or the app closes
           /usr/libexec/PlistBuddy -c "Delete :NSCameraUsageDescription" "$PLIST" 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string 'Take a photo for a journal entry or a note. It stays on your devices until you post it.'" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Delete :NSFaceIDUsageDescription" "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :NSFaceIDUsageDescription string 'Open your Journal, or reset its passcode, with Face ID.'" "$PLIST"
 
       - name: Hand the app its keys
         # iPhone builds compile the Rust code inside Xcode, which doesn't pass this job's environment through;

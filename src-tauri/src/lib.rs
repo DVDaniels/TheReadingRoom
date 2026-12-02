@@ -26,6 +26,7 @@ mod appicon;
 mod youtube;
 mod offline;
 mod daybook;
+mod deviceauth;
 mod journal;
 
 use futures::stream::{self, StreamExt};
@@ -2610,6 +2611,14 @@ async fn day_today(from: f64, to: f64, calendar: bool, reminders: bool, ask: boo
         .map_err(|_| "Couldn't read Calendar and Reminders.".to_string())
 }
 
+/// Touch ID / Face ID or the device's password, for the Journal's lock (deviceauth.rs).
+#[tauri::command]
+async fn device_confirm(reason: String) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || deviceauth::confirm(&reason))
+        .await
+        .map_err(|_| "Couldn't ask the device.".to_string())?
+}
+
 /// The names of the Reminders lists on this device (for picking which list My Day uses).
 #[tauri::command]
 async fn reminder_lists() -> Vec<String> {
@@ -3407,6 +3416,7 @@ pub fn run() {
             let _ = (window, event);
         })
         .invoke_handler(tauri::generate_handler![
+            device_confirm,
             journal_entries,
             journal_save,
             journal_delete,

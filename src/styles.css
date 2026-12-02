@@ -3756,3 +3756,21 @@ html[data-skin="midnight"] .journal .jn-jrb[aria-pressed="true"] { background: v
 html[data-skin="midnight"] .journal .jn-stat[data-jnstat]:hover b { color: var(--mn-lav); }
 html[data-skin="midnight"] .journal .jn-filters .btn.on { border-color: var(--mn-lav); color: var(--mn-lav); }
 .journal .jn-bar > .jn-tplwrap:first-of-type .jn-tplmenu { left: 0; right: auto; }
+.journal .jn-lockalt { justify-content: center; gap: 14px; margin-top: 4px; }
+
+/* Journal home, cleaned up like Day One (Dec 2): one bar of icons; search opens under it */
+.journal .jn-top { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.journal .jn-views, .journal .jn-icons { display: inline-flex; align-items: center; gap: 2px; padding: 4px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.journal .jn-views button, .journal .jn-ib { position: relative; display: grid; place-items: center; width: 36px; height: 32px; border: 0; border-radius: 999px; background: none; color: var(--muted); cursor: pointer; }
+.journal .jn-views button:hover, .journal .jn-ib:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.journal .jn-views button[aria-selected="true"], .journal .jn-ib.on { color: var(--ink); background: var(--surface); box-shadow: 0 1px 2px rgba(0, 0, 0, .08); }
+.journal .jn-ib em { position: absolute; top: 2px; right: 3px; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 999px; background: var(--accent); color: var(--on-accent, #fff); font: 600 10px/15px var(--font-ui); font-style: normal; }
+.journal .jn-ib.jn-plus { color: var(--ink); }
+.journal .jn-ib svg { width: 18px; height: 18px; }
+.journal .jn-searchrow { margin: 0 0 10px; }
+.journal .jn-searchrow .jn-q { width: 100%; margin: 0; }
+.journal .jn-tplmenu small { color: var(--muted); }
+html[data-skin="midnight"] .journal .jn-views, html[data-skin="midnight"] .journal .jn-icons { background: var(--mn-raise); }
+html[data-skin="midnight"] .journal .jn-views button[aria-selected="true"], html[data-skin="midnight"] .journal .jn-ib.on { background: var(--mn-hover); color: #fff; box-shadow: none; }
+html[data-skin="midnight"] .journal .jn-ib em { background: var(--mn-lav); color: #000; }
+.journal .jn-tplmenu .jn-tagrow { flex-direction: row; justify-content: space-between; align-items: baseline; }
