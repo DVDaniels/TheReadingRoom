@@ -2183,8 +2183,10 @@
     const size = Math.max(14, Math.min(32, bookSize() + d));
     store.set('bookSize', String(size));
     B.want = B.pages > 1 ? B.page / (B.pages - 1) : 0; // stay at the same place in the chapter
-    layoutBook();
+    layoutBook(); paintLookSize();
   }
+  // The number between − and + in the Aa panel (text size, or a PDF's zoom) follows each press
+  function paintLookSize() { const n = document.querySelector('.bk-look .bl-size span'); if (n) n.textContent = B.pdf ? `${Math.round(B.pdf.zoom * 100)}%` : bookSize(); }
   window.addEventListener('resize', () => { if (S.view === 'books' && B.open && B.pdf) { layoutPdf(); return; } if (S.view === 'books' && B.open && B.chapters) { B.want = B.pages > 1 ? B.page / (B.pages - 1) : 0; layoutBook(); } });
   document.addEventListener('keydown', e => {
     if (S.view !== 'books' || !B.open || !B.chapters || e.target.closest('input, textarea, select') || e.metaKey || e.ctrlKey) return;
@@ -2466,7 +2468,7 @@
         const doc = await lib.getDocument({ data: bytes.slice(), isEvalSupported: false, standardFontDataUrl: 'vendor/pdfjs/standard_fonts/' }).promise;
         const info = (await doc.getMetadata().catch(() => null))?.info || {};
         const t = (info.Title || '').trim();
-        if (t.length > 2 && !/\.(docx?|pdf|indd|pages)$|^untitled|^microsoft word/i.test(t)) title = t;
+        if (t.length > 2 && !/\.(docx?|pdf|indd|pages)$|^untitled|^microsoft word|^(about|blob|data|file|https?):/i.test(t)) title = t;
         if (!author && (info.Author || '').trim()) author = info.Author.trim();
         const cover = await pdfThumb(doc);
         if (cover) { B.covers[r.slug] = cover; invoke('book_cover_set', { slug: r.slug, data: cover }).catch(() => {}); }
@@ -2642,7 +2644,7 @@
     const P = B.pdf; if (!P) return;
     const steps = [1, 1.25, 1.5, 2, 2.5, 3], i = steps.indexOf(P.zoom);
     P.zoom = steps[Math.max(0, Math.min(steps.length - 1, (i < 0 ? 0 : i) + d))];
-    layoutPdf();
+    layoutPdf(); paintLookSize();
   }
   function booksHtml() { return B.open ? bookHtml() : shelfHtml(); }
   function bookAction(b) {
@@ -10218,6 +10220,7 @@
   function openNoteEditor(id) {
     const h = S.highlights.find(x => x.id === id); if (!h) return;
     editing = h;
+    delete $('notePop').dataset.book; // a book's note box that was closed without saving mustn't catch this one
     const mark = $('rBody').querySelector(`mark[data-h="${id}"]`);
     $('noteText').value = h.note || '';
     placeNear($('notePop'), (mark || $('rBody')).getBoundingClientRect());
