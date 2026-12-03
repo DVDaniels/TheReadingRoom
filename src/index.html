@@ -72,12 +72,13 @@
             <button id="fUnread" aria-pressed="true">Unread</button>
             <button id="fFree" aria-pressed="false" title="Hide posts that need a subscription">Free to read</button>
           </div>
-          <button class="btn" id="markAll" type="button">Mark all read</button>
-          <button class="btn primary" id="refresh" type="button">Refresh</button>
+          <button class="btn" id="markAll" type="button" data-more>Mark all read</button>
+          <button class="btn primary" id="refresh" type="button" aria-label="Refresh"><svg class="ico" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg><span class="lbl">Refresh</span></button>
+          <button class="btn icon-only more-btn" id="toolsMore" type="button" aria-haspopup="menu" aria-expanded="false" title="More" aria-label="More"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
           <button class="btn icon-only split-btn" id="listFullOff" type="button" title="Show the reading pane beside the list" aria-label="Show the reading pane beside the list"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M11 4v16"/></svg></button>
           <div class="mail-acts" id="mailActs" hidden>
             <button class="btn icon-only" id="mailCheck" type="button" title="Check for new email" aria-label="Check for new email"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg></button>
-            <button class="btn icon-only" id="mailSet" type="button" title="Email settings" aria-label="Email settings"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+            <button class="btn icon-only" id="mailSet" type="button" data-more data-more-label="Email settings" title="Email settings" aria-label="Email settings"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
             <button class="btn primary" id="mailNew" type="button">New email</button>
           </div>
         </div>
@@ -96,7 +97,7 @@
     </section>
     <section class="reader" id="reader" hidden aria-label="Article">
       <div class="reader-bar">
-        <button class="btn" id="rBack" type="button" title="Back (Esc)">← <span id="rBackLabel">Back</span></button>
+        <button class="btn" id="rBack" type="button" title="Back (Esc)"><span class="r-arrow">←</span> <span id="rBackLabel">Back</span></button>
         <div class="row">
           <button class="icon r-wide" id="rWide" type="button" title="Hide the list and read across the window" aria-label="Hide the list" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button>
           <button class="icon" id="rPrev" type="button" title="Previous story (k)" aria-label="Previous story"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m6 15 6-6 6 6"/></svg></button>
@@ -174,6 +175,7 @@
   <button type="button" role="menuitem" data-share="browser"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>Open in your browser</button>
 </div>
 <div class="menu replymenu" id="replyMenu" hidden role="menu" aria-label="Write back"></div>
+<div class="menu" id="moreMenu" hidden role="menu" aria-label="More"></div>
 <div class="overlay" id="wxPanel" hidden>
   <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="wxTitle">
     <h2 id="wxTitle">Weather on Today</h2>
@@ -229,7 +231,7 @@
       </ul></section>
     <section class="set-group"><h3>Connections</h3>
       <ul class="set-list">
-        <li><button class="set-item" id="socialBtn" type="button">Your site, Mastodon &amp; Bluesky</button><span>Post notes and see replies in Conversations</span></li>
+        <li><button class="set-item" id="socialBtn" type="button">Your site, Mastodon &amp; Bluesky</button><span>Post notes and see replies in Café</span></li>
         <li id="plusRow" hidden><button class="set-item" id="plusBtn" type="button">The Reading Room Plus</button><span id="plusNote">Post to your site, Weeknotes and your blog’s stats</span></li>
         <li><button class="set-item" id="offlineBtn" type="button">Saved for offline</button><span id="offlineNote">Podcast episodes and videos you save play without a connection</span></li>
         <li><button class="syncbtn set-item" id="syncBtn" type="button"><span class="dot" id="syncDot"></span><span id="syncLabel">Sync between Macs: off</span></button><span>Feeds, Read later and highlights through iCloud Drive</span></li>

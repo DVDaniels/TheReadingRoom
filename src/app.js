@@ -477,7 +477,7 @@
       group('explore', 'Explore', [
         { view: 'search', label: 'Search', count: '', icon: ICONS.search },
         { view: 'discover', label: 'Discover', count: newSuggestions() || '', icon: ICONS.discover },
-        { view: 'talk', label: 'Conversations', count: (newYou() + newAnswers() + nbUnread().length) || '', icon: ICONS.talk },
+        { view: 'talk', label: 'Café', count: (newYou() + newAnswers() + nbUnread().length) || '', icon: ICONS.talk },
         { view: 'trending', label: 'Trending', count: '', icon: ICONS.trending },
         { view: 'jobs', label: 'Help Wanted', count: newJobs() || '', icon: ICONS.jobs }]) +
       '<hr class="nav-gap">' +
@@ -541,7 +541,7 @@
   // ------------------------------------------------------------ render: header
   function viewName() {
     if (S.view === 'email' && mailFolder() !== 'inbox') return MAIL_FOLDERS[mailFolder()];
-    const names = { search: 'Search', trending: 'Trending', write: 'Writing', site: siteTabName(), tumblr: 'Tumblr', flickr: 'Flickr', myday: 'My Day', today: 'Today', all: 'All stories', saved: 'Read later', annotated: 'Annotated', recent: 'Recently read', discover: 'Discover', people: 'People', videos: 'Videos', guide: 'How to use The Reading Room', edition: 'The Morning Edition', talk: 'Conversations', jobs: 'Help Wanted', books: 'Books', email: 'Email' };
+    const names = { search: 'Search', trending: 'Trending', write: 'Writing', site: siteTabName(), tumblr: 'Tumblr', flickr: 'Flickr', myday: 'My Day', today: 'Today', all: 'All stories', saved: 'Read later', annotated: 'Annotated', recent: 'Recently read', discover: 'Discover', people: 'People', videos: 'Videos', guide: 'How to use The Reading Room', edition: 'The Morning Edition', talk: 'Café', jobs: 'Help Wanted', books: 'Books', email: 'Email' };
     if (names[S.view]) return names[S.view];
     const folder = folderOf(S.view); if (folder) return folder.name;
     return feedById(S.view)?.title || 'Feed';
@@ -606,6 +606,41 @@
     bar.classList.toggle('busy', !!S.refreshing && !S.rTotal); // before the count is known: a moving stripe
     bar.firstElementChild.style.width = S.rTotal ? pct + '%' : '';
   }
+  // ---- Breakpoints (Dec 3). The layout itself is CSS (@container bar / rbar / jn in styles.css, "Breakpoints").
+  // Here: the ••• More menu. On a narrow bar, buttons marked data-more hide and show up in this menu instead;
+  // whichever of them the current tab has (not [hidden]) is listed, and picking one presses the real button.
+  const moreItems = () => [...document.querySelectorAll('#listTop .tools [data-more]')].filter(b => !b.closest('[hidden]'));
+  function openMoreMenu(anchor) {
+    const menu = $('moreMenu'), items = moreItems();
+    menu.innerHTML = items.map((b, i) => `<button type="button" role="menuitem" data-more-i="${i}">${b.dataset.moreLabel || b.textContent.trim() || b.getAttribute('aria-label')}</button>`).join('');
+    menu._items = items; menu.hidden = false; anchor.setAttribute('aria-expanded', 'true');
+    placeMenu(menu, anchor);
+    menu.style.left = Math.max(8, Math.min(anchor.getBoundingClientRect().right - menu.offsetWidth, window.innerWidth - menu.offsetWidth - 8)) + 'px';
+  }
+  function closeMoreMenu() { $('moreMenu').hidden = true; $('toolsMore')?.setAttribute('aria-expanded', 'false'); }
+  $('toolsMore').addEventListener('click', e => { e.stopPropagation(); $('moreMenu').hidden ? openMoreMenu(e.currentTarget) : closeMoreMenu(); });
+  $('moreMenu').addEventListener('click', e => {
+    const b = e.target.closest('[data-more-i]'); if (!b) return;
+    const real = $('moreMenu')._items?.[+b.dataset.moreI]; closeMoreMenu(); real?.click();
+  });
+  document.addEventListener('click', e => { if (!e.target.closest('#moreMenu, #toolsMore')) closeMoreMenu(); });
+  window.addEventListener('resize', closeMoreMenu);
+  // Rows that scroll sideways instead of wrapping (tabs, the Conversations filters): a soft fade on the side
+  // that has more, so it's clear there's something to scroll to.
+  const SCROLL_ROWS = '.ttabs, .nb-seg';
+  function paintScrollFades() {
+    for (const r of document.querySelectorAll(SCROLL_ROWS)) {
+      const more = r.scrollWidth - r.clientWidth;
+      r.classList.toggle('fade-r', more > 2 && r.scrollLeft < more - 2);
+      r.classList.toggle('fade-l', more > 2 && r.scrollLeft > 2);
+    }
+  }
+  let fadeQueued = false;
+  const queueFades = () => { if (fadeQueued) return; fadeQueued = true; requestAnimationFrame(() => { fadeQueued = false; paintScrollFades(); }); };
+  document.addEventListener('scroll', e => { if (e.target.matches?.(SCROLL_ROWS)) queueFades(); }, true);
+  window.addEventListener('resize', queueFades);
+  new MutationObserver(queueFades).observe($('main'), { childList: true, subtree: true });
+
   function renderHead() {
     $('viewTitle').innerHTML = S.view === 'today'
       ? `<span class="sun" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.2" fill="currentColor"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg></span>Today`
@@ -671,7 +706,9 @@
     $('seg').hidden = !usesUnreadFilter();
     $('markAll').hidden = !usesUnreadFilter();
     $('refresh').disabled = S.refreshing;
-    $('refresh').textContent = S.refreshing ? 'Refreshing…' : 'Refresh';
+    $('refresh').querySelector('.lbl').textContent = S.refreshing ? 'Refreshing…' : 'Refresh';
+    $('refresh').title = S.refreshing ? 'Refreshing…' : 'Refresh';
+    $('toolsMore').hidden = !moreItems().length;
     paintRefreshBar();
 
     const bar = $('feedBar'), f = feedById(S.view), folder = folderOf(S.view);
@@ -1036,15 +1073,15 @@
     const fresh = d => { const t = Date.parse(d); return t > seen && Date.now() - t < 7 * DAY; };
     const clip = t => clipT(String(t || '').replace(/\s+/g, ' ').trim(), 140);
     const nm = a => a?.name || a?.handle || 'Someone';
-    for (const n of SOC.conv?.replies || []) if (fresh(n.created_at)) out.push({ date: n.created_at, who: nm(n.author), face: n.author?.avatar, title: `${nm(n.author)} replied to you`, sub: clip(n.text), go: 'you', tag: 'Conversations' });
-    for (const n of SOC.mentions || []) if (fresh(n.created_at)) out.push({ date: n.created_at, who: nm(n.author), face: n.author?.avatar, title: `${nm(n.author)} mentioned your blog`, sub: clip(n.text), go: 'you', tag: 'Conversations' });
+    for (const n of SOC.conv?.replies || []) if (fresh(n.created_at)) out.push({ date: n.created_at, who: nm(n.author), face: n.author?.avatar, title: `${nm(n.author)} replied to you`, sub: clip(n.text), go: 'you', tag: 'Café' });
+    for (const n of SOC.mentions || []) if (fresh(n.created_at)) out.push({ date: n.created_at, who: nm(n.author), face: n.author?.avatar, title: `${nm(n.author)} mentioned your blog`, sub: clip(n.text), go: 'you', tag: 'Café' });
     for (const c of SOC.comments?.comments || []) if (fresh(c.date) && (c.kind === 'comment' || c.kind === 'mention')) out.push({ date: c.date, who: c.name || 'Someone', face: c.avatar,
-      title: `${c.name || 'Someone'} ${c.kind === 'comment' ? 'commented on' : 'mentioned'} ${c.post_title ? `“${c.post_title}”` : 'your post'}`, sub: clip(c.text), go: 'you', tag: 'Conversations' });
-    for (const c of SOC.tumblr || []) if (fresh(c.date) && TUMBLR_SAID[c.kind]) out.push({ date: c.date, who: c.name || 'Someone', face: c.avatar, title: `${c.name || 'Someone'} ${TUMBLR_SAID[c.kind]}${['tumblr-reply', 'tumblr-reblog_with_content'].includes(c.kind) ? (c.post_title ? ` “${c.post_title}”` : ' your post') : ''} on Tumblr`, sub: clip(c.text), go: 'you', tag: 'Conversations' });
-    for (const c of SOC.flickr || []) if (fresh(c.date)) out.push({ date: c.date, who: c.name || 'Someone', face: c.face, title: `${c.name || 'Someone'} commented on your Flickr photo`, sub: clip(c.text), go: 'you', tag: 'Conversations' });
+      title: `${c.name || 'Someone'} ${c.kind === 'comment' ? 'commented on' : 'mentioned'} ${c.post_title ? `“${c.post_title}”` : 'your post'}`, sub: clip(c.text), go: 'you', tag: 'Café' });
+    for (const c of SOC.tumblr || []) if (fresh(c.date) && TUMBLR_SAID[c.kind]) out.push({ date: c.date, who: c.name || 'Someone', face: c.avatar, title: `${c.name || 'Someone'} ${TUMBLR_SAID[c.kind]}${['tumblr-reply', 'tumblr-reblog_with_content'].includes(c.kind) ? (c.post_title ? ` “${c.post_title}”` : ' your post') : ''} on Tumblr`, sub: clip(c.text), go: 'you', tag: 'Café' });
+    for (const c of SOC.flickr || []) if (fresh(c.date)) out.push({ date: c.date, who: c.name || 'Someone', face: c.face, title: `${c.name || 'Someone'} commented on your Flickr photo`, sub: clip(c.text), go: 'you', tag: 'Café' });
     // other sites linking to you: the post itself, until you've read it
     let toMe = new Set(); try { toMe = nbIndex().toMe; } catch {}
-    for (const i of S.items) if (toMe.has(i.id) && !i.read && Date.now() - Date.parse(i.date) < 7 * DAY) { const w = nbWho(i)?.title || hostOfU(i.link); out.push({ date: i.date, who: w, title: `${w} linked to you`, sub: headline(i), open: i.id, tag: 'Conversations' }); }
+    for (const i of S.items) if (toMe.has(i.id) && !i.read && Date.now() - Date.parse(i.date) < 7 * DAY) { const w = nbWho(i)?.title || hostOfU(i.link); out.push({ date: i.date, who: w, title: `${w} linked to you`, sub: headline(i), open: i.id, tag: 'Café' }); }
     if (!hiddenViews().has('chat')) for (const c of MSG.chats || []) if (c.unread && c.last && !c.last.mine && !c.muted) {
       const p = (c.with || [])[0]; out.push({ date: c.last.at || new Date().toISOString(), who: msgWho(c), face: p?.avatar, title: `${msgWho(c)} sent you a message`, sub: clip(c.last.text || 'A message'), chat: c.id, tag: 'Chat' });
     }
@@ -1402,7 +1439,7 @@
     const okText = FR.failed.length ? `<p class="fr-small">${FR.failed.length} blog${FR.failed.length === 1 ? '' : 's'} didn’t answer just now (${esc(FR.failed.slice(0, 3).join(', '))}${FR.failed.length > 3 ? '…' : ''}). You can add ${FR.failed.length === 1 ? 'it' : 'them'} later from Feeds.</p>` : '';
     if (!c) return `<div class="fr-page fr-thread">
       <h2>You’re following ${FR.total - FR.failed.length} writers</h2>
-      <p class="fr-lede">No conversation between them in their latest posts yet. When one answers another, it shows up in Conversations, and under the post they answered.</p>
+      <p class="fr-lede">No conversation between them in their latest posts yet. When one answers another, it shows up in Café, and under the post they answered.</p>
       ${okText}
       <div class="fr-foot"><button class="btn primary fr-go" data-fr="done">Start reading</button></div></div>`;
     const posts = c.posts, names = [...new Set(posts.map(p => frName(p)))];
@@ -1750,7 +1787,7 @@
           <li>Pick a home. Simple, free places to start include <a href="https://bearblog.dev/">Bear Blog</a>, <a href="https://neocities.org/">Neocities</a> and <a href="https://wordpress.com/">WordPress.com</a>. A domain of your own, like <code>yourname.com</code>, can come later.</li>
           <li>Write a short About page: who you are and what you’ll write about.</li>
           <li>Publish one post. A review, a recipe, something you learned this week. Short is fine.</li>
-          <li>Follow your own site here with <b>+ Add a feed</b>, open it and choose <b>This is my site</b>. Your page, like the one each person you read has, is then at the top of Conversations › You.</li>
+          <li>Follow your own site here with <b>+ Add a feed</b>, open it and choose <b>This is my site</b>. Your page, like the one each person you read has, is then at the top of Café › You.</li>
           <li>Connect Mastodon or Bluesky in Settings › Connections, at the bottom of the sidebar. When you post something new, it offers to share it there for you, with a link back home, and the replies show up in the app.</li>
         </ol>
         <p style="margin-top:12px">Keep private things private: a site is public, so leave out your home address, phone number and anything you wouldn’t put on a postcard. For more on why personal sites matter, read <a href="https://readingroomapp.com/#why">why The Reading Room exists</a> and the <a href="https://indieweb.org/POSSE">IndieWeb’s page on POSSE</a>.</p></section>
@@ -1808,7 +1845,7 @@
         <dl class="g-defs">
           <dt>Search</dt><dd>One box for everything: what you follow, blogs and personal sites, the news and what people are saying. And <b>I’m feeling lucky</b>.</dd>
           <dt>Discover</dt><dd>Blogs recommended by the people you already read.</dd>
-          <dt>Conversations</dt><dd>The blogs you read as a social feed. The faces at the top are the people who posted in the last three days; a <b>green ring</b> means something new from them you haven’t read yet, and it goes away once you’ve read it. Tap a face to see just their posts, and their name for their page. The small labels on a post explain themselves when you tap them: <b>You</b> (your own site), a <b>star</b> (a close friend: pinned to the top, with an alert when they post), <b>Reads you</b> (you’re on their blogroll), <b>Links to you</b>, and <b>Back after</b> a few months of quiet. The row of hearts and speech bubbles under a post counts the likes, replies and mentions other sites sent it; tap it to see who. <b>You</b> collects replies, comments and mentions coming your way. <b>Search</b> shows what people are saying right now about anything (an outage, the news): recent posts on Bluesky and Mastodon through your accounts, and posts from the blogs you read.</dd>
+          <dt>Café</dt><dd>The blogs you read as a social feed. The faces at the top are the people who posted in the last three days; a <b>green ring</b> means something new from them you haven’t read yet, and it goes away once you’ve read it. Tap a face to see just their posts, and their name for their page. The small labels on a post explain themselves when you tap them: <b>You</b> (your own site), a <b>star</b> (a close friend: pinned to the top, with an alert when they post), <b>Reads you</b> (you’re on their blogroll), <b>Links to you</b>, and <b>Back after</b> a few months of quiet. The row of hearts and speech bubbles under a post counts the likes, replies and mentions other sites sent it; tap it to see who. <b>You</b> collects replies, comments and mentions coming your way. <b>Search</b> shows what people are saying right now about anything (an outage, the news): recent posts on Bluesky and Mastodon through your accounts, and posts from the blogs you read.</dd>
           <dt>Trending</dt><dd>Topics several of your feeds are writing about.</dd>
           <dt>Help Wanted</dt><dd>Job posts from the sites you follow.</dd>
         </dl>
@@ -2930,7 +2967,7 @@
     const soc = `<section class="sa-sec"><div class="t-head"><h2 class="sec-h">What people are saying</h2></div>${!SR.soc ? '<p class="note">Connect Bluesky or Mastodon in Settings › Connections to see what everyone is saying about it right now.</p>'
       : SR.soc.loading ? `<p class="note">Looking on ${esc(nets.join(' and '))}…</p>`
       : `${SR.soc.posts.length ? SR.soc.posts.slice(0, 5).map(srSocialRow).join('') : `<p class="note">Nothing on ${esc(nets.join(' or '))} about it yet.</p>`}${SR.soc.errors.length ? `<p class="note err">${SR.soc.errors.map(esc).join(' · ')}</p>` : ''}
-        ${SR.soc.posts.length > 5 ? `<button class="linkish" type="button" data-alltalk>See all ${SR.soc.posts.length} in Conversations</button>` : ''}`}</section>`;
+        ${SR.soc.posts.length > 5 ? `<button class="linkish" type="button" data-alltalk>See all ${SR.soc.posts.length} in Café</button>` : ''}`}</section>`;
     // In the news (Follow this topic adds a news search to your feeds) and fresh small-web posts — from Discover's old search
     let news = '';
     if (W) {
@@ -4505,7 +4542,7 @@
   }
   async function openPlus(why) {
     const el = sheet('plusPanel', `<h2>The Reading Room Plus</h2>
-      <p>${why === 'post' ? 'Posting to your own site is part of Plus.' : 'For people who write on their own site.'} Reading, Conversations and My Day stay free.</p>
+      <p>${why === 'post' ? 'Posting to your own site is part of Plus.' : 'For people who write on their own site.'} Reading, Café and My Day stay free.</p>
       <ul class="plus-list">${PLUS_FEATURES.map(([t, d]) => `<li><b>${esc(t)}</b><span>${esc(d)}</span></li>`).join('')}</ul>
       <div id="plusBuy" class="plus-buy"><p class="note">Getting the price from the App Store…</p></div>
       <p class="acct-note" id="plusMsg" aria-live="polite"></p>
@@ -4582,7 +4619,7 @@
       : body}</section>`;
     const wp = SOC.accounts.wordpress;
     return `<h2 id="socialTitle">Your site, Tumblr, Flickr, Mastodon &amp; Bluesky</h2>
-      <p>Connect your own site and accounts to post notes and stories with your thoughts, and to see and answer the replies in Conversations. Sign-ins are kept in Apple’s Keychain and sync to your other Apple devices through iCloud Keychain; they’re sent only to your own site and servers.</p>
+      <p>Connect your own site and accounts to post notes and stories with your thoughts, and to see and answer the replies in Café. Sign-ins are kept in Apple’s Keychain and sync to your other Apple devices through iCloud Keychain; they’re sent only to your own site and servers.</p>
       <section class="acct"><h3>${ICONS.site}Your site <small class="acct-sub">WordPress</small></h3>${wp
         ? `<p>Connected to <b>${esc(wp.name)}</b> (${esc(wp.site.replace(/^https?:\/\//, ''))}) ${wp.wpcom ? ' through WordPress.com' : ''}${wp.user ? ` as ${esc(wp.user)}` : ''}. Notes go in a Notes category there.</p><div class="row"><button class="btn" data-disconnect="wordpress">Disconnect</button></div>
         ${(SOC.accounts.wordpress_sites || []).length > 1 ? `<ul class="wp-sites" aria-label="Your WordPress sites">${SOC.accounts.wordpress_sites.map(x => `<li><span><b>${esc(x.name || x.site)}</b> <small>${esc(x.site.replace(/^https?:\/\//, ''))}</small></span>${x.active ? '<span class="wp-on">In use</span>' : `<button class="btn" type="button" data-wpuse="${esc(x.site)}">Use this one</button><button class="linkish" type="button" data-wpforget="${esc(x.site)}">Remove</button>`}</li>`).join('')}</ul>
@@ -5721,8 +5758,8 @@
         forget(); el.hidden = true;
         const hostName = wp.site.replace(/^https?:\/\//, '');
         const xNote = toX ? ' X is open with your copy: press Post there.' : '';
-        if (onTumblrToo) { status(`Posted to ${where.join(', ').replace(/, ([^,]*)$/, ' and $1')}.${shared.length ? ' Replies will show in Conversations.' : ''}${xNote}`); if (shared.length) setTimeout(() => { loadConversations(true); if (S.view === 'talk') renderList(); }, 4000); return; }
-        status(home ? `Posted to ${hostName}${shared.length ? `, then shared to ${shared.join(' and ')}` : ''}.${shared.length ? ' Replies will show in Conversations.' : ''}${xNote}` : shared.length ? `Posted to ${shared.join(' and ')}. Replies will show in Conversations.${xNote}` : xNote.trim());
+        if (onTumblrToo) { status(`Posted to ${where.join(', ').replace(/, ([^,]*)$/, ' and $1')}.${shared.length ? ' Replies will show in Café.' : ''}${xNote}`); if (shared.length) setTimeout(() => { loadConversations(true); if (S.view === 'talk') renderList(); }, 4000); return; }
+        status(home ? `Posted to ${hostName}${shared.length ? `, then shared to ${shared.join(' and ')}` : ''}.${shared.length ? ' Replies will show in Café.' : ''}${xNote}` : shared.length ? `Posted to ${shared.join(' and ')}. Replies will show in Café.${xNote}` : xNote.trim());
         if (shared.length) setTimeout(() => { loadConversations(true); if (S.view === 'talk') renderList(); }, 4000);
       } catch (err) { say(msg(err), true); $('nPost').disabled = $('nDraft').disabled = false; }
     };
@@ -5769,7 +5806,7 @@
       const bad = res.filter(r => r.error);
       if (!bad.length) {
         el.hidden = true; if (it) store.set('shared:' + it.id, '1');
-        status(`Posted to ${res.map(r => NET[r.network]).join(' and ')}. Replies will show in Conversations.`);
+        status(`Posted to ${res.map(r => NET[r.network]).join(' and ')}. Replies will show in Café.`);
         setTimeout(() => { loadConversations(true); if (S.view === 'talk') renderList(); }, 4000); return;
       }
       $('cNote').textContent = bad.map(r => `${NET[r.network]}: ${r.error}`).join(' ') + (res.length > bad.length ? ` Posted to ${res.filter(r => !r.error).map(r => NET[r.network]).join(' and ')}.` : '');
@@ -7175,8 +7212,8 @@
     }
     const list = (SOC.tumblr || []).slice(0, 5);
     const body = SOC.tumblr == null ? `<p class="day-note">${SOC.tumblrErr ? `Couldn’t reach Tumblr just now. ${esc(SOC.tumblrErr)}` : 'Looking at your Tumblr…'}</p>`
-      : list.length ? `<div class="tb-people">${list.map(tumblrEvHtml).join('')}</div>${(SOC.tumblr || []).length > 5 ? `<button class="b-link" type="button" data-tb="talk">See all ${SOC.tumblr.length} in Conversations</button>` : ''}`
-      : '<p class="day-note">No replies, reblogs with words, mentions or asks yet. They show here and in Conversations when they come.</p>';
+      : list.length ? `<div class="tb-people">${list.map(tumblrEvHtml).join('')}</div>${(SOC.tumblr || []).length > 5 ? `<button class="b-link" type="button" data-tb="talk">See all ${SOC.tumblr.length} in Café</button>` : ''}`
+      : '<p class="day-note">No replies, reblogs with words, mentions or asks yet. They show here and in Café when they come.</p>';
     return `<section class="b-panel" aria-label="People talking to you on Tumblr"><div class="bp-head"><h3 class="b-sub">People talking to you</h3></div>${body}</section>`;
   }
   function tbPostsHtml() {
@@ -9277,7 +9314,7 @@
       $('raSend').disabled = true; $('raSend').textContent = 'Replying…';
       try {
         await invoke('social_reply', { network: r.network, text: t.value, parentId: r.id, parentCid: r.cid, rootId: r.root_id, rootCid: r.root_cid });
-        el.hidden = true; status(`Replied on ${NET[r.network]}. Answers will show in Conversations.`);
+        el.hidden = true; status(`Replied on ${NET[r.network]}. Answers will show in Café.`);
       } catch (e) { $('raSend').disabled = false; $('raSend').textContent = 'Reply'; status(msg(e), true); }
     };
   }
@@ -9366,7 +9403,7 @@
   function renderReaderChrome() {
     const it = item(S.readerId); if (!it) return closeReader();
     const f = feedById(it.feed_id);
-    $('rBackLabel').textContent = viewName();
+    $('rBackLabel').textContent = viewName(); $('rBack').title = `Back to ${viewName()} (Esc)`;
     $('rSave').textContent = isPhone() || (isEmailItem(it) && innerWidth <= 1400) ? (it.saved ? 'Saved ✓' : 'Save') : (it.saved ? 'Saved ✓' : 'Read later');
     $('rOriginal').textContent = isPhone() ? 'Web' : 'View original';
     const em = isEmailItem(it);
@@ -9615,7 +9652,7 @@
 
   function hidePops() {
     let any = false;
-    for (const id of ['selPop', 'notePop', 'shareMenu', 'typeMenu', 'replyMenu']) if (!$(id).hidden) { $(id).hidden = true; any = true; }
+    for (const id of ['selPop', 'notePop', 'shareMenu', 'typeMenu', 'replyMenu', 'moreMenu']) if (!$(id).hidden) { $(id).hidden = true; any = true; }
     return any;
   }
   function placeNear(el, rect) {
@@ -13410,7 +13447,7 @@
     const head = `<div class="jn-top">
         <div class="jn-views" role="tablist" aria-label="Views">${views.map(([k, l]) => `<button type="button" role="tab" aria-selected="${JN.mode === k}" data-jnmode="${k}" title="${l}" aria-label="${l}">${ic(VIEW_IC[k])}</button>`).join('')}</div>
         <span class="jn-barsp"></span>
-        ${JN.synced ? '' : '<button class="linkish jn-dev" type="button" data-jn="settings">On this device only</button>'}
+        ${JN.synced ? '' : '<button class="linkish jn-dev" type="button" data-jn="settings" title="On this device only" aria-label="On this device only"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span class="lbl">On this device only</span></button>'}
         <div class="jn-icons">
           <div class="jn-tplwrap"><button class="jn-ib${nFilt ? ' on' : ''}" type="button" data-jnpop="filter" aria-haspopup="menu" aria-expanded="false" title="Filter" aria-label="Filter">${ic('<path d="M4 6h16M7 12h10M10 18h4"/>')}${nFilt ? `<em>${nFilt}</em>` : ''}</button>
             <div class="jn-tplmenu jn-right" id="jnFilterMenu" role="menu" hidden><p class="jn-mh">Show entries</p>
