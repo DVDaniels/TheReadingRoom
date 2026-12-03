@@ -1132,7 +1132,7 @@ body.home .b-hl { padding: 11px 0; gap: 3px; }
 .nb-split:has(> .nb-picb) { display: grid; grid-template-columns: minmax(0, 36%) minmax(0, 1fr); gap: 18px; align-items: start; margin-top: 4px; }
 .nb-split > .nb-picb { margin-top: 3px; }
 .nb-split .nb-pic { aspect-ratio: 4 / 3; height: auto; max-height: 240px; }
-.nb-split .nb-col > .nb-title:first-child { margin-top: 0; }
+.nb-split .nb-words > .nb-title:first-child { margin-top: 0; }
 .nb-acts { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 10px; font-size: 13px; }
 .nb-acts .linkish { font-size: 13px; }
 .nb-acts .linkish:first-child { font-weight: 600; }
@@ -1151,6 +1151,22 @@ body.home .b-hl { padding: 11px 0; gap: 3px; }
 button.nb-tag { border: 0; font-family: inherit; line-height: inherit; cursor: pointer; }
 .nb-tag.you { color: var(--muted); background: var(--bg); border: 1px solid var(--line); }
 .nb-tag.back { color: var(--saved); background: color-mix(in srgb, var(--saved) 14%, transparent); }
+/* Café: every other post on a light grey, and busy posts (lots of replies or likes) warmly lit (David, Dec 3) */
+/* two shades for the rows, picked for each theme: every post sits on its own panel, set off from the page (David, Dec 3) */
+:root { --cafe-row: #FFFFFF; --cafe-alt: #ECEEF2; }
+@media (prefers-color-scheme: dark) { :root { --cafe-row: #151A21; --cafe-alt: #1B212A; } }
+html[data-theme="light"] { --cafe-row: #FFFFFF; --cafe-alt: #ECEEF2; }
+html[data-theme="sepia"] { --cafe-row: #FBF6E9; --cafe-alt: #ECE2C9; }
+html[data-theme="dark"] { --cafe-row: #151A21; --cafe-alt: #1B212A; }
+html[data-skin="midnight"] { --cafe-row: #0C0C0C; --cafe-alt: #171717; }
+.nb-row { border-radius: 14px; padding-inline: 14px; border-top-color: transparent; background: var(--cafe-row); margin-bottom: 8px; }
+.nb-alt { background: var(--cafe-alt); }
+.nb-alt, .nb-alt + .nb-row, .nb-post.busy, .nb-post.busy + .nb-post, .nb-post.busy + .nb-thread, .nb-thread:has(> .nb-post.busy) + .nb-row { border-top-color: transparent; }
+.nb-post.busy { border-radius: 14px; margin-inline: -14px; padding-inline: 14px; background: color-mix(in srgb, var(--saved) 9%, var(--bg)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--saved) 30%, transparent); }
+.nb-post.busy.nb-row { margin-inline: 0; }
+.nb-friends .nb-post.busy { margin-inline: -6px; padding-inline: 6px; }
+.nb-tag.busy { display: inline-flex; align-items: center; gap: 4px; color: var(--saved); background: color-mix(in srgb, var(--saved) 16%, transparent); }
+.nb-tag.busy svg { width: 11px; height: 11px; }
 .nb-post.mine .nb-av { box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--line); }
 .nb-net { display: inline-flex; align-items: center; gap: 4px; }
 .nb-net svg { width: 12px; height: 12px; color: var(--accent); }
