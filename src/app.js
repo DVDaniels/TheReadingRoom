@@ -2190,6 +2190,7 @@
     if (S.view !== 'books' || !B.open || !B.chapters || e.target.closest('input, textarea, select') || e.metaKey || e.ctrlKey) return;
     if (['ArrowRight', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); e.stopPropagation(); flip(e.shiftKey && e.key === ' ' ? -1 : 1); }
     else if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); e.stopPropagation(); flip(-1); }
+    else if (e.key === 'Escape' && (B.look || B.toc)) { e.stopPropagation(); B.look = false; B.toc = false; renderList(); }
     else if (e.key === 'Escape') { e.stopPropagation(); closePdf(); B.open = null; renderHead(); renderList(); }
   }, true);
   // Tap the right or left edge of the page, or swipe, to turn it
@@ -2258,6 +2259,12 @@
     return `<div class="bk-stage" id="bkStage" data-bt="${esc(L.theme)}" data-bf="${esc(L.font)}">${bar}${panel}${look}${inner}</div>`;
   }
 
+  // A tap anywhere outside the Aa or Contents panel closes it (and does nothing else)
+  document.addEventListener('click', e => {
+    if (S.view !== 'books' || !B.open || !(B.look || B.toc)) return;
+    if (!e.target.closest('#bkStage') || e.target.closest('.bk-look, .bk-panel, [data-book="look"], [data-book="toc"]')) return;
+    e.preventDefault(); e.stopPropagation(); B.look = false; B.toc = false; renderList();
+  }, true);
   // ---- The reader's look: a theme (paper, sepia, night, or the app's own), a font and line spacing. Kept on this device.
   const LEADS = { tight: 1.45, normal: 1.6, loose: 1.85 };
   function bookLook() { let l = {}; try { l = JSON.parse(store.get('bookLook') || '{}'); } catch {} return { theme: 'app', font: 'serif', lead: 'normal', ...l }; }
@@ -2270,6 +2277,7 @@
   function bookLookHtml() {
     const L = bookLook(), seg = (k, opts) => `<div class="seg2 bl-seg">${opts.map(([v, t]) => `<button type="button" data-book="lookset" data-k="${k}" data-v="${v}" aria-pressed="${L[k] === v}">${t}</button>`).join('')}</div>`;
     return `<div class="bk-look" role="dialog" aria-label="Reading look">
+      <div class="bk-pop-head"><b>Reading look</b><button type="button" class="b-link" data-book="panelx">Done</button></div>
       <p class="bl-h">Theme</p><div class="bl-themes">${[['app', 'App'], ['paper', 'Paper'], ['sepia', 'Sepia'], ['night', 'Night']].map(([v, t]) => `<button type="button" class="bl-th bl-${v}" data-book="lookset" data-k="theme" data-v="${v}" aria-pressed="${L.theme === v}"><span>Aa</span>${t}</button>`).join('')}</div>
       ${B.pdf ? `<p class="bl-h">Zoom</p><div class="bl-size"><button class="btn" type="button" data-book="font" data-d="-1" aria-label="Zoom out">−</button><span>${Math.round(B.pdf.zoom * 100)}%</span><button class="btn" type="button" data-book="font" data-d="1" aria-label="Zoom in">+</button></div>`
         : `<p class="bl-h">Font</p>${seg('font', [['serif', 'Serif'], ['sans', 'Sans']])}
@@ -2291,7 +2299,7 @@
         : `<p class="bp-count">${B.find.hits.length}${B.find.more ? '+' : ''} ${B.find.hits.length === 1 ? 'place' : 'places'}</p>` + B.find.hits.map((h, i) => `<button type="button" data-book="findgo" data-i="${i}"><small>${esc(h.where)}</small><span>${esc(h.before)}<mark>${esc(h.match)}</mark>${esc(h.after)}</span></button>`).join('')}</div>`;
     else body = B.pdf ? (B.pdf.outline.length ? B.pdf.outline.map(x => `<button type="button" data-book="ch" data-i="${x.page}" aria-current="${x.page === B.pdf.page}">${esc(x.name)}<small> · ${x.page}</small></button>`).join('') : '<p class="bp-empty">This PDF has no table of contents. Use Search to find a page.</p>')
       : B.chapters.map((x, i) => `<button type="button" data-book="ch" data-i="${i}" aria-current="${i === B.ch}">${esc(x.name)}</button>`).join('');
-    return `<nav class="bk-toc bk-panel">${tabs}<div class="bp-body">${body}</div></nav>`;
+    return `<nav class="bk-toc bk-panel"><div class="bk-pop-head"><b>${esc(bookOf(B.open)?.title || 'Contents')}</b><button type="button" class="b-link" data-book="panelx">Done</button></div>${tabs}<div class="bp-body">${body}</div></nav>`;
   }
 
   // ---- Search: every part of the book (or every page of a PDF), up to 200 places
@@ -2644,6 +2652,7 @@
     if (k === 'toc') { B.toc = B.toc ? false : 'toc'; B.look = false; renderList(); return; }
     if (k === 'tab') { B.toc = b.dataset.t; renderList(); if (B.toc === 'find') setTimeout(() => $('bkFind')?.focus(), 0); return; }
     if (k === 'look') { B.look = !B.look; B.toc = false; renderList(); return; }
+    if (k === 'panelx') { B.look = false; B.toc = false; renderList(); return; }
     if (k === 'lookset') { setBookLook(b.dataset.k, b.dataset.v); return; }
     if (k === 'findgo') {
       const h = B.find?.hits[Number(b.dataset.i)]; if (!h) return;
