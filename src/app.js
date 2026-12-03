@@ -2023,7 +2023,11 @@
     { slug: 'jane-austen/pride-and-prejudice', title: 'Pride and Prejudice', author: 'Jane Austen', why: 'The sharpest, funniest love story in English, and still the one to beat.' },
     { slug: 'arthur-conan-doyle/the-adventures-of-sherlock-holmes', title: 'The Adventures of Sherlock Holmes', author: 'Arthur Conan Doyle', why: 'Twelve short mysteries. Each one is perfect for an evening.' },
   ];
-  const B = { open: null, chapters: null, ch: 0, loading: false, err: '', toc: false, adding: false, addErr: '', mode: store.get('booksMode') || 'read' };
+  const B = { open: null, chapters: null, ch: 0, loading: false, err: '', toc: false, adding: false, addErr: '', mode: store.get('booksMode') || 'read',
+    pdf: null, covers: {}, coversAsked: new Set(), importing: '', importErr: '', store: undefined };
+  // Books you added yourself (EPUB or PDF files): their slug is local/<id>, and the file lives on your devices, not on a website
+  const isLocal = slug => (slug || '').startsWith('local/');
+  const isPdf = b => !!b && b.kind === 'pdf';
   // Your own additions: any Standard Ebooks book, by its link. Synced.
   const allBooks = () => [...BOOKS, ...((S.prefs.myBooks || []).filter(m => !BOOKS.some(b => b.slug === m.slug)))];
   const bookOf = slug => allBooks().find(b => b.slug === slug);
@@ -2048,7 +2052,21 @@
     } catch (e) { B.addErr = msg(e).replace('the book', 'that book'); }
     B.adding = false; renderList();
   }
-  const coverOf = b => `https://standardebooks.org/ebooks/${b.slug}/downloads/cover.jpg`;
+  const coverOf = b => isLocal(b.slug) ? (B.covers[b.slug] || '') : `https://standardebooks.org/ebooks/${b.slug}/downloads/cover.jpg`;
+  const coverImg = (b, lazy) => coverOf(b) ? `<img src="${esc(coverOf(b))}" alt=""${lazy ? ' loading="lazy"' : ''} referrerpolicy="no-referrer">` : '';
+  // Where you are in a book, in words: parts for books, pages for PDFs
+  const posWords = (b, p) => isPdf(b) ? `Page ${p.ch + 1} of ${p.of}` : `Part ${p.ch + 1} of ${p.of}`;
+  // The covers of books you added are kept on this device; fetch the ones not asked for yet
+  function loadCovers() {
+    const want = allBooks().filter(b => isLocal(b.slug) && !B.covers[b.slug] && !B.coversAsked.has(b.slug)).map(b => b.slug);
+    if (!want.length) return;
+    want.forEach(x => B.coversAsked.add(x));
+    invoke('book_covers', { slugs: want }).then(got => {
+      if (!got || !Object.keys(got).length) return;
+      Object.assign(B.covers, got);
+      if (S.view === 'books' && !B.open) renderList();
+    }).catch(() => {});
+  }
   const bookPos = slug => (S.prefs.books || {})[slug] || null;
   const SKIP_PARTS = /\b(imprint|colophon|copyright-page|toc|landmarks|loi|halftitlepage)\b/;
   // The one-page book → chapters: each top-level section of the body, its first heading as its name
@@ -2066,7 +2084,7 @@
       const type = (p.getAttribute('epub:type') || p.getAttribute('data-epub-type') || '') + ' ' + (p.id || '');
       if (SKIP_PARTS.test(type)) continue;
       const h = p.querySelector('h1, h2, h3, h4, hgroup');
-      let name = h ? h.textContent.replace(/\s+/g, ' ').trim() : '';
+      let name = (p.getAttribute('data-title') || '').trim() || (h ? h.textContent.replace(/\s+/g, ' ').trim() : '');
       if (/titlepage/.test(type)) name = 'Title page';
       if (/uncopyright/.test(type)) name = 'About this edition';
       if (!name) name = (p.id || 'Part').replace(/-/g, ' ').replace(/^\w/, c => c.toUpperCase());
@@ -2076,6 +2094,8 @@
   }
   async function openBook(slug, ch) {
     const b = bookOf(slug); if (!b) return;
+    if (isPdf(b)) return openPdf(slug, ch);
+    B.pdf = null;
     B.open = slug; B.chapters = null; B.loading = true; B.err = ''; B.toc = false;
     renderHead(); renderList(); $('main').scrollTo({ top: 0 });
     try {
@@ -2105,6 +2125,7 @@
     return { W, H, colW, pageW, pg, vp, spread };
   }
   function layoutBook() {
+    if (B.pdf) return layoutPdf();
     const g = bookGeom(); if (!g) return;
     const { H, colW, pageW, pg, spread } = g;
     Object.assign(pg.style, { height: H + 'px', width: pageW + 'px', columnWidth: colW + 'px', columnGap: BOOK_GAP + 'px', fontSize: bookSize() + 'px', transition: 'none' });
@@ -2131,6 +2152,7 @@
     if (B.ch >= lastReal && B.page >= B.pages - 1 && B.ch > 0) markFinished(B.open);
   }
   function flip(d) {
+    if (B.pdf) return pdfFlip(d);
     if (!B.chapters || B.loading) return;
     const g = bookGeom(); if (!g) return;
     if (d > 0 && B.page < B.pages - 1) B.page++;
@@ -2151,24 +2173,25 @@
     renderList();
   }
   function bookFont(d) {
+    if (B.pdf) return pdfZoom(d);
     const size = Math.max(14, Math.min(32, bookSize() + d));
     store.set('bookSize', String(size));
     B.want = B.pages > 1 ? B.page / (B.pages - 1) : 0; // stay at the same place in the chapter
     layoutBook();
   }
-  window.addEventListener('resize', () => { if (S.view === 'books' && B.open && B.chapters) { B.want = B.pages > 1 ? B.page / (B.pages - 1) : 0; layoutBook(); } });
+  window.addEventListener('resize', () => { if (S.view === 'books' && B.open && B.pdf) { layoutPdf(); return; } if (S.view === 'books' && B.open && B.chapters) { B.want = B.pages > 1 ? B.page / (B.pages - 1) : 0; layoutBook(); } });
   document.addEventListener('keydown', e => {
     if (S.view !== 'books' || !B.open || !B.chapters || e.target.closest('input, textarea, select') || e.metaKey || e.ctrlKey) return;
     if (['ArrowRight', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); e.stopPropagation(); flip(e.shiftKey && e.key === ' ' ? -1 : 1); }
     else if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); e.stopPropagation(); flip(-1); }
-    else if (e.key === 'Escape') { e.stopPropagation(); B.open = null; renderHead(); renderList(); }
+    else if (e.key === 'Escape') { e.stopPropagation(); closePdf(); B.open = null; renderHead(); renderList(); }
   }, true);
   // Tap the right or left edge of the page, or swipe, to turn it
   let touchX = null;
   document.addEventListener('touchstart', e => { if (e.target.closest('#bkVp')) touchX = e.touches[0].clientX; }, { passive: true });
   document.addEventListener('touchend', e => {
     if (touchX == null) return; const dx = e.changedTouches[0].clientX - touchX; touchX = null;
-    if (Math.abs(dx) > 45) flip(dx < 0 ? 1 : -1);
+    if (Math.abs(dx) > 45 && !(B.pdf && B.pdf.zoom > 1)) flip(dx < 0 ? 1 : -1);
   }, { passive: true });
   // The book you're reading now: the one you chose, or else the one you opened last (and haven't finished)
   function currentBook() {
@@ -2181,10 +2204,10 @@
     const b = bookOf(slug), p = bookPos(slug), pct = p && p.of ? Math.round(100 * (p.ch + 1) / p.of) : 0;
     const when = p?.at ? (() => { const d = Math.floor((Date.now() - Date.parse(p.at)) / DAY); return d <= 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`; })() : '';
     return `<section class="now-reading">
-      <button class="cover big" data-book="open" data-slug="${esc(slug)}" aria-label="Continue ${esc(b.title)}"><img src="${esc(coverOf(b))}" alt="" referrerpolicy="no-referrer"><span class="cv-fallback"><b>${esc(b.title)}</b><i>${esc(b.author)}</i></span></button>
+      <button class="cover big" data-book="open" data-slug="${esc(slug)}" aria-label="Continue ${esc(b.title)}">${coverImg(b)}<span class="cv-fallback"><b>${esc(b.title)}</b><i>${esc(b.author)}</i></span></button>
       <div class="nr-body"><p class="nr-k">Currently reading <button class="nr-change" data-book="choose" aria-haspopup="menu">Change</button></p><h2>${esc(b.title)}</h2><p class="by">${esc(b.author)}</p>
         <p class="why">${esc(b.why)}</p>
-        ${p ? `<div class="bk-prog nr-prog"><span style="width:${pct}%"></span></div><p class="bk-pos">Part ${p.ch + 1} of ${p.of} · ${pct}%${when ? ` · last read ${when}` : ''}</p>` : '<p class="bk-pos">Not started yet</p>'}
+        ${p ? `<div class="bk-prog nr-prog"><span style="width:${pct}%"></span></div><p class="bk-pos">${posWords(b, p)} · ${pct}%${when ? ` · last read ${when}` : ''}</p>` : '<p class="bk-pos">Not started yet</p>'}
         <div class="bk-acts"><button class="btn primary" data-book="open" data-slug="${esc(slug)}">${p ? 'Continue reading' : 'Start reading'}</button>
           ${p ? `<button class="btn" data-book="toc-open" data-slug="${esc(slug)}">Contents</button>` : ''}</div></div></section>`;
   }
@@ -2192,41 +2215,239 @@
     const sw = `<div class="seg2" role="tablist"><button data-book="mode" data-m="read" aria-pressed="${B.mode !== 'listen'}">Read</button><button data-book="mode" data-m="listen" aria-pressed="${B.mode === 'listen'}">Listen</button></div>`;
     if (B.mode === 'listen') return goalHtml() + sw + listenHtml();
     const cur = currentBook();
-    return goalHtml() + sw + (cur ? currentHtml(cur) : '') + `<div class="shelf-intro"><p>Free classics, beautifully produced by <a href="https://standardebooks.org/">Standard Ebooks</a> and free of copyright in the US. Each one downloads the first time you open it and then reads without a connection. The app remembers your place.</p></div>
+    loadCovers(); askStorefront();
+    return goalHtml() + sw + (cur ? currentHtml(cur) : '') + `<div class="shelf-intro"><p>Free classics, beautifully produced by <a href="https://standardebooks.org/">Standard Ebooks</a> and free of copyright in the US, and the books you bring yourself. Each one reads without a connection, and the app remembers your place.</p></div>
       ${cur ? '<h2 class="sec-h shelf-h">Your shelf</h2>' : ''}<div class="shelf">${allBooks().filter(b => b.slug !== cur).map(b => {
         const p = bookPos(b.slug), pct = p && p.of ? Math.round(100 * (p.ch + 1) / p.of) : 0;
         return `<article class="book"><button class="cover" data-book="open" data-slug="${esc(b.slug)}" aria-label="Read ${esc(b.title)}">
-            <img src="${esc(coverOf(b))}" alt="" loading="lazy" referrerpolicy="no-referrer"><span class="cv-fallback"><b>${esc(b.title)}</b><i>${esc(b.author)}</i></span></button>
+            ${coverImg(b, true)}<span class="cv-fallback"><b>${esc(b.title)}</b><i>${esc(b.author)}</i></span></button>
           <div class="book-body"><h3>${(S.prefs.finished || {})[b.slug] ? '<span class="bk-fin" title="Finished">✓</span> ' : ''}${esc(b.title)}</h3><p class="by">${esc(b.author)}</p><p class="why">${esc(b.why)}</p>
-          ${p ? `<div class="bk-prog"><span style="width:${pct}%"></span></div><p class="bk-pos">Part ${p.ch + 1} of ${p.of} · ${pct}%</p>` : ''}
+          ${p ? `<div class="bk-prog"><span style="width:${pct}%"></span></div><p class="bk-pos">${posWords(b, p)} · ${pct}%</p>` : ''}
           <div class="bk-acts"><button class="btn ${p ? '' : 'primary'}" data-book="open" data-slug="${esc(b.slug)}">${p ? 'Continue reading' : 'Read'}</button>
           ${cur ? `<button class="btn ghost-x" data-book="current" data-slug="${esc(b.slug)}" title="Show this book at the top of your shelf">Set as currently reading</button>` : ''}
           ${BOOKS.some(x => x.slug === b.slug) ? '' : `<button class="btn ghost-x" data-book="remove" data-slug="${esc(b.slug)}" title="Take it off your shelf">Remove</button>`}</div></div></article>`;
       }).join('')}</div>
-      <form class="add-book" id="addBookForm"><label for="addBook"><b>Add a book</b> Find one at <a href="https://standardebooks.org/ebooks">standardebooks.org</a>, copy the link of its page, and paste it here.</label>
+      ${bringHtml()}
+      <form class="add-book" id="addBookForm"><label for="addBook"><b>Add a free classic</b> Find one at <a href="https://standardebooks.org/ebooks">standardebooks.org</a>, copy the link of its page, and paste it here.</label>
         <div class="row"><input id="addBook" placeholder="standardebooks.org/ebooks/mark-twain/the-adventures-of-tom-sawyer" autocomplete="off" autocapitalize="off" spellcheck="false"${B.adding ? ' disabled' : ''}>
         <button class="btn primary" type="submit"${B.adding ? ' disabled' : ''}>${B.adding ? 'Adding…' : 'Add to shelf'}</button></div>
         ${B.addErr ? `<p class="fol-err">${esc(B.addErr)}</p>` : ''}</form>
+      ${buyHtml()}
       <p class="hw-foot">More free books: <a href="https://standardebooks.org/ebooks">Standard Ebooks</a> and <a href="https://www.gutenberg.org/">Project Gutenberg</a>. Standard Ebooks’ editions are dedicated to the public domain (CC0). Outside the US, check your country’s copyright rules.</p>`;
   }
   function bookHtml() {
     const b = bookOf(B.open);
     const bar = `<div class="bk-bar"><button class="btn" data-book="shelf">← Books</button><div class="bk-name"><b>${esc(b.title)}</b><span>${esc(b.author)}</span></div>
-      <div class="bk-tools">${B.chapters ? `<span class="bk-goal-t" id="bkGoalT" title="Today’s reading goal"></span><button class="btn bk-a" data-book="font" data-d="-2" title="Smaller text" aria-label="Smaller text">A<small>−</small></button><button class="btn bk-a big" data-book="font" data-d="2" title="Larger text" aria-label="Larger text">A<small>+</small></button>
-        <button class="btn" data-book="toc" aria-expanded="${B.toc}">Contents</button>` : ''}</div><div class="bk-goal" aria-hidden="true"><span id="bkGoalFill"></span></div></div>`;
+      <div class="bk-tools">${B.chapters ? `<span class="bk-goal-t" id="bkGoalT" title="Today’s reading goal"></span>${B.pdf ? `<button class="btn bk-a" data-book="font" data-d="-1" title="Zoom out" aria-label="Zoom out">−</button><button class="btn bk-a" data-book="font" data-d="1" title="Zoom in" aria-label="Zoom in">+</button>` : `<button class="btn bk-a" data-book="font" data-d="-2" title="Smaller text" aria-label="Smaller text">A<small>−</small></button><button class="btn bk-a big" data-book="font" data-d="2" title="Larger text" aria-label="Larger text">A<small>+</small></button>`}
+        ${B.pdf && !B.pdf.outline.length ? '' : `<button class="btn" data-book="toc" aria-expanded="${B.toc}">Contents</button>`}` : ''}</div><div class="bk-goal" aria-hidden="true"><span id="bkGoalFill"></span></div></div>`;
     let inner;
     if (B.loading) inner = `<div class="empty"><strong>Opening ${esc(b.title)}…</strong><span>Downloading the book once. After this it opens without a connection.</span></div>`;
     else if (B.err) inner = `<div class="empty"><strong>Couldn’t open the book</strong><span>${esc(B.err)}</span><button class="btn primary" data-book="open" data-slug="${esc(b.slug)}">Try again</button></div>`;
+    else if (B.pdf) inner = pdfInnerHtml();
     else inner = `${B.toc ? `<nav class="bk-toc">${B.chapters.map((x, i) => `<button data-book="ch" data-i="${i}" aria-current="${i === B.ch}">${esc(x.name)}</button>`).join('')}</nav>` : ''}
       <div class="bk-vp" id="bkVp"><div class="bk-clip" id="bkClip"><div class="bk-text bk-pages" id="bkPages">${B.chapters[B.ch].html}</div></div></div>
       <div class="bk-foot"><button class="btn" id="bkPrev" data-book="flip" data-d="-1">← Previous</button><div class="bk-where" id="bkWhere"></div><button class="btn primary" id="bkNext" data-book="flip" data-d="1">Next →</button></div>`;
     return `<div class="bk-stage" id="bkStage">${bar}${inner}</div>`;
   }
+  // ---- Books you bring: EPUB and PDF files you already own
+  function bringHtml() {
+    return `<section class="bring-book${B.importing ? ' busy' : ''}" id="bringBook">
+      <div class="bb-text"><b>Add a book you own</b><p>An EPUB or PDF from a DRM-free shop, or one of your own. It’s kept on this device, and in your sync folder if you use one, so it opens on your other devices too.</p>
+        ${B.importing ? `<p class="bb-say">Adding ${esc(B.importing)}…</p>` : B.importErr ? `<p class="fol-err">${esc(B.importErr)}</p>` : ''}</div>
+      <div class="bb-acts"><button class="btn primary" type="button" data-book="import"${B.importing ? ' disabled' : ''}>Choose a file…</button>${isPhone() || IOS ? '' : '<span class="bb-drop">or drag it here</span>'}
+        <input id="bookFile" type="file" accept=".epub,.pdf,application/epub+zip,application/pdf" multiple hidden></div></section>`;
+  }
+  async function importBooks(files) {
+    files = [...files].filter(f => /\.(epub|pdf)$/i.test(f.name) || /epub|pdf/.test(f.type));
+    if (!files.length) { B.importErr = 'Choose an EPUB or a PDF file.'; renderList(); return; }
+    B.importErr = '';
+    let last = null;
+    for (const f of files) {
+      if (f.size > 400 * 1024 * 1024) { B.importErr = `${f.name} is too big to add (over 400 MB).`; continue; }
+      B.importing = f.name; renderList();
+      try {
+        const bytes = new Uint8Array(await f.arrayBuffer());
+        const r = await tauriInvoke('book_import', bytes, { headers: { 'x-name': encodeURIComponent(f.name) } });
+        if (bookOf(r.slug)) { status(`${bookOf(r.slug).title} is already on your shelf.`); last = r.slug; continue; }
+        let { title, author } = r;
+        if (r.cover) B.covers[r.slug] = r.cover;
+        if (r.kind === 'pdf') {
+          // A PDF's own title (when it has a good one) and its first page as the cover
+          try {
+            const lib = await pdfLib();
+            const doc = await lib.getDocument({ data: bytes.slice(), isEvalSupported: false, standardFontDataUrl: 'vendor/pdfjs/standard_fonts/' }).promise;
+            const info = (await doc.getMetadata().catch(() => null))?.info || {};
+            const t = (info.Title || '').trim();
+            if (t.length > 2 && !/\.(docx?|pdf|indd|pages)$|^untitled|^microsoft word/i.test(t)) title = t;
+            if (!author && (info.Author || '').trim()) author = info.Author.trim();
+            const cover = await pdfThumb(doc);
+            if (cover) { B.covers[r.slug] = cover; invoke('book_cover_set', { slug: r.slug, data: cover }).catch(() => {}); }
+            doc.destroy();
+          } catch {}
+        }
+        S.prefs.myBooks = [...(S.prefs.myBooks || []), { slug: r.slug, kind: r.kind, title: title || 'Untitled', author: author || '', why: r.kind === 'pdf' ? 'A PDF you added.' : 'A book you added.', added: new Date().toISOString() }];
+        savePrefs(); last = r.slug;
+        status(`${title || 'The book'} is on your shelf.`);
+      } catch (e) { B.importErr = `${f.name}: ${msg(e)}`; }
+    }
+    B.importing = ''; renderList();
+    if (last && files.length === 1 && !B.importErr) { S.prefs.reading = last; savePrefs(); renderList(); $('main').scrollTo({ top: 0, behavior: 'smooth' }); }
+  }
+  document.addEventListener('change', e => { if (e.target.id === 'bookFile') { const f = [...e.target.files]; e.target.value = ''; if (f.length) importBooks(f); } });
+  // Drag a book file onto the Books page (Mac)
+  const bookDrag = e => S.view === 'books' && !B.open && [...(e.dataTransfer?.items || [])].some(i => i.kind === 'file');
+  document.addEventListener('dragover', e => { if (!bookDrag(e)) return; e.preventDefault(); $('bringBook')?.classList.add('drop'); });
+  document.addEventListener('dragleave', e => { if (!e.relatedTarget) $('bringBook')?.classList.remove('drop'); });
+  document.addEventListener('drop', e => { if (!bookDrag(e)) return; e.preventDefault(); $('bringBook')?.classList.remove('drop'); importBooks(e.dataTransfer.files); });
+
+  // ---- Where to buy: shops that sell books without DRM, so what you buy opens here.
+  // The App Store allows links to outside shops only in the US, so they show only for the US App Store.
+  const SHOPS = [
+    { name: 'Leanpub', url: 'https://leanpub.com/', why: 'Writers set the price, often pay what you want, and get most of it. Every book is DRM-free.' },
+    { name: 'itch.io books', url: 'https://itch.io/books', why: 'Zines, poetry, comics and novels from independent makers, sold by the makers themselves.' },
+    { name: 'Smashwords', url: 'https://www.smashwords.com/', why: 'Hundreds of thousands of self-published ebooks, all without DRM.' },
+    { name: 'Baen Ebooks', url: 'https://www.baen.com/', why: 'Science fiction and fantasy, sold DRM-free since 1999.' },
+    { name: 'Verso Books', url: 'https://www.versobooks.com/', why: 'Thoughtful nonfiction. Their ebooks come without DRM.' },
+    { name: 'Humble Bundle', url: 'https://www.humblebundle.com/books', why: 'Bundles of ebooks and comics at a price you choose, part of it to charity.' },
+  ];
+  function askStorefront() {
+    if (B.store !== undefined) return;
+    B.store = null;
+    invoke('storefront').then(c => { B.store = c || null; if (B.store === 'USA' && S.view === 'books' && !B.open) renderList(); }).catch(() => {});
+  }
+  function buyHtml() {
+    if (B.store !== 'USA') return '';
+    return `<section class="buy-books"><h2 class="sec-h">Buy books from real writers</h2>
+      <p class="bb-intro">These shops sell ebooks without DRM, so a book you buy is yours: download the EPUB or PDF, then add it above. They open in your browser, and The Reading Room earns nothing from them.</p>
+      <div class="shops">${SHOPS.map(x => `<button class="shop" type="button" data-book="shop" data-url="${esc(x.url)}" data-name="${esc(x.name)}"><b>${esc(x.name)}</b><span>${esc(x.why)}</span><i>${esc(new URL(x.url).host.replace(/^www\./, ''))} ↗</i></button>`).join('')}</div>
+      <p class="bb-more">Looking for something else? <button class="b-link" type="button" data-book="shop" data-url="https://libreture.com/bookshops/" data-name="Libreture">Libreture lists over 500 DRM-free bookshops</button>, and many writers sell their books from their own sites. Look for “DRM-free” or “EPUB download”.</p></section>`;
+  }
+
+  // ---- PDFs: drawn a page at a time with pdf.js (kept in the app, nothing downloaded), a two-page spread on wide windows
+  let pdfjsLib = null;
+  async function pdfLib() {
+    if (pdfjsLib) return pdfjsLib;
+    const lib = await import('./vendor/pdfjs/pdf.min.mjs');
+    lib.GlobalWorkerOptions.workerSrc = 'vendor/pdfjs/pdf.worker.min.mjs';
+    return (pdfjsLib = lib);
+  }
+  async function pdfThumb(doc) {
+    try {
+      const pg = await doc.getPage(1), v = pg.getViewport({ scale: 1 }), scale = 360 / v.width, vp = pg.getViewport({ scale });
+      const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+      const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+      await pg.render({ canvasContext: ctx, viewport: vp }).promise;
+      return c.toDataURL('image/jpeg', 0.8);
+    } catch { return ''; }
+  }
+  async function openPdf(slug, page) {
+    B.open = slug; B.chapters = null; B.loading = true; B.err = ''; B.toc = false; B.pdf = null;
+    renderHead(); renderList(); $('main').scrollTo({ top: 0 });
+    try {
+      const [lib, buf] = await Promise.all([pdfLib(), tauriInvoke('book_pdf', { slug })]);
+      const doc = await lib.getDocument({ data: new Uint8Array(buf), isEvalSupported: false, standardFontDataUrl: 'vendor/pdfjs/standard_fonts/' }).promise;
+      if (B.open !== slug) { doc.destroy(); return; }
+      const pos = bookPos(slug);
+      B.pdf = { doc, n: doc.numPages, page: Math.min(doc.numPages, Math.max(1, page != null ? page + 1 : pos ? pos.ch + 1 : 1)), zoom: 1, outline: [], drawn: '' };
+      B.chapters = [{ id: '', name: bookOf(slug).title, html: '' }]; B.ch = 0;
+      if (!B.covers[slug]) pdfThumb(doc).then(c => { if (c) { B.covers[slug] = c; invoke('book_cover_set', { slug, data: c }).catch(() => {}); } });
+      // The PDF's own bookmarks, as Contents (two levels)
+      doc.getOutline().then(async items => {
+        const out = [];
+        const add = async (list, depth) => { for (const it of list || []) {
+          if (out.length >= 400) return;
+          try {
+            const dest = typeof it.dest === 'string' ? await doc.getDestination(it.dest) : it.dest;
+            if (dest && dest[0]) out.push({ name: (depth ? '— ' : '') + (it.title || '').trim(), page: (await doc.getPageIndex(dest[0])) + 1 });
+          } catch {}
+          if (depth < 1) await add(it.items, depth + 1);
+        } };
+        await add(items, 0);
+        if (B.pdf && B.pdf.doc === doc && out.length) { B.pdf.outline = out; if (B.open === slug) renderList(); }
+      }).catch(() => {});
+    } catch (e) { B.err = msg(e); }
+    B.loading = false;
+    if (B.open !== slug) return;
+    pdfSave(); renderHead(); renderList();
+  }
+  function pdfInnerHtml() {
+    const P = B.pdf;
+    return `${B.toc && P.outline.length ? `<nav class="bk-toc">${P.outline.map(x => `<button data-book="ch" data-i="${x.page}" aria-current="${x.page === P.page}">${esc(x.name)}<small> · ${x.page}</small></button>`).join('')}</nav>` : ''}
+      <div class="bk-vp pdf-vp${P.zoom > 1 ? ' zoomed' : ''}" id="bkVp"><div class="pdf-pages" id="pdfPages"></div></div>
+      <div class="bk-foot"><button class="btn" id="bkPrev" data-book="flip" data-d="-1">← Previous</button><div class="bk-where" id="bkWhere"></div><button class="btn primary" id="bkNext" data-book="flip" data-d="1">Next →</button></div>`;
+  }
+  // Two pages side by side when the window is wide enough and the pages are taller than wide
+  const pdfSpread = () => { const vp = $('bkVp'); return !!vp && vp.clientWidth >= 1000 && B.pdf.zoom === 1 && (B.pdf.portrait ?? true); };
+  let pdfDrawing = 0;
+  async function layoutPdf() {
+    const P = B.pdf, vp = $('bkVp'), box = $('pdfPages'); if (!P || !vp || !box) return;
+    const r = $('main').getBoundingClientRect(), st = $('bkStage');
+    if (st) Object.assign(st.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+    const job = ++pdfDrawing;
+    const first = await P.doc.getPage(P.page); if (job !== pdfDrawing) return;
+    const v1 = first.getViewport({ scale: 1 });
+    P.portrait = v1.height >= v1.width;
+    const spread = pdfSpread() && P.page < P.n;
+    const pages = spread ? [first, await P.doc.getPage(P.page + 1)] : [first];
+    if (job !== pdfDrawing) return;
+    const W = vp.clientWidth - (spread ? 24 : 0), H = vp.clientHeight - 28;
+    const fit = Math.min((spread ? W / 2 : W) / v1.width, H / v1.height);
+    const scale = fit * P.zoom, dpr = Math.min(window.devicePixelRatio || 1, 3);
+    const canvases = [];
+    for (const pg of pages) {
+      const view = pg.getViewport({ scale }), c = document.createElement('canvas');
+      c.width = Math.floor(view.width * dpr); c.height = Math.floor(view.height * dpr);
+      c.style.width = Math.floor(view.width) + 'px'; c.style.height = Math.floor(view.height) + 'px';
+      const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+      await pg.render({ canvasContext: ctx, viewport: view, transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null }).promise.catch(() => {});
+      if (job !== pdfDrawing) return;
+      canvases.push(c);
+    }
+    box.replaceChildren(...canvases);
+    box.classList.toggle('spread', spread);
+    vp.classList.toggle('zoomed', P.zoom > 1);
+    P.shown = canvases.length;
+    paintPdfFoot(); paintBookGoal();
+  }
+  function paintPdfFoot() {
+    const P = B.pdf; if (!P) return;
+    const last = Math.min(P.n, P.page + (P.shown || 1) - 1);
+    if ($('bkWhere')) $('bkWhere').innerHTML = `<b>${last > P.page ? `Pages ${P.page}–${last}` : `Page ${P.page}`}</b><span>of ${P.n}</span>`;
+    if ($('bkPrev')) $('bkPrev').disabled = P.page <= 1;
+    if ($('bkNext')) { const end = last >= P.n; $('bkNext').disabled = end; $('bkNext').textContent = end ? 'The end' : 'Next →'; }
+    if (last >= P.n && P.n > 1) markFinished(B.open);
+  }
+  function pdfSave() {
+    const P = B.pdf; if (!P || !B.open) return;
+    const books = { ...(S.prefs.books || {}) };
+    books[B.open] = { ch: P.page - 1, of: P.n, at: new Date().toISOString() };
+    S.prefs.books = books; savePrefs();
+  }
+  function pdfGo(page) {
+    const P = B.pdf; if (!P) return;
+    P.page = Math.max(1, Math.min(P.n, page)); B.toc = false;
+    pdfSave(); renderList();
+  }
+  function pdfFlip(d) {
+    const P = B.pdf; if (!P || B.loading) return;
+    const step = P.shown || 1, to = P.page + d * step;
+    if (to < 1 && P.page === 1) return;
+    if (to > P.n) return;
+    P.page = Math.max(1, to); $('bkVp')?.scrollTo(0, 0);
+    pdfSave(); layoutPdf();
+  }
+  function closePdf() { if (B.pdf) { try { B.pdf.doc.destroy(); } catch {} B.pdf = null; } }
+  function pdfZoom(d) {
+    const P = B.pdf; if (!P) return;
+    const steps = [1, 1.25, 1.5, 2, 2.5, 3], i = steps.indexOf(P.zoom);
+    P.zoom = steps[Math.max(0, Math.min(steps.length - 1, (i < 0 ? 0 : i) + d))];
+    layoutPdf();
+  }
   function booksHtml() { return B.open ? bookHtml() : shelfHtml(); }
   function bookAction(b) {
     const k = b.dataset.book;
     if (k === 'open') return openBook(b.dataset.slug);
-    if (k === 'shelf') { B.open = null; renderHead(); renderList(); $('main').scrollTo({ top: 0 }); return; }
+    if (k === 'shelf') { closePdf(); B.open = null; renderHead(); renderList(); $('main').scrollTo({ top: 0 }); return; }
     if (k === 'toc') { B.toc = !B.toc; renderList(); return; }
     if (k === 'mode') { B.mode = b.dataset.m; store.set('booksMode', B.mode); renderHead(); renderList(); return; }
     if (k === 'choose') {
@@ -2240,11 +2461,14 @@
     if (k === 'toc-open') { openBook(b.dataset.slug).then(() => { B.toc = true; renderList(); }); return; }
     if (k === 'remove') {
       const slug = b.dataset.slug, t = bookOf(slug)?.title || 'The book';
+      if (isLocal(slug)) { invoke('book_forget', { slug }).catch(() => {}); delete B.covers[slug]; B.coversAsked.delete(slug); }
       S.prefs.myBooks = (S.prefs.myBooks || []).filter(m => m.slug !== slug);
       const books = { ...(S.prefs.books || {}) }; delete books[slug]; S.prefs.books = books;
       savePrefs(); renderList(); status(`${t} is off your shelf.`); return;
     }
-    if (k === 'ch') return goChapter(Number(b.dataset.i), 0);
+    if (k === 'ch') return B.pdf ? pdfGo(Number(b.dataset.i)) : goChapter(Number(b.dataset.i), 0);
+    if (k === 'import') { $('bookFile')?.click(); return; }
+    if (k === 'shop') { invoke('open_external', { url: b.dataset.url }).catch(e => status(msg(e), true)); return; }
     if (k === 'flip') return flip(Number(b.dataset.d));
     if (k === 'font') return bookFont(Number(b.dataset.d));
   }
