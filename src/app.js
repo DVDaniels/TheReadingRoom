@@ -77,6 +77,7 @@
     write: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>',
     chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 5h12v8H7l-4 3z"/><path d="M9 16v1h8l4 3V9h-3"/></svg>',
     talk: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5" stroke-linecap="round"/></svg>',
+    librarian: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5a1 1 0 0 1 1-1h4v15H5a1 1 0 0 1-1-1z"/><path d="M9 4h3v15H9"/><circle cx="17" cy="13" r="3"/><path d="m19.2 15.2 2 2"/><path d="M14 4l2 .5-.6 4"/></svg>',
     trending: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>',
     search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
     discover: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg>',
@@ -195,14 +196,14 @@
     if (view === 'saved') return i.saved;
     if (view === 'recent') return !!i.read_at;
     if (view === 'annotated') return S.highlights.some(h => h.item_id === i.id);
-    if (view === 'discover' || view === 'guide' || view === 'talk' || view === 'books') return false;
+    if (view === 'discover' || view === 'guide' || view === 'talk' || view === 'books' || view === 'librarian') return false;
     if (view === 'people') return isPerson(i.feed_id);
     const folder = folderOf(view);
     if (folder) { const f = feedById(i.feed_id); return !!f && folderIdsIn(folder).includes(f.folder_id); }
     return String(i.feed_id) === String(view);
   }
   // (Email's Sent, Archive, Trash and Spam always show everything: their emails come in read)
-  const usesUnreadFilter = () => !['saved', 'recent', 'annotated', 'discover', 'search', 'trending', 'guide', 'talk', 'jobs', 'books', 'edition', 'myday', 'write', 'site', 'tumblr', 'flickr', 'chat', 'journal'].includes(S.view) && !(S.view === 'email' && typeof mailFolder === 'function' && mailFolder() !== 'inbox');
+  const usesUnreadFilter = () => !['saved', 'recent', 'annotated', 'discover', 'search', 'trending', 'guide', 'librarian', 'talk', 'jobs', 'books', 'edition', 'myday', 'write', 'site', 'tumblr', 'flickr', 'chat', 'journal'].includes(S.view) && !(S.view === 'email' && typeof mailFolder === 'function' && mailFolder() !== 'inbox');
   // ---- muted words: stories mentioning them stay out of sight (not in Read later or Annotated)
   let muteRe = null;
   function buildMutes() {
@@ -413,7 +414,7 @@
   let lastBadge = -1;
   // ---- Parts of the app people can take out of the sidebar (all shown until someone hides one; synced)
   const OPTIONAL_VIEWS = [['myday', 'My Day', 'Your goals, calendar and markets, and a weekly review'], ['write', 'Writing', 'Notes, posts and Weeknotes for your own site'], ['site', 'Your site', 'Your WordPress, Micro.blog or Pika site: its posts, drafts and numbers'], ['tumblr', 'Tumblr', 'Write, queue and schedule on your Tumblr, and see who’s talking'], ['flickr', 'Flickr', 'Your contacts’ latest photos, your own photos, comments, and uploads'], ['edition', 'Morning Edition', 'Yesterday’s reading as a front page'], ['email', 'Email', 'Read and write back from one mailbox'],
-    ['videos', 'Videos', 'YouTube channels you follow and video podcasts, kept out of Today'], ['trending', 'Trending', 'Topics several of your feeds are writing about'], ['chat', 'Chat', 'Your private messages on Bluesky'], ['journal', 'Journal', 'Your private journal, like Day One'], ['jobs', 'Help Wanted', 'Job posts from the sites you follow'], ['books', 'Books', 'Your books and audiobooks']];
+    ['videos', 'Videos', 'YouTube channels you follow and video podcasts, kept out of Today'], ['trending', 'Trending', 'Topics several of your feeds are writing about'], ['librarian', 'Librarian and Ask', 'Find people to read, and ask about the story you’re reading (Plus)'], ['chat', 'Chat', 'Your private messages on Bluesky'], ['journal', 'Journal', 'Your private journal, like Day One'], ['jobs', 'Help Wanted', 'Job posts from the sites you follow'], ['books', 'Books', 'Your books and audiobooks']];
   const hiddenViews = () => new Set(S.prefs.hiddenViews || []);
   function showView(v, on) {
     const h = hiddenViews(); if (on) h.delete(v); else h.add(v);
@@ -479,6 +480,7 @@
         { view: 'discover', label: 'Discover', count: newSuggestions() || '', icon: ICONS.discover },
         { view: 'talk', label: 'Café', count: (newYou() + newAnswers() + nbUnread().length) || '', icon: ICONS.talk },
         { view: 'trending', label: 'Trending', count: '', icon: ICONS.trending },
+        { view: 'librarian', label: 'Librarian', count: '', icon: ICONS.librarian },
         { view: 'jobs', label: 'Help Wanted', count: newJobs() || '', icon: ICONS.jobs }]) +
       '<hr class="nav-gap">' +
       group('library', 'Library', [
@@ -541,7 +543,7 @@
   // ------------------------------------------------------------ render: header
   function viewName() {
     if (S.view === 'email' && mailFolder() !== 'inbox') return MAIL_FOLDERS[mailFolder()];
-    const names = { search: 'Search', trending: 'Trending', write: 'Writing', site: siteTabName(), tumblr: 'Tumblr', flickr: 'Flickr', myday: 'My Day', today: 'Today', all: 'All stories', saved: 'Read later', annotated: 'Annotated', recent: 'Recently read', discover: 'Discover', people: 'People', videos: 'Videos', guide: 'How to use The Reading Room', edition: 'The Morning Edition', talk: 'Café', jobs: 'Help Wanted', books: 'Books', email: 'Email' };
+    const names = { search: 'Search', trending: 'Trending', librarian: 'Librarian', write: 'Writing', site: siteTabName(), tumblr: 'Tumblr', flickr: 'Flickr', myday: 'My Day', today: 'Today', all: 'All stories', saved: 'Read later', annotated: 'Annotated', recent: 'Recently read', discover: 'Discover', people: 'People', videos: 'Videos', guide: 'How to use The Reading Room', edition: 'The Morning Edition', talk: 'Café', jobs: 'Help Wanted', books: 'Books', email: 'Email' };
     if (names[S.view]) return names[S.view];
     const folder = folderOf(S.view); if (folder) return folder.name;
     return feedById(S.view)?.title || 'Feed';
@@ -554,7 +556,7 @@
   // Full-window pages: Discover, the guide and Conversations always; Help Wanted until you open an ad,
   // then it sits beside the reader like any list, with Back to close the ad.
   function syncWide() {
-    document.body.classList.toggle('discover-view', ['discover', 'trending', 'guide', 'talk', 'books', 'chat'].includes(S.view) || ((S.view === 'jobs' || S.view === 'search' || S.view === 'edition' || S.view === 'myday' || S.view === 'write' || S.view === 'site' || S.view === 'tumblr' || S.view === 'flickr' || S.view === 'journal') && !S.readerId));
+    document.body.classList.toggle('discover-view', ['discover', 'trending', 'librarian', 'guide', 'talk', 'books', 'chat'].includes(S.view) || ((S.view === 'jobs' || S.view === 'search' || S.view === 'edition' || S.view === 'myday' || S.view === 'write' || S.view === 'site' || S.view === 'tumblr' || S.view === 'flickr' || S.view === 'journal') && !S.readerId));
     // Writing uses My Day's width and panels
     document.body.classList.toggle('myday-view', S.view === 'myday' || S.view === 'write' || S.view === 'site' || S.view === 'tumblr' || S.view === 'flickr' || S.view === 'journal');
     document.body.classList.toggle('books-view', S.view === 'books');
@@ -650,7 +652,7 @@
       : '';
     // The refresh icon shows where it does something you'd want: the reading lists, Chat, Discover, Trending and Help Wanted.
     const r = $('refresh');
-    r.hidden = (v === 'email' && !!MAIL.account) || ['books', 'edition', 'search', 'guide', 'myday', 'write', 'site', 'tumblr', 'flickr', 'journal', 'talk'].includes(v);
+    r.hidden = (v === 'email' && !!MAIL.account) || ['books', 'edition', 'search', 'guide', 'librarian', 'myday', 'write', 'site', 'tumblr', 'flickr', 'journal', 'talk'].includes(v);
     const busy = v === 'discover' ? !!D.running : v === 'chat' ? !!MSG.checking : S.refreshing;
     const say = v === 'chat' ? (MSG.checked || 'Check for new messages') : v === 'discover' ? 'Look again' : busy ? 'Refreshing…' : 'Refresh';
     r.title = say; r.setAttribute('aria-label', say); r.classList.toggle('spinning', busy); r.disabled = busy;
@@ -682,6 +684,7 @@
       : S.view === 'myday' ? `<span class="sun" aria-hidden="true">${ICONS.myday}</span>My Day`
       : S.view === 'write' ? `<span class="sun" aria-hidden="true">${ICONS.write}</span>Writing`
       : S.view === 'trending' ? `<span class="sun" aria-hidden="true">${ICONS.trending}</span>Trending`
+      : S.view === 'librarian' ? `<span class="sun" aria-hidden="true">${ICONS.librarian}</span>Librarian`
       : S.view === 'chat' ? `<span class="sun" aria-hidden="true">${ICONS.chat}</span>Chat`
       : S.view === 'journal' ? `<span class="sun" aria-hidden="true">${ICONS.journal}</span>Journal`
       : S.view === 'tumblr' ? `<span class="sun tb-sun" aria-hidden="true">${ICONS.tumblr}</span>Tumblr`
@@ -701,6 +704,7 @@
       : S.view === 'people' ? `${unreadIn('people')} unread from people you read`
       : S.view === 'videos' ? (S.vchan && feedById(S.vchan) ? `${S.items.filter(i => !i.read && isVideoItem(i) && String(i.feed_id) === String(S.vchan)).length} unwatched from ${feedById(S.vchan).title}` : `${unreadIn('videos')} unwatched from the channels you follow`)
       : S.view === 'guide' ? 'A five-minute introduction to RSS and this app'
+      : S.view === 'librarian' ? 'Say what you like to read. It finds people who write about it, or answers how the app works.'
       : S.view === 'search' ? (SR.q ? `Everything about “${SR.q}”` : 'What you follow, blogs, personal sites, the news and what people are saying')
       : S.view === 'edition' ? 'Yesterday’s reading as a front page, made at 6 every morning'
       : S.view === 'myday' ? (MD.mode === 'week' ? 'Look back at the week, then point the next one' : 'Your goals, your calendar and the markets')
@@ -722,7 +726,7 @@
     $('q').placeholder = onMail ? 'Search email' : 'Search stories';
     $('mailCheck').disabled = !!MAIL.checking || S.refreshing; $('mailCheck').classList.toggle('spinning', !!MAIL.checking);
     { const b = $('hideViewBtn'); if (b) { b.hidden = !OPTIONAL_VIEWS.some(([v]) => v === S.view) || hiddenViews().has(S.view); b.dataset.moreLabel = `Hide ${OPTIONAL_VIEWS.find(([v]) => v === S.view)?.[1] || viewName()} from sidebar`; } }
-    $('viewSub').textContent = ['discover', 'search', 'trending', 'guide', 'talk', 'chat', 'books', 'edition', 'email', 'myday', 'write', 'site', 'tumblr', 'flickr', 'journal'].includes(S.view) ? lead : S.view === 'jobs' ? `${lead} · ${when}` : `${lead}${muted} · ${when}`;
+    $('viewSub').textContent = ['discover', 'search', 'trending', 'librarian', 'guide', 'talk', 'chat', 'books', 'edition', 'email', 'myday', 'write', 'site', 'tumblr', 'flickr', 'journal'].includes(S.view) ? lead : S.view === 'jobs' ? `${lead} · ${when}` : `${lead}${muted} · ${when}`;
     paintTalkHead();
     syncWide();
     $('fAll').setAttribute('aria-pressed', String(!S.unreadOnly));
@@ -1181,6 +1185,7 @@
     if (S.view === 'discover') { $('list').innerHTML = discoverHtml(); return; }
     if (S.view === 'trending') { $('list').innerHTML = trendingHtml(); return; }
     if (S.view === 'guide') { $('list').innerHTML = guideHtml(); buildGuideToc(); store.set('guideSeen', '1'); return; }
+    if (S.view === 'librarian') { libPaint(); return; }
     if (S.view === 'talk') {
       // background redraws (pictures, accounts, new replies) must not wipe a reply you're writing
       const nform = document.querySelector('#list .n-form textarea');
@@ -1589,7 +1594,7 @@
       setTimeout(scanSites, 4000);
       const oldMine = store.get('myFeed'); // earlier builds kept this on one device only
       if (oldMine && !('mine' in S.prefs)) { const f = feedById(oldMine); S.prefs.mine = oldMine === 'none' ? 'none' : f ? f.url : undefined; if (S.prefs.mine) savePrefs(); store.set('myFeed', ''); }
-      const valid = ['today', 'trending', 'chat', 'journal', 'myday', 'write', 'site', 'tumblr', 'flickr', 'edition', 'email', 'all', 'saved', 'annotated', 'recent', 'discover', 'search', 'people', 'guide', 'talk', 'jobs', 'books', 'videos'].includes(S.view) || folderOf(S.view) || feedById(S.view);
+      const valid = ['today', 'trending', 'librarian', 'chat', 'journal', 'myday', 'write', 'site', 'tumblr', 'flickr', 'edition', 'email', 'all', 'saved', 'annotated', 'recent', 'discover', 'search', 'people', 'guide', 'talk', 'jobs', 'books', 'videos'].includes(S.view) || folderOf(S.view) || feedById(S.view);
       if (!valid) S.view = 'all';
       if (!loadedOnce && hiddenViews().has(S.view)) S.view = 'today';
       // Mornings start on My Day (My Day settings › Starting the day turns this off)
@@ -5013,6 +5018,7 @@
     ['Writing', 'Full posts, notes and Weeknotes, your ideas, the drafts on your site and a writing calendar, in one place.'],
     ['Your blog', 'Visitors, RSS readers and search traffic for your blog, in Writing.'],
     ['Chat', 'Read and answer your Bluesky messages, with an alert when someone writes.'],
+    ['Ask and Librarian', 'Ask about the story you’re reading, answered in the writer’s own words, and find new people to read.'],
   ];
   function paintPlusRow() {
     const row = $('plusRow'); if (!row) return;
@@ -5024,7 +5030,7 @@
   }
   async function openPlus(why) {
     const el = sheet('plusPanel', `<h2>The Reading Room Plus</h2>
-      <p>${why === 'post' ? 'Posting to your own site is part of Plus.' : 'For people who write on their own site.'} Reading, Café and My Day stay free.</p>
+      <p>${why === 'post' ? 'Posting to your own site is part of Plus.' : why === 'ask' ? 'Ask and the Librarian are part of Plus.' : 'For people who write on their own site.'} Reading, Café and My Day stay free.</p>
       <ul class="plus-list">${PLUS_FEATURES.map(([t, d]) => `<li><b>${esc(t)}</b><span>${esc(d)}</span></li>`).join('')}</ul>
       <div id="plusBuy" class="plus-buy"><p class="note">Getting the price from the App Store…</p></div>
       <p class="acct-note" id="plusMsg" aria-live="polite"></p>
@@ -9888,6 +9894,7 @@
   }
 
   function closeReader(silent) {
+    askClose();
     if (!S.readerId) return;
     toMini(); // whatever is playing keeps going in the corner
     if (!silent) maybeAskReview();
@@ -9928,6 +9935,7 @@
     const list = visible().slice(0, S.shown), i = list.findIndex(x => x.id === it.id);
     $('rPrev').disabled = i <= 0; $('rNext').disabled = i < 0 || i >= list.length - 1;
     renderNotes();
+    askSync();
   }
 
   // ---- Under a post in the reader: the blogs you read that answered it, what it answers, who shared it,
@@ -10449,6 +10457,237 @@
     count(); remember(); // what you see ticked is what goes in
   }
   document.addEventListener('click', e => { if (e.target.closest('[data-roundup]')) openRoundup(); });
+
+  // ------------------------------------------------------------ Ask and Librarian (The Reading Room Plus)
+  // Ask: questions about the story you're reading, answered only from that story, quoting the writer so you can
+  // jump to the part yourself (Claude Haiku). Librarian: say what you like to read and it suggests people from the
+  // app's own lists and your feeds' blogrolls, each with Follow; it also answers how the app works from the Guide
+  // (Claude Opus). Neither writes anything for you. Both go through our small server (server/ask), which holds the
+  // Claude key, checks with Apple that you have Plus and counts questions per month. Turned off with the Librarian
+  // switch in Settings › Appearance (David, Dec 3).
+  const ASK_URL = (store.get('askUrl') || 'https://readingroom-ask.readingroomapp.workers.dev').replace(/\/$/, '');
+  const ASK = { open: false, chats: new Map(), busy: false, err: '', allow: null };
+  const LIB = { turns: [], busy: false, err: '', circles: null };
+  const askOn = () => !hiddenViews().has('librarian');
+  const ASK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="16" height="16" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M10 9a2 2 0 1 1 2.5 1.9c-.4.1-.5.4-.5.8"/><path d="M12 13.4v.1"/></svg>';
+
+  // Your Plus subscription's id from Apple (no name, no email): the server asks Apple with it whether Plus is active
+  async function askPlusId() {
+    const c = store.get('plusOrig'); if (c) return c;
+    const r = await tauriInvoke('plugin:iap|restore_purchases', { payload: { productType: 'subs' } });
+    const p = (r?.purchases || []).find(x => x.productId === PLUS_ID && x.originalId);
+    if (p) store.set('plusOrig', String(p.originalId));
+    return p ? String(p.originalId) : '';
+  }
+  // Sends a question and calls onText with each piece of the answer as it arrives
+  async function askSend(body, onText) {
+    if (!plusSubscribed()) { const e = new Error('Ask and Librarian are part of The Reading Room Plus.'); e.code = 'plus'; throw e; }
+    const plus = await askPlusId().catch(() => '');
+    if (!plus) { const e = new Error('The App Store didn’t say you have Plus on this Apple Account. Try Restore purchases in Settings.'); e.code = 'plus'; throw e; }
+    let r;
+    try { r = await fetch(`${ASK_URL}/ask`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...body, plus }) }); }
+    catch { throw new Error('Can’t reach the Librarian right now. Check your connection and try again.'); }
+    if (!r.ok) {
+      const j = await r.json().catch(() => ({}));
+      if (j.error === 'plus') store.set('plusOrig', ''); // a renewed or restored subscription may have a new id
+      const e = new Error(j.message || 'Something went wrong. Try again in a minute.'); e.code = j.error; throw e;
+    }
+    const rd = r.body.getReader(), dec = new TextDecoder();
+    let buf = '', done = null;
+    for (;;) {
+      const { value, done: end } = await rd.read(); if (end) break;
+      buf += dec.decode(value, { stream: true });
+      let k;
+      while ((k = buf.indexOf('\n\n')) >= 0) {
+        const chunk = buf.slice(0, k); buf = buf.slice(k + 2);
+        const ev = /^event: (.*)$/m.exec(chunk)?.[1], data = /^data: (.*)$/m.exec(chunk)?.[1];
+        if (!ev || data == null) continue;
+        const d = JSON.parse(data);
+        if (ev === 'text') onText(d);
+        else if (ev === 'done') done = d;
+        else if (ev === 'error') throw new Error(d.message || 'Something went wrong.');
+      }
+    }
+    return done || {};
+  }
+  // An answer as HTML: lines starting with "> " are the writer's words (with Jump to this part); [writer: url]
+  // lines become cards with Follow (Librarian). Everything else is plain paragraphs.
+  function askAnswerHtml(text, writers) {
+    const out = []; let para = [];
+    const flush = () => { if (para.length) out.push(`<p>${para.map(esc).join('<br>')}</p>`); para = []; };
+    for (const raw of text.split('\n')) {
+      const line = raw.trim();
+      const q = /^>\s*(.+)$/.exec(line), w = /^\[writer:\s*(\S+?)\s*\]$/i.exec(line);
+      if (q) { flush(); const words = q[1].replace(/^["“]|["”]$/g, ''); out.push(`<blockquote class="ask-cite">“${esc(words)}”<button class="linkish" type="button" data-askjump="${esc(words)}">Jump to this part</button></blockquote>`); }
+      else if (w) { flush(); const c = writers && libWriter(w[1]); if (c) out.push(libCard(c)); }
+      else if (!line) flush();
+      else para.push(line);
+    }
+    flush();
+    return out.join('');
+  }
+  const askMeter = () => ASK.allow ? `${Math.max(0, ASK.allow.limit - ASK.allow.used)} of ${ASK.allow.limit} questions left this month` : '';
+
+  // ---- Ask, beside the story (a sheet on iPhone)
+  function askSync() {
+    const b = $('rAsk'); if (!b) return;
+    const it = item(S.readerId);
+    b.hidden = !askOn() || !it || isEmailItem(it);
+    if (ASK.open) { if (b.hidden) askClose(); else askPaint(); }
+  }
+  function askClose() { ASK.open = false; const p = $('askPanel'); if (p) p.hidden = true; document.body.classList.remove('asking'); $('rAsk')?.setAttribute('aria-pressed', 'false'); }
+  function askToggle() {
+    if (!plusOk() || (plusLive() && !plusSubscribed())) { openPlus('ask'); return; }
+    if (ASK.open) { askClose(); return; }
+    ASK.open = true; document.body.classList.add('asking'); $('rAsk').setAttribute('aria-pressed', 'true');
+    askPaint(); setTimeout(() => $('askQ')?.focus({ preventScroll: true }), 0);
+  }
+  function askWho(it) { const f = feedById(it.feed_id); return (it.author || '').trim() || f?.title || 'the writer'; }
+  function askPaint() {
+    const it = item(S.readerId); if (!it) return;
+    let p = $('askPanel');
+    if (!p) { p = document.createElement('aside'); p.id = 'askPanel'; p.className = 'ask-panel'; p.setAttribute('aria-label', 'Ask about this story'); document.body.appendChild(p); }
+    p.hidden = false; p.classList.toggle('ask-sheet', isPhone());
+    const who = askWho(it), first = who.split(/\s+/)[0];
+    const turns = ASK.chats.get(it.id) || [];
+    const keep = $('askQ')?.value || '';
+    p.innerHTML = `${isPhone() ? '<div class="ask-grip" aria-hidden="true"></div>' : ''}<div class="ask-head"><h3>${ASK_ICON} Ask about this story</h3>
+        <p>Answers come only from ${esc(who)}’s story and quote ${esc(first)}’s words, so you can read the part yourself.</p>
+        <button class="icon ask-x" type="button" data-askx aria-label="Close" title="Close">×</button></div>
+      <div class="ask-body" id="askBody">${turns.map(t => t.role === 'user' ? `<div class="ask-q">${esc(t.content)}</div>` : `<div class="ask-a">${askAnswerHtml(t.content)}</div>`).join('')}
+        ${ASK.busy ? '<div class="ask-a ask-wait" id="askLive">…</div>' : ''}
+        ${ASK.err ? `<p class="ask-err">${esc(ASK.err)}</p>` : ''}
+        ${!ASK.busy ? `<div class="ask-chips">${['Sum it up in three lines', 'What’s the main point?', `Who does ${first} link to?`].map(c => `<button type="button" class="ask-chip" data-askchip="${esc(c)}">${esc(c)}</button>`).join('')}</div>` : ''}</div>
+      <form class="ask-in" id="askForm"><div class="ask-box"><textarea id="askQ" rows="1" placeholder="Ask about ${esc(first)}’s story…" aria-label="Your question">${esc(keep)}</textarea><button class="ask-send" type="submit" aria-label="Ask" ${ASK.busy ? 'disabled' : ''}>↑</button></div>
+        <div class="ask-foot"><span>${askMeter() || 'Claude · reads only this story'}</span>${turns.length ? '<button class="linkish" type="button" data-askclear>Clear</button>' : ''}</div></form>`;
+    const body = $('askBody'); body.scrollTop = body.scrollHeight;
+  }
+  async function askGo(q) {
+    const it = item(S.readerId); q = (q || '').trim(); if (!it || !q || ASK.busy) return;
+    const text = $('rBody').innerText.replace(/\n{3,}/g, '\n\n').trim();
+    if (!text) { ASK.err = 'Open the story first: there’s no text to ask about yet.'; askPaint(); return; }
+    const turns = ASK.chats.get(it.id) || []; ASK.chats.set(it.id, turns);
+    turns.push({ role: 'user', content: q });
+    ASK.busy = true; ASK.err = ''; if ($('askQ')) $('askQ').value = ''; askPaint();
+    let ans = '';
+    try {
+      const d = await askSend({ mode: 'ask', messages: turns, post: { title: it.title || '', author: askWho(it), url: it.link || '', text } },
+        t => { ans += t; const live = $('askLive'); if (live) { live.classList.remove('ask-wait'); live.innerHTML = askAnswerHtml(ans); const b = $('askBody'); b.scrollTop = b.scrollHeight; } });
+      turns.push({ role: 'assistant', content: ans });
+      if (d.limit) ASK.allow = { used: d.used, limit: d.limit };
+    } catch (e) {
+      turns.pop(); ASK.err = msg(e);
+      if (e.code === 'plus') setTimeout(() => openPlus('ask'), 0);
+    } finally { ASK.busy = false; if (ASK.open && S.readerId === it.id) askPaint(); }
+  }
+  // Jump to this part: find the quoted words in the story and light them up for a moment
+  function askJump(words) {
+    const body = $('rBody'), want = words.replace(/\s+/g, ' ').trim().toLowerCase().slice(0, 80);
+    const walker = document.createTreeWalker(body, NodeFilter.SHOW_ELEMENT);
+    let best = null;
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (!/^(P|LI|BLOCKQUOTE|H[1-6]|DD|TD|FIGCAPTION)$/.test(n.tagName)) continue;
+      if (n.textContent.replace(/\s+/g, ' ').toLowerCase().includes(want)) { best = n; break; }
+    }
+    if (!best) { status('Couldn’t find those exact words in the story.', true); return; }
+    best.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    best.classList.add('ask-flash'); setTimeout(() => best.classList.remove('ask-flash'), 2400);
+    if (isPhone()) askClose();
+  }
+  document.addEventListener('click', e => {
+    const t = e.target;
+    if (t.closest('#rAsk')) { askToggle(); return; }
+    if (t.closest('[data-askx]')) { askClose(); return; }
+    const j = t.closest('[data-askjump]'); if (j) { askJump(j.dataset.askjump); return; }
+    const c = t.closest('[data-askchip]'); if (c) { askGo(c.dataset.askchip); return; }
+    if (t.closest('[data-askclear]')) { ASK.chats.delete(S.readerId); ASK.err = ''; askPaint(); return; }
+  });
+  document.addEventListener('submit', e => {
+    if (e.target.id === 'askForm') { e.preventDefault(); askGo($('askQ').value); }
+    else if (e.target.id === 'libForm') { e.preventDefault(); libGo($('libQ').value); }
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && (e.target.id === 'askQ' || e.target.id === 'libQ')) {
+      e.preventDefault(); e.stopPropagation(); e.target.closest('form').requestSubmit();
+    }
+  }, true);
+
+  // ---- Librarian (Explore)
+  // Who it can suggest: the circles from readingroomapp.com/lists, and the people your feeds' blogrolls point to
+  function libDirectory() {
+    const out = new Map(), key = u => String(u || '').replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '').toLowerCase();
+    for (const c of LIB.circles || FR.circles) for (const w of c.writers) out.set(key(w.site), { name: w.name, site: w.site, feed: w.feed, about: w.about, circle: c.name });
+    for (const s of D.report?.suggestions || []) {
+      const k = key(s.site); if (out.has(k)) continue;
+      const via = s.rolls.length ? `On the blogroll of ${s.rolls.slice(0, 3).join(', ')}.` : s.linkers.length ? `Linked to lately by ${s.linkers.slice(0, 3).join(', ')}.` : '';
+      const lately = (s.posts || []).slice(0, 3).map(p => p.title).filter(Boolean).join('; ');
+      out.set(k, { name: s.title || s.domain, site: s.site, feed: s.feed, about: [via, lately && `Recent posts: ${lately}`].filter(Boolean).join(' '), circle: 'From your feeds' });
+    }
+    return out;
+  }
+  function libWriter(url) {
+    const k = String(url).replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '').toLowerCase();
+    return libDirectory().get(k) || null;
+  }
+  const libFollowing = w => S.feeds.some(f => [f.url, f.site].some(u => u && (u === w.feed || u.replace(/\/$/, '') === w.site.replace(/\/$/, ''))));
+  function libCard(w) {
+    const on = libFollowing(w), ini = w.name.split(/\s+/).map(x => x[0] || '').join('').slice(0, 2).toUpperCase();
+    return `<div class="lib-card"><span class="lib-av" aria-hidden="true">${esc(ini)}</span><div><b>${esc(w.name)}</b> <span class="lib-host">${esc(w.site.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''))}</span>
+      ${w.about ? `<p>${esc(w.about)}</p>` : ''}<div class="lib-acts">${on ? '<span class="lib-on">Following ✓</span>' : `<button class="btn primary" type="button" data-libfollow="${esc(w.site)}">Follow</button>`}<button class="btn" type="button" data-mkurl="${esc(w.site)}">Visit their site</button></div></div></div>`;
+  }
+  function libPaint() {
+    const el = $('list'); if (!el) return;
+    if (!LIB.circles) { LIB.circles = FR.circles; invoke('circles').then(c => { if (Array.isArray(c?.circles) && c.circles.length) LIB.circles = c.circles.map(frCircle); }).catch(() => {}); }
+    if (!D.report && !LIB.discAsked) { LIB.discAsked = true; loadDiscover().then(() => { if (D.report && S.view === 'librarian' && !LIB.busy) libPaint(); }); }
+    const keep = $('libQ')?.value || '';
+    const locked = plusLive() && !plusSubscribed();
+    el.innerHTML = `<section class="lib">
+      ${locked ? `<div class="b-panel wr-invite"><p class="b-sub">The Reading Room Plus</p><p>Librarian and Ask are part of Plus. Reading stays free.</p><div class="wr-acts"><button class="btn primary" type="button" data-plus>See the price and try it free</button></div></div>` : ''}
+      <div class="ask-body lib-body" id="libBody">
+        ${LIB.turns.length ? '' : `<p class="lib-hello">Tell me what you like to read, and I’ll suggest people who write about it on their own sites. You can also ask how something in the app works.</p>`}
+        ${LIB.turns.map(t => t.role === 'user' ? `<div class="ask-q">${esc(t.content)}</div>` : `<div class="ask-a">${askAnswerHtml(t.content, true)}</div>`).join('')}
+        ${LIB.busy ? '<div class="ask-a ask-wait" id="libLive">Looking through the lists…</div>' : ''}
+        ${LIB.err ? `<p class="ask-err">${esc(LIB.err)}</p>` : ''}
+        ${!LIB.busy ? `<div class="ask-chips">${(LIB.turns.length ? ['More like these', 'Someone who posts every week', 'How do I put them in a folder?'] : ['Slow, personal essays', 'People who write about the web', 'Cooking and gardening', 'How do I follow a newsletter?']).map(c => `<button type="button" class="ask-chip" data-libchip="${esc(c)}">${esc(c)}</button>`).join('')}</div>` : ''}
+      </div>
+      <form class="ask-in lib-in" id="libForm"><div class="ask-box"><textarea id="libQ" rows="1" placeholder="Who should I read? Or ask how the app works…" aria-label="Ask the Librarian">${esc(keep)}</textarea><button class="ask-send" type="submit" aria-label="Ask" ${LIB.busy || locked ? 'disabled' : ''}>↑</button></div>
+        <div class="ask-foot"><span>Claude · suggests people, never writes for you</span>${LIB.turns.length ? '<button class="linkish" type="button" data-libclear>New chat</button>' : ''}</div></form></section>`;
+  }
+  function libGuideText() { const d = document.createElement('div'); d.innerHTML = guideHtml(); return d.innerText.replace(/\n{3,}/g, '\n\n').trim(); }
+  async function libGo(q) {
+    q = (q || '').trim(); if (!q || LIB.busy) return;
+    if (plusLive() && !plusSubscribed()) { openPlus('ask'); return; }
+    LIB.turns.push({ role: 'user', content: q });
+    LIB.busy = true; LIB.err = ''; if ($('libQ')) $('libQ').value = ''; libPaint();
+    const writers = [...libDirectory().values()].map(({ name, site, about, circle }) => ({ name, site, about, circle }));
+    const following = S.feeds.map(f => f.site || f.url).filter(Boolean);
+    let ans = '';
+    try {
+      await askSend({ mode: 'librarian', messages: LIB.turns, writers, following, guide: libGuideText() },
+        t => { ans += t; const live = $('libLive'); if (live) { live.classList.remove('ask-wait'); live.innerHTML = askAnswerHtml(ans, true); } });
+      LIB.turns.push({ role: 'assistant', content: ans });
+    } catch (e) {
+      LIB.turns.pop(); LIB.err = msg(e);
+      if (e.code === 'plus') setTimeout(() => openPlus('ask'), 0);
+    } finally { LIB.busy = false; if (S.view === 'librarian') libPaint(); }
+  }
+  document.addEventListener('click', async e => {
+    const t = e.target;
+    const c = t.closest('[data-libchip]'); if (c) { libGo(c.dataset.libchip); return; }
+    if (t.closest('[data-libclear]')) { LIB.turns = []; LIB.err = ''; libPaint(); return; }
+    const f = t.closest('[data-libfollow]'); if (!f) return;
+    const w = libWriter(f.dataset.libfollow); if (!w) return;
+    f.disabled = true; f.textContent = 'Following…';
+    try { await invoke('add_feed', { url: w.feed || w.site, title: w.name, folderId: null }); }
+    catch (err) {
+      if (!/already follow/i.test(msg(err))) {
+        try { if (w.feed) await invoke('add_feed', { url: w.site, title: w.name, folderId: null }); else throw err; }
+        catch (err2) { if (!/already follow/i.test(msg(err2))) { status(`Couldn’t follow ${w.name}: ${msg(err2)}`, true); f.disabled = false; f.textContent = 'Follow'; return; } }
+      }
+    }
+    await load(); status(`You follow ${w.name} now. Their posts show up in Today.`);
+    if (S.view === 'librarian') libPaint(); else if (ASK.open) askPaint();
+  });
 
   // ---- Listen: read the article aloud
   // iPhone and iPad use the app's native speech (keeps playing with the screen locked, Lock Screen controls);
