@@ -609,7 +609,11 @@
   // ---- Breakpoints (Dec 3). The layout itself is CSS (@container bar / rbar / jn in styles.css, "Breakpoints").
   // Here: the ••• More menu. On a narrow bar, buttons marked data-more hide and show up in this menu instead;
   // whichever of them the current tab has (not [hidden]) is listed, and picking one presses the real button.
-  const moreItems = () => [...document.querySelectorAll('#listTop .tools [data-more]')].filter(b => !b.closest('[hidden]'));
+  // Anything marked data-more that the current size hides (but the tab has: not [hidden]) is listed; data-more="always"
+  // items (Hide from sidebar, a tab's rarer actions) are always in the menu.
+  const moreItems = () => [...document.querySelectorAll('#listView [data-more]')].filter(b => !b.closest('[hidden]') && getComputedStyle(b).display === 'none')
+    .sort((a, b) => (a.id === 'hideViewBtn') - (b.id === 'hideViewBtn')); // Hide from sidebar last
+  const paintMoreBtn = () => { const m = $('toolsMore'); if (m) m.hidden = !moreItems().length; };
   function openMoreMenu(anchor) {
     const menu = $('moreMenu'), items = moreItems();
     menu.innerHTML = items.map((b, i) => `<button type="button" role="menuitem" data-more-i="${i}">${b.dataset.moreLabel || b.textContent.trim() || b.getAttribute('aria-label')}</button>`).join('');
@@ -625,6 +629,37 @@
   });
   document.addEventListener('click', e => { if (!e.target.closest('#moreMenu, #toolsMore')) closeMoreMenu(); });
   window.addEventListener('resize', closeMoreMenu);
+  new ResizeObserver(() => paintMoreBtn()).observe($('listTop'));
+  // ---- One header for every tab (Dec 3): the title on the left; on the right at most one white pill (the tab's main
+  // action), a dark pill if the tab has one more thing people use often, the refresh icon, and •••. Rarer actions and
+  // Hide from sidebar live in •••. Filters (search, Unread, tabs) get one row under the title.
+  // The refresh icon does the tab's own refresh: Chat checks messages, Discover looks again, the rest checks feeds.
+  function paintHeadExtra() {
+    try { paintHeadExtraNow(); } catch (e) { /* early in start-up, before Chat and Discover have loaded */ }
+  }
+  function paintHeadExtraNow() {
+    const el = $('headExtra'); if (!el) return;
+    // A dark pill carries data-more: on a narrow header it folds into ••• so the title keeps its room.
+    const v = S.view, pill = (attrs, label, primary) => `<button class="btn${primary ? ' primary' : ''}" type="button" ${attrs}>${label}</button>`;
+    const more = (attrs, label) => `<button class="btn" type="button" data-more="always" ${attrs}>${label}</button>`;
+    el.innerHTML = v === 'chat' && plusOk() && !MSG.open ? pill('data-msg="new"', 'New chat', true) + more('data-msg="url" data-url="https://bsky.app/messages"', 'Open Bluesky')
+      : v === 'jobs' ? pill('data-job="manage" data-more', 'Manage job feeds')
+      : v === 'people' ? more('id="choosePeople"', 'Choose who’s here') + more('data-view="talk"', 'See them in Café')
+      : v === 'annotated' && S.highlights.length ? more('data-export="all"', IOS ? 'Share all highlights' : 'Export all highlights')
+      : v === 'recent' && S.items.some(i => i.read_at) ? more('data-roundup', 'Make a roundup of your week')
+      : '';
+    // The refresh icon shows where it does something you'd want: the reading lists, Chat, Discover, Trending and Help Wanted.
+    const r = $('refresh');
+    r.hidden = (v === 'email' && !!MAIL.account) || ['books', 'edition', 'search', 'guide', 'myday', 'write', 'site', 'tumblr', 'flickr', 'journal', 'talk'].includes(v);
+    const busy = v === 'discover' ? !!D.running : v === 'chat' ? !!MSG.checking : S.refreshing;
+    const say = v === 'chat' ? (MSG.checked || 'Check for new messages') : v === 'discover' ? 'Look again' : busy ? 'Refreshing…' : 'Refresh';
+    r.title = say; r.setAttribute('aria-label', say); r.classList.toggle('spinning', busy); r.disabled = busy;
+  }
+  async function headRefresh() {
+    if (S.view === 'chat') { MSG.checking = true; paintHeadExtra(); try { await msgCheckNow(null); } finally { MSG.checking = false; paintHeadExtra(); } if (MSG.checked) status(`${MSG.checked}.`); return; }
+    if (S.view === 'discover') return discoverAction('scan');
+    return refresh();
+  }
   // Rows that scroll sideways instead of wrapping (tabs, the Conversations filters): a soft fade on the side
   // that has more, so it's clear there's something to scroll to.
   const SCROLL_ROWS = '.ttabs, .nb-seg';
@@ -686,7 +721,7 @@
     document.body.classList.toggle('mail-view', onMail);
     $('q').placeholder = onMail ? 'Search email' : 'Search stories';
     $('mailCheck').disabled = !!MAIL.checking || S.refreshing; $('mailCheck').classList.toggle('spinning', !!MAIL.checking);
-    { const b = $('hideViewBtn'); if (b) b.hidden = !OPTIONAL_VIEWS.some(([v]) => v === S.view) || hiddenViews().has(S.view); }
+    { const b = $('hideViewBtn'); if (b) { b.hidden = !OPTIONAL_VIEWS.some(([v]) => v === S.view) || hiddenViews().has(S.view); b.dataset.moreLabel = `Hide ${OPTIONAL_VIEWS.find(([v]) => v === S.view)?.[1] || viewName()} from sidebar`; } }
     $('viewSub').textContent = ['discover', 'search', 'trending', 'guide', 'talk', 'chat', 'books', 'edition', 'email', 'myday', 'write', 'site', 'tumblr', 'flickr', 'journal'].includes(S.view) ? lead : S.view === 'jobs' ? `${lead} · ${when}` : `${lead}${muted} · ${when}`;
     paintTalkHead();
     syncWide();
@@ -705,10 +740,9 @@
     if (!onMail) $('q').placeholder = onVid ? 'Search videos' : 'Search stories';
     $('seg').hidden = !usesUnreadFilter();
     $('markAll').hidden = !usesUnreadFilter();
-    $('refresh').disabled = S.refreshing;
     $('refresh').querySelector('.lbl').textContent = S.refreshing ? 'Refreshing…' : 'Refresh';
-    $('refresh').title = S.refreshing ? 'Refreshing…' : 'Refresh';
-    $('toolsMore').hidden = !moreItems().length;
+    paintHeadExtra();
+    paintMoreBtn();
     paintRefreshBar();
 
     const bar = $('feedBar'), f = feedById(S.view), folder = folderOf(S.view);
@@ -737,6 +771,9 @@
       if (f.status === 'error') showBanner(`This feed couldn't be read last time: ${esc(f.error)}`, true);
       else if (leftList) showBanner(`<span>${esc(f.title)} is no longer in the ${esc(leftList.title)} list. Keep following it?</span><button class="btn primary" id="listKeep" data-list="${esc(leftList.url)}" data-feedurl="${esc(f.url)}">Keep following</button><button class="btn danger" id="removeFeed">Unfollow</button>`, false, 'feed-error');
       else if ($('banner').dataset.kind === 'feed-error') hideBanner();
+    } else if (['annotated', 'recent', 'people', 'chat', 'jobs', 'discover'].includes(S.view)) {
+      bar.hidden = true; // their buttons are in the header now (paintHeadExtra)
+      if ($('banner').dataset.kind === 'feed-error') hideBanner();
     } else if (S.view === 'annotated' && S.highlights.length) {
       bar.hidden = false;
       bar.innerHTML = `<button class="btn" data-export="all">${IOS ? 'Share all highlights' : 'Export all highlights'}</button>`;
@@ -10407,7 +10444,7 @@
   S.freeOnly = store.get('freeOnly') === '1';
   $('fFree').onclick = () => { S.freeOnly = !S.freeOnly; store.set('freeOnly', S.freeOnly ? '1' : ''); S.shown = 60; render(); };
   let qt; $('q').addEventListener('input', e => { clearTimeout(qt); qt = setTimeout(() => { S.q = e.target.value.trim(); S.shown = 60; searchOlder(); renderList(); }, 150); });
-  $('refresh').onclick = refresh;
+  $('refresh').onclick = headRefresh;
 
   $('status').onclick = () => { if ($('status').classList.contains('err')) status(''); };
   $('markAll').onclick = () => {

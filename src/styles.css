@@ -723,7 +723,7 @@ html.ios .voice { padding: 12px 8px; font-size: 16px; }
 }
 
 /* ---------------------------------------------------------------- Discover */
-.discover-view #q, .discover-view #refresh { display: none; }
+.discover-view #q { display: none; }
 .disc-intro { color: var(--muted); font-size: 15px; margin: 0; max-width: 64ch; }
 .sug { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 14px; align-items: start; padding: 16px 0; border-top: 1px solid var(--line); }
 .sug .fav { width: 44px; height: 44px; border-radius: 10px; font-size: 20px; font-family: var(--font-read); }
@@ -3964,9 +3964,9 @@ body.jn-focus .journal .jn-read h4 { font-size: 1.1em; }
 .listtop { container: bar / inline-size; }
 .reader { container: rbar / inline-size; }
 .btn, .seg button, .ttabs button, .nb-seg button { white-space: nowrap; }
-.tools #refresh .ico { display: none; }
-.tools #refresh { display: inline-flex; align-items: center; gap: 6px; }
-.tools #toolsMore { display: none; }
+#refresh .lbl { display: none; }
+#refresh.spinning svg { animation: rr-spin 1s linear infinite; }
+#toolsMore[hidden], [data-more="always"] { display: none !important; }
 #moreMenu { min-width: 190px; }
 
 /* Rows that scroll instead of wrapping */
@@ -3990,12 +3990,7 @@ body.jn-focus .journal .jn-read h4 { font-size: 1.1em; }
 @container bar (max-width: 599px) {
   .tools { flex-wrap: wrap; row-gap: 8px; }
   .tools .search { flex: 1 1 100%; width: auto; }
-  .tools [data-more] { display: none !important; }
-  .tools #toolsMore:not([hidden]) { display: inline-flex; order: 5; }
-  .tools .mail-acts { order: 4; }
-  .tools #refresh { margin-left: auto; padding-left: 10px; padding-right: 10px; }
-  .tools #refresh .ico { display: block; }
-  .tools #refresh .lbl { display: none; }
+  .head [data-more] { display: none !important; }
   .talk-head .th-acts .btn.primary { padding: 7px 12px; }
   .talk-head .ttabs { gap: 4px; }
   .talk-head .ttabs button { padding: 6px 12px; }
@@ -4029,4 +4024,38 @@ body.jn-focus .journal .jn-read h4 { font-size: 1.1em; }
   .journal .jn-top { gap: 4px; }
   .journal .jn-views, .journal .jn-icons { padding: 3px; gap: 0; }
   .journal .jn-views button, .journal .jn-ib { width: 30px; }
+}
+
+/* ==================================================================================================
+   One header for every tab (Dec 3: "can all these menus be aligned?")
+     Row 1  title and its one-line description on the left. On the right, in this order: a dark pill if the
+            tab has one more thing people use often, the white pill for its main action (New note, New chat,
+            New email), the refresh icon, and ••• (less-used actions and "Hide from sidebar").
+     Row 2  the filters, on one line: search, the Unread switch, Café's tabs.
+   Every control in the header is the same height (--ctl-h) with the same side padding, so pills, the
+   search field, the switch and the icons line up.
+   ================================================================================================== */
+:root { --ctl-h: 34px; }
+html.ios { --ctl-h: 38px; }
+.head { grid-template-columns: minmax(0, 1fr) auto auto; }
+.head .titleblock { grid-column: 1; grid-row: 1; }
+.head .clock { grid-column: 2; grid-row: 1; }
+.head .head-acts { grid-column: 3; grid-row: 1; align-self: start; display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.head .head-extra { display: contents; }
+.head .head-acts .mail-acts { display: flex; gap: 8px; margin: 0; }
+.head .head-acts .mail-acts[hidden] { display: none; }
+body.talk-view .head .head-acts { display: none; }
+.head .btn, .talk-head .btn, .ttabs button, .tools .search { height: var(--ctl-h); padding-top: 0; padding-bottom: 0; box-sizing: border-box; }
+.head .btn:not(.icon-only), .talk-head .btn:not(.icon-only), .ttabs button { padding-left: 16px; padding-right: 16px; font-size: 14px; }
+.head .btn.icon-only, .talk-head .btn.icon-only { width: var(--ctl-h); padding: 0; }
+.tools .seg { height: var(--ctl-h); box-sizing: border-box; align-items: stretch; }
+.tools .seg button { font-size: 14px; padding-top: 0; padding-bottom: 0; }
+.tools { align-items: center; }
+/* The description and its quiet line sit closer to the title; "Hide from sidebar" moved into ••• */
+.head .sub { margin-top: 6px; }
+@container bar (max-width: 599px) {
+  /* Today on a narrow header: the clock keeps its place by the title; refresh and ••• sit beside the search field */
+  body.today-view .head .clock { grid-column: 2 / 4; }
+  body.today-view .head .head-acts { grid-row: 2; grid-column: 3; margin-top: 0; }
+  body.today-view .head .tools { grid-row: 2; grid-column: 1 / 3; }
 }
