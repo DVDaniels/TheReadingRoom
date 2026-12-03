@@ -6560,6 +6560,19 @@
     const name = title || hostOfU(feed) || hostOfU(url);
     return `<button class="nb-to" data-talk="open" data-url="${esc(url)}">${NB_TALK}<span>Replying to <b>${esc(name)}</b></span></button>`;
   }
+  // A busy post: more than 7 replies or more than 50 likes gets a warm highlight and a label saying why (David, Dec 3)
+  const BUSY_REPLIES = 7, BUSY_LIKES = 50;
+  function busyTag(replies, likes) {
+    const r = replies > BUSY_REPLIES, l = likes > BUSY_LIKES;
+    if (!r && !l) return '';
+    const label = r && l ? `Lively · ${replies} replies · ${likes} likes` : r ? `Lively · ${replies} replies` : `Loved · ${likes} likes`;
+    return `<button class="nb-tag busy" data-talk="cue" data-cue="busy" title="${esc(CUES.busy)}">${NB_FLAME}${esc(label)}</button>`;
+  }
+  const NB_FLAME = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2c1 3.5-1.5 5.2-2.6 7.4C8.3 11.6 9 13.6 10.3 14c-1.6-2.9 1.4-4.6 2-7 2.6 2 5.2 5 5.2 8.6A5.5 5.5 0 0 1 12 21a5.5 5.5 0 0 1-5.5-5.6c0-1.6.5-3 1.3-4.2C9.6 8.6 12.6 6.3 12 2z"/></svg>';
+  function busyOf(i) {
+    const w = isWeb(i.link) ? WM.get(i.link) : null;
+    return busyTag((i.comments > 0 ? i.comments : 0) + (w?.reply || 0), w?.like || 0);
+  }
   function nbCard(i, x, soc, mode = '') {
     const f = nbWho(i), to = x.replyTo.get(i.id), ans = x.answers.get(i.id) || [], short = isShort(i), mention = !to && x.mentions.get(i.id);
     const mine = isOwn(i.feed_id);
@@ -6591,11 +6604,12 @@
           <div class="n-box" data-box="nb:${esc(i.id)}"></div>
         </div></article>`;
     }
-    return `<article class="nb-post${i.read || mine ? '' : ' unread'}${short ? ' short' : ''}${mine ? ' mine' : ''}" data-id="${esc(i.id)}">
+    const busy = busyOf(i);
+    return `<article class="nb-post${i.read || mine ? '' : ' unread'}${short ? ' short' : ''}${mine ? ' mine' : ''}${busy ? ' busy' : ''}" data-id="${esc(i.id)}">
       ${f ? `<button class="nb-avb" data-talk="nbwho" data-feed="${esc(f.id)}" title="Only ${esc(f.title)}">${nbFace(f)}</button>` : nbFace(null)}
       <div class="nb-main">
-        <div class="nb-by"><button class="nb-name" data-talk="nbwho" data-feed="${esc(f?.id || '')}">${nbName(i)}</button>${mine ? cueTag('you', 'You') : ''}${isFriend(f) ? `<button class="nb-star" data-talk="cue" data-cue="friend" title="${esc(CUES.friend)}" aria-label="Close friend">${NB_STAR}</button>` : ''}<span>${esc(hostOfU(i.link))}</span><time>${esc(fmtWhen(i.date))}</time>${x.toMe.has(i.id) ? cueTag('links', 'Links to you') : readsYou(f) ? READS_YOU : ''}${back ? cueTag('back', `Back after ${back} month${back === 1 ? '' : 's'}`, 'back') : ''}</div>
-        ${pic ? `<div class="nb-split">${pic}<div class="nb-col">` : ''}
+        <div class="nb-by"><button class="nb-name" data-talk="nbwho" data-feed="${esc(f?.id || '')}">${nbName(i)}</button>${mine ? cueTag('you', 'You') : ''}${isFriend(f) ? `<button class="nb-star" data-talk="cue" data-cue="friend" title="${esc(CUES.friend)}" aria-label="Close friend">${NB_STAR}</button>` : ''}<span>${esc(hostOfU(i.link))}</span><time>${esc(fmtWhen(i.date))}</time>${x.toMe.has(i.id) ? cueTag('links', 'Links to you') : readsYou(f) ? READS_YOU : ''}${back ? cueTag('back', `Back after ${back} month${back === 1 ? '' : 's'}`, 'back') : ''}${busy}</div>
+        ${pic ? `<div class="nb-split">${pic}<div class="nb-words">` : ''}
         ${reply}
         ${short ? '' : `<button class="nb-title" data-open="${esc(i.id)}">${esc(headline(i))}</button>`}
         ${text ? `<p class="nb-text">${esc(text)}</p>` : ''}
@@ -6628,11 +6642,12 @@
     const open = SOC.open.has(n.id), thread = SOC.threads.get(n.id);
     const pic = isWeb(n.image) ? `<button class="nb-picb" data-talk="open" data-url="${esc(n.link || n.url)}" aria-label="Open"><img class="nb-pic" src="${esc(n.image)}" alt="" loading="lazy" referrerpolicy="no-referrer"></button>` : '';
     const card = n.link ? `<button class="nb-link" data-talk="open" data-url="${esc(n.link)}"><b>${esc(n.link_title || hostOfU(n.link))}</b><small>${esc(hostOfU(n.link))}</small></button>` : '';
-    return `<article class="nb-post short social">
+    const busy = busyTag(n.replies || 0, n.likes || 0);
+    return `<article class="nb-post short social${busy ? ' busy' : ''}">
       <button class="nb-avb" data-talk="nbwho" data-feed="${esc(f.id)}" title="Only ${esc(f.title)}">${nbFace(f, 'nb-av', avatarOf(f) || n.author.avatar)}</button>
       <div class="nb-main">
-        <div class="nb-by"><button class="nb-name" data-talk="nbwho" data-feed="${esc(f.id)}">${nbFeedName(f)}</button><span class="nb-net">${ICON_NET[n.network] || ''} ${esc(n.author.handle)}</span><time>${esc(fmtWhen(n.created_at))}</time>${n.via ? `<span>boosted by ${esc(n.via)}</span>` : ''}</div>
-        ${pic ? `<div class="nb-split">${pic}<div class="nb-col">` : ''}
+        <div class="nb-by"><button class="nb-name" data-talk="nbwho" data-feed="${esc(f.id)}">${nbFeedName(f)}</button><span class="nb-net">${ICON_NET[n.network] || ''} ${esc(n.author.handle)}</span><time>${esc(fmtWhen(n.created_at))}</time>${n.via ? `<span>boosted by ${esc(n.via)}</span>` : ''}${busy}</div>
+        ${pic ? `<div class="nb-split">${pic}<div class="nb-words">` : ''}
         <p class="nb-text">${linkText(n.text)}</p>
         ${card}
         <div class="nb-acts">
@@ -7086,6 +7101,7 @@
     reads: 'Reads you: your site is on their blogroll.',
     links: 'Links to you: this post links to your site.',
     back: 'Back after a quiet spell: their first post in months.',
+    busy: 'A busy post: more than 7 replies or more than 50 likes. People are talking about this one.',
     react: 'Likes, replies, reposts and mentions that other sites and people sent to this post. Tap to see who.',
   };
   const cueTag = (k, label, cls = '') => `<button class="nb-tag${cls ? ' ' + cls : ''}" data-talk="cue" data-cue="${k}" title="${esc(CUES[k])}">${esc(label)}</button>`;
@@ -7273,7 +7289,8 @@
     }
     (SOC.nbOnly === 'photos' ? [] : shown).forEach((e, k) => {
       if (!lined && SOC.nbVisit && fresh && fresh < shown.length && Date.parse(e.date) <= SOC.nbVisit) { body += `<div class="nb-seen"><span>Seen before</span></div>`; lined = true; }
-      body += entryHtml(e);
+      // every other post sits on a light grey, like tables in a café (David, Dec 3)
+      body += entryHtml(e).replace(/^<(article|section) class="/, `<$1 class="nb-row${k % 2 ? ' nb-alt' : ''} `);
       if (more && k === Math.min(2, shown.length - 1)) body += more;
       if (k === Math.min(4, shown.length - 1) && writers.length && !who) body += `<aside class="nb-wbox"><h3>Writers your writers link to</h3><p>Blogs the people you read keep linking to. Follow one to grow your neighborhood.</p>${writers.map(writerRow).join('')}</aside>`;
       if (k === Math.min(9, shown.length - 1) && elsewhere) body += elsewhere;
