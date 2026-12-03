@@ -3759,7 +3759,9 @@ html[data-skin="midnight"] .journal .jn-read a { color: var(--mn-lav); }
 .journal .jn-lockic svg { width: 26px; height: 26px; }
 .journal .jn-lockrow { justify-content: center; }
 .journal .jn-lockrow input { max-width: 220px; }
-.jn-lockmins { display: inline-flex; align-items: center; gap: 8px; }
+.jn-lockmins { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+/* on a phone the menu took the whole width and squeezed "Lock after" onto two lines (test pass, Dec 3) */
+.jn-lockmins .n-field { width: auto; flex: none; }
 
 /* Journal home, like Day One (Dec 2): the cover with the journal's numbers, your journals, the toolbar and menus */
 .journal .jn-cover { text-align: center; padding: 18px 12px 8px; }
@@ -3972,7 +3974,8 @@ body.jn-focus .journal .jn-read h4 { font-size: 1.1em; }
 .jn-plib summary small { color: var(--muted); font-weight: 400; margin-left: 4px; }
 .jn-plib .jn-pitem { display: block; width: 100%; text-align: left; padding: 8px 10px; margin: 0 0 4px; border: 0; border-radius: 8px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .jn-plib .jn-pitem:hover, .jn-plib .jn-pitem:focus-visible { background: var(--hover, rgba(127,127,127,.12)); }
-.jn-poff { gap: 8px; align-items: center; font-size: 14px; }
+.jn-poff { gap: 8px; align-items: center; font-size: 14px; flex-wrap: nowrap; } /* the words stay beside the box on a phone */
+.jn-poff input { flex: none; }
 
 /* ==================================================================================================
    Breakpoints (Dec 3: "when do we use a menu instead of squishing all the buttons together?")
