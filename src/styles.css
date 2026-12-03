@@ -2061,6 +2061,8 @@ button.nb-count:hover { color: var(--accent); text-decoration: underline; }
   .quote-btn { bottom: calc(76px + env(safe-area-inset-bottom)); }
 }
 @media (max-width: 760px) { .nb-open-top .nb-seg { flex: 1 1 0; min-width: 0; } }
+/* Dec 3 test pass: the filter chips shrink (and scroll sideways) so the fold button stays on their line */
+@media (min-width: 761px) { .nb-open-top { flex-wrap: nowrap; } .nb-open-top .nb-seg { flex: 0 1 auto; min-width: 0; } .nb-open-top .nb-open-k { flex: none; } }
 
 /* ---- 1.2.5: topics, comments, reposts, groups, bring your people over, blogrolls */
 .nb-topics { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; }
