@@ -1642,6 +1642,10 @@
     if (v !== 'write' && document.body.classList.contains('wr-focus')) { document.body.classList.remove('wr-focus'); try { WR.focus = false; } catch {} }
     if (was !== undefined && String(was) !== String(v)) maybeAskReview(); // moving between views is a quiet moment too (the Mac rarely closes the reader)
     S.view = /^\d+$/.test(v) ? Number(v) : v;
+    // Leaving the Journal (or picking it again) puts the open entry away first: it's saved, a recording stops, and
+    // the page that's drawn next matches what the Journal thinks is open. (Dec 3: the entry used to be drawn still
+    // open while the Journal had already closed it, so typing went nowhere and nothing on it answered.)
+    if (was === 'journal' || S.view === 'journal') { try { jnLeave(); } catch {} }
     // a search belongs to the list it was typed in: going to another view starts without it (David, Nov 29: a search
     // followed him into Email)
     if (String(was) !== String(S.view) && (S.q || $('q').value)) { S.q = ''; $('q').value = ''; }
@@ -1657,7 +1661,7 @@
     if (S.view === 'today') welcome();
     if (S.view === 'talk') loadTalk();
     if (S.view === 'chat') loadChats(true);
-    if (S.view === 'journal') { JN.open = null; JN.edit = false; if (plusOk()) jnLoad(); }
+    if (S.view === 'journal' && plusOk()) jnLoad();
     if (typeof S.view === 'number' && anySocial()) loadReaders();
     if (S.view === 'books') B.open = null;
     if (S.view === 'jobs') { store.set('jobsSeen', String(Date.now())); setTimeout(renderRail, 50); upgradeLocalSearch(); }
@@ -9382,6 +9386,7 @@
   wide.addEventListener('change', () => {
     if (S.readerId) $('listView').hidden = !isSplit() ? true : false;
     if (isSplit()) $('listView').hidden = false;
+    if (S.view === 'journal') return; // the Journal looks the same either way: redrawing it mid-sentence moved the caret
     renderList();
   });
 
@@ -13296,14 +13301,14 @@
     return e;
   }
   const jnCurrent = () => JN.open === '' ? JN.draft : jnEntry(JN.open);
-  function jnClose() {
+  function jnLeave() {
     jnRecStop();
     jnFocusOff();
     const e = jnCurrent();
-    if (e && !jnEmpty(e)) jnSave(e);
+    if (e && !jnEmpty(e)) jnSave(e); else clearTimeout(jnSaveTimer);
     JN.open = null; JN.edit = false; JN.draft = null; JN.placeQ = ''; JN.placeFound = null;
-    jnPaint();
   }
+  function jnClose() { jnLeave(); jnPaint(); }
 
   // Focus: only the page you're writing on; the sidebar, bars, place and photos go away until Esc or "Leave focus".
   // The formatting bar fades in when the pointer moves and out again while you type.
@@ -13353,8 +13358,12 @@
     const n = JN_ALLP.length; let stride = 37; while (n % stride === 0) stride++;
     return JN_ALLP[((jnDayNo() + k) * stride % n + n) % n];
   }
+  // the prompt can be turned off in Journal settings › Prompts (David, Dec 3); it's kept with your prefs, so it's off
+  // on all your devices (it used to be a switch on this device only, under Browse prompts)
+  const jnPromptOff = () => !!jnPrefs().promptOff || store.get('jnPromptOff') === '1';
+  function jnSetPromptOff(off) { jnPrefs().promptOff = off || undefined; store.set('jnPromptOff', ''); savePrefs(); }
   function jnPromptHtml() {
-    if (store.get('jnPromptOff') === '1' || store.get('jnPromptSkip') === String(jnDayNo())) return '';
+    if (jnPromptOff() || store.get('jnPromptSkip') === String(jnDayNo())) return '';
     const p = jnPromptToday();
     const done = (JN.entries || []).some(e => jnDay(e) === dayKey(new Date()) && String(e.text || '').includes(p));
     if (done) return '';
@@ -13365,10 +13374,10 @@
   function jnPromptLibrary() {
     const el = sheet('jnPromptSheet', `<h2>Prompts</h2><p class="note">Pick one to start an entry with it as the heading.</p>
       <div class="jn-plib">${JN_PROMPTS.map(([cat, qs]) => `<details${cat === 'Today' ? ' open' : ''}><summary>${esc(cat)} <small>${qs.length}</small></summary>${qs.map(q => `<button type="button" class="jn-pitem" data-jnpick="${esc(q)}">${esc(q)}</button>`).join('')}</details>`).join('')}</div>
-      <label class="row jn-poff"><input type="checkbox" id="jnPromptOff"${store.get('jnPromptOff') === '1' ? ' checked' : ''}> Don’t show a prompt on the Journal’s home</label>
+      <label class="row jn-poff"><input type="checkbox" id="jnPromptOff"${jnPromptOff() ? ' checked' : ''}> Don’t show a prompt on the Journal’s home</label>
       <div class="row sheet-foot"><button class="btn primary" type="button" id="jnPromptClose">Close</button></div>`, 'Prompts');
     $('jnPromptClose').onclick = () => { el.hidden = true; };
-    $('jnPromptOff').onchange = ev => { store.set('jnPromptOff', ev.target.checked ? '1' : ''); jnRepaint(); };
+    $('jnPromptOff').onchange = ev => { jnSetPromptOff(ev.target.checked); jnRepaint(); };
     el.querySelectorAll('[data-jnpick]').forEach(b => { b.onclick = () => { el.hidden = true; jnWritePrompt(b.dataset.jnpick); }; });
   }
   document.addEventListener('click', ev => {
@@ -13443,6 +13452,7 @@
 
   // ---- the page
   function jnPaint() {
+    if (S.view !== 'journal') return; // (a recording or a save finishing after you left mustn't draw over another tab)
     const y = $('main').scrollTop, ly = $('listView').scrollTop;
     const a = document.activeElement, keepId = a && a.id && a.closest?.('#list') ? a.id : '';
     const sel = keepId && typeof a.selectionStart === 'number' ? [a.selectionStart, a.selectionEnd] : null;
@@ -14175,6 +14185,8 @@
     const p = jnPrefs(), jrs = jnJournals(), tpls = p.templates || [];
     const el = sheet('jnSet', `<h2>Journal settings</h2>
       ${jnLockSettingsHtml()}
+      <h3 class="mk-h">Prompts</h3>
+      <label class="row jn-poff"><input type="checkbox" id="jnPromptOn"${jnPromptOff() ? '' : ' checked'}> Show a writing prompt each day on the Journal’s home</label>
       <h3 class="mk-h">Journals</h3>
       <p class="note">Keep separate journals, like Work or Travel. Each has its own color.</p>
       <ul class="jn-jrlist">${jrs.map((j, i) => `<li><input type="color" value="${esc(j.color || JN_COLORS[i % JN_COLORS.length])}" data-jnjc="${i}" aria-label="Color"><input class="n-field" type="text" value="${esc(jnName(j.name))}" data-jnjn="${i}" aria-label="Name"><input class="n-field jn-jrdesc" type="text" value="${esc(j.desc || '')}" data-jnjd="${i}" placeholder="What it’s for, like “My daily journal”" aria-label="Description"><label class="jn-def"><input type="radio" name="jnDef" value="${i}"${(p.default || '') === j.name ? ' checked' : ''}> New entries go here</label></li>`).join('')}</ul>
@@ -14206,7 +14218,7 @@
       p.templates = [...el.querySelectorAll('[data-jntn]')].map(x => ({ name: x.value.trim(), text: el.querySelector(`[data-jntt="${x.dataset.jntn}"]`).value })).filter(t => t.name || t.text.trim()).map(t => ({ name: t.name || 'Template', text: t.text }));
       savePrefs(); jnRepaint();
     };
-    el.addEventListener('change', e => { if (!e.target.closest('#jnLockMins, [type=password]')) save(); });
+    el.addEventListener('change', e => { if (e.target.id === 'jnPromptOn') { jnSetPromptOff(!e.target.checked); jnRepaint(); return; } if (!e.target.closest('#jnLockMins, [type=password]')) save(); });
     el.addEventListener('input', e => { if (e.target.matches('[data-jntt],[data-jntn],[data-jnjd]')) { clearTimeout(el._t); el._t = setTimeout(save, 600); } });
     $('jnAddJr').onclick = () => {
       const n = $('jnNewJr').value.trim(); if (!n) return;
@@ -14521,6 +14533,16 @@
     if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing || ev.target.id !== 'jnText') return;
     const t = ev.target, b = jnBlockAt(t), s = getSelection();
     if (!b || b.nodeType !== 1 || !/^(H\d|BLOCKQUOTE)$/.test(b.tagName) || !s.isCollapsed) return;
+    // at the very start of a heading (a template's question, say): a blank line above it to write in (David, Dec 3:
+    // Return there only pushed the heading along)
+    const r0 = document.createRange(); r0.selectNodeContents(b); r0.setEnd(s.anchorNode, s.anchorOffset);
+    if (b.textContent.trim() && !r0.toString().trim()) {
+      ev.preventDefault();
+      const p = document.createElement('p'); p.innerHTML = '<br>'; b.before(p);
+      const c = document.createRange(); c.setStart(p, 0); c.collapse(true); s.removeAllRanges(); s.addRange(c);
+      t.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertParagraph' }));
+      return;
+    }
     const r = document.createRange(); r.selectNodeContents(b); r.setStart(s.anchorNode, s.anchorOffset);
     if (r.toString().trim() && b.textContent.trim()) return; // in the middle: the usual split
     ev.preventDefault();
