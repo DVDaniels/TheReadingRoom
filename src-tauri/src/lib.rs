@@ -58,6 +58,9 @@ pub struct AppState {
     client: reqwest::Client,
     sync: Mutex<SyncInfo>,
     sync_now: tokio::sync::Notify,
+    /// The window has its first list of stories. Until then the launch refresh and sync wait, so the
+    /// stories already saved on this device show first instead of queueing behind them for the database.
+    window_ready: AtomicBool,
 }
 
 #[derive(Default)]
@@ -69,6 +72,26 @@ struct SyncInfo {
 }
 
 const SYNC_EVERY: Duration = Duration::from_secs(30);
+/// At launch, the longest the first refresh and sync wait for the window to show the saved stories.
+const LAUNCH_WAIT: Duration = Duration::from_secs(6);
+/// While feeds come in, the window is told about new stories at most this often (each telling reloads the list).
+const NEWS_EVERY: Duration = Duration::from_secs(3);
+
+/// Wait (briefly) until the window has shown the stories already on this device.
+async fn wait_for_window(st: &Shared) {
+    let start = std::time::Instant::now();
+    while !st.window_ready.load(Ordering::SeqCst) && start.elapsed() < LAUNCH_WAIT {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+/// How far a refresh has got, for the bar under the title: feeds checked of feeds to check.
+#[derive(Serialize, Clone)]
+struct RefreshProgress {
+    running: bool,
+    done: usize,
+    total: usize,
+}
 
 type Shared = Arc<AppState>;
 // Commands that take the database lock run with #[tauri::command(async)], off the main thread (David, Dec 2: the
@@ -112,7 +135,8 @@ async fn refresh_feeds(app: AppHandle, only: Option<Vec<i64>>) {
     if st.refreshing.swap(true, Ordering::SeqCst) {
         return; // already running
     }
-    let _ = app.emit("state-changed", ());
+    // Just the progress, not a whole reload: the list stays as it is until stories arrive.
+    let _ = app.emit("refresh-progress", RefreshProgress { running: true, done: 0, total: 0 });
 
     // Followed lists first, so feeds that just joined one are fetched in this same round.
     if only.is_none() {
@@ -135,7 +159,12 @@ async fn refresh_feeds(app: AppHandle, only: Option<Vec<i64>>) {
         .unwrap_or_default()
     };
 
-    let results: Vec<_> = stream::iter(list)
+    // Each feed is stored as soon as it answers (not after the slowest one), and the window hears about
+    // new stories every few seconds, so they appear while the rest are still being checked.
+    let total = list.len();
+    let _ = app.emit("refresh-progress", RefreshProgress { running: true, done: 0, total });
+    let now = feeds::now_iso();
+    let mut fetches = stream::iter(list)
         .map(|feed| {
             let client = st.client.clone();
             async move {
@@ -143,26 +172,31 @@ async fn refresh_feeds(app: AppHandle, only: Option<Vec<i64>>) {
                 (feed, r)
             }
         })
-        .buffer_unordered(6)
-        .collect()
-        .await;
-
-    let now = feeds::now_iso();
-    // One feed at a time, letting go of the database between feeds, so opening or marking a story
-    // never waits for hundreds of feeds to be stored.
-    for (feed, r) in results {
-        let mut conn = st.db.lock().unwrap();
+        .buffer_unordered(6);
+    let (mut done, mut fresh) = (0usize, false);
+    let mut told = std::time::Instant::now();
+    let mut told_progress = std::time::Instant::now();
+    while let Some((feed, r)) = fetches.next().await {
+        // One feed at a time, letting go of the database between feeds, so opening or marking a story
+        // never waits for hundreds of feeds to be stored.
         {
+            let mut conn = st.db.lock().unwrap();
             match r {
                 Ok(mut f) => {
                     if watch::is_watch(&feed.url) {
                         watch::finalize(&conn, &feed.title, &mut f);
                     }
                     let items = feeds::to_new_items(feed.id, &f.items);
-                    if let Err(e) = db::store_fetch(&mut conn, &feed, &f.title, &f.site, &items, &now) {
-                        let _ = db::feed_error(&conn, feed.id, &err(e), &now);
-                    } else if !watch::is_watch(&feed.url) {
-                        let _ = db::set_tips(&conn, feed.id, &f.tips);
+                    match db::store_fetch(&mut conn, &feed, &f.title, &f.site, &items, &now) {
+                        Err(e) => {
+                            let _ = db::feed_error(&conn, feed.id, &err(e), &now);
+                        }
+                        Ok(added) => {
+                            fresh |= added > 0;
+                            if !watch::is_watch(&feed.url) {
+                                let _ = db::set_tips(&conn, feed.id, &f.tips);
+                            }
+                        }
                     }
                 }
                 Err(msg) => {
@@ -170,11 +204,22 @@ async fn refresh_feeds(app: AppHandle, only: Option<Vec<i64>>) {
                 }
             }
         }
+        done += 1;
+        if told_progress.elapsed() >= Duration::from_millis(250) || done == total {
+            told_progress = std::time::Instant::now();
+            let _ = app.emit("refresh-progress", RefreshProgress { running: true, done, total });
+        }
+        if fresh && told.elapsed() >= NEWS_EVERY && done < total {
+            told = std::time::Instant::now();
+            fresh = false;
+            let _ = app.emit("state-changed", ());
+        }
     }
     let _ = db::set_meta(&st.db.lock().unwrap(), "last_refresh", &now);
     st.refreshing.store(false, Ordering::SeqCst);
     st.sync_now.notify_one(); // newly downloaded stories may have marks from another Mac
     update_badge(&app);
+    let _ = app.emit("refresh-progress", RefreshProgress { running: false, done: total, total });
     let _ = app.emit("state-changed", ());
     tauri::async_runtime::spawn(find_images(app.clone()));
 }
@@ -421,7 +466,16 @@ mod ios_badge {
 
 #[tauri::command(async)]
 fn get_state(state: State<'_, Shared>) -> Result<Snapshot, String> {
-    let conn = state.db.lock().unwrap();
+    let snap = {
+        let conn = state.db.lock().unwrap();
+        snapshot(&conn, state.inner())?
+    };
+    // the window has its stories: the launch refresh and sync can start (see wait_for_window)
+    state.window_ready.store(true, Ordering::SeqCst);
+    Ok(snap)
+}
+
+fn snapshot(conn: &Connection, state: &Shared) -> Result<Snapshot, String> {
     Ok(Snapshot {
         folders: db::folders(&conn).map_err(err)?,
         feeds: db::feeds(&conn).map_err(err)?,
@@ -3375,6 +3429,7 @@ pub fn run() {
                 client: feeds::client(),
                 sync: Mutex::new(SyncInfo::default()),
                 sync_now: tokio::sync::Notify::new(),
+                window_ready: AtomicBool::new(false),
             }));
 
             #[cfg(desktop)]
@@ -3435,6 +3490,7 @@ pub fn run() {
             tauri::async_runtime::spawn(async move {
                 #[cfg(mobile)]
                 reopen_ios(&sync_handle);
+                wait_for_window(&sync_handle.state::<Shared>().inner().clone()).await;
                 loop {
                     run_sync(&sync_handle);
                     let st: Shared = sync_handle.state::<Shared>().inner().clone();
@@ -3446,6 +3502,7 @@ pub fn run() {
             });
             // Check feeds now, then every 30 minutes while the app is open.
             tauri::async_runtime::spawn(async move {
+                wait_for_window(&handle.state::<Shared>().inner().clone()).await;
                 loop {
                     refresh_feeds(handle.clone(), None).await;
                     tokio::time::sleep(REFRESH_EVERY).await;
