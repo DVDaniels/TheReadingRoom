@@ -1152,14 +1152,14 @@ button.nb-tag { border: 0; font-family: inherit; line-height: inherit; cursor: p
 .nb-tag.you { color: var(--muted); background: var(--bg); border: 1px solid var(--line); }
 .nb-tag.back { color: var(--saved); background: color-mix(in srgb, var(--saved) 14%, transparent); }
 /* Café: every other post on a light grey, and busy posts (lots of replies or likes) warmly lit (David, Dec 3) */
-.nb-row { border-radius: 14px; padding-inline: 14px; border-top-color: transparent; }
-/* the alternate row's shade, picked for each theme */
-:root { --cafe-alt: #ECEEF2; }
-@media (prefers-color-scheme: dark) { :root { --cafe-alt: #181D25; } }
-html[data-theme="light"] { --cafe-alt: #ECEEF2; }
-html[data-theme="sepia"] { --cafe-alt: #ECE2C9; }
-html[data-theme="dark"] { --cafe-alt: #181D25; }
-html[data-skin="midnight"] { --cafe-alt: #141414; }
+/* two shades for the rows, picked for each theme: every post sits on its own panel, set off from the page (David, Dec 3) */
+:root { --cafe-row: #FFFFFF; --cafe-alt: #ECEEF2; }
+@media (prefers-color-scheme: dark) { :root { --cafe-row: #151A21; --cafe-alt: #1B212A; } }
+html[data-theme="light"] { --cafe-row: #FFFFFF; --cafe-alt: #ECEEF2; }
+html[data-theme="sepia"] { --cafe-row: #FBF6E9; --cafe-alt: #ECE2C9; }
+html[data-theme="dark"] { --cafe-row: #151A21; --cafe-alt: #1B212A; }
+html[data-skin="midnight"] { --cafe-row: #0C0C0C; --cafe-alt: #171717; }
+.nb-row { border-radius: 14px; padding-inline: 14px; border-top-color: transparent; background: var(--cafe-row); margin-bottom: 8px; }
 .nb-alt { background: var(--cafe-alt); }
 .nb-alt, .nb-alt + .nb-row, .nb-post.busy, .nb-post.busy + .nb-post, .nb-post.busy + .nb-thread, .nb-thread:has(> .nb-post.busy) + .nb-row { border-top-color: transparent; }
 .nb-post.busy { border-radius: 14px; margin-inline: -14px; padding-inline: 14px; background: color-mix(in srgb, var(--saved) 9%, var(--bg)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--saved) 30%, transparent); }
