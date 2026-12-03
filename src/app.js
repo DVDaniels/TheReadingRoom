@@ -6165,10 +6165,10 @@
       ${f ? `<button class="nb-avb" data-talk="nbwho" data-feed="${esc(f.id)}" title="Only ${esc(f.title)}">${nbFace(f)}</button>` : nbFace(null)}
       <div class="nb-main">
         <div class="nb-by"><button class="nb-name" data-talk="nbwho" data-feed="${esc(f?.id || '')}">${nbName(i)}</button>${mine ? cueTag('you', 'You') : ''}${isFriend(f) ? `<button class="nb-star" data-talk="cue" data-cue="friend" title="${esc(CUES.friend)}" aria-label="Close friend">${NB_STAR}</button>` : ''}<span>${esc(hostOfU(i.link))}</span><time>${esc(fmtWhen(i.date))}</time>${x.toMe.has(i.id) ? cueTag('links', 'Links to you') : readsYou(f) ? READS_YOU : ''}${back ? cueTag('back', `Back after ${back} month${back === 1 ? '' : 's'}`, 'back') : ''}</div>
+        ${pic ? `<div class="nb-split">${pic}<div class="nb-col">` : ''}
         ${reply}
         ${short ? '' : `<button class="nb-title" data-open="${esc(i.id)}">${esc(headline(i))}</button>`}
         ${text ? `<p class="nb-text">${esc(text)}</p>` : ''}
-        ${pic}
         ${topicsHtml(i)}
         ${sharesHtml(i, soc)}
         ${likedByHtml(i)}
@@ -6186,6 +6186,7 @@
             : `${alsoHtml('i:' + i.id)}<button class="linkish nb-dots" data-talk="nbdots" data-id="${esc(i.id)}" aria-label="More: Share, Read later, Open their site" title="More">⋯</button>`}`}
           ${commentsBtn(i)}
         </div>
+        ${pic ? '</div></div>' : ''}
         ${cmtsHtml(i)}
         <div class="n-box" data-box="nb:${esc(i.id)}"></div>
         ${answered}
@@ -6201,14 +6202,16 @@
       <button class="nb-avb" data-talk="nbwho" data-feed="${esc(f.id)}" title="Only ${esc(f.title)}">${nbFace(f, 'nb-av', avatarOf(f) || n.author.avatar)}</button>
       <div class="nb-main">
         <div class="nb-by"><button class="nb-name" data-talk="nbwho" data-feed="${esc(f.id)}">${nbFeedName(f)}</button><span class="nb-net">${ICON_NET[n.network] || ''} ${esc(n.author.handle)}</span><time>${esc(fmtWhen(n.created_at))}</time>${n.via ? `<span>boosted by ${esc(n.via)}</span>` : ''}</div>
+        ${pic ? `<div class="nb-split">${pic}<div class="nb-col">` : ''}
         <p class="nb-text">${linkText(n.text)}</p>
-        ${card}${pic}
+        ${card}
         <div class="nb-acts">
           <button class="linkish" data-talk="reply" data-net="${n.network}" data-id="${esc(n.id)}" data-cid="${esc(n.cid)}" data-root="${esc(n.root_id || '')}" data-rootcid="${esc(n.root_cid || '')}" data-handle="${esc(n.author.handle)}">Reply</button>
           ${noteLikeBtn(n)}
           <button class="linkish" data-talk="open" data-url="${esc(n.url)}">Open on ${NET[n.network]}</button>${n.network === 'bluesky' && chatReady() ? `<button class="linkish" data-chatto="${esc(n.author.id)}" data-handle="${esc(n.author.handle)}" data-name="${esc(n.author.name || n.author.handle)}">Message</button>` : ''}${alsoHtml(noteKey(n))}
           ${n.replies ? `<button class="linkish nb-count" data-talk="thread" data-net="${n.network}" data-id="${esc(n.id)}" aria-expanded="${open}">${n.replies} ${n.replies === 1 ? 'reply' : 'replies'}${open ? ' ▴' : ' ▾'}</button>` : ''}${n.likes ? `<span class="nb-count">${n.likes} ${n.network === 'mastodon' ? 'favorites' : 'likes'}</span>` : ''}
         </div>
+        ${pic ? '</div></div>' : ''}
         <div class="n-box" data-box="${esc(n.id)}"></div>
         ${open ? `<div class="t-thread">${thread === undefined ? '<p class="note">Loading the replies…</p>' : thread.length ? thread.map(r => noteHtml(r, { reply: true, rootId: n.root_id || n.id, rootCid: n.root_cid || n.cid })).join('') : '<p class="note">No replies to see. Some may be hidden or deleted.</p>'}</div>` : ''}
       </div></article>`;

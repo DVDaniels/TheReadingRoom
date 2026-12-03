@@ -1128,6 +1128,11 @@ body.home .b-hl { padding: 11px 0; gap: 3px; }
 .nb-post.short .nb-text { font-size: 15.5px; white-space: pre-line; }
 .nb-picb { all: unset; cursor: pointer; display: block; margin-top: 10px; }
 .nb-pic { display: block; width: 100%; max-height: 260px; object-fit: cover; border-radius: 12px; border: 1px solid var(--line); background: var(--accent-soft); }
+/* Café: a post with a picture puts it on the left and the words on the right (David, Dec 3); stacks again on narrow screens */
+.nb-split:has(> .nb-picb) { display: grid; grid-template-columns: minmax(0, 36%) minmax(0, 1fr); gap: 18px; align-items: start; margin-top: 4px; }
+.nb-split > .nb-picb { margin-top: 3px; }
+.nb-split .nb-pic { aspect-ratio: 4 / 3; height: auto; max-height: 240px; }
+.nb-split .nb-col > .nb-title:first-child { margin-top: 0; }
 .nb-acts { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 10px; font-size: 13px; }
 .nb-acts .linkish { font-size: 13px; }
 .nb-acts .linkish:first-child { font-weight: 600; }
@@ -1327,6 +1332,9 @@ body.talk-view #feedBar { display: none; }
   .nb-post { grid-template-columns: 36px minmax(0, 1fr); gap: 10px; }
   .nb-av { width: 36px; height: 36px; font-size: 16px; }
   .nb-pic { max-height: 240px; }
+  .nb-split:has(> .nb-picb) { display: block; }
+  .nb-split .nb-pic { aspect-ratio: auto; }
+  .nb-split > .nb-picb { margin: 6px 0 2px; }
 }
 
 
