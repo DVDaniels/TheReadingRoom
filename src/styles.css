@@ -3727,7 +3727,8 @@ html[data-skin="midnight"] .journal .jn-tabs button[aria-selected="true"] { back
 
 /* Journal, Dec 2: your questions (## headings) as small labels, like Day One; Midnight keeps to its own colours
    (white and lavender, no journal green); the lock screen */
-.journal .jn-read h3 { display: inline-block; font-family: var(--font-ui); font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
+/* (a pill, but one to a line: questions with no answer yet under them stacked up side by side, David, Dec 3) */
+.journal .jn-read h3 { display: block; width: fit-content; max-width: 100%; box-sizing: border-box; font-family: var(--font-ui); font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
   padding: 7px 14px; border-radius: 999px; margin: 1.4em 0 .5em; color: color-mix(in srgb, var(--jc, var(--accent)) 82%, var(--ink)); background: color-mix(in srgb, var(--jc, var(--accent)) 12%, transparent); }
 .journal .jn-read h3 + * { margin-top: 0; }
 html[data-skin="midnight"] .journal .jn-read h3 { background: var(--mn-raise); color: var(--mn-lav); }

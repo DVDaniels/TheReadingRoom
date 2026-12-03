@@ -14141,8 +14141,19 @@
   document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'jnPass') { e.preventDefault(); jnTryUnlock(); } });
   // when it locks by itself
   for (const ev of ['pointerdown', 'keydown', 'wheel', 'touchstart']) document.addEventListener(ev, () => { jnLastUse = Date.now(); }, { passive: true, capture: true });
+  addEventListener('resize', () => { jnLastUse = Date.now(); }, { passive: true }); // resizing the window is using it too
   setInterval(() => { if (jnUnlocked && Date.now() - jnLastUse > jnLockMins() * 60e3) jnLock(); }, 15e3);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) jnLock(); });
+  // Put away for more than a few seconds: locked. A Mac window that's resized, tiled, zoomed or moved to full screen
+  // is "hidden" for a moment while it animates, and that used to lock the journal (David, Dec 3: "When I resize the
+  // screen the journal automatically locks"). So a blink doesn't count; it locks after 10 seconds away, or on the way
+  // back if the app was paused (iPhone and iPad stop timers in the background).
+  let jnHiddenAt = 0, jnHideT = 0;
+  document.addEventListener('visibilitychange', () => {
+    clearTimeout(jnHideT);
+    if (document.hidden) { jnHiddenAt = Date.now(); jnHideT = setTimeout(() => { if (document.hidden) jnLock(); }, 10e3); return; }
+    if (jnHiddenAt && Date.now() - jnHiddenAt >= 10e3) jnLock();
+    jnHiddenAt = 0;
+  });
   window.addEventListener('blur', () => { jnAwayAt = Date.now(); });
   window.addEventListener('focus', () => { if (jnAwayAt && Date.now() - jnAwayAt > 60e3) jnLock(); jnAwayAt = 0; });
   document.addEventListener('click', e => { const v = e.target.closest('#views [data-view]'); if (v && v.dataset.view !== 'journal') jnLock(); }, true);
