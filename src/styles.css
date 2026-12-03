@@ -4170,3 +4170,11 @@ body.talk-view .head .head-acts { display: none; }
 .bk-toc .bp-find button { all: revert; }
 .bp-results mark { color: #1F1D1A; }
 .bk-stage[data-bt="night"] .bp-results mark { background: #5A4B1C; color: #FFF3D1; }
+/* Aa and Contents panels: below the bar (and the iPhone's status bar), with a Done button */
+.bk-stage .bk-toc, .bk-look { top: calc(env(safe-area-inset-top, 0px) + 62px); max-height: calc(100% - env(safe-area-inset-top, 0px) - 140px); }
+.bk-look { overflow-y: auto; }
+.bk-pop-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0 2px; }
+.bk-panel .bk-pop-head { padding: 10px 16px 2px; }
+.bk-pop-head b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bk-pop-head .b-link { all: unset; cursor: pointer; color: var(--accent); font-weight: 600; font-size: 14.5px; padding: 6px 2px; border: 0 !important; }
+.bk-look .bl-h:first-of-type { margin-top: 8px; }
