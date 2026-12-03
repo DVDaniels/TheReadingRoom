@@ -3054,35 +3054,65 @@ struct AddedBook {
     cover: Option<String>,
 }
 
-/// Add a book file you own. The page sends the file's bytes as they are, with its name in the x-name header.
-#[tauri::command]
-async fn book_import(app: AppHandle, state: State<'_, Shared>, request: tauri::ipc::Request<'_>) -> Result<AddedBook, String> {
-    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("Couldn’t read that file.".into()) };
-    let name = request.headers().get("x-name").and_then(|v| v.to_str().ok()).map(|v| url::form_urlencoded::parse(format!("n={v}").as_bytes()).next().map(|(_, n)| n.into_owned()).unwrap_or_default()).unwrap_or_default();
-    let bytes = bytes.clone();
-    let Some(kind) = mybooks::kind_of(&bytes) else {
+/// Keep a book file you own (EPUB or PDF): on this device, in the sync folder, and (EPUB) converted for the reader
+fn import_book_bytes(app: &AppHandle, state: &Shared, bytes: &[u8], name: &str) -> Result<AddedBook, String> {
+    let Some(kind) = mybooks::kind_of(bytes) else {
         return Err("That file isn’t an EPUB or a PDF.".into());
     };
-    let id = mybooks::id_of(&bytes);
+    let id = mybooks::id_of(bytes);
     let slug = format!("local/{id}");
     let file = format!("{id}.{kind}");
     let (title, author, cover, html) = if kind == "epub" {
-        let b = bytes.clone();
-        let e = tauri::async_runtime::spawn_blocking(move || mybooks::epub(&b)).await.map_err(err)??;
+        let e = mybooks::epub(bytes)?;
         (e.title, e.author, e.cover, Some(e.html))
     } else {
-        let (t, a) = mybooks::pdf_info(&bytes);
+        let (t, a) = mybooks::pdf_info(bytes);
         (t, a, None, None)
     };
-    let title = if title.is_empty() { mybooks::title_from_name(&name) } else { title };
-    journal::write_atomic(&my_books_local(&app)?.join(&file), &bytes).map_err(|_| "Couldn’t save the book on this device.".to_string())?;
-    if let Some(d) = my_books_synced(state.inner()) {
-        let _ = journal::write_atomic(&d.join(&file), &bytes);
+    let title = if title.is_empty() { mybooks::title_from_name(name) } else { title };
+    journal::write_atomic(&my_books_local(app)?.join(&file), bytes).map_err(|_| "Couldn’t save the book on this device.".to_string())?;
+    if let Some(d) = my_books_synced(state) {
+        let _ = journal::write_atomic(&d.join(&file), bytes);
     }
     let conn = state.db.lock().unwrap();
     if let Some(h) = &html { let _ = db::set_meta(&conn, &format!("book:{slug}"), h); }
     if let Some(c) = &cover { let _ = db::set_meta(&conn, &format!("bookcover:{slug}"), c); }
     Ok(AddedBook { slug, kind: kind.into(), title, author, cover })
+}
+
+/// Add a book file you own. The page sends the file's bytes as they are, with its name in the x-name header.
+#[tauri::command]
+async fn book_import(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<AddedBook, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("Couldn’t read that file.".into()) };
+    let name = request.headers().get("x-name").and_then(|v| v.to_str().ok()).map(|v| url::form_urlencoded::parse(format!("n={v}").as_bytes()).next().map(|(_, n)| n.into_owned()).unwrap_or_default()).unwrap_or_default();
+    let bytes = bytes.clone();
+    tauri::async_runtime::spawn_blocking(move || import_book_bytes(&app, app.state::<Shared>().inner(), &bytes, &name)).await.map_err(err)?
+}
+
+/// Books opened from Finder, Files or the Share menu ("Open in The Reading Room"), waiting for the window
+#[derive(Serialize)]
+struct OpenedBook {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    book: Option<AddedBook>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+    name: String,
+}
+static OPENED_BOOKS: Mutex<Vec<OpenedBook>> = Mutex::new(Vec::new());
+
+#[allow(dead_code)]
+fn open_book_file(app: &AppHandle, path: &std::path::Path) {
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let got = std::fs::read(path).map_err(|_| "Couldn’t read that file.".to_string()).and_then(|b| import_book_bytes(app, app.state::<Shared>().inner(), &b, &name));
+    let (book, error) = match got { Ok(b) => (Some(b), None), Err(e) => (None, Some(e)) };
+    if let Ok(mut g) = OPENED_BOOKS.lock() { g.push(OpenedBook { book, error, name }); }
+    let _ = app.emit_to("main", "books-opened", ());
+}
+
+/// The books opened from outside since the window last asked
+#[tauri::command]
+fn books_opened() -> Vec<OpenedBook> {
+    OPENED_BOOKS.lock().map(|mut g| std::mem::take(&mut *g)).unwrap_or_default()
 }
 
 /// A PDF you added, as its bytes (drawn on the page by pdf.js)
@@ -3808,6 +3838,7 @@ pub fn run() {
             book_cover_set,
             book_forget,
             storefront,
+            books_opened,
             audiobook,
             page_images,
             social::site_accounts,
@@ -3912,6 +3943,19 @@ pub fn run() {
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             if let tauri::RunEvent::Opened { urls } = &event {
                 for u in urls {
+                    // an EPUB or PDF opened with The Reading Room (Finder, Files, the Share menu)
+                    if u.scheme() == "file" {
+                        if let Ok(path) = u.to_file_path() {
+                            let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+                            if ext == "epub" || ext == "pdf" {
+                                let (a, p) = (app.clone(), path.clone());
+                                std::thread::spawn(move || open_book_file(&a, &p));
+                                #[cfg(target_os = "macos")]
+                                show_main(app);
+                                continue;
+                            }
+                        }
+                    }
                     if let Some(feed) = feed_from_open_link(u.as_str()) {
                         if let Some(p) = app.try_state::<PendingLink>() {
                             if let Ok(mut g) = p.0.lock() { *g = Some(feed); }
