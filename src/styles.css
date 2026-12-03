@@ -4067,3 +4067,89 @@ body.talk-view .head .head-acts { display: none; }
   body.today-view .head .head-acts { grid-row: 2; grid-column: 3; margin-top: 0; }
   body.today-view .head .tools { grid-row: 2; grid-column: 1 / 3; }
 }
+
+/* Books you bring: add an EPUB or PDF you own */
+.bring-book { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; margin: 26px 0 0; padding: 16px 18px; border: 1px solid var(--line); border-radius: 14px; max-width: 760px; background: var(--surface); transition: border-color .15s, background .15s; }
+.bring-book.drop { border-color: var(--accent); border-style: dashed; background: var(--accent-soft); }
+.bring-book.busy { opacity: .85; }
+.bb-text { flex: 1; min-width: 240px; }
+.bb-text b { font-size: 15px; }
+.bb-text p { margin: 4px 0 0; font-size: 14px; color: var(--muted); line-height: 1.45; }
+.bb-text .bb-say { color: var(--accent); font-weight: 600; }
+.bb-acts { display: flex; align-items: center; gap: 10px; flex: none; }
+.bb-drop { font-size: 13px; color: var(--muted); }
+.bring-book + .add-book { margin-top: 14px; }
+/* Where to buy: DRM-free shops (US App Store only) */
+.buy-books { margin: 34px 0 6px; max-width: 980px; }
+.buy-books .bb-intro { margin: 6px 0 14px; max-width: 720px; color: var(--muted); font-size: 14.5px; line-height: 1.5; }
+.shops { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+.shop { all: unset; box-sizing: border-box; cursor: pointer; display: flex; flex-direction: column; gap: 5px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); transition: border-color .15s, transform .15s; }
+.shop:hover { border-color: var(--accent); transform: translateY(-1px); }
+.shop:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.shop b { font-size: 15px; }
+.shop span { font-size: 13.5px; color: var(--muted); line-height: 1.4; flex: 1; }
+.shop i { font-style: normal; font-size: 12.5px; color: var(--accent); font-weight: 600; }
+.bb-more { margin: 14px 0 0; font-size: 13.5px; color: var(--muted); line-height: 1.5; max-width: 720px; }
+/* PDFs: the page as drawn, a two-page spread on wide windows */
+.pdf-vp { align-items: center; padding: 14px 0; }
+.pdf-vp.zoomed { overflow: auto; align-items: flex-start; justify-content: flex-start; }
+.pdf-pages { display: flex; gap: 24px; margin: auto; }
+.pdf-pages canvas { display: block; background: #fff; border-radius: 2px; box-shadow: 0 12px 30px -16px rgba(0,0,0,.5), 0 0 0 1px rgba(0,0,0,.06); }
+.bk-toc small { color: var(--muted); font-weight: 400; }
+
+/* The book reader's look: themes (the app's own colours, Paper, Sepia, Night), font and spacing */
+.bk-stage[data-bt="paper"] { --bg: #FBF8F1; --surface: #FFFDF8; --ink: #1F1D1A; --muted: #6F6A60; --line: #E6DFD0; --accent-soft: #ECE6D6; }
+.bk-stage[data-bt="sepia"] { --bg: #F4E9D3; --surface: #F9F0DE; --ink: #3F3122; --muted: #7A6A55; --line: #E0D1B4; --accent-soft: #EADBBE; }
+.bk-stage[data-bt="night"] { --bg: #121416; --surface: #1B1E22; --ink: #D3D6D9; --muted: #8F979F; --line: #2A2F35; --accent-soft: #1F2A27; --accent: #5CC4A5; }
+.bk-stage[data-bt] { color: var(--ink); }
+.bk-stage[data-bt] .bk-bar { background: var(--bg); }
+.bk-stage[data-bt] .btn:not(.primary) { background: var(--surface); color: var(--ink); border-color: var(--line); }
+.bk-stage[data-bf="sans"] .bk-pages { font-family: var(--font-sans-read); }
+.bk-stage[data-bt="night"] .pdf-pages canvas { filter: invert(.88) hue-rotate(180deg); }
+.bk-stage[data-bt="sepia"] .pdf-pages canvas { filter: sepia(.35); }
+.bk-aa { font-family: var(--font-read); font-weight: 600; letter-spacing: -.02em; }
+.bk-look { position: absolute; z-index: 4; right: clamp(16px, 4vw, 56px); top: 60px; width: min(320px, calc(100% - 32px)); box-sizing: border-box; padding: 6px 16px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: 0 18px 40px -18px rgba(0,0,0,.45); }
+.bl-h { margin: 12px 0 6px; font-size: 11.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.bl-themes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.bl-th { all: unset; box-sizing: border-box; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 2px 6px; border-radius: 10px; border: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+.bl-th span { font-family: var(--font-read); font-size: 18px; font-weight: 600; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; border: 1px solid rgba(0,0,0,.12); }
+.bl-app span { background: var(--bg); color: var(--ink); } .bl-paper span { background: #FBF8F1; color: #1F1D1A; } .bl-sepia span { background: #F4E9D3; color: #3F3122; } .bl-night span { background: #121416; color: #D3D6D9; }
+.bl-th[aria-pressed="true"] { border-color: var(--accent); color: var(--ink); font-weight: 600; box-shadow: 0 0 0 1px var(--accent); }
+.bk-look .bl-seg { display: flex; margin: 0; }
+.bk-look .bl-seg button { flex: 1; padding: 6px 8px; font-size: 13px; }
+.bl-size { display: flex; align-items: center; gap: 10px; }
+.bl-size span { flex: 1; text-align: center; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 14px; }
+.bl-size .btn { min-width: 52px; }
+/* The Contents panel: Contents, Highlights, Search */
+.bk-stage .bk-panel { display: flex; flex-direction: column; overflow: hidden; z-index: 4; }
+.bp-tabs { margin: 8px 8px 4px; display: flex; align-self: stretch; }
+.bp-tabs button { flex: 1; padding: 6px 8px; font-size: 13px; }
+.bp-body { overflow-y: auto; display: flex; flex-direction: column; min-height: 0; }
+.bp-body > button:first-child { border-top: 1px solid var(--line); }
+.bp-empty { margin: 12px 16px 16px; color: var(--muted); font-size: 14px; line-height: 1.45; }
+.bp-mark { border-top: 1px solid var(--line); padding: 10px 16px; }
+.bp-mark > button { all: unset; cursor: pointer; display: flex; flex-direction: column; gap: 4px; }
+.bp-mark q { font-family: var(--font-read); font-size: 15px; line-height: 1.45; quotes: "“" "”"; }
+.bp-note { font-size: 13.5px; color: var(--ink); border-left: 2px solid var(--accent); padding-left: 8px; }
+.bp-mark small, .bp-results small { color: var(--muted); font-size: 12px; }
+.bp-acts { display: flex; gap: 14px; margin-top: 6px; font-size: 12.5px; }
+.bp-find { display: flex; gap: 6px; padding: 8px 12px; border-top: 1px solid var(--line); }
+.bp-find input { flex: 1; min-width: 0; font-size: 15px; padding: 7px 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+.bp-count { margin: 4px 16px 6px; font-size: 12.5px; color: var(--muted); }
+.bp-results { display: flex; flex-direction: column; }
+.bp-results > button { all: unset; cursor: pointer; display: flex; flex-direction: column; gap: 2px; padding: 8px 16px; border-top: 1px solid var(--line); font-size: 13.5px; line-height: 1.4; }
+.bp-results > button:hover { background: var(--accent-soft); }
+.bp-results mark { background: var(--mark, #FFE58A); color: inherit; border-radius: 2px; }
+/* Highlights in the page */
+.bk-pages mark.bk-hl { background: var(--mark, #FFE58A); color: inherit; border-radius: 2px; }
+.bk-pages mark.bk-hl.noted { box-shadow: inset 0 -2px 0 var(--accent); }
+.bk-stage[data-bt="night"] .bk-pages mark.bk-hl { background: #5A4B1C; }
+.bk-pages mark.bk-found { background: var(--accent-soft); color: inherit; box-shadow: 0 0 0 2px var(--accent); border-radius: 2px; }
+.bk-pages .flash { animation: bkflash 1.6s ease; }
+@keyframes bkflash { 0%, 40% { box-shadow: 0 0 0 4px var(--accent); } 100% { box-shadow: 0 0 0 0 transparent; } }
+.bk-selpop { position: fixed; z-index: 60; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 30px -14px rgba(0,0,0,.45); }
+.bk-toc .bp-acts button { all: unset; cursor: pointer; color: var(--accent); font-weight: 600; font-size: 12.5px; }
+.bk-toc .bp-acts button:hover { text-decoration: underline; }
+.bk-toc .bp-find button { all: revert; }
+.bp-results mark { color: #1F1D1A; }
+.bk-stage[data-bt="night"] .bp-results mark { background: #5A4B1C; color: #FFF3D1; }

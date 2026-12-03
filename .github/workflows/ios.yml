@@ -108,6 +108,17 @@ jobs:
             -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" \
             -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string readingroom" \
             -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:1 string feed" "$PLIST"
+          # "Open in The Reading Room" for EPUB and PDF books (Files, the Share menu): iOS hands over a copy
+          /usr/libexec/PlistBuddy -c "Delete :CFBundleDocumentTypes" "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :CFBundleDocumentTypes array" \
+            -c "Add :CFBundleDocumentTypes:0 dict" -c "Add :CFBundleDocumentTypes:0:CFBundleTypeName string 'EPUB book'" \
+            -c "Add :CFBundleDocumentTypes:0:CFBundleTypeRole string Viewer" -c "Add :CFBundleDocumentTypes:0:LSHandlerRank string Alternate" \
+            -c "Add :CFBundleDocumentTypes:0:LSItemContentTypes array" -c "Add :CFBundleDocumentTypes:0:LSItemContentTypes:0 string org.idpf.epub-container" \
+            -c "Add :CFBundleDocumentTypes:1 dict" -c "Add :CFBundleDocumentTypes:1:CFBundleTypeName string 'PDF document'" \
+            -c "Add :CFBundleDocumentTypes:1:CFBundleTypeRole string Viewer" -c "Add :CFBundleDocumentTypes:1:LSHandlerRank string Alternate" \
+            -c "Add :CFBundleDocumentTypes:1:LSItemContentTypes array" -c "Add :CFBundleDocumentTypes:1:LSItemContentTypes:0 string com.adobe.pdf" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Delete :LSSupportsOpeningDocumentsInPlace" "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :LSSupportsOpeningDocumentsInPlace bool false" "$PLIST"
           # Listen keeps reading with the screen locked
           /usr/libexec/PlistBuddy -c "Delete :UIBackgroundModes" "$PLIST" 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes array" -c "Add :UIBackgroundModes:0 string audio" "$PLIST"

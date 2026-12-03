@@ -28,6 +28,7 @@ mod offline;
 mod daybook;
 mod deviceauth;
 mod journal;
+mod mybooks;
 mod speech;
 
 use futures::stream::{self, StreamExt};
@@ -2981,13 +2982,22 @@ async fn audiobook(state: State<'_, Shared>, input: String) -> Result<audiobooks
 
 /// A free classic from Standard Ebooks, as one page. Kept after the first download, so it opens offline.
 #[tauri::command]
-async fn book_text(state: State<'_, Shared>, slug: String) -> Result<String, String> {
+async fn book_text(app: AppHandle, state: State<'_, Shared>, slug: String) -> Result<String, String> {
     if slug.is_empty() || !slug.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '/') || slug.contains("..") {
         return Err("That book can’t be found.".into());
     }
     let key = format!("book:{slug}");
     if let Ok(Some(html)) = db::get_meta(&state.db.lock().unwrap(), &key) {
         if html.len() > 1000 { return Ok(html); }
+    }
+    // A book you added yourself: turn its EPUB into one page (once), from this device or the sync folder
+    if let Some(id) = slug.strip_prefix("local/") {
+        let bytes = my_book_bytes(&app, state.inner(), id, "epub")?;
+        let e = tauri::async_runtime::spawn_blocking(move || mybooks::epub(&bytes)).await.map_err(err)??;
+        let conn = state.db.lock().unwrap();
+        let _ = db::set_meta(&conn, &key, &e.html);
+        if let Some(c) = &e.cover { let _ = db::set_meta(&conn, &format!("bookcover:{slug}"), c); }
+        return Ok(e.html);
     }
     let url = format!("https://standardebooks.org/ebooks/{slug}/text/single-page");
     let (body, _, _) = feeds::get(&state.client, &url).await
@@ -2998,6 +3008,172 @@ async fn book_text(state: State<'_, Shared>, slug: String) -> Result<String, Str
     }
     let _ = db::set_meta(&state.db.lock().unwrap(), &key, &html);
     Ok(html)
+}
+
+// ---- Books you bring (mybooks.rs): EPUB and PDF files you already own. Each is kept on this device and,
+// when there's a sync folder, in its Books folder too, so it opens on your other devices.
+
+fn my_books_local(app: &AppHandle) -> Result<PathBuf, String> {
+    let d = app.path().app_data_dir().map_err(err)?.join("books");
+    std::fs::create_dir_all(&d).map_err(err)?;
+    Ok(d)
+}
+
+fn my_books_synced(state: &Shared) -> Option<PathBuf> {
+    journal_sync_dir(state).map(|d| d.join("Books"))
+}
+
+/// A book file's bytes, copying it down from the sync folder if it was added on another device
+fn my_book_bytes(app: &AppHandle, state: &Shared, id: &str, ext: &str) -> Result<Vec<u8>, String> {
+    if !mybooks::safe_id(id) {
+        return Err("That book can’t be found.".into());
+    }
+    let name = format!("{id}.{ext}");
+    let full = my_books_local(app)?.join(&name);
+    if !full.exists() {
+        if let Some(d) = my_books_synced(state) {
+            let from = d.join(&name);
+            #[cfg(mobile)]
+            if !from.exists() {
+                let _ = app.icloud_folder().download_all(&d.display().to_string());
+            }
+            if let Ok(b) = std::fs::read(&from) {
+                let _ = journal::write_atomic(&full, &b);
+            }
+        }
+    }
+    std::fs::read(&full).map_err(|_| "This book hasn’t come over from your other device yet. If you have the file here, add it again.".to_string())
+}
+
+#[derive(Serialize)]
+struct AddedBook {
+    slug: String,
+    kind: String,
+    title: String,
+    author: String,
+    cover: Option<String>,
+}
+
+/// Keep a book file you own (EPUB or PDF): on this device, in the sync folder, and (EPUB) converted for the reader
+fn import_book_bytes(app: &AppHandle, state: &Shared, bytes: &[u8], name: &str) -> Result<AddedBook, String> {
+    let Some(kind) = mybooks::kind_of(bytes) else {
+        return Err("That file isn’t an EPUB or a PDF.".into());
+    };
+    let id = mybooks::id_of(bytes);
+    let slug = format!("local/{id}");
+    let file = format!("{id}.{kind}");
+    let (title, author, cover, html) = if kind == "epub" {
+        let e = mybooks::epub(bytes)?;
+        (e.title, e.author, e.cover, Some(e.html))
+    } else {
+        let (t, a) = mybooks::pdf_info(bytes);
+        (t, a, None, None)
+    };
+    let title = if title.is_empty() { mybooks::title_from_name(name) } else { title };
+    journal::write_atomic(&my_books_local(app)?.join(&file), bytes).map_err(|_| "Couldn’t save the book on this device.".to_string())?;
+    if let Some(d) = my_books_synced(state) {
+        let _ = journal::write_atomic(&d.join(&file), bytes);
+    }
+    let conn = state.db.lock().unwrap();
+    if let Some(h) = &html { let _ = db::set_meta(&conn, &format!("book:{slug}"), h); }
+    if let Some(c) = &cover { let _ = db::set_meta(&conn, &format!("bookcover:{slug}"), c); }
+    Ok(AddedBook { slug, kind: kind.into(), title, author, cover })
+}
+
+/// Add a book file you own. The page sends the file's bytes as they are, with its name in the x-name header.
+#[tauri::command]
+async fn book_import(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<AddedBook, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("Couldn’t read that file.".into()) };
+    let name = request.headers().get("x-name").and_then(|v| v.to_str().ok()).map(|v| url::form_urlencoded::parse(format!("n={v}").as_bytes()).next().map(|(_, n)| n.into_owned()).unwrap_or_default()).unwrap_or_default();
+    let bytes = bytes.clone();
+    tauri::async_runtime::spawn_blocking(move || import_book_bytes(&app, app.state::<Shared>().inner(), &bytes, &name)).await.map_err(err)?
+}
+
+/// Books opened from Finder, Files or the Share menu ("Open in The Reading Room"), waiting for the window
+#[derive(Serialize)]
+struct OpenedBook {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    book: Option<AddedBook>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+    name: String,
+}
+static OPENED_BOOKS: Mutex<Vec<OpenedBook>> = Mutex::new(Vec::new());
+
+#[allow(dead_code)]
+fn open_book_file(app: &AppHandle, path: &std::path::Path) {
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let got = std::fs::read(path).map_err(|_| "Couldn’t read that file.".to_string()).and_then(|b| import_book_bytes(app, app.state::<Shared>().inner(), &b, &name));
+    let (book, error) = match got { Ok(b) => (Some(b), None), Err(e) => (None, Some(e)) };
+    if let Ok(mut g) = OPENED_BOOKS.lock() { g.push(OpenedBook { book, error, name }); }
+    let _ = app.emit_to("main", "books-opened", ());
+}
+
+/// The books opened from outside since the window last asked
+#[tauri::command]
+fn books_opened() -> Vec<OpenedBook> {
+    OPENED_BOOKS.lock().map(|mut g| std::mem::take(&mut *g)).unwrap_or_default()
+}
+
+/// A PDF you added, as its bytes (drawn on the page by pdf.js)
+#[tauri::command]
+async fn book_pdf(app: AppHandle, state: State<'_, Shared>, slug: String) -> Result<tauri::ipc::Response, String> {
+    let id = slug.strip_prefix("local/").unwrap_or("");
+    Ok(tauri::ipc::Response::new(my_book_bytes(&app, state.inner(), id, "pdf")?))
+}
+
+/// The covers of books you added (data: addresses), for the ones that have one on this device
+#[tauri::command]
+async fn book_covers(state: State<'_, Shared>, slugs: Vec<String>) -> Result<std::collections::HashMap<String, String>, String> {
+    let conn = state.db.lock().unwrap();
+    Ok(slugs.into_iter().take(500).filter_map(|s| db::get_meta(&conn, &format!("bookcover:{s}")).ok().flatten().map(|c| (s, c))).collect())
+}
+
+/// Keep a cover the page made (a PDF's first page)
+#[tauri::command]
+async fn book_cover_set(state: State<'_, Shared>, slug: String, data: String) -> Result<(), String> {
+    if !slug.starts_with("local/") || !data.starts_with("data:image/") || data.len() > 2_000_000 {
+        return Err("That cover can’t be kept.".into());
+    }
+    db::set_meta(&state.db.lock().unwrap(), &format!("bookcover:{slug}"), &data).map_err(err)
+}
+
+/// Take a book you added off this device (and out of the sync folder, since it's off your shelf everywhere)
+#[tauri::command]
+async fn book_forget(app: AppHandle, state: State<'_, Shared>, slug: String) -> Result<(), String> {
+    let Some(id) = slug.strip_prefix("local/").filter(|id| mybooks::safe_id(id)) else { return Ok(()) };
+    for ext in ["epub", "pdf"] {
+        let _ = std::fs::remove_file(my_books_local(&app)?.join(format!("{id}.{ext}")));
+        if let Some(d) = my_books_synced(state.inner()) {
+            let _ = std::fs::remove_file(d.join(format!("{id}.{ext}")));
+        }
+    }
+    let conn = state.db.lock().unwrap();
+    let _ = conn.execute("DELETE FROM meta WHERE key IN (?1, ?2)", [format!("book:{slug}"), format!("bookcover:{slug}")]);
+    Ok(())
+}
+
+/// The App Store country this copy of the app came from ("USA", "GBR" …), or None when it can't tell.
+/// Links to shops that sell books are shown only where the App Store allows them.
+#[tauri::command]
+fn storefront() -> Option<String> {
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    unsafe {
+        use objc2::msg_send;
+        use objc2::runtime::{AnyClass, AnyObject};
+        #[link(name = "StoreKit", kind = "framework")]
+        extern "C" {}
+        let cls = AnyClass::get(c"SKPaymentQueue")?;
+        let q: *mut AnyObject = msg_send![cls, defaultQueue];
+        if q.is_null() { return None; }
+        let sf: *mut AnyObject = msg_send![q, storefront];
+        if sf.is_null() { return None; }
+        let code: *mut objc2_foundation::NSString = msg_send![sf, countryCode];
+        if code.is_null() { return None; }
+        return Some((*code).to_string());
+    }
+    #[allow(unreachable_code)]
+    None
 }
 
 /// The featured pictures of a few web pages (search results), looked up side by side.
@@ -3656,6 +3832,13 @@ pub fn run() {
             smallweb_feed,
             set_badge,
             book_text,
+            book_import,
+            book_pdf,
+            book_covers,
+            book_cover_set,
+            book_forget,
+            storefront,
+            books_opened,
             audiobook,
             page_images,
             social::site_accounts,
@@ -3760,6 +3943,19 @@ pub fn run() {
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             if let tauri::RunEvent::Opened { urls } = &event {
                 for u in urls {
+                    // an EPUB or PDF opened with The Reading Room (Finder, Files, the Share menu)
+                    if u.scheme() == "file" {
+                        if let Ok(path) = u.to_file_path() {
+                            let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+                            if ext == "epub" || ext == "pdf" {
+                                let (a, p) = (app.clone(), path.clone());
+                                std::thread::spawn(move || open_book_file(&a, &p));
+                                #[cfg(target_os = "macos")]
+                                show_main(app);
+                                continue;
+                            }
+                        }
+                    }
                     if let Some(feed) = feed_from_open_link(u.as_str()) {
                         if let Some(p) = app.try_state::<PendingLink>() {
                             if let Ok(mut g) = p.0.lock() { *g = Some(feed); }
