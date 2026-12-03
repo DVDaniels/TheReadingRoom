@@ -606,6 +606,41 @@
     bar.classList.toggle('busy', !!S.refreshing && !S.rTotal); // before the count is known: a moving stripe
     bar.firstElementChild.style.width = S.rTotal ? pct + '%' : '';
   }
+  // ---- Breakpoints (Dec 3). The layout itself is CSS (@container bar / rbar / jn in styles.css, "Breakpoints").
+  // Here: the ••• More menu. On a narrow bar, buttons marked data-more hide and show up in this menu instead;
+  // whichever of them the current tab has (not [hidden]) is listed, and picking one presses the real button.
+  const moreItems = () => [...document.querySelectorAll('#listTop .tools [data-more]')].filter(b => !b.closest('[hidden]'));
+  function openMoreMenu(anchor) {
+    const menu = $('moreMenu'), items = moreItems();
+    menu.innerHTML = items.map((b, i) => `<button type="button" role="menuitem" data-more-i="${i}">${b.dataset.moreLabel || b.textContent.trim() || b.getAttribute('aria-label')}</button>`).join('');
+    menu._items = items; menu.hidden = false; anchor.setAttribute('aria-expanded', 'true');
+    placeMenu(menu, anchor);
+    menu.style.left = Math.max(8, Math.min(anchor.getBoundingClientRect().right - menu.offsetWidth, window.innerWidth - menu.offsetWidth - 8)) + 'px';
+  }
+  function closeMoreMenu() { $('moreMenu').hidden = true; $('toolsMore')?.setAttribute('aria-expanded', 'false'); }
+  $('toolsMore').addEventListener('click', e => { e.stopPropagation(); $('moreMenu').hidden ? openMoreMenu(e.currentTarget) : closeMoreMenu(); });
+  $('moreMenu').addEventListener('click', e => {
+    const b = e.target.closest('[data-more-i]'); if (!b) return;
+    const real = $('moreMenu')._items?.[+b.dataset.moreI]; closeMoreMenu(); real?.click();
+  });
+  document.addEventListener('click', e => { if (!e.target.closest('#moreMenu, #toolsMore')) closeMoreMenu(); });
+  window.addEventListener('resize', closeMoreMenu);
+  // Rows that scroll sideways instead of wrapping (tabs, the Conversations filters): a soft fade on the side
+  // that has more, so it's clear there's something to scroll to.
+  const SCROLL_ROWS = '.ttabs, .nb-seg';
+  function paintScrollFades() {
+    for (const r of document.querySelectorAll(SCROLL_ROWS)) {
+      const more = r.scrollWidth - r.clientWidth;
+      r.classList.toggle('fade-r', more > 2 && r.scrollLeft < more - 2);
+      r.classList.toggle('fade-l', more > 2 && r.scrollLeft > 2);
+    }
+  }
+  let fadeQueued = false;
+  const queueFades = () => { if (fadeQueued) return; fadeQueued = true; requestAnimationFrame(() => { fadeQueued = false; paintScrollFades(); }); };
+  document.addEventListener('scroll', e => { if (e.target.matches?.(SCROLL_ROWS)) queueFades(); }, true);
+  window.addEventListener('resize', queueFades);
+  new MutationObserver(queueFades).observe($('main'), { childList: true, subtree: true });
+
   function renderHead() {
     $('viewTitle').innerHTML = S.view === 'today'
       ? `<span class="sun" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.2" fill="currentColor"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg></span>Today`
@@ -671,7 +706,9 @@
     $('seg').hidden = !usesUnreadFilter();
     $('markAll').hidden = !usesUnreadFilter();
     $('refresh').disabled = S.refreshing;
-    $('refresh').textContent = S.refreshing ? 'Refreshing…' : 'Refresh';
+    $('refresh').querySelector('.lbl').textContent = S.refreshing ? 'Refreshing…' : 'Refresh';
+    $('refresh').title = S.refreshing ? 'Refreshing…' : 'Refresh';
+    $('toolsMore').hidden = !moreItems().length;
     paintRefreshBar();
 
     const bar = $('feedBar'), f = feedById(S.view), folder = folderOf(S.view);
@@ -9366,7 +9403,7 @@
   function renderReaderChrome() {
     const it = item(S.readerId); if (!it) return closeReader();
     const f = feedById(it.feed_id);
-    $('rBackLabel').textContent = viewName();
+    $('rBackLabel').textContent = viewName(); $('rBack').title = `Back to ${viewName()} (Esc)`;
     $('rSave').textContent = isPhone() || (isEmailItem(it) && innerWidth <= 1400) ? (it.saved ? 'Saved ✓' : 'Save') : (it.saved ? 'Saved ✓' : 'Read later');
     $('rOriginal').textContent = isPhone() ? 'Web' : 'View original';
     const em = isEmailItem(it);
@@ -9615,7 +9652,7 @@
 
   function hidePops() {
     let any = false;
-    for (const id of ['selPop', 'notePop', 'shareMenu', 'typeMenu', 'replyMenu']) if (!$(id).hidden) { $(id).hidden = true; any = true; }
+    for (const id of ['selPop', 'notePop', 'shareMenu', 'typeMenu', 'replyMenu', 'moreMenu']) if (!$(id).hidden) { $(id).hidden = true; any = true; }
     return any;
   }
   function placeNear(el, rect) {
@@ -13410,7 +13447,7 @@
     const head = `<div class="jn-top">
         <div class="jn-views" role="tablist" aria-label="Views">${views.map(([k, l]) => `<button type="button" role="tab" aria-selected="${JN.mode === k}" data-jnmode="${k}" title="${l}" aria-label="${l}">${ic(VIEW_IC[k])}</button>`).join('')}</div>
         <span class="jn-barsp"></span>
-        ${JN.synced ? '' : '<button class="linkish jn-dev" type="button" data-jn="settings">On this device only</button>'}
+        ${JN.synced ? '' : '<button class="linkish jn-dev" type="button" data-jn="settings" title="On this device only" aria-label="On this device only"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span class="lbl">On this device only</span></button>'}
         <div class="jn-icons">
           <div class="jn-tplwrap"><button class="jn-ib${nFilt ? ' on' : ''}" type="button" data-jnpop="filter" aria-haspopup="menu" aria-expanded="false" title="Filter" aria-label="Filter">${ic('<path d="M4 6h16M7 12h10M10 18h4"/>')}${nFilt ? `<em>${nFilt}</em>` : ''}</button>
             <div class="jn-tplmenu jn-right" id="jnFilterMenu" role="menu" hidden><p class="jn-mh">Show entries</p>

@@ -3946,3 +3946,87 @@ body.jn-focus .journal .jn-read h4 { font-size: 1.1em; }
 .jn-plib .jn-pitem { display: block; width: 100%; text-align: left; padding: 8px 10px; margin: 0 0 4px; border: 0; border-radius: 8px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .jn-plib .jn-pitem:hover, .jn-plib .jn-pitem:focus-visible { background: var(--hover, rgba(127,127,127,.12)); }
 .jn-poff { gap: 8px; align-items: center; font-size: 14px; }
+
+/* ==================================================================================================
+   Breakpoints (Dec 3: "when do we use a menu instead of squishing all the buttons together?")
+   One set of sizes for every tab. They're measured on the bar itself (the story column, or the article),
+   not the window, so a sidebar or a reading pane beside it counts:
+     Wide    900px and up   title, tabs and buttons on one line
+     Medium  600 to 899px   tabs move to their own line under the title, and never wrap: if they don't fit
+                            they scroll sideways, with a fade on the side that has more
+     Narrow  under 600px    search gets its own line; less-used buttons (Mark all read, Email settings)
+                            go in a ••• More menu; buttons that have an icon show just the icon
+   Nothing ever squishes a label onto two lines: a row either fits, moves down a line, scrolls, or
+   collapses into the More menu. The article bar (container rbar) has its own Wide line, at 740px, because the
+   reading column is never wider than about 760px. Journal's bar uses the same three sizes
+   (container myday, the page card).
+   ================================================================================================== */
+.listtop { container: bar / inline-size; }
+.reader { container: rbar / inline-size; }
+.btn, .seg button, .ttabs button, .nb-seg button { white-space: nowrap; }
+.tools #refresh .ico { display: none; }
+.tools #refresh { display: inline-flex; align-items: center; gap: 6px; }
+.tools #toolsMore { display: none; }
+#moreMenu { min-width: 190px; }
+
+/* Rows that scroll instead of wrapping */
+.ttabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.ttabs::-webkit-scrollbar { display: none; }
+.ttabs button { flex: none; }
+.fade-r { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); }
+.fade-l { -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to left, #000 calc(100% - 36px), transparent); }
+.fade-l.fade-r { -webkit-mask-image: linear-gradient(to right, transparent, #000 36px, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, transparent, #000 36px, #000 calc(100% - 36px), transparent); }
+
+/* Medium: Conversations' tabs go under the title; New note and refresh stay up top */
+@container bar (max-width: 899px) {
+  body.talk-view .head { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+  body.talk-view .head .titleblock { grid-row: 1; grid-column: 1; }
+  .talk-head { display: contents; }
+  .talk-head .th-acts { grid-row: 1; grid-column: 2; align-self: center; }
+  .talk-head .ttabs { grid-row: 2; grid-column: 1 / -1; gap: 6px; }
+}
+
+/* Narrow: search on its own line; Mark all read and the like in •••; Refresh as an icon */
+@container bar (max-width: 599px) {
+  .tools { flex-wrap: wrap; row-gap: 8px; }
+  .tools .search { flex: 1 1 100%; width: auto; }
+  .tools [data-more] { display: none !important; }
+  .tools #toolsMore:not([hidden]) { display: inline-flex; order: 5; }
+  .tools .mail-acts { order: 4; }
+  .tools #refresh { margin-left: auto; padding-left: 10px; padding-right: 10px; }
+  .tools #refresh .ico { display: block; }
+  .tools #refresh .lbl { display: none; }
+  .talk-head .th-acts .btn.primary { padding: 7px 12px; }
+  .talk-head .ttabs { gap: 4px; }
+  .talk-head .ttabs button { padding: 6px 12px; }
+}
+
+/* The article bar sits in a reading column that's never wider than about 760px, so its Wide starts at 740px:
+   under that, Listen and Back show just their icons (Back keeps its tooltip). Narrow (under 600px): tighter gaps. */
+#rBack { display: inline-flex; align-items: center; gap: 4px; }
+@container rbar (max-width: 739px) {
+  .reader-bar { flex-wrap: nowrap; }
+  .reader-bar > .row { flex-wrap: nowrap; min-width: 0; }
+  #rListen .lbl, #rBackLabel { display: none; }
+  #rListen { padding-left: 9px; padding-right: 9px; }
+}
+@container rbar (max-width: 599px) {
+  .reader-bar, .reader-bar > .row { gap: 4px; }
+  .reader-bar .btn:not(#rBack) { padding-left: 9px; padding-right: 9px; }
+}
+
+/* Journal's bar: the lock label never squishes; on a narrow page it's just the lock */
+.journal .jn-dev { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; flex: none; }
+.journal .jn-dev svg { display: none; }
+.journal .jn-barsp { min-width: 0; }
+@container myday (max-width: 599px) {
+  .journal .jn-top { gap: 6px; }
+  .journal .jn-dev .lbl { display: none; }
+  .journal .jn-dev svg { display: block; }
+  .journal .jn-views button, .journal .jn-ib { width: 32px; }
+}
+@container myday (max-width: 400px) {
+  .journal .jn-top { gap: 4px; }
+  .journal .jn-views, .journal .jn-icons { padding: 3px; gap: 0; }
+  .journal .jn-views button, .journal .jn-ib { width: 30px; }
+}
