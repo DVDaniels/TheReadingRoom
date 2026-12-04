@@ -5058,3 +5058,7 @@ html[data-skin="midnight"] .dp.myday { --ag-bg: #0B0B0D; --ag-tile: #17161B; --a
 .ag-rreadt small .b-link { font-size: inherit; }
 .ag-rmin-ro { text-align: right; color: var(--ag-mute); padding-right: 10px; }
 .ag-rread:not(.on) { font-size: calc(13px * var(--dpz, 1)) !important; }
+/* reflective answers: one roomy text area that grows */
+.dp-line.dp-note { align-items: flex-start; }
+.dp-line.dp-note .dp-grow { min-height: calc(96px * var(--dpz, 1)); line-height: 1.45; padding-top: 12px; padding-bottom: 12px; }
+.dp.myday:not(.dp-day) .dp-line.dp-note { padding: 0 14px; }

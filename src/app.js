@@ -12564,6 +12564,9 @@
   const plLine = (inner, cls = '') => `<div class="dp-line ${cls}">${inner}</div>`;
   // a field that shows everything you wrote: a textarea that grows with its text, on a ruled line
   const plArea = (attrs, val, ph, label) => `<textarea class="dp-in dp-grow" rows="1" ${attrs} placeholder="${esc(ph)}" aria-label="${esc(label || ph)}">${esc(val || '')}</textarea>`;
+  // a reflective question's answer: one text area that grows as you write (David, Dec 4: "text fields, not line fields").
+  // Answers kept as several lines from the old stacked boxes are joined into the first.
+  const plNote = (obj, k, attr, ph, label) => { const a = (obj[k] ||= []); if (a.length > 1) { obj[k] = [a.map(x => (x || '').trim()).filter(Boolean).join('\n')]; } return plLine(plArea(`${attr}="${k}" data-n="0" maxlength="4000"`, obj[k][0], ph, label || ph), 'dp-note'); };
   function plGrow(el) { if (!el) return; el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; }
   const plGrowAll = () => document.querySelectorAll('.dp .dp-grow, .dp .dp-pad').forEach(plGrow);
   const plHl = d => { const k = dayKey(d); return (S.prefs.hls || []).filter(h => k >= h.a && k <= h.b); };
@@ -12677,10 +12680,10 @@
         <p class="ag-hint" style="margin-left:0"><button type="button" class="b-link" data-pl="qyear">‹ Back to the year</button></p></div>
       <section class="dp-sec"><h3 class="dp-lab">Looking back<em>3 to 5 of your top wins this quarter</em></h3>${[0, 1, 2, 3, 4].map(i => field('wins', i, i === 0 ? 'Your biggest win this quarter' : 'Another win', true)).join('')}</section>
       <section class="dp-sec"><p class="dp-q">How far did you get on your goals?</p>${goals.length ? goals.map(gRow).join('') : '<p class="dp-empty">No goals yet. <button type="button" class="b-link" data-md="edit">Set your goals</button></p>'}</section>
-      <section class="dp-sec"><p class="dp-q">What worked? What didn’t? Why?</p>${[0, 1, 2].map(i => field('worked', i, i === 0 ? 'What worked, and why' : '')).join('')}</section></div>`;
+      <section class="dp-sec"><p class="dp-q">What worked? What didn’t? Why?</p>${plNote(qv, 'worked', 'data-qv', 'What worked, what didn’t, and why')}</section></div>`;
     const right = `<div class="dp-page dp-right">
-      <section class="dp-sec"><p class="dp-q">What will you keep doing?</p>${[0, 1, 2].map(i => field('cont', i, i === 0 ? 'Keep doing' : '')).join('')}</section>
-      <section class="dp-sec"><p class="dp-q">What will you change?</p>${[0, 1, 2].map(i => field('chg', i, i === 0 ? 'Start, stop or do differently' : '')).join('')}</section>
+      <section class="dp-sec"><p class="dp-q">What will you keep doing?</p>${plNote(qv, 'cont', 'data-qv', 'Keep doing')}</section>
+      <section class="dp-sec"><p class="dp-q">What will you change?</p>${plNote(qv, 'chg', 'data-qv', 'Start, stop or do differently')}</section>
       <section class="dp-sec"><h3 class="dp-lab">Getting Q${nq} ready<em>tick them off as you go</em></h3><div class="ag-qck">${cks.map(([k, l, go]) => `<div class="ag-qrow${ck[k] ? ' on' : ''}"><button type="button" class="ag-rnum${ck[k] ? ' on' : ''}" data-pl="qck" data-k="${k}" aria-pressed="${!!ck[k]}" aria-label="${ck[k] ? 'Not done yet' : 'Done'}: ${esc(l)}">${ck[k] ? '✓' : ''}</button><span>${esc(l)}</span>${go === 'year' ? '<button type="button" class="b-link" data-pl="qyear">Year</button>' : `<button type="button" class="b-link" data-md="${go}">${go === 'edit' ? 'Goals' : 'Rituals'}</button>`}</div>`).join('')}</div></section></div>`;
     return `<div class="dp-spread">${left}${right}</div>`;
   }
@@ -13004,8 +13007,8 @@
       <section class="dp-sec"><h3 class="dp-lab">Looking back<em>3 to 5 wins from this week</em></h3>
         ${Array.from({ length: Math.min(7, Math.max(5, (pv.wins || []).length)) }, (_, i) => field('wins', i, i === 0 ? 'Your biggest win this week' : 'Another win', true)).join('')}${dailyWins.length ? '<p class="ag-hint" style="margin-left:0">Wins from your daily pages fill in here by themselves.</p>' : ''}</section>
       <section class="dp-sec"><p class="dp-q">How far did you get on last week’s Big 3?</p>${lastB3.length ? lastB3.map((t, i) => `<div class="dp-pct"><span class="dp-n">${i + 1}</span><span class="dp-t">${esc(t)}</span><span class="bar"><i style="width:${pv.pct[i] || 0}%"></i></span><select data-dp-wk="pct" data-n="${i}" aria-label="How far on ${esc(t)}">${[0, 25, 50, 75, 100].map(v => `<option value="${v}"${(pv.pct[i] || 0) === v ? ' selected' : ''}>${v}%</option>`).join('')}</select></div>`).join('') : '<p class="dp-empty">Next week’s Big 3 (on the right) shows up here when you look back next week.</p>'}</section>
-      <section class="dp-sec"><p class="dp-q">What worked? What didn’t? Why?</p>${[0, 1, 2].map(i => field('worked', i, i === 0 ? 'What worked, and why' : '')).join('')}</section>
-      <section class="dp-sec"><p class="dp-q">What will you keep doing, or change?</p>${[0, 1].map(i => field('keep', i, i === 0 ? 'Keep, start or stop' : '')).join('')}</section>
+      <section class="dp-sec"><p class="dp-q">What worked? What didn’t? Why?</p>${plNote(pv, 'worked', 'data-dp-wk', 'What worked, what didn’t, and why')}</section>
+      <section class="dp-sec"><p class="dp-q">What will you keep doing, or change?</p>${plNote(pv, 'keep', 'data-dp-wk', 'Keep, start or stop')}</section>
       <div class="dp-foot"><span>Week ${isoWeek(wk.mon)}${plWeeksLeftQ(wk.mon) <= 2 ? ` · <button type="button" class="b-link" data-pl="qtr" data-n="0">Quarterly review</button>` : ''}</span><button type="button" class="b-link" data-md="week">Write it up as Weeknotes →</button></div></div>`;
     const right = `<div class="dp-page dp-right">
       <section class="dp-sec"><h3 class="dp-lab">Goals and lists<em>a quick sweep</em></h3><div class="dp-chk">${sweep.map(([k, l]) => `<button type="button" class="dp-ri${pv.sw[k] ? ' on' : ''}" data-pl="sweep" data-k="${k}" aria-pressed="${!!pv.sw[k]}"><i class="dp-o" aria-hidden="true">${pv.sw[k] ? '✓' : ''}</i>${l}</button>`).join('')}</div>
