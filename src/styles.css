@@ -4183,3 +4183,75 @@ body.talk-view .head .head-acts { display: none; }
 .bk-pop-head b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bk-pop-head .b-link { all: unset; cursor: pointer; color: var(--accent); font-weight: 600; font-size: 14.5px; padding: 6px 2px; border: 0 !important; }
 .bk-look .bl-h:first-of-type { margin-top: 8px; }
+
+/* ---- Arrange the sidebar (Dec 4): Edit mode, its menu and the name-and-icon sheet */
+.arr-edit { display: none; margin-left: auto; font-family: var(--font-ui); font-size: 15px; font-weight: 500; letter-spacing: 0; }
+html.ios .arr-edit { display: inline-block; margin-top: 4px; }
+html.ios .arr-edit ~ .rail-toggle { margin-left: 8px; }
+body.arranging .arr-edit { display: none; }
+body.arranging .rail > div:has(#feeds), body.arranging #showAdd, body.arranging #addForm, body.arranging .rail-foot { display: none !important; }
+.arr-bar { border: 1px solid var(--line); background: var(--bg); border-radius: 12px; padding: 12px 12px 10px; display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+.arr-bar b { font-size: 14px; }
+.arr-bar p { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.4; }
+.arr-bar p svg { width: 15px; height: 15px; vertical-align: -3px; }
+.arr-bar .row { display: flex; gap: 8px; align-items: center; margin-top: 4px; }
+.arr-bar .row .btn.primary { margin-left: auto; }
+.arr-sec { padding-bottom: 6px; }
+.arr-sec + .arr-sec { border-top: 1px solid var(--line); padding-top: 8px; }
+.nav .arr-head { display: flex; align-items: center; gap: 6px; width: 100%; padding: 6px 10px 6px 28px; color: var(--muted); border-radius: 7px; background: none; border: 0; font: inherit; text-align: left; }
+.nav .arr-head:not(.locked) { cursor: grab; }
+.nav .arr-head:not(.locked):hover, .nav .arr-head.picked { background: var(--bg); color: var(--ink); }
+.nav .arr-head.locked { cursor: default; }
+.nav button.arr-row { border: 1px solid var(--line); background: var(--surface); margin: 0 0 4px; box-shadow: 0 1px 0 rgba(0,0,0,.03); cursor: grab; touch-action: pan-y; }
+.nav button.arr-row:hover { background: var(--surface); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.nav button.arr-row.picked { outline: 2px solid var(--accent); outline-offset: -2px; }
+.nav button.arr-row.locked { border-style: dashed; background: transparent; box-shadow: none; color: var(--muted); cursor: default; }
+.nav button.arr-row.off .name, .nav button.arr-row.off .navicon { opacity: .5; }
+.arr-off { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 99px; padding: 0 7px; margin-left: 4px; }
+.arr-grip { margin-left: auto; color: var(--muted); opacity: .75; display: grid; place-items: center; flex: none; touch-action: none; padding: 2px; }
+.arr-grip svg { width: 16px; height: 16px; }
+.arr-lock { margin-left: auto; color: var(--muted); display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 500; }
+.arr-lock svg { width: 13px; height: 13px; }
+.arr-lifted { opacity: .35; }
+body.arr-dragging, body.arr-dragging * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
+.arr-ghost { position: fixed; z-index: 100; pointer-events: none; transform: rotate(-1.2deg); }
+.arr-ghost > button { display: flex; width: 100%; margin: 0 !important; border: 1px solid var(--accent) !important; box-shadow: 0 14px 34px rgba(0,0,0,.22); background: var(--surface) !important; }
+.arr-ghost > button .arr-grip { color: var(--accent); opacity: 1; }
+.arr-ghost.is-sec > .arr-sec { background: var(--surface); border: 1px solid var(--accent); border-radius: 12px; box-shadow: 0 14px 34px rgba(0,0,0,.22); padding: 4px; }
+.arr-line { position: fixed; z-index: 99; height: 3px; background: var(--accent); border-radius: 3px; pointer-events: none; }
+.arr-line::before { content: ''; position: absolute; left: -6px; top: -3.5px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--accent); background: var(--surface); box-sizing: border-box; }
+.arr-menu { min-width: 240px; z-index: 60; }
+.arr-menu button[disabled] { color: var(--muted); }
+.arr-menu button[disabled]:hover { background: none; color: var(--muted); }
+.arr-k { margin-left: auto; font-size: 12px; color: var(--muted); }
+#arrEdit .sheet, #arrReset .sheet { width: min(440px, 100%); display: flex; flex-direction: column; gap: 10px; }
+.arr-prev { display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; font-size: 15px; }
+.arr-prev .navicon { display: grid; place-items: center; width: 18px; height: 18px; color: var(--muted); }
+.arr-prev .navicon svg { width: 18px; height: 18px; }
+.arr-lbl { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-top: 4px; }
+#arrName { font: inherit; font-size: 15px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--ink); }
+.arr-was { font-size: 12.5px; color: var(--muted); margin-top: -4px; }
+.arr-icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(38px, 1fr)); gap: 4px; }
+.arr-ic { aspect-ratio: 1; display: grid; place-items: center; border-radius: 9px; border: 0; background: none; color: var(--ink); padding: 0; }
+.arr-ic:hover { background: var(--bg); }
+.arr-ic.on { background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.arr-ic svg { width: 20px; height: 20px; }
+#arrEdit .sheet-foot { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+#arrEdit .sheet-foot .linkish { margin-right: auto; }
+/* iPhone and iPad: Reset and Done at the top like an iOS list being edited */
+html.ios .arr-bar { background: none; border: 0; padding: 0; gap: 10px; }
+html.ios .arr-nav { display: flex; align-items: center; justify-content: space-between; }
+html.ios .arr-nav .linkish { font-size: 17px; }
+html.ios .arr-nav .arr-done { font-weight: 600; }
+html.ios .arr-bar p { font-size: 15px; }
+html.ios .nav button.arr-row { padding: 11px 12px; border-radius: 12px; }
+html.ios .nav .arr-head { padding: 10px 12px 6px 12px; }
+html.ios .arr-grip { padding: 6px; margin: -6px -6px -6px auto; }
+html.ios .arr-grip svg { width: 20px; height: 20px; }
+.nav .arr-bar button { width: auto; flex: none; }
+.nav .arr-bar .linkish { padding: 4px 0; font-size: 13px; background: none; }
+.nav .arr-bar .linkish:hover { background: none; }
+.nav .arr-bar .btn.primary { padding: 6px 16px; }
+html.ios .rail .nav .arr-nav button { width: auto; padding: 6px 2px; font-size: 17px; }
+html.ios .rail .nav button.arr-row { border: 1px solid var(--line); }
+html.ios .rail .nav button.arr-row.locked { border-style: dashed; }
