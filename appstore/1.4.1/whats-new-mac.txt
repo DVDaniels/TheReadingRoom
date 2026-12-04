@@ -1,0 +1,21 @@
+A private Journal, your Bluesky messages, and books you own.
+
+NEW
+• Journal, with The Reading Room Plus: a private journal under Write. Lock it with a passcode and Touch ID. Add photos, the place and the weather, record voice notes that turn into text on your device, and answer a daily prompt. Bring your Day One journals over. Today reminds you when yesterday has no entry.
+• Chat, with Plus: your Bluesky messages, under Write. Start a chat, answer message requests, and send a story to a friend.
+• Waiting for you, on Today: only what's for you, like replies, mentions, messages, emails from people and the post you were writing. Tap a line to go right to it.
+• A photo of the day from Flickr Explore on Today, when Flickr is connected.
+• Books you own: add your own EPUB and PDF books, with a list of shops that sell books without DRM.
+• Read later with labels, Done and This week, sorted right on the page.
+• Conversations is now the Café. Tap "12 replies" under a Bluesky or Mastodon post to read the replies right there.
+• Find channels, in Videos: people with their own websites who make videos, and channels on PeerTube. Videos keep playing in the small player as you move around, and you can drag it to any corner.
+• More than one WordPress site, and Sign in with WordPress.com, the free plan included.
+• Your year in reading, as a picture to share or save.
+
+ALSO
+• Alerts show while the app is open, sit in their own groups, and tapping one opens the reply, email or story.
+• Email: read and unread match your mail server, there's a Spam button, and deleted emails stay gone.
+• The app opens faster: your saved stories show first, and a bar shows feeds refreshing.
+• Every tab has the same header, with its buttons at the top right and its filters in one row.
+• In a wide window, hide the list and read across the whole window.
+• Many fixes from two full test passes. The Journal no longer jumps to the end while you type during a refresh.
