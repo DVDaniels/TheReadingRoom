@@ -412,7 +412,7 @@
 
   let lastBadge = -1;
   // ---- Parts of the app people can take out of the sidebar (all shown until someone hides one; synced)
-  const OPTIONAL_VIEWS = [['myday', 'My Day', 'Your goals, calendar and markets, and a weekly review'], ['write', 'Writing', 'Notes, posts and Weeknotes for your own site'], ['site', 'Your site', 'Your WordPress, Micro.blog or Pika site: its posts, drafts and numbers'], ['tumblr', 'Tumblr', 'Write, queue and schedule on your Tumblr, and see who’s talking'], ['flickr', 'Flickr', 'Your contacts’ latest photos, your own photos, comments, and uploads'], ['edition', 'Morning Edition', 'Yesterday’s reading as a front page'], ['email', 'Email', 'Read and write back from one mailbox'],
+  const OPTIONAL_VIEWS = [['myday', 'My Day', 'Your daily planner: calendar, tasks, goals and a weekly review'], ['write', 'Writing', 'Notes, posts and Weeknotes for your own site'], ['site', 'Your site', 'Your WordPress, Micro.blog or Pika site: its posts, drafts and numbers'], ['tumblr', 'Tumblr', 'Write, queue and schedule on your Tumblr, and see who’s talking'], ['flickr', 'Flickr', 'Your contacts’ latest photos, your own photos, comments, and uploads'], ['edition', 'Morning Edition', 'Yesterday’s reading as a front page'], ['email', 'Email', 'Read and write back from one mailbox'],
     ['videos', 'Videos', 'YouTube channels you follow and video podcasts, kept out of Today'], ['trending', 'Trending', 'Topics several of your feeds are writing about'], ['chat', 'Chat', 'Your private messages on Bluesky'], ['journal', 'Journal', 'Your private journal, like Day One'], ['jobs', 'Help Wanted', 'Job posts from the sites you follow'], ['books', 'Books', 'Your books and audiobooks']];
   const hiddenViews = () => new Set(S.prefs.hiddenViews || []);
   function showView(v, on) {
@@ -12039,6 +12039,8 @@
   const mkPrice = n => n == null ? '—' : n >= 1000 ? n.toLocaleString(undefined, { maximumFractionDigits: 0 }) : n >= 1 ? n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : n.toPrecision(3);
   // Markets on Today, under the top story (Markets › Show on Today; on unless turned off)
   const mkToday = () => mkAny() && S.prefs.mkToday !== false;
+  // Markets on the My Day planner page: off unless turned on (the page is for the day's plan)
+  const mkMyDay = () => mkAny() && S.prefs.mkMyDay === true;
   // Today's version: one line of small tiles, stocks then crypto (the full panel stays on My Day)
   function mkLineHtml() {
     if (!mkAny()) return '';
@@ -12078,8 +12080,9 @@
     let hasKey = false; try { hasKey = await invoke('markets_key_status'); } catch {}
     let stocks = [...p.stocks], coins = [...p.coins], found = [];
     const el = sheet('mkPanel', `<h2>Markets</h2>
-      <p>Up to five stocks or funds and five coins, on My Day and on Today. The app sends only the ticker symbols. Prices may be delayed; this isn't investment advice.</p>
+      <p>Up to five stocks or funds and five coins. The app sends only the ticker symbols. Prices may be delayed; this isn't investment advice.</p>
       <label class="c-net"><input type="checkbox" id="mkTodayIn"${S.prefs.mkToday !== false ? ' checked' : ''}>Show on Today, under the top story</label>
+      <label class="c-net"><input type="checkbox" id="mkMyDayIn"${S.prefs.mkMyDay === true ? ' checked' : ''}>Show on My Day, under today’s page</label>
       <h3 class="mk-h">Stocks and funds</h3>
       <div class="mk-picked" id="mkStocks"></div>
       <form class="row" id="mkStockForm"><input class="search" id="mkStockIn" type="text" placeholder="Ticker, like AAPL" autocomplete="off" autocapitalize="characters" style="flex:1;min-width:120px"><button class="btn" type="submit">Add</button></form>
@@ -12108,6 +12111,7 @@
       if (pick) { const c = found[Number(pick.dataset.mkcoin)]; if (c && !coins.some(x => x.id === c.id)) { if (coins.length >= 5) { say('Five coins at most. Remove one first.', true); return; } coins.push(c); paint(); save(); say(`Added ${c.name}.`); } $('mkCoinRes').innerHTML = ''; $('mkCoinIn').value = ''; return; }
       if (e.target.id === 'mkKeyDel') { try { await invoke('markets_key_set', { key: '' }); } catch {} hasKey = false; paint(); say('Removed the key.'); return; }
       if (e.target.id === 'mkTodayIn') { S.prefs.mkToday = e.target.checked; savePrefs(); renderList(); return; }
+      if (e.target.id === 'mkMyDayIn') { S.prefs.mkMyDay = e.target.checked; savePrefs(); renderList(); return; }
       if (e.target.id === 'mkDone') { el.hidden = true; return; }
       if (e.target.id === 'mkRemove') { stocks = []; coins = []; save(); el.hidden = true; return; }
     });
@@ -12623,29 +12627,61 @@
     let quote = '';
     if (hs.length) { let n = 0; for (const ch of k) n = (n * 31 + ch.charCodeAt(0)) >>> 0; const h = hs[n % hs.length], it = S.items.find(i => i.id === h.item_id); quote = `<blockquote class="dp-quote">“${esc(h.text.replace(/\s+/g, ' ').trim())}”<small>From a post you highlighted${it ? ' · ' + esc(cardWriter(it)) : ''}</small></blockquote>`; }
     else if (c.why) quote = `<blockquote class="dp-quote">${esc(c.why)}<small>Why it matters</small></blockquote>`;
-    const left = `<div class="dp-page dp-left">
-      <div class="dp-top">${plWeeks(date)}${plDayHead(date)}
-        ${hls.length ? `<div class="dp-hls">${hls.map(h => `<span class="dp-hlc"><i style="background:${PL_HL[h.c] || PL_HL[0]}"></i>${esc(h.n)}</span>`).join('')}</div>` : ''}${ritHtml}</div>
-      ${plSetup(data)}
-      <div class="dp-cols"><div class="dp-tasks">
-        <section class="dp-sec"><h3 class="dp-lab">Big 3<em>the three that matter most ${isToday ? 'today' : 'that day'}</em></h3><div class="dp-b3">${b3.map(tick).join('')}</div>${(() => { const mon = addDays(date, -((date.getDay() + 6) % 7)), wkB3 = (S.prefs.weeks?.[prevWkKey(dayKey(addDays(mon, 6)))]?.pv?.next || []).filter(t => t && t.trim()); return wkB3.length ? `<p class="dp-wkb3"><span class="dp-lab">This week’s Big 3</span> ${wkB3.map(t => esc(t)).join(' · ')}</p>` : ''; })()}</section>
-        <section class="dp-sec dp-other"><h3 class="dp-lab">Other tasks<em>${rem ? (remList() === '*' ? 'from Reminders' : `from “${esc(remList())}” in Reminders`) : 'kept in the app'}</em></h3>
-          ${other.map(row).join('')}
-          ${plLine(`<span class="dp-mk" aria-hidden="true">+</span><input class="dp-in" type="text" maxlength="200" data-dp-in="task" placeholder="Add a task, then press Return" aria-label="Add a task">`)}
-          ${!other.length && rem && data ? '<p class="dp-empty">Nothing else due. Tasks you add here go to Reminders.</p>' : ''}${!rem ? `<p class="dp-empty">Tasks you add here stay in the app. <button class="b-link" type="button" data-dayedit>Use Reminders instead</button></p>` : ''}</section>
-        <p class="dp-legend"><span>✓ done</span><span>· to do</span><span>→ moved</span><span>↳ handed off</span><span>✕ dropped</span></p>
-      </div>
-      <section class="dp-sched" aria-label="Schedule"><h3 class="dp-lab">Schedule<em>${dayPrefs().cal ? 'Calendar' : ''}</em></h3>
-        ${allDay.length ? `<div class="dp-allday">${allDay.map(e => `<span>${evIsBday(e) ? '🎂 ' : ''}${esc(e.title || 'Event')}</span>`).join('')}</div>` : ''}${hrs.join('')}</section></div>
-      <div class="dp-foot"><span>${Math.round((date - new Date(date.getFullYear(), 0, 0)) / DAY)}</span>${dayOn() ? `<span class="dp-sync"><i></i>${dayPrefs().cal && dayPrefs().rem ? 'With Reminders and Calendar' : dayPrefs().rem ? 'With Reminders' : 'With Calendar'}</span>` : ''}</div></div>`;
-    const right = `<div class="dp-page dp-right">${quote}
-      <section class="dp-notes"><h3 class="dp-lab">Notes<em>${isToday ? 'for today; they go on tonight’s journal page' : 'for this day'}</em></h3>
-        <textarea class="dp-pad" data-dp-txt="pad" aria-label="Notes" placeholder="Anything you want to keep from the day. It saves as you type.">${esc(d.pad || '')}</textarea>
+    // ---- the dark agenda (David, Dec 4: "more modern and fun to use, not so corporate"; picked "Dark agenda")
+    const z = plZoom(), HH = Math.round(54 * z), dayA = date.getTime() / 1000, blocks = plBlocks(data, date);
+    const hOf = t => (t - dayA) / 3600;
+    let H0 = 7, H1 = 19;
+    for (const x of blocks) { H0 = Math.min(H0, Math.floor(hOf(x.s))); H1 = Math.max(H1, Math.ceil(hOf(x.e))); }
+    if (DP.addAt != null) { H0 = Math.min(H0, DP.addAt); H1 = Math.max(H1, DP.addAt + 1); }
+    H0 = Math.max(0, H0); H1 = Math.min(24, H1);
+    const hName = h => h === 0 || h === 24 ? '12 am' : h === 12 ? 'Noon' : h > 12 ? `${h - 12}` : `${h}`;
+    const AG_C = ['#9CC3FF', '#C8A9FF', '#8FE3B0', '#FF9F87', '#FFD36E', '#7FE0E0', '#F7A8D8'];
+    const agCol = cal => { let n = 0; for (const ch of String(cal || '')) n = (n * 31 + ch.charCodeAt(0)) >>> 0; return AG_C[n % AG_C.length]; };
+    const yOf = t => (hOf(t) - H0) * HH;
+    let rowsH = '';
+    for (let h = H0; h < H1; h++) rowsH += `<div class="ag-hr${DP.addAt === h ? ' adding' : ''}" data-pl="addat" data-h="${h}" style="height:${HH}px" title="Click to add an event at ${h > 12 ? h - 12 : h || 12} ${h >= 12 ? 'pm' : 'am'}"><b>${hName(h)}</b>${DP.addAt === h ? `<input class="dp-in ag-new" type="text" maxlength="160" data-dp-in="ev" data-h="${h}" placeholder="New event at ${h > 12 ? h - 12 : h || 12}${h >= 12 ? ' pm' : ' am'}, then Return" aria-label="New event">` : ''}</div>`;
+    const blkH = x => { const top = Math.max(0, yOf(x.s)), ht = Math.max(26, Math.min(yOf(x.e), (H1 - H0) * HH) - top - 4), short = ht < 46;
+      return `<div class="ag-ev ${x.kind}${x.done ? ' done' : ''}${short ? ' short' : ''}" style="top:${top + 2}px;height:${ht}px;left:calc(${(x.lane / x.lanes) * 100}% + 2px);width:calc(${100 / x.lanes}% - 6px);${x.kind === 'ev' ? `--c:${agCol(x.cal)}` : ''}" title="${esc(x.t)}, ${esc(hm(x.s))}${x.kind === 'ev' ? '–' + esc(hm(x.e)) : ''}"><b>${esc(x.t)}</b>${short ? '' : `<small>${esc(hm(x.s))}${x.kind === 'ev' ? ' – ' + esc(hm(x.e)) : ' · reminder'}</small>`}</div>`; };
+    const nowS = Date.now() / 1000, nowY = isToday && hOf(nowS) > H0 && hOf(nowS) < H1 ? `<div class="ag-now" style="top:${yOf(nowS)}px"></div>` : '';
+    const sched = `<section class="ag-sched" aria-label="Schedule"><h3 class="ag-lab">Schedule${dayPrefs().cal ? '' : ' <button class="b-link" type="button" data-dayedit>Show my calendar</button>'}</h3>
+      <div class="ag-tl" style="height:${(H1 - H0) * HH}px">${rowsH}<div class="ag-lanes">${blocks.map(blkH).join('')}</div>${nowY}</div>
+      <p class="ag-hint">Click an hour to add an event${dayPrefs().cal ? '' : ' (needs Calendar)'} · <button class="b-link" type="button" data-pl="tab" data-tab="time">Drag things around on the Timeline</button></p></section>`;
+    // Big 3 as three color cards
+    const B3C = ['#FFC24B', '#8FE3B0', '#9CC3FF'];
+    const card = (x, i) => {
+      const num = String(i + 1).padStart(2, '0');
+      if (!x) return `<div class="ag-card empty"><span class="ag-n">${num}</span><input class="dp-in" type="text" maxlength="160" data-dp-in="b3" data-n="${i}" placeholder="${i === 0 ? '+ The one that matters most' : '+ Add one'}" aria-label="Big 3, number ${i + 1}"></div>`;
+      const r = x.id && byId.get(x.id), done = x.done || fin.has(x.id), title = r?.title || x.t;
+      const top = `<span class="ag-n">${num}${done ? ' · done' : ''}</span><button type="button" class="ag-x" data-pl="b3off" data-n="${i}" title="Take it out of the Big 3" aria-label="Take ${esc(title)} out of the Big 3">×</button>`;
+      const body = DP.edB3 === i ? plArea(`data-dp-in="b3edit" data-n="${i}" maxlength="300"`, title, 'The task', 'Edit this Big 3')
+        : `<button type="button" class="ag-t dp-edit" data-pl="b3ed" data-n="${i}" title="Click to change it">${esc(title)}</button>`;
+      return `<div class="ag-card${done ? ' done' : ''}${DP.edB3 === i ? ' editing' : ''}" style="--c:${B3C[i]}">${top}${body}<button type="button" class="ag-ck" data-pl="b3done" data-n="${i}" aria-pressed="${done}" aria-label="${done ? 'Not done yet' : 'Done'}: ${esc(title)}" title="${done ? 'Not done yet' : 'Done!'}">${done ? '✓' : ''}</button></div>`;
+    };
+    const nB3 = b3.filter(x => x && (x.done || fin.has(x.id))).length, setB3 = b3.filter(Boolean).length;
+    const wkB3 = (() => { const mon = addDays(date, -((date.getDay() + 6) % 7)); return (S.prefs.weeks?.[prevWkKey(dayKey(addDays(mon, 6)))]?.pv?.next || []).filter(t => t && t.trim()); })();
+    const q0 = new Date(date.getFullYear(), Math.floor(date.getMonth() / 3) * 3 + 3, 1), mon = addDays(date, -((date.getDay() + 6) % 7)), wLeft = Math.max(1, Math.ceil((q0 - mon) / (7 * DAY)));
+    const subs = [`${wLeft} ${wLeft === 1 ? 'week' : 'weeks'} left this quarter`, ...hls.map(h => `<span class="ag-hl"><i style="background:${PL_HL[h.c] || PL_HL[0]}"></i>${esc(h.n)}</span>`), ...allDay.map(e => `${evIsBday(e) ? '🎂 ' : ''}${esc(e.title || 'Event')}`)];
+    const dn = date.toLocaleDateString(undefined, { weekday: 'long' }), dd = date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(date.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) });
+    const head = `<header class="ag-head"><div><h2 class="ag-date">${esc(dn)} <label class="ag-pick" title="Pick a day"><em>${esc(dd)}</em><input type="date" data-pl-date value="${k}" aria-label="Pick a day"></label></h2>
+        <p class="ag-sub">${subs.join(' · ')}</p></div>
+      <div class="ag-nav">${DP.off ? '<button type="button" class="ag-today" data-pl="off" data-n="0">Today</button>' : ''}<button type="button" class="ag-arr" data-pl="off" data-n="-1" title="${esc(addDays(date, -1).toLocaleDateString(undefined, { weekday: 'long' }))} (←)" aria-label="Day before">‹</button><button type="button" class="ag-arr" data-pl="off" data-n="1" title="${esc(addDays(date, 1).toLocaleDateString(undefined, { weekday: 'long' }))} (→)" aria-label="Day after">›</button></div></header>`;
+    const main = `<div class="ag-main">
+      ${plSetup(data)}${ritHtml}
+      <section class="ag-sec"><h3 class="ag-lab">Big 3${setB3 ? `<em>${nB3} of ${setB3} done${nB3 && nB3 === setB3 ? ' 🎉' : ''}</em>` : ''}</h3><div class="ag-b3">${b3.map(card).join('')}</div>
+        ${wkB3.length ? `<p class="ag-wk"><b>This week’s Big 3</b> ${wkB3.map(t => esc(t)).join(' · ')}</p>` : ''}</section>
+      <section class="ag-sec dp-other"><h3 class="ag-lab">Everything else<em>${rem ? (remList() === '*' ? 'from Reminders' : `from “${esc(remList())}”`) : 'kept in the app'}</em></h3>
+        ${other.map(row).join('')}
+        <div class="dp-line ag-add"><span class="dp-mk" aria-hidden="true">+</span><input class="dp-in" type="text" maxlength="200" data-dp-in="task" placeholder="Add a task, then press Return" aria-label="Add a task"></div>
+        ${!other.length && rem && data ? '<p class="dp-empty">Nothing else due. Tasks you add here go to Reminders.</p>' : ''}${!rem ? `<p class="dp-empty">Tasks you add here stay in the app. <button class="b-link" type="button" data-dayedit>Use Reminders instead</button></p>` : ''}
+        <p class="dp-legend"><span>✓ done</span><span>→ moved</span><span>↳ handed off</span><span>✕ dropped</span><span>hover a task for these</span></p></section>
+      <section class="ag-box ag-win"><h3 class="ag-q">What went right ${isToday ? 'today' : 'that day'}?</h3>${plArea('data-dp-txt="win" maxlength="2000"', d.win, isToday ? 'Write your win before bed…' : 'Your win', 'Daily win')}</section>
+      <section class="ag-box ag-notes"><h3 class="ag-q">Notes<em>${isToday ? 'they go on tonight’s journal page' : 'for this day'}</em></h3>
+        <textarea class="dp-pad ag-pad" data-dp-txt="pad" aria-label="Notes" placeholder="Anything you want to keep from the day. It saves as you type.">${esc(d.pad || '')}</textarea>
         ${d.notes?.length ? `<ul class="dp-caught">${d.notes.map(x => `<li>${esc(x.t)}</li>`).join('')}</ul>` : ''}</section>
-      <section class="dp-win"><h3 class="dp-lab">Daily win<em>what went right ${isToday ? 'today' : 'that day'}</em></h3>${plLine(plArea('data-dp-txt="win" maxlength="2000"', d.win, isToday ? 'Write it before bed…' : 'What went right', 'Daily win'))}</section>
-      <div class="dp-foot">${jnHere() && isToday ? '<button type="button" class="b-link" data-pl="journal">Write tonight’s journal page →</button>' : '<span></span>'}<span>${Math.round((date - new Date(date.getFullYear(), 0, 0)) / DAY) + 1}</span></div></div>`;
-    const p = mkPicks(), mk = isToday && mkAny() ? `<div class="dp-extra">${p.stocks.length ? mkQuadHtml('stock') : ''}${p.coins.length ? mkQuadHtml('coin') : ''}</div>` : '';
-    return `<div class="dp-spread">${left}${right}</div>${mk}`;
+      ${quote}
+      ${jnHere() && isToday ? '<p class="ag-foot"><button type="button" class="b-link" data-pl="journal">Write tonight’s journal page →</button></p>' : ''}</div>`;
+    const p = mkPicks(), mk = isToday && mkMyDay() ? `<div class="dp-extra">${p.stocks.length ? mkQuadHtml('stock') : ''}${p.coins.length ? mkQuadHtml('coin') : ''}</div>` : '';
+    return `<div class="ag">${head}<div class="ag-cols">${main}${sched}</div>${mk}</div>`;
   }
 
   // ---- the Timeline (drag to move, drag across empty time to add) and what's on now
@@ -12992,7 +13028,7 @@
   });
   // on iPhone and iPad, swipe the Daily page left or right for the next or previous day
   let plSw = null;
-  document.addEventListener('touchstart', e => { const sp = e.target.closest?.('.dp-day .dp-spread'); plSw = sp && e.touches.length === 1 && !e.target.closest('input, textarea') ? { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() } : null; }, { passive: true });
+  document.addEventListener('touchstart', e => { const sp = e.target.closest?.('.dp-day .ag'); plSw = sp && e.touches.length === 1 && !e.target.closest('input, textarea') ? { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() } : null; }, { passive: true });
   document.addEventListener('touchend', e => {
     const g = plSw; plSw = null; if (!g || !e.changedTouches.length) return;
     const dx = e.changedTouches[0].clientX - g.x, dy = e.changedTouches[0].clientY - g.y;
@@ -13735,7 +13771,7 @@
   function openMydaySettings() {
     const u = mdUntil();
     const el = sheet('mydaySetPanel', `<h2>My Day settings</h2>
-      <p>My Day is the page for your day: what’s coming up, your to-dos, goals and rituals, and the markets.</p>
+      <p>My Day is the page for your day: what’s coming up, your to-dos, goals and rituals.</p>
       <h3 class="mk-h">Starting the day</h3>
       <label class="c-net"><input type="checkbox" id="mhMorning"${mdMorningStart() ? ' checked' : ''}>Open on My Day in the morning</label>
       <label class="mh-until">Until <select id="mhUntil" class="n-field"${mdMorningStart() ? '' : ' disabled'}>${[9, 10, 11, 12].map(h => `<option value="${h}"${h === u ? ' selected' : ''}>${mdHourName(h)}</option>`).join('')}</select></label>
@@ -13744,7 +13780,7 @@
       <ul class="set-list">
         <li><button class="set-item" type="button" data-mh="compass">Goals and rituals</button><span>Your goals for this season, why they matter, and your morning and evening rituals</span></li>
         <li><button class="set-item" type="button" data-mh="day">Calendar, reminders and journaling</button><span>Events and reminders from this device, which reminders list, your journal questions and pages</span></li>
-        <li><button class="set-item" type="button" data-mh="markets">Markets</button><span>The stocks and coins you follow</span></li>
+        <li><button class="set-item" type="button" data-mh="markets">Markets</button><span>The stocks and coins you follow, on Today (and on My Day if you turn it on)</span></li>
       </ul>
       <p class="note">Don’t need My Day? Turn it off in Settings › Show in the sidebar. Nothing is deleted. <button class="b-link" type="button" data-mh="settings">Open Settings</button></p>
       <div class="row sheet-foot"><button class="btn primary" type="button" id="mhDone">Done</button></div>`, 'My Day settings');
