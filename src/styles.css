@@ -5069,3 +5069,20 @@ html[data-skin="midnight"] .dp.myday { --ag-bg: #0B0B0D; --ag-tile: #17161B; --a
 .dp.myday:not(.dp-day) .dp-ri.dp-go.open { box-shadow: inset 0 0 0 1.5px var(--ag-gold); }
 .dp-ahead.flash { animation: dpFlash 1.4s ease-out; }
 @keyframes dpFlash { 0%, 30% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ag-gold) 70%, transparent); border-radius: 18px; } 100% { box-shadow: 0 0 0 0 transparent; } }
+/* goals: drag by the grip; By quarter groups */
+.ag-grow:not(.add) { position: relative; padding-left: 30px; }
+.ag-ggrip { position: absolute; left: 4px; top: 50%; transform: translateY(-50%); width: 22px; height: 40px; display: grid !important; place-items: center; color: var(--ag-faint) !important; background: transparent !important; border: 0 !important; padding: 0 !important; font-size: 13px !important; letter-spacing: -3px; cursor: grab; touch-action: none; opacity: .55; }
+.ag-grow:hover .ag-ggrip, .ag-ggrip:focus-visible { opacity: 1; }
+@media (hover: none) { .ag-ggrip { opacity: .8; } }
+.ag-grow.dragging { position: relative; z-index: 5; box-shadow: 0 12px 30px rgba(0,0,0,.35); opacity: .95; transition: none; }
+.ag-glist.sorting .ag-ggrip, .ag-glist.sorting { cursor: grabbing; user-select: none; }
+.ag-grow.drop-b { box-shadow: inset 0 3px 0 var(--ag-gold); }
+.ag-grow.drop-a { box-shadow: inset 0 -3px 0 var(--ag-gold); }
+.ag-gview { margin: 0 0 12px; }
+.ag-gqsec { display: flex; flex-direction: column; gap: inherit; padding: 4px 0 8px; border-radius: 18px; }
+.ag-gqsec.drop-in { box-shadow: 0 0 0 2px var(--ag-gold); }
+.ag-gqh { display: flex; align-items: baseline; gap: 10px; margin: 8px 2px 2px; font-family: var(--font-ui); font-size: calc(15px * var(--dpz, 1)); font-weight: 800; color: var(--ag-ink); }
+.ag-gqh em { font-style: normal; font-weight: 600; color: var(--ag-faint); font-size: .85em; }
+.ag-gqh span { margin-left: auto; color: var(--ag-faint); font-size: .85em; }
+.ag-gqempty { margin: 0; padding: 14px; border: 2px dashed var(--ag-tile3, var(--ag-tile2)); border-radius: 16px; color: var(--ag-faint); font-family: var(--font-ui); font-size: calc(14px * var(--dpz, 1)); }
+.ag-gview { --c: var(--ag-gold); display: inline-flex; }
