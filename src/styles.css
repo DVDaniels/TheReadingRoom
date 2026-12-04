@@ -4554,3 +4554,39 @@ textarea.dp-in.dp-grow { display: block; width: 100%; resize: none; overflow: hi
 .dp-line.done .dp-edit { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--pen) 55%, transparent); color: var(--lab) !important; }
 .dp-edit:hover { background: color-mix(in srgb, var(--gold) 8%, transparent) !important; }
 .dp-line.editing { border-bottom-color: var(--gold); }
+
+/* Daily page as one tall sheet (David, Dec 4: "too small to use"): page one is three wide columns
+   (Big 3 · Other tasks · Schedule), page two (Notes, Daily win) sits underneath at full width. */
+.dp-stack { grid-template-columns: 1fr !important; }
+.dp-stack::after { display: none; }
+.dp-stack .dp-page { min-height: 0; padding: 30px 40px 20px; }
+.dp-stack .dp-page + .dp-page { border-top: 1px dashed var(--rule); box-shadow: inset 0 14px 14px -14px rgba(0,0,0,.08); }
+.dp-stack .dp-top { flex-direction: row; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px 28px; }
+.dp-stack .dp-top > .dp-weeks { flex-basis: 100%; }
+.dp-stack .dp-rit { margin-top: 0; grid-template-columns: repeat(3, max-content); }
+.dp-stack .dp-cols { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-areas: 'b3 other sched'; gap: 0 34px; margin-top: 22px; }
+.dp-stack .dp-tasks { display: contents; }
+.dp-stack .dp-b3sec { grid-area: b3; }
+.dp-stack .dp-other { grid-area: other; display: flex; flex-direction: column; border-left: 1px solid var(--rule); padding-left: 18px; margin-left: -18px; }
+.dp-stack .dp-sched { grid-area: sched; }
+.dp-stack .dp-line { min-height: calc(36px * var(--dpz, 1)); }
+.dp-stack .dp-other .dp-line { min-height: calc(32px * var(--dpz, 1)); }
+.dp-stack .dp-h { min-height: calc(32px * var(--dpz, 1)); }
+.dp-stack .dp-legend { margin-top: auto; }
+.dp-stack .dp-quote { max-width: 620px; }
+.dp-stack .dp-pad { min-height: 360px; }
+.dp-stack .dp-win { max-width: 900px; }
+/* not wide enough for three: Big 3 over Other tasks, Schedule beside them */
+@media (max-width: 1180px) {
+  .dp-stack .dp-cols { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); grid-template-areas: 'b3 sched' 'other sched'; grid-template-rows: auto 1fr; }
+  .dp-stack .dp-other { border-left: 0; padding-left: 0; margin-left: 0; }
+}
+.dp.dp-huge .dp-stack .dp-cols, .dp.dp-big .dp-stack .dp-cols { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); grid-template-areas: 'b3 sched' 'other sched'; grid-template-rows: auto 1fr; }
+.dp.dp-huge .dp-stack .dp-other, .dp.dp-big .dp-stack .dp-other { border-left: 0; padding-left: 0; margin-left: 0; }
+.dp.dp-big .dp-stack .dp-sched { border-left: 1px solid var(--rule); padding-left: 14px; }
+@media (max-width: 860px) {
+  .dp-stack .dp-page { padding: 20px 18px 16px; }
+  .dp-stack .dp-cols, .dp.dp-big .dp-stack .dp-cols, .dp.dp-huge .dp-stack .dp-cols { grid-template-columns: 1fr; grid-template-areas: 'b3' 'other' 'sched'; grid-template-rows: auto; }
+  .dp.dp-big .dp-stack .dp-sched, .dp-stack .dp-sched { border-left: 0; padding-left: 0; }
+  .dp-stack .dp-rit { grid-template-columns: repeat(2, max-content); }
+}

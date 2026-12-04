@@ -12632,12 +12632,12 @@
         ${hls.length ? `<div class="dp-hls">${hls.map(h => `<span class="dp-hlc"><i style="background:${PL_HL[h.c] || PL_HL[0]}"></i>${esc(h.n)}</span>`).join('')}</div>` : ''}${ritHtml}</div>
       ${plSetup(data)}
       <div class="dp-cols"><div class="dp-tasks">
-        <section class="dp-sec"><h3 class="dp-lab">Big 3<em>the three that matter most ${isToday ? 'today' : 'that day'}</em></h3><div class="dp-b3">${b3.map(tick).join('')}</div>${(() => { const mon = addDays(date, -((date.getDay() + 6) % 7)), wkB3 = (S.prefs.weeks?.[prevWkKey(dayKey(addDays(mon, 6)))]?.pv?.next || []).filter(t => t && t.trim()); return wkB3.length ? `<p class="dp-wkb3"><span class="dp-lab">This week’s Big 3</span> ${wkB3.map(t => esc(t)).join(' · ')}</p>` : ''; })()}</section>
+        <section class="dp-sec dp-b3sec"><h3 class="dp-lab">Big 3<em>the three that matter most ${isToday ? 'today' : 'that day'}</em></h3><div class="dp-b3">${b3.map(tick).join('')}</div>${(() => { const mon = addDays(date, -((date.getDay() + 6) % 7)), wkB3 = (S.prefs.weeks?.[prevWkKey(dayKey(addDays(mon, 6)))]?.pv?.next || []).filter(t => t && t.trim()); return wkB3.length ? `<p class="dp-wkb3"><span class="dp-lab">This week’s Big 3</span> ${wkB3.map(t => esc(t)).join(' · ')}</p>` : ''; })()}</section>
         <section class="dp-sec dp-other"><h3 class="dp-lab">Other tasks<em>${rem ? (remList() === '*' ? 'from Reminders' : `from “${esc(remList())}” in Reminders`) : 'kept in the app'}</em></h3>
           ${other.map(row).join('')}
           ${plLine(`<span class="dp-mk" aria-hidden="true">+</span><input class="dp-in" type="text" maxlength="200" data-dp-in="task" placeholder="Add a task, then press Return" aria-label="Add a task">`)}
-          ${!other.length && rem && data ? '<p class="dp-empty">Nothing else due. Tasks you add here go to Reminders.</p>' : ''}${!rem ? `<p class="dp-empty">Tasks you add here stay in the app. <button class="b-link" type="button" data-dayedit>Use Reminders instead</button></p>` : ''}</section>
-        <p class="dp-legend"><span>✓ done</span><span>· to do</span><span>→ moved</span><span>↳ handed off</span><span>✕ dropped</span></p>
+          ${!other.length && rem && data ? '<p class="dp-empty">Nothing else due. Tasks you add here go to Reminders.</p>' : ''}${!rem ? `<p class="dp-empty">Tasks you add here stay in the app. <button class="b-link" type="button" data-dayedit>Use Reminders instead</button></p>` : ''}
+          <p class="dp-legend"><span>✓ done</span><span>· to do</span><span>→ moved</span><span>↳ handed off</span><span>✕ dropped</span></p></section>
       </div>
       <section class="dp-sched" aria-label="Schedule"><h3 class="dp-lab">Schedule<em>${dayPrefs().cal ? 'Calendar' : ''}</em></h3>
         ${allDay.length ? `<div class="dp-allday">${allDay.map(e => `<span>${evIsBday(e) ? '🎂 ' : ''}${esc(e.title || 'Event')}</span>`).join('')}</div>` : ''}${hrs.join('')}</section></div>
@@ -12649,7 +12649,7 @@
       <section class="dp-win"><h3 class="dp-lab">Daily win<em>what went right ${isToday ? 'today' : 'that day'}</em></h3>${plLine(plArea('data-dp-txt="win" maxlength="2000"', d.win, isToday ? 'Write it before bed…' : 'What went right', 'Daily win'))}</section>
       <div class="dp-foot">${jnHere() && isToday ? '<button type="button" class="b-link" data-pl="journal">Write tonight’s journal page →</button>' : '<span></span>'}<span>${Math.round((date - new Date(date.getFullYear(), 0, 0)) / DAY) + 1}</span></div></div>`;
     const p = mkPicks(), mk = isToday && mkMyDay() ? `<div class="dp-extra">${p.stocks.length ? mkQuadHtml('stock') : ''}${p.coins.length ? mkQuadHtml('coin') : ''}</div>` : '';
-    return `<div class="dp-spread">${left}${right}</div>${mk}`;
+    return `<div class="dp-spread dp-stack" style="--dpz:${(plZoom() * 1.15).toFixed(3)}">${left}${right}</div>${mk}`;
   }
 
   // ---- the Timeline (drag to move, drag across empty time to add) and what's on now
