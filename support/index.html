@@ -32,9 +32,12 @@
         <a href="#start">Getting started</a>
         <a href="#reading">Reading</a>
         <a href="#search">Search</a>
-        <a href="#conversations">Conversations</a>
+        <a href="#conversations">Café</a>
         <a href="#videos">Videos</a>
+        <a href="#books">Books</a>
         <a href="#writing">Writing</a>
+        <a href="#journal">Journal</a>
+        <a href="#chat">Chat</a>
         <a href="#plus">Plus</a>
         <a href="#myday">My Day</a>
         <a href="#email">Email</a>
@@ -68,6 +71,12 @@
           <h2 class="rule-h2">Reading</h2>
           <p>Click a story to read it in the app. <strong>View original</strong> opens the full web page in the app’s own window.</p>
           <p>Select text in an article and choose <strong>Highlight</strong> or <strong>Add note</strong>. Find them all under <strong>Annotated</strong>.</p>
+          <h3>Waiting for you</h3>
+          <p class="muted">On Today, under the morning briefing, <strong>Waiting for you</strong> lists only what’s for you: replies, comments, mentions and links to your posts, Bluesky messages, emails from people and the post you were writing. Tap a line to go right to it. No likes or follows, five lines at most, and when nothing is waiting it isn’t there.</p>
+          <h3>Read later and labels</h3>
+          <p class="muted">Press the bookmark on any story to keep it in <strong>Read later</strong>. Give a story one or more labels (<strong>New label</strong>, like Try or Buy), then sort on the Read later page itself: the pills at the top show one label, <strong>Not sorted</strong>, <strong>This week</strong> or <strong>Done</strong>. Read later syncs to your other devices.</p>
+          <h3>Alerts</h3>
+          <p class="muted">Alerts for replies, emails, close friends and your keywords show even while the app is open, and they’re grouped by kind in Notification Center. Tap one to open the reply, email or story it’s about. Turn them on or off in Café and Email, and in your device’s Settings.</p>
           <h3 style="margin-top: 24px">Keyboard shortcuts</h3>
           <dl class="keys">
             <div><dt><kbd>j / k</kbd></dt><dd>Next and previous</dd></div>
@@ -87,8 +96,8 @@
         </section>
 
         <section id="conversations">
-          <h2 class="rule-h2">Conversations</h2>
-          <p>Conversations turns the blogs you read into a social feed. Its tabs are Neighborhood, You and Search, plus Following once you connect Mastodon or Bluesky.</p>
+          <h2 class="rule-h2">Café</h2>
+          <p>The Café (called Conversations before version 1.4.1) turns the blogs you read into a social feed. Its tabs are Neighborhood, You and Search, plus Following once you connect Mastodon or Bluesky.</p>
           <h3>Neighborhood</h3>
           <p class="muted">The posts of the people you read from the last two weeks, newest first, with their faces. No account needed. “Since you were here” at the top sums up what’s new; fold it to one line with –. The faces under it are the people who posted in the last three days; a <strong>green ring</strong> around a face means something new from them you haven’t read yet, and it goes away once you’ve read it. Tap a face to see just their posts. When writers answer each other on their blogs, the replies gather under the original post as a thread. Faces, threads and links fill in as your feeds refresh, so give it a minute the first time. Following fewer than five people? It suggests a few to start with, and <strong>Writers your writers link to</strong> suggests blogs that the people you read keep linking to (× stops suggesting one).</p>
           <h3>Filters, groups and topics</h3>
@@ -124,12 +133,23 @@
           <p class="muted">On a Mac or iPad, when no video is open, the right side of Videos shows <strong>Up next</strong>: your newest unwatched video, big and ready to play, with four more below it. Tap one to watch.</p>
           <h3>Channels your people share</h3>
           <p class="muted">At the top of Videos and Discover: YouTube channels the writers you read keep sharing in their posts, with who shared them. Tap a picture to watch, or <strong>Follow</strong>. Under a video in a post there’s a <strong>Follow</strong> button for its channel too. The list fills in over a few days as your feeds refresh.</p>
+          <h3>Find channels</h3>
+          <p class="muted">Type a topic in <strong>Find channels</strong> at the top of Videos. <strong>From personal sites</strong> shows people with their own website who also make videos; <strong>On PeerTube</strong> shows channels on the independent video network. Each shows its newest videos and a <strong>Follow</strong> button.</p>
           <h3>Keep it playing</h3>
-          <p class="muted">Leave a story while its video or episode plays, and it keeps playing in a small player in the corner. Tap its title to go back to the story, or × to stop it. Video files have <strong>Picture in picture</strong>, and on the Mac <strong>Open in its own window</strong> puts the video in a small window that stays on top.</p>
+          <p class="muted">Leave a story while its video or episode plays, and it keeps playing in a small player in the corner. Drag the player by its title bar to any corner and it stays there. Tap its title to go back to the story, or × to stop it. Video files have <strong>Picture in picture</strong>, and on the Mac <strong>Open in its own window</strong> puts the video in a small window that stays on top.</p>
           <h3>Save for offline</h3>
           <p class="muted">Under a podcast episode or a video file, choose <strong>Save for offline</strong>. Saved ones play without a connection and show a <strong>Saved</strong> tag; <strong>Remove</strong> deletes one. Finished ones are removed after a week, and <strong>Settings › Saved for offline</strong> shows the space they use. YouTube and Vimeo videos can’t be saved; the YouTube app’s own Download is the way for those.</p>
           <h3>Comment on YouTube</h3>
           <p class="muted">YouTube, Vimeo, Rumble, Odysee, Dailymotion and TikTok don’t take replies from blogs. Write your reply, then tap <strong>Comment on YouTube</strong> (or the video’s site): your words are copied and the video opens in its app or your browser, ready for you to paste them under it.</p>
+        </section>
+
+        <section id="books">
+          <h2 class="rule-h2">Books</h2>
+          <p class="muted"><strong>Books</strong> has free classics from Standard Ebooks, free audiobooks from LibriVox, and books you own.</p>
+          <h3>Add a book you own</h3>
+          <p class="muted">In Books, tap <strong>Add a book you own</strong> and pick an EPUB or PDF file: one you bought from a DRM-free shop, or one of your own. It’s kept on this device, and in your sync folder if sync is on, so it’s on your other devices too. Books has a list of shops that sell books without DRM.</p>
+          <h3>Why won’t a book open?</h3>
+          <p class="muted">Books bought from Apple Books, Kindle or Kobo are usually locked with DRM, so only their own apps can open them. The Reading Room can’t unlock them. Look for the same book at a DRM-free shop, or read it in the app you bought it from.</p>
         </section>
 
         <section id="writing">
@@ -157,12 +177,35 @@
           <p class="muted">Writing shows how your site is doing: visitors over the last 28 days and the posts read most, the RSS readers that follow you, by reader app, and your search traffic from Google. Your site needs the free plugin <a href="../plugin/">The Reading Room stats</a>; without it, Writing shows where to get it.</p>
         </section>
 
+        <section id="journal">
+          <h2 class="rule-h2">Journal</h2>
+          <p class="muted">A private journal, under Write in the sidebar. It’s part of The Reading Room Plus. Entries stay on your device, and in your own iCloud Drive sync folder if sync is on.</p>
+          <h3>Write an entry</h3>
+          <p class="muted">Start a new entry, or answer <strong>Today’s prompt</strong>. Add photos, the place (type a town or ZIP code) and that day’s weather. When yesterday has no entry, Today reminds you.</p>
+          <h3>Voice notes</h3>
+          <p class="muted">Tap <strong>Record</strong> in an entry and say what you want to say. It’s turned into text on your device; nothing is sent anywhere. The first time, your device asks to use the microphone and speech recognition. If you said no, turn them on in your device’s Settings › Privacy &amp; Security (Microphone, and Speech Recognition).</p>
+          <h3>Lock your Journal</h3>
+          <p class="muted">In <strong>Journal settings</strong>, choose <strong>Turn on the lock</strong> and pick a passcode. The Journal locks when you leave it, when the app is put away, and after a few minutes without use (you choose how long). Face ID or Touch ID (or your Mac’s password) can open it too. Forgot the passcode? Tap <strong>Forgot passcode?</strong> and confirm it’s you with Face ID, Touch ID or your device’s own passcode to set a new one.</p>
+          <h3>Bring in Day One</h3>
+          <p class="muted">In Day One, choose <strong>File › Export › JSON</strong> (on iPhone: Settings › Import/Export › Export › JSON) and save the .zip. Then, in <strong>Journal settings</strong>, choose <strong>Bring in a Day One export…</strong> and pick it. Entries, dates, tags, stars, places, weather and photos come over, and bringing in the same export twice doesn’t double anything. Videos and audio stay in Day One.</p>
+        </section>
+
+        <section id="chat">
+          <h2 class="rule-h2">Chat</h2>
+          <p class="muted">Your Bluesky messages, under Write, when Bluesky is connected. It’s part of The Reading Room Plus. Read and answer your chats, see message requests from people you don’t follow (answering one accepts it), and start a new chat with <strong>New chat</strong>. Send a story to someone with <strong>Send in Chat</strong> in its Share menu.</p>
+          <p class="muted">Bluesky only lets apps read messages with an App Password made with <strong>Allow access to your direct messages</strong> ticked. Make one in Bluesky (Settings › Privacy and security › App passwords), then disconnect Bluesky in the app’s Settings › Connections and connect it again with the new password.</p>
+        </section>
+
         <section id="plus">
           <h2 class="rule-h2">The Reading Room Plus</h2>
-          <p class="muted">Reading is free and stays free: feeds, People, Conversations, Videos, Email, the Morning Edition and everything else you read with. <strong>The Reading Room Plus</strong> is for writing to your own site. It costs <strong>$2.99 a year</strong> in the US (the App Store shows the price where you live), and the <strong>first week is free</strong>.</p>
+          <p class="muted">Reading is free and stays free: feeds, People, the Café, Videos, Email, the Morning Edition and everything else you read with. <strong>The Reading Room Plus</strong> is for writing: your own site, Tumblr, your Journal and Chat. It costs <strong>$2.99 a year</strong> in the US (the App Store shows the price where you live), and the <strong>first week is free</strong>.</p>
           <h3>What comes with Plus</h3>
           <ul class="muted howto">
-            <li><strong>Post to your site:</strong> notes, posts, reposts, replies and likes, straight to your own WordPress site, with copies to Mastodon and Bluesky.</li>
+            <li><strong>Post to your site:</strong> notes, posts, reposts, replies and likes, straight to your own WordPress sites (more than one), Micro.blog, Pika or another IndieWeb site, with copies to Mastodon and Bluesky.</li>
+            <li><strong>Tumblr:</strong> post, queue and schedule, with your drafts and numbers.</li>
+            <li><strong>Journal:</strong> a private journal with a lock, photos, voice notes and a daily prompt.</li>
+            <li><strong>Chat:</strong> your Bluesky messages.</li>
+            <li><strong>Flickr:</strong> upload photos, many at once.</li>
             <li><strong>Writing:</strong> the notebook page, your ideas, the drafts on your site and the writing calendar, in one place.</li>
             <li><strong>Weeknotes:</strong> publish your Weeknotes and What I read this week as posts.</li>
             <li><strong>Your blog:</strong> visitors, RSS readers and search traffic for your blog.</li>
@@ -173,7 +216,7 @@
           <p class="muted">Plus renews once a year until you cancel. On iPhone or iPad: <strong>Settings › your name › Subscriptions</strong>. On a Mac: <strong>App Store › your name › Account Settings › Subscriptions</strong>. Cancel at least a day before the free week ends and you won’t be charged. After you cancel, Plus keeps working until the end of the year you paid for, and everything you wrote stays on your site.</p>
           <h3>Restore on a new device</h3>
           <p class="muted">Plus follows your Apple Account. On another iPhone, iPad or Mac signed in to the same account, open <strong>Settings › The Reading Room Plus › Restore purchases</strong>. Family Sharing isn’t available for Plus.</p>
-          <p class="muted">Plus is in version 1.2.9 for iPhone, iPad and Mac, out now. Purchases are handled by Apple under <a href="https://www.apple.com/legal/internet-services/itunes/dev/stdeula/">Apple’s standard terms of use</a>; see <a href="../privacy/#purchases">Privacy</a>.</p>
+          <p class="muted">Plus is available on iPhone, iPad and Mac. Purchases are handled by Apple under <a href="https://www.apple.com/legal/internet-services/itunes/dev/stdeula/">Apple’s standard terms of use</a>; see <a href="../privacy/#purchases">Privacy</a>.</p>
         </section>
 
         <section id="myday">
@@ -194,7 +237,7 @@
           <h3>Markets on Today</h3>
           <p class="muted">Your stocks and coins also show in one row under the top story on Today. Turn that row off in <strong>Markets</strong> in Settings.</p>
           <h3>Day One</h3>
-          <p class="muted">Turn on the Day One buttons in <strong>Calendar, reminders and Day One</strong> in My Day settings. <strong>Write yesterday’s page in Day One</strong> starts an entry with your own journal questions as headings, with what happened, what you read or heard and what’s next already filled in. Change the questions in the same place. Day One’s link can’t set the date, so change the entry’s date to yesterday in Day One. Any story’s Share menu has <strong>Journal in Day One</strong> too.</p>
+          <p class="muted">The Day One buttons now go to the app’s own <a href="#journal">Journal</a>, and you can bring your Day One entries into it.</p>
           <h3>Evening and Weekly Preview</h3>
           <p class="muted">After 6 pm My Day turns to the evening: how today went, with your evening ritual and the notes you put down, and <strong>Tomorrow</strong>, your calendar for the next day. On Sundays the <strong>Weekly Preview</strong> looks back at the week, checks your goals, and asks what you read that mattered. It ends with a private page for Day One and <strong>Weeknotes</strong> for your site, which you can finish in <strong>Writing</strong>: they go in a Weeknotes category, with a featured image if you add one. Your goals and what got in the way never go in Weeknotes.</p>
         </section>
