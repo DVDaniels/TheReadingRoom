@@ -2537,7 +2537,7 @@
   document.addEventListener('touchstart', e => { if (e.target.closest('#bkVp')) touchX = e.touches[0].clientX; }, { passive: true });
   document.addEventListener('touchend', e => {
     if (touchX == null) return; const dx = e.changedTouches[0].clientX - touchX; touchX = null;
-    if (Math.abs(dx) > 45 && !(B.pdf && B.pdf.zoom > 1)) flip(dx < 0 ? 1 : -1);
+    if (Math.abs(dx) > 45 && !(B.pdf && pdfScrolls())) flip(dx < 0 ? 1 : -1);
   }, { passive: true });
   // The book you're reading now: the one you chose, or else the one you opened last (and haven't finished)
   function currentBook() {
@@ -3105,7 +3105,7 @@
       const doc = await lib.getDocument({ data: new Uint8Array(buf), isEvalSupported: false, standardFontDataUrl: 'vendor/pdfjs/standard_fonts/' }).promise;
       if (B.open !== slug) { doc.destroy(); return; }
       const pos = bookPos(slug);
-      B.pdf = { doc, n: doc.numPages, page: Math.min(doc.numPages, Math.max(1, page != null ? page + 1 : pos ? pos.ch + 1 : 1)), zoom: 1, outline: [], drawn: '' };
+      B.pdf = { ...pdfViewGet(slug), doc, n: doc.numPages, page: Math.min(doc.numPages, Math.max(1, page != null ? page + 1 : pos ? pos.ch + 1 : 1)), outline: [], drawn: '' };
       B.chapters = [{ id: '', name: bookOf(slug).title, html: '' }]; B.ch = 0;
       if (!B.covers[slug]) pdfThumb(doc).then(c => { if (c) { B.covers[slug] = c; invoke('book_cover_set', { slug, data: c }).catch(() => {}); } });
       // The PDF's own bookmarks, as Contents (two levels)
@@ -3129,11 +3129,23 @@
   }
   function pdfInnerHtml() {
     const P = B.pdf;
-    return `<div class="bk-vp pdf-vp${P.zoom > 1 ? ' zoomed' : ''}" id="bkVp"><div class="pdf-pages" id="pdfPages"></div></div>
-      <div class="bk-foot"><button class="btn" id="bkPrev" data-book="flip" data-d="-1">← Previous</button><div class="bk-where" id="bkWhere"></div><button class="btn primary" id="bkNext" data-book="flip" data-d="1">Next →</button></div>`;
+    return `<div class="bk-vp pdf-vp${pdfScrolls() ? ' zoomed' : ''}" id="bkVp"><div class="pdf-pages" id="pdfPages"></div></div>
+      <div class="bk-foot"><button class="btn" id="bkPrev" data-book="flip" data-d="-1">← Previous</button>
+        <div class="bk-mid"><div class="bk-where" id="bkWhere"></div>
+          <div class="pdf-zoom" role="group" aria-label="Page size"><button class="btn" type="button" data-book="pz" data-d="-1" aria-label="Smaller" title="Smaller (⌘−)">−</button><button class="btn pz-n" type="button" data-book="pzfit" id="pzN" title="Fit the page to the window">${pdfZoomLabel()}</button><button class="btn" type="button" data-book="pz" data-d="1" aria-label="Bigger" title="Bigger (⌘+)">+</button>
+            <button class="btn" type="button" data-book="pzwidth" aria-pressed="${P.fit === 'width'}" title="Make the page as wide as the window, and scroll down it">Fit width</button>
+            ${pdfCanTwo() ? `<button class="btn" type="button" data-book="pztwo" aria-pressed="${P.two}" title="Two pages side by side">Two pages</button>` : ''}</div></div>
+        <button class="btn primary" id="bkNext" data-book="flip" data-d="1">Next →</button></div>`;
   }
   // Two pages side by side when the window is wide enough and the pages are taller than wide
-  const pdfSpread = () => { const vp = $('bkVp'); return !!vp && vp.clientWidth >= 1000 && B.pdf.zoom === 1 && (B.pdf.portrait ?? true); };
+  const pdfCanTwo = () => !IOS && window.innerWidth >= 1100 && (B.pdf.portrait ?? true);
+  const pdfSpread = () => { const vp = $('bkVp'); return !!vp && vp.clientWidth >= 1000 && B.pdf.two && B.pdf.fit === 'page' && B.pdf.zoom === 1 && (B.pdf.portrait ?? true); };
+  // Fit width, or bigger than the window: the page scrolls
+  const pdfScrolls = () => B.pdf.zoom > 1 || B.pdf.fit === 'width';
+  const pdfZoomLabel = () => `${Math.round(B.pdf.zoom * 100)}%`;
+  // Each PDF keeps its own size, on this device
+  function pdfViewGet(slug) { try { return { zoom: 1, fit: 'page', two: true, ...JSON.parse(store.get(`pdfView:${slug}`) || '{}') }; } catch { return { zoom: 1, fit: 'page', two: true }; } }
+  function pdfViewSave() { const P = B.pdf; if (P && B.open) store.set(`pdfView:${B.open}`, JSON.stringify({ zoom: P.zoom, fit: P.fit, two: P.two })); }
   let pdfDrawing = 0;
   async function layoutPdf() {
     const P = B.pdf, vp = $('bkVp'), box = $('pdfPages'); if (!P || !vp || !box) return;
@@ -3147,7 +3159,7 @@
     const pages = spread ? [first, await P.doc.getPage(P.page + 1)] : [first];
     if (job !== pdfDrawing) return;
     const W = vp.clientWidth - (spread ? 24 : 0), H = vp.clientHeight - 28;
-    const fit = Math.min((spread ? W / 2 : W) / v1.width, H / v1.height);
+    const fit = P.fit === 'width' ? (W - 16) / v1.width : Math.min((spread ? W / 2 : W) / v1.width, H / v1.height);
     const scale = fit * P.zoom, dpr = Math.min(window.devicePixelRatio || 1, 3);
     const canvases = [];
     for (const pg of pages) {
@@ -3161,8 +3173,11 @@
     }
     box.replaceChildren(...canvases);
     box.classList.toggle('spread', spread);
-    vp.classList.toggle('zoomed', P.zoom > 1);
+    vp.classList.toggle('zoomed', pdfScrolls());
     P.shown = canvases.length;
+    if ($('pzN')) $('pzN').textContent = pdfZoomLabel();
+    document.querySelectorAll('[data-book="pzwidth"]').forEach(b => b.setAttribute('aria-pressed', P.fit === 'width'));
+    document.querySelectorAll('[data-book="pztwo"]').forEach(b => b.setAttribute('aria-pressed', !!P.two));
     paintPdfFoot(); paintBookGoal();
   }
   function paintPdfFoot() {
@@ -3192,12 +3207,25 @@
     P.page = Math.max(1, to); $('bkVp')?.scrollTo(0, 0);
     pdfSave(); layoutPdf();
   }
+  // ⌘+ / ⌘− / ⌘0 and a trackpad pinch resize a PDF's pages
+  document.addEventListener('keydown', e => {
+    if (S.view !== 'books' || !B.pdf || !(e.metaKey || e.ctrlKey) || e.target.closest?.('input, textarea')) return;
+    const d = e.key === '=' || e.key === '+' ? 1 : e.key === '-' ? -1 : e.key === '0' ? 0 : null; if (d === null) return;
+    e.preventDefault(); pdfZoom(d);
+  });
+  let pinch = 0, pinchT;
+  document.addEventListener('wheel', e => {
+    if (!e.ctrlKey || S.view !== 'books' || !B.pdf || !e.target.closest('#bkVp')) return;
+    e.preventDefault(); pinch += e.deltaY; clearTimeout(pinchT); pinchT = setTimeout(() => { pinch = 0; }, 250);
+    if (Math.abs(pinch) > 30) { pdfZoom(pinch < 0 ? 1 : -1); pinch = 0; }
+  }, { passive: false });
   function closePdf() { if (B.pdf) { try { B.pdf.doc.destroy(); } catch {} B.pdf = null; } }
   function pdfZoom(d) {
     const P = B.pdf; if (!P) return;
-    const steps = [1, 1.25, 1.5, 2, 2.5, 3], i = steps.indexOf(P.zoom);
-    P.zoom = steps[Math.max(0, Math.min(steps.length - 1, (i < 0 ? 0 : i) + d))];
-    layoutPdf(); paintLookSize();
+    const steps = [0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4];
+    let i = steps.findIndex(x => x >= P.zoom - 0.001); if (i < 0) i = steps.length - 1;
+    P.zoom = d === 0 ? 1 : steps[Math.max(0, Math.min(steps.length - 1, i + d))];
+    pdfViewSave(); layoutPdf(); paintLookSize();
   }
   function booksHtml() { return B.open ? bookHtml() : shelfHtml(); }
   function bookAction(b) {
@@ -3241,6 +3269,10 @@
     if (k === 'ch') return B.pdf ? pdfGo(Number(b.dataset.i)) : goChapter(Number(b.dataset.i), 0);
     if (k === 'import') { $('bookFile')?.click(); return; }
     if (k === 'shop') { invoke('open_external', { url: b.dataset.url }).catch(e => status(msg(e), true)); return; }
+    if (k === 'pz') return pdfZoom(Number(b.dataset.d));
+    if (k === 'pzfit') { if (B.pdf) { B.pdf.zoom = 1; B.pdf.fit = 'page'; pdfViewSave(); layoutPdf(); paintLookSize(); } return; }
+    if (k === 'pzwidth') { if (B.pdf) { B.pdf.fit = B.pdf.fit === 'width' ? 'page' : 'width'; B.pdf.zoom = 1; pdfViewSave(); layoutPdf(); paintLookSize(); } return; }
+    if (k === 'pztwo') { if (B.pdf) { B.pdf.two = !B.pdf.two; pdfViewSave(); layoutPdf(); } return; }
     if (k === 'flip') return flip(Number(b.dataset.d));
     if (k === 'font') return bookFont(Number(b.dataset.d));
   }
