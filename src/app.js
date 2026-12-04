@@ -1198,7 +1198,9 @@
     if (S.view === 'write' || S.view === 'site') { wrPaint(); return; }
     if (S.view === 'tumblr') { tbPaint(); return; }
     if (S.view === 'flickr') { flPaint(); return; }
-    if (S.view === 'journal') { jnPaint(); return; }
+    // Feeds refreshing redraw the list every few seconds; that must not redraw the Journal while you're typing in it
+    // (it put the caret at the end of the entry on every key, David, Dec 4). Nothing a refresh brings changes the Journal.
+    if (S.view === 'journal') { if (!jnTyping()) jnPaint(); return; }
     if (S.view === 'chat') { $('list').innerHTML = msgHtml(); return; }
     if (S.view === 'books') { $('list').innerHTML = booksHtml(); if (B.open) requestAnimationFrame(B.chapters && !B.loading ? layoutBook : () => bookGeom()); return; }
     if (isHome()) { $('list').innerHTML = homeHtml(visible()); return; }
@@ -4992,7 +4994,7 @@
       store.set('plusState', JSON.stringify({ owned: PLUS.owned, exp: PLUS.exp, at: Date.now() }));
       if (S.view === 'myday') mdRender();
       if (S.view === 'write') wrPaint();
-      if (S.view === 'journal') jnPaint();
+      if (S.view === 'journal' && !jnTyping()) jnPaint();
       if (plusOk() && !MSG.chats) loadChats(true); else if (S.view === 'chat') renderList();
       renderRail();
       paintPlusRow();
@@ -13742,6 +13744,11 @@
   setInterval(() => { if (S.view === 'journal' && !document.hidden) jnSync(); }, 5 * 60e3);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && S.view === 'journal') { JN.syncAt = 0; jnSync(); } });
   const jnRepaint = () => { if (S.view === 'journal') jnPaint(); };
+  /** You're writing in the Journal: the entry, its title, tags or any box on the page has the keyboard */
+  function jnTyping() {
+    const a = document.activeElement;
+    return S.view === 'journal' && !!a && !!$('list')?.contains(a) && (a.isContentEditable || a.tagName === 'INPUT' || a.tagName === 'TEXTAREA');
+  }
   const jnEntry = id => (JN.entries || []).find(e => e.id === id);
   const jnEmpty = e => !String(e.text || '').trim() && !(e.photos || []).length && !(e.audio || []).length;
   let jnSaveTimer = 0;
