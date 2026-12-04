@@ -1496,12 +1496,74 @@ fn notify(title: String, body: String, id: String) {
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 mod alerts {
-    use block2::RcBlock;
-    use objc2::runtime::Bool;
+    use block2::{DynBlock, RcBlock};
+    use objc2::rc::Retained;
+    use objc2::runtime::{Bool, NSObject, NSObjectProtocol, ProtocolObject};
+    use objc2::{define_class, msg_send, AnyThread};
     use objc2_foundation::{NSError, NSString};
     use objc2_user_notifications::{
-        UNAuthorizationOptions, UNMutableNotificationContent, UNNotificationRequest, UNNotificationSound, UNUserNotificationCenter,
+        UNAuthorizationOptions, UNMutableNotificationContent, UNNotification, UNNotificationPresentationOptions, UNNotificationRequest,
+        UNNotificationResponse, UNNotificationSound, UNUserNotificationCenter, UNUserNotificationCenterDelegate,
     };
+    use std::sync::{Mutex, OnceLock};
+    use tauri::{AppHandle, Emitter};
+
+    /// The alert someone tapped, kept until the page asks for it (when a tap opened the app, the page isn't there yet)
+    static TAPPED: Mutex<Option<String>> = Mutex::new(None);
+    static APP: OnceLock<AppHandle> = OnceLock::new();
+
+    fn thread_for(id: &str) -> &'static str {
+        if id.starts_with("you-") || id.starts_with("msg-") { "replies" }
+        else if id.starts_with("mail-") { "email" }
+        else if id.starts_with("friend-") { "close-friends" }
+        else { "keyword-alerts" }
+    }
+
+    define_class!(
+        // SAFETY: NSObject has no subclassing requirements, and AlertDelegate doesn't implement Drop.
+        #[unsafe(super(NSObject))]
+        #[name = "RRAlertDelegate"]
+        struct AlertDelegate;
+
+        unsafe impl NSObjectProtocol for AlertDelegate {}
+
+        unsafe impl UNUserNotificationCenterDelegate for AlertDelegate {
+            // Show the banner even while the app is in front (Apple hides it otherwise, and that's when the app checks)
+            #[unsafe(method(userNotificationCenter:willPresentNotification:withCompletionHandler:))]
+            fn will_present(&self, _center: &UNUserNotificationCenter, _n: &UNNotification, done: &DynBlock<dyn Fn(UNNotificationPresentationOptions)>) {
+                done.call((UNNotificationPresentationOptions::Banner | UNNotificationPresentationOptions::List | UNNotificationPresentationOptions::Sound,));
+            }
+
+            // A tap on the alert: bring the window back and tell the page what it was about
+            #[unsafe(method(userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:))]
+            fn did_receive(&self, _center: &UNUserNotificationCenter, response: &UNNotificationResponse, done: &DynBlock<dyn Fn()>) {
+                let id = response.notification().request().identifier().to_string();
+                if let Ok(mut t) = TAPPED.lock() {
+                    *t = Some(id.clone());
+                }
+                if let Some(app) = APP.get() {
+                    #[cfg(desktop)]
+                    super::show_main(app);
+                    let _ = app.emit("alert-tapped", id);
+                }
+                done.call(());
+            }
+        }
+    );
+
+    /// Called once at launch, before any alert can be tapped
+    pub fn install(app: &AppHandle) {
+        let _ = APP.set(app.clone());
+        let this = AlertDelegate::alloc().set_ivars(());
+        let d: Retained<AlertDelegate> = unsafe { msg_send![super(this), init] };
+        UNUserNotificationCenter::currentNotificationCenter().setDelegate(Some(ProtocolObject::from_ref(&*d)));
+        std::mem::forget(d); // the notification center only keeps a weak reference
+    }
+
+    /// The tapped alert once; the page also hears about taps as they happen ("alert-tapped")
+    pub fn take() -> Option<String> {
+        TAPPED.lock().ok().and_then(|mut t| t.take())
+    }
 
     pub fn send(title: &str, body: &str, id: &str) {
         let (t, b, i) = (title.to_string(), body.to_string(), id.to_string());
@@ -1513,7 +1575,8 @@ mod alerts {
             let content = UNMutableNotificationContent::new();
             content.setTitle(&NSString::from_str(&t));
             content.setBody(&NSString::from_str(&b));
-            content.setThreadIdentifier(&NSString::from_str("keyword-alerts"));
+            // Each kind stacks on its own in Notification Center: replies apart from story alerts
+            content.setThreadIdentifier(&NSString::from_str(thread_for(&i)));
             content.setSound(Some(&UNNotificationSound::defaultSound()));
             let req = UNNotificationRequest::requestWithIdentifier_content_trigger(&NSString::from_str(&i), &content, None);
             UNUserNotificationCenter::currentNotificationCenter().addNotificationRequest_withCompletionHandler(&req, None);
@@ -3546,6 +3609,15 @@ fn feed_from_open_link(raw: &str) -> Option<String> {
     if matches!(u.scheme(), "http" | "https") && u.host_str().is_some() { Some(u.to_string()) } else { None }
 }
 
+/// The alert that opened the app, if one did (see alerts::install)
+#[tauri::command]
+fn take_alert_tap() -> Option<String> {
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    return alerts::take();
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+    None
+}
+
 #[tauri::command]
 fn take_open_link(state: tauri::State<PendingLink>) -> Option<String> {
     state.0.lock().ok().and_then(|mut g| g.take())
@@ -3597,6 +3669,8 @@ pub fn run() {
             let conn = open_database(&handle)?;
             reopen_sync_folder(&conn);
             app.manage(PendingLink::default());
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            alerts::install(app.handle());
             app.manage::<Shared>(Arc::new(AppState {
                 db: Mutex::new(conn),
                 refreshing: AtomicBool::new(false),
@@ -3934,7 +4008,8 @@ pub fn run() {
             list_unfollow,
             save_text,
             save_image,
-            take_open_link
+            take_open_link,
+            take_alert_tap
         ])
         .build(tauri::generate_context!())
         .expect("error while starting The Reading Room")
