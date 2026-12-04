@@ -378,10 +378,23 @@ mod apple {
             store.saveReminder_commit_error(&r, true).map_err(|e| format!("Reminders didn't save that ({}).", e.localizedDescription()))
         }
     }
+
+    /// Change a reminder's title (editing a Big 3 line on My Day).
+    pub fn rename(id: &str, title: &str) -> Result<(), String> {
+        unsafe {
+            let store = EKEventStore::new();
+            let item = store
+                .calendarItemWithIdentifier(&NSString::from_str(id))
+                .ok_or("That reminder isn't in Reminders anymore.")?;
+            let r: Retained<EKReminder> = item.downcast::<EKReminder>().map_err(|_| "That isn't a reminder.".to_string())?;
+            r.setTitle(Some(&NSString::from_str(title.trim())));
+            store.saveReminder_commit_error(&r, true).map_err(|e| format!("Reminders didn't save that ({}).", e.localizedDescription()))
+        }
+    }
 }
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
-pub use apple::{add, add_event, lists, move_event, set_done, set_due, today};
+pub use apple::{add, add_event, lists, move_event, rename, set_done, set_due, today};
 
 #[cfg(not(any(target_os = "macos", target_os = "ios")))]
 pub fn today(_from: f64, _to: f64, want_cal: bool, want_rem: bool, _ask: bool, _want_done: bool, _list: Option<String>) -> Day {
@@ -416,5 +429,10 @@ pub fn move_event(_id: &str, _was: f64, _start: f64, _end: f64) -> Result<(), St
 
 #[cfg(not(any(target_os = "macos", target_os = "ios")))]
 pub fn set_due(_id: &str, _due: Option<f64>, _timed: bool) -> Result<(), String> {
+    Err("Reminders are only on Apple devices.".into())
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "ios")))]
+pub fn rename(_id: &str, _title: &str) -> Result<(), String> {
     Err("Reminders are only on Apple devices.".into())
 }
