@@ -12348,6 +12348,14 @@
   // and the Year. Tasks are reminders and events are in Calendar (both on the device, EventKit); the Big 3, the marks
   // (moved, handed off, dropped), notes, the daily win, highlights and the weekly answers stay in the app's prefs.
   const DP = { tab: '', off: 0, cache: {}, busy: '', addAt: null, sel: null, year: 0, drag: null, tick: 0 };
+  // text size, on this device only (A− / A+ on the tabs row, ⌘+ / ⌘− while My Day is open)
+  const DP_ZOOM = [0.9, 1, 1.15, 1.3, 1.5, 1.75];
+  const plZoom = () => { const z = Number(store.get('dpZoom')); return DP_ZOOM.includes(z) ? z : 1; };
+  function plSetZoom(step) {
+    const i = Math.max(0, Math.min(DP_ZOOM.length - 1, DP_ZOOM.indexOf(plZoom()) + step));
+    store.set('dpZoom', String(DP_ZOOM[i])); mdRender();
+    status(DP_ZOOM[i] === 1 ? 'Planner text at the usual size.' : `Planner text at ${Math.round(DP_ZOOM[i] * 100)}%.`);
+  }
   const PL_TABS = [['day', 'Daily page'], ['time', 'Timeline'], ['week', 'Weekly preview'], ['year', 'Year']];
   const plTab = () => { if (!DP.tab) DP.tab = PL_TABS.some(([k]) => k === store.get('plTab')) ? store.get('plTab') : 'day'; return DP.tab; };
   const plDate = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return addDays(d, DP.off); };
@@ -12394,6 +12402,7 @@
       ? `<span class="dp-nav"><button type="button" class="dp-tl" data-pl="off" data-n="-1">‹ ${esc(addDays(d, -1).toLocaleDateString(undefined, { weekday: 'long' }))}</button>${DP.off ? '<button type="button" class="dp-tl on" data-pl="off" data-n="0">Today</button>' : '<span class="dp-tl on">Today</span>'}<button type="button" class="dp-tl" data-pl="off" data-n="1">${esc(addDays(d, 1).toLocaleDateString(undefined, { weekday: 'long' }))} ›</button></span>`
       : t === 'year' ? `<span class="dp-nav"><button type="button" class="dp-tl" data-pl="yr" data-n="-1">‹ ${DP.year - 1}</button><button type="button" class="dp-tl" data-pl="yr" data-n="1">${DP.year + 1} ›</button></span>` : '';
     return `<div class="dp-tabs" role="tablist" aria-label="My Day">${PL_TABS.map(([k, l]) => `<button type="button" role="tab" class="dp-tab${k === t ? ' on' : ''}" aria-selected="${k === t}" data-pl="tab" data-tab="${k}">${l}</button>`).join('')}${nav}
+      <span class="dp-size" role="group" aria-label="Text size"><button type="button" class="s" data-pl="zoom" data-n="-1" title="Smaller text (⌘−)" aria-label="Smaller text"${plZoom() <= DP_ZOOM[0] ? ' disabled' : ''}>A</button><button type="button" class="l" data-pl="zoom" data-n="1" title="Bigger text (⌘+)" aria-label="Bigger text"${plZoom() >= DP_ZOOM[DP_ZOOM.length - 1] ? ' disabled' : ''}>A</button></span>
       <button type="button" class="dp-tl dp-set" data-md="settings" title="My Day settings">${ICONS.gear || ''}<span>Settings</span></button></div>`;
   }
   // When Calendar or Reminders isn't on yet (or the device hasn't been asked), one line that says how
@@ -12475,7 +12484,7 @@
   // ---- the Timeline (drag to move, drag across empty time to add) and what's on now
   const PL_H0 = 6, PL_H1 = 22;
   const plDur = m => { m = Math.round(m); const h = Math.floor(m / 60); return h ? `${h} h${m % 60 ? ` ${m % 60} min` : ''}` : `${m} min`; };
-  const plHH = () => (innerWidth < 700 ? 40 : 46);
+  const plHH = () => Math.round((innerWidth < 700 ? 40 : 46) * plZoom());
   function plBlocks(data, date) {
     const a = date.getTime() / 1000, fin = new Set(plDay(dayKey(date)).fin.map(x => x.id));
     const out = [];
@@ -12587,7 +12596,7 @@
   function plannerHtml() {
     const t = plTab();
     const body = t === 'time' ? plTimeHtml() : t === 'week' ? plWeekHtml() : t === 'year' ? plYearHtml() : plDayHtml();
-    return `<section class="myday dp dp-${t}" aria-label="My Day">${plTabsHtml()}${MD.auto ? `<p class="md-auto dp-auto" role="note">It’s before ${esc(mdHourName(mdUntil()))}, so The Reading Room opened on My Day. <button type="button" class="b-link" data-md="settings">Change this</button> <button type="button" class="b-link" data-md="autook" aria-label="Hide this note">OK</button></p>` : ''}${body}</section>`;
+    return `<section class="myday dp dp-${t}${plZoom() >= 1.3 ? ' dp-big' : ''}${plZoom() >= 1.5 ? ' dp-huge' : ''}" aria-label="My Day" style="--dpz:${plZoom()}">${plTabsHtml()}${MD.auto ? `<p class="md-auto dp-auto" role="note">It’s before ${esc(mdHourName(mdUntil()))}, so The Reading Room opened on My Day. <button type="button" class="b-link" data-md="settings">Change this</button> <button type="button" class="b-link" data-md="autook" aria-label="Hide this note">OK</button></p>` : ''}${body}</section>`;
   }
 
   // ---- what the planner's buttons and fields do
@@ -12604,6 +12613,7 @@
     const k = b.dataset.pl, n = Number(b.dataset.n), d = () => plDay();
     if (k === 'tab') { DP.tab = b.dataset.tab; store.set('plTab', DP.tab); DP.addAt = null; DP.newEv = null; mdRender(); $('listView').scrollTo({ top: 0 }); $('main').scrollTo({ top: 0 }); return; }
     if (k === 'off') { DP.off = n === 0 ? 0 : DP.off + n; DP.addAt = null; DP.newEv = null; mdRender(); return; }
+    if (k === 'zoom') { plSetZoom(n); return; }
     if (k === 'yr') { DP.year += n; DP.sel = null; mdRender(); return; }
     if (k === 'b3done') { const x = d().b3[n]; if (!x) return; if (x.id) plSetDone(x.id, !(x.done || d().fin.some(f => f.id === x.id)), x.t); else { x.done = !x.done; savePrefs(); mdRender(); } return; }
     if (k === 'b3off') { d().b3[n] = null; savePrefs(); mdRender(); return; }
@@ -12739,6 +12749,13 @@
       }
       plRefresh();
     } catch (err) { status(msg(err), true); mdRender(); }
+  });
+  document.addEventListener('keydown', e => {
+    if (S.view !== 'myday' || MD.mode === 'week' || S.readerId || !(e.metaKey || e.ctrlKey) || e.altKey) return;
+    const step = ['=', '+'].includes(e.key) ? 1 : e.key === '-' || e.key === '_' ? -1 : e.key === '0' ? 0 : null;
+    if (step == null) return;
+    e.preventDefault();
+    if (step === 0) { store.set('dpZoom', '1'); mdRender(); status('Planner text at the usual size.'); } else plSetZoom(step);
   });
   // keep the Now card and the line across the Timeline current
   setInterval(() => { if (S.view === 'myday' && plTab() === 'time' && DP.off === 0 && !DP.drag && !mdTyping()) mdRender(); }, 60 * 1000);
