@@ -2427,6 +2427,8 @@
   }
   async function openBook(slug, ch) {
     const b = bookOf(slug); if (!b) return;
+    // Opening a book you'd put on Up next moves it to Reading now
+    if ((S.prefs.shelfOf || {})[slug] === 'next') { const of = { ...S.prefs.shelfOf }; delete of[slug]; S.prefs.shelfOf = of; savePrefs(); }
     if (isPdf(b)) return openPdf(slug, ch);
     B.pdf = null;
     B.open = slug; B.chapters = null; B.loading = true; B.err = ''; B.toc = false;
@@ -2553,14 +2555,20 @@
         <p class="why">${esc(b.why)}</p>
         ${p ? `<div class="bk-prog nr-prog"><span style="width:${pct}%"></span></div><p class="bk-pos">${posWords(b, p)} · ${pct}%${when ? ` · last read ${when}` : ''}</p>` : '<p class="bk-pos">Not started yet</p>'}
         <div class="bk-acts"><button class="btn primary" data-book="open" data-slug="${esc(slug)}">${p ? 'Continue reading' : 'Start reading'}</button>
-          ${p ? `<button class="btn" data-book="toc-open" data-slug="${esc(slug)}">Contents</button>` : ''}</div></div></section>`;
+          ${p ? `<button class="btn" data-book="toc-open" data-slug="${esc(slug)}">Contents</button>` : ''}
+          <button class="btn" data-book="menu" data-slug="${esc(slug)}" aria-haspopup="menu">Share…</button></div></div></section>`;
   }
   function shelfHtml() {
     const sw = `<div class="seg2" role="tablist"><button data-book="mode" data-m="read" aria-pressed="${B.mode !== 'listen'}">Read</button><button data-book="mode" data-m="listen" aria-pressed="${B.mode === 'listen'}">Listen</button></div>`;
     if (B.mode === 'listen') return goalHtml() + sw + listenHtml();
     const cur = currentBook();
     loadCovers(); askStorefront();
-    return goalHtml() + sw + (cur ? currentHtml(cur) : '') + `<div class="shelf-intro"><p>Free classics, beautifully produced by <a href="https://standardebooks.org/">Standard Ebooks</a> and free of copyright in the US, and the books you bring yourself. Each one reads without a connection, and the app remembers your place.</p></div>
+    const lay = `<div class="seg2 lay-seg" role="tablist" aria-label="Show books as"><button data-book="layout" data-l="shelf" aria-pressed="${bookLayout() === 'shelf'}" title="Covers on shelves"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M5 4h3v14H5zM9.5 6h3v12h-3zM14 4.5l3-.6 2.6 13.6-3 .6z"/><path d="M3 20h18"/></svg></button><button data-book="layout" data-l="list" aria-pressed="${bookLayout() === 'list'}" title="A list with notes about each book"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3.5" y="4.5" width="5" height="6.5" rx="1"/><rect x="3.5" y="13" width="5" height="6.5" rx="1"/><path d="M11.5 6h9M11.5 9.5h6M11.5 14.5h9M11.5 18h6"/></svg></button></div>`;
+    const top = `<div class="bk-segs">${sw}${lay}</div>`;
+    if (bookLayout() === 'shelf') return goalHtml() + top + (cur ? currentHtml(cur) : '') + bookcaseHtml(cur)
+      + `<div class="shelf-intro"><p>Free classics, beautifully produced by <a href="https://standardebooks.org/">Standard Ebooks</a> and free of copyright in the US, and the books you bring yourself. Each one reads without a connection, and the app remembers your place.</p></div>`
+      + addHtml();
+    return goalHtml() + top + (cur ? currentHtml(cur) : '') + `<div class="shelf-intro"><p>Free classics, beautifully produced by <a href="https://standardebooks.org/">Standard Ebooks</a> and free of copyright in the US, and the books you bring yourself. Each one reads without a connection, and the app remembers your place.</p></div>
       ${cur ? '<h2 class="sec-h shelf-h">Your shelf</h2>' : ''}<div class="shelf">${allBooks().filter(b => b.slug !== cur).map(b => {
         const p = bookPos(b.slug), pct = p && p.of ? Math.round(100 * (p.ch + 1) / p.of) : 0;
         return `<article class="book"><button class="cover" data-book="open" data-slug="${esc(b.slug)}" aria-label="Read ${esc(b.title)}">
@@ -2568,9 +2576,14 @@
           <div class="book-body"><h3>${(S.prefs.finished || {})[b.slug] ? '<span class="bk-fin" title="Finished">✓</span> ' : ''}${esc(b.title)}</h3><p class="by">${esc(b.author)}</p><p class="why">${esc(b.why)}</p>
           ${p ? `<div class="bk-prog"><span style="width:${pct}%"></span></div><p class="bk-pos">${posWords(b, p)} · ${pct}%</p>` : ''}
           <div class="bk-acts"><button class="btn ${p ? '' : 'primary'}" data-book="open" data-slug="${esc(b.slug)}">${p ? 'Continue reading' : 'Read'}</button>
+          <button class="btn ghost-x" data-book="menu" data-slug="${esc(b.slug)}" aria-haspopup="menu">Share…</button>
           ${cur ? `<button class="btn ghost-x" data-book="current" data-slug="${esc(b.slug)}" title="Show this book at the top of your shelf">Set as currently reading</button>` : ''}
           ${BOOKS.some(x => x.slug === b.slug) ? '' : `<button class="btn ghost-x" data-book="remove" data-slug="${esc(b.slug)}" title="Take it off your shelf">Remove</button>`}</div></div></article>`;
       }).join('')}</div>
+      ` + addHtml();
+  }
+  function addHtml() {
+    return `
       ${bringHtml()}
       <form class="add-book" id="addBookForm"><label for="addBook"><b>Add a free classic</b> Find one at <a href="https://standardebooks.org/ebooks">standardebooks.org</a>, copy the link of its page, and paste it here.</label>
         <div class="row"><input id="addBook" placeholder="standardebooks.org/ebooks/mark-twain/the-adventures-of-tom-sawyer" autocomplete="off" autocapitalize="off" spellcheck="false"${B.adding ? ' disabled' : ''}>
@@ -2578,6 +2591,133 @@
         ${B.addErr ? `<p class="fol-err">${esc(B.addErr)}</p>` : ''}</form>
       ${buyHtml()}
       <p class="hw-foot">More free books: <a href="https://standardebooks.org/ebooks">Standard Ebooks</a> and <a href="https://www.gutenberg.org/">Project Gutenberg</a>. Standard Ebooks’ editions are dedicated to the public domain (CC0). Outside the US, check your country’s copyright rules.</p>`;
+  }
+  // ---- The bookcase: covers standing on shelves, in three rows: Reading now, Up next, Finished
+  const bookLayout = () => store.get('booksLayout') === 'list' ? 'list' : 'shelf';
+  function shelfOf(slug) {
+    if ((S.prefs.finished || {})[slug]) return 'done';
+    const pick = (S.prefs.shelfOf || {})[slug];
+    if (pick === 'next' || pick === 'now') return pick;
+    return bookPos(slug) ? 'now' : 'next';
+  }
+  // A cover with no picture still looks like a book: a color of its own, from its title
+  const bookHue = b => [...(b.title || '')].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+  function bookcaseHtml(cur) {
+    const rows = [['now', 'Reading now'], ['next', 'Up next'], ['done', 'Finished']];
+    const books = allBooks().filter(b => b.slug !== cur);
+    return `<section class="bookcase" aria-label="Your bookshelf">${rows.map(([k, name]) => {
+      const list = books.filter(b => shelfOf(b.slug) === k);
+      if (!list.length && k !== 'next') return '';
+      return `<div class="bc-row"><div class="bc-books">${list.map(b => {
+        const p = bookPos(b.slug), pct = p && p.of ? Math.round(100 * (p.ch + 1) / p.of) : 0;
+        return `<div class="bc-book" style="--hue:${bookHue(b)}"><button class="cover bc-cover" data-book="open" data-slug="${esc(b.slug)}" aria-label="${p ? 'Continue' : 'Read'} ${esc(b.title)}" title="${esc(b.title)} · ${esc(b.author)}">
+            ${coverImg(b, true)}<span class="cv-fallback"><b>${esc(b.title)}</b><i>${esc(b.author)}</i></span>
+            ${k === 'now' && pct ? `<span class="bc-prog"><span style="width:${pct}%"></span></span>` : ''}${k === 'done' ? '<span class="bc-fin" title="Finished">✓</span>' : ''}${isLocal(b.slug) ? '<span class="bc-own" title="Your own copy">Yours</span>' : ''}</button>
+          <button class="bc-more" data-book="menu" data-slug="${esc(b.slug)}" aria-haspopup="menu" aria-label="Share or move ${esc(b.title)}">•••</button></div>`;
+      }).join('') || '<p class="bc-empty">Books you haven’t started wait here.</p>'}</div><div class="bc-ledge"><span class="bc-label">${name}${list.length ? ` · ${list.length}` : ''}</span></div></div>`;
+    }).join('')}</section>`;
+  }
+  // ---- Sharing a book: a link that lets a friend find it, a note on your site, or (free classics only) the book itself
+  function bookLinkFor(b) {
+    if (!isLocal(b.slug)) return `https://standardebooks.org/ebooks/${b.slug}`;
+    return `https://openlibrary.org/search?q=${encodeURIComponent([b.title, b.author].filter(Boolean).join(' '))}`;
+  }
+  const bookItem = b => ({ id: `book-${b.slug}`, feed_id: null, title: `${b.title} by ${b.author}`, link: bookLinkFor(b), byline: b.author });
+  function bookMenu(anchor, slug) {
+    const b = bookOf(slug); if (!b) return;
+    const menu = $('replyMenu'), where = shelfOf(slug), own = isLocal(slug);
+    const ic = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+    menu.innerHTML = `<p class="menu-head">Share ${esc(b.title)}</p>
+      <button type="button" data-bm="note">${ic('<path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3z"/><path d="M13.5 6.5l3 3"/>')}Recommend it on your site…</button>
+      <button type="button" data-bm="bluesky">${shareIcon('bluesky')}Post to Bluesky…</button>
+      <button type="button" data-bm="mastodon">${shareIcon('mastodon')}Post to Mastodon…</button>
+      ${own ? `<button type="button" data-bm="ownfile" class="bm-2">${ic('<path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 19h14"/>')}<span>Send the file…<small>Only for a book you wrote, or one its writer lets you share</small></span></button>`
+        : `<button type="button" data-bm="file" class="bm-2">${ic('<path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 19h14"/>')}<span>Send the book to download<small>Free EPUB, theirs to keep</small></span></button>`}
+      <button type="button" data-bm="copy">${ic('<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>')}Copy link</button>
+      <button type="button" data-bm="${IOS ? 'sheet' : 'email'}">${IOS ? ic('<path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/>') + 'Messages, Mail and more…' : ic('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>') + 'Email'}</button>
+      <p class="menu-note">${own ? 'A book you bought is licensed to you, so sending the file would be copying it. Links send friends to where they can get their own copy.' : 'A free classic from Standard Ebooks, in the public domain, so anyone can download it.'}</p>
+      <hr><p class="menu-head">Move to</p>
+      ${[['now', 'Reading now'], ['next', 'Up next'], ['done', 'Finished']].map(([k, t]) => `<button type="button" data-bm="move" data-to="${k}"${k === where ? ' aria-current="true"' : ''}>${k === where ? '✓ ' : ''}${t}</button>`).join('')}
+      <button type="button" data-bm="current">Set as currently reading</button>
+      ${BOOKS.some(x => x.slug === slug) ? '' : '<hr><button type="button" class="danger" data-bm="remove">Remove from your shelf</button>'}`;
+    placeMenu(menu, anchor);
+    menu.onclick = e => {
+      const x = e.target.closest('[data-bm]'); if (!x) return;
+      menu.hidden = true; menu.onclick = null;
+      bookShare(x.dataset.bm, slug, x.dataset.to, anchor);
+    };
+  }
+  // Right-click a cover (Mac), or touch and hold it (iPhone, iPad), for Share and Move
+  document.addEventListener('contextmenu', e => { const c = S.view === 'books' && e.target.closest('.bc-cover'); if (!c) return; e.preventDefault(); bookMenu(c, c.dataset.slug); });
+  let bcHold = null;
+  document.addEventListener('pointerdown', e => {
+    const c = IOS && S.view === 'books' && e.target.closest('.bc-cover'); if (!c) return;
+    clearTimeout(bcHold); bcHold = setTimeout(() => { bcHold = 'fired'; navigator.vibrate?.(10); bookMenu(c, c.dataset.slug); }, 480);
+  }, { passive: true });
+  ['pointerup', 'pointercancel', 'pointermove'].forEach(t => document.addEventListener(t, e => { if (bcHold && bcHold !== 'fired' && (t !== 'pointermove' || Math.abs(e.movementX) + Math.abs(e.movementY) > 6)) { clearTimeout(bcHold); bcHold = null; } }, { passive: true }));
+  document.addEventListener('click', e => { if (bcHold === 'fired' && e.target.closest('.bc-cover')) { e.preventDefault(); e.stopPropagation(); bcHold = null; } }, true);
+  const shareIcon = k => $('shareMenu').querySelector(`[data-share="${k}"] svg`)?.outerHTML || '';
+  // The book's file: the share sheet on iPhone and iPad (Messages, Mail, AirDrop…), a Save dialog on the Mac
+  async function sendBookFile(b) {
+    status(`Getting ${b.title} ready…`);
+    try {
+      if (IOS && navigator.canShare) {
+        const buf = await tauriInvoke('book_file', { slug: b.slug }), pdf = isPdf(b);
+        const file = new File([new Uint8Array(buf)], `${b.title.replace(/[\\/:*?"<>|]/g, '')}.${pdf ? 'pdf' : 'epub'}`, { type: pdf ? 'application/pdf' : 'application/epub+zip' });
+        status('');
+        if (navigator.canShare({ files: [file] })) {
+          try { await navigator.share({ files: [file], title: b.title }); }
+          catch (e) {
+            if (e?.name !== 'NotAllowedError') throw e;
+            // The download took long enough that iOS wants a fresh tap before the share sheet opens
+            const menu = $('replyMenu');
+            menu.innerHTML = `<p class="menu-head">${esc(b.title)} is ready</p><button type="button" data-go="1">Send it…</button>`;
+            placeMenu(menu, document.querySelector(`.bc-cover[data-slug="${CSS.escape(b.slug)}"]`) || $('list'));
+            menu.onclick = ev => { if (!ev.target.closest('[data-go]')) return; menu.hidden = true; menu.onclick = null; navigator.share({ files: [file], title: b.title }).catch(() => {}); };
+          }
+          return;
+        }
+      }
+      const saved = await invoke('book_file_save', { slug: b.slug, title: b.title });
+      status(saved ? `${b.title} is saved. Attach it to an email or a message, or AirDrop it.` : '');
+    } catch (e) { if (e?.name !== 'AbortError') status(msg(e), true); else status(''); }
+  }
+  async function bookShare(kind, slug, to, anchor) {
+    const b = bookOf(slug), it = bookItem(b);
+    if (kind === 'note') {
+      if (!SOC.accounts?.site) { openAccounts(); status('Connect your site first, then write your note.'); return; }
+      openNote(it);
+      setTimeout(() => { const t = $('nText'); if (t && !t.value) { t.value = `${shelfOf(slug) === 'done' ? 'Just finished' : 'Reading'} ${b.title} by ${b.author}. `; t.dispatchEvent(new Event('input')); t.focus(); } }, 30);
+      return;
+    }
+    if (kind === 'bluesky' || kind === 'mastodon') { openCompose(it, kind); return; }
+    if (kind === 'copy') { try { await navigator.clipboard.writeText(it.link); status('Link copied.'); } catch { status(`The link is ${it.link}`); } return; }
+    if (kind === 'sheet') { navigator.share?.({ title: it.title, url: it.link }).catch(() => {}); return; }
+    if (kind === 'email') {
+      const body = `${it.title}\n${it.link}`;
+      if (MAIL.account) openMailCompose({ to: '', subject: it.title, body }); else invoke('open_external', { url: `mailto:?subject=${encodeURIComponent(it.title)}&body=${encodeURIComponent(body)}` }).catch(e => status(msg(e), true));
+      return;
+    }
+    if (kind === 'file') return sendBookFile(b);
+    if (kind === 'ownfile') {
+      const menu = $('replyMenu');
+      menu.innerHTML = `<p class="menu-head">Send the file of ${esc(b.title)}?</p><p class="menu-note">Only if you wrote it, or its writer says it’s free to share (a Creative Commons license, for example). For a book you bought, send the link instead, so your friend can get a copy of their own.</p>
+        <button type="button" data-ok="1">Yes, it’s mine to share</button><button type="button" data-ok="link">Send the link instead</button>`;
+      placeMenu(menu, anchor);
+      menu.onclick = e => { const x = e.target.closest('[data-ok]'); if (!x) return; menu.hidden = true; menu.onclick = null;
+        if (x.dataset.ok === 'link') return bookShare(IOS ? 'sheet' : 'copy', slug);
+        sendBookFile(b); };
+      return;
+    }
+    if (kind === 'move') {
+      const fin = { ...(S.prefs.finished || {}) }, of = { ...(S.prefs.shelfOf || {}) };
+      if (to === 'done') fin[slug] = fin[slug] || new Date().toISOString(); else delete fin[slug];
+      if (to === 'done') delete of[slug]; else of[slug] = to;
+      S.prefs.finished = fin; S.prefs.shelfOf = of; if (to !== 'now' && S.prefs.reading === slug) delete S.prefs.reading;
+      savePrefs(); renderList(); return;
+    }
+    if (kind === 'current') { S.prefs.reading = slug; const of = { ...(S.prefs.shelfOf || {}) }; delete of[slug]; S.prefs.shelfOf = of; savePrefs(); renderList(); $('main').scrollTo({ top: 0, behavior: 'smooth' }); return; }
+    if (kind === 'remove') { const x = document.createElement('button'); x.dataset.book = 'remove'; x.dataset.slug = slug; bookAction(x); }
   }
   function bookHtml() {
     const b = bookOf(B.open), L = bookLook();
@@ -3001,6 +3141,8 @@
     if (k === 'marknote') { editBookNote(b.dataset.id); return; }
     if (k === 'markpost') { const m = bookMarks(B.open).find(x => x.id === b.dataset.id); if (m) postBookQuote(m); return; }
     if (k === 'markdel') { saveBookMarks(B.open, bookMarks(B.open).filter(x => x.id !== b.dataset.id)); renderList(); return; }
+    if (k === 'layout') { store.set('booksLayout', b.dataset.l); renderList(); return; }
+    if (k === 'menu') { bookMenu(b, b.dataset.slug); return; }
     if (k === 'mode') { B.mode = b.dataset.m; store.set('booksMode', B.mode); renderHead(); renderList(); return; }
     if (k === 'choose') {
       const menu = $('replyMenu'), cur = currentBook();

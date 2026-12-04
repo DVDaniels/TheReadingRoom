@@ -4457,6 +4457,48 @@ html[data-theme="dark"] .dp-mg .c.hl { background: color-mix(in srgb, var(--c) 5
   .dp-x { opacity: 1; }
   .dp-yr { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 }
+@media (hover: none) { .dp-x { opacity: 1; } }
+
+/* ---------------------------------------------------------------- Books: the bookcase (covers on shelves) and sharing */
+html { --wood-hi: #C9965F; --wood: #A8733F; --wood-lo: #7E5229; --case-back: #EFE6D8; --case-edge: #B88754; }
+html[data-theme="sepia"] { --wood-hi: #B98A55; --wood: #94643A; --wood-lo: #6C4524; --case-back: #EADCC0; --case-edge: #A57A4A; }
+html[data-theme="dark"] { --wood-hi: #6E4A2E; --wood: #523520; --wood-lo: #352113; --case-back: #1A1612; --case-edge: #4A3020; }
+html[data-skin="midnight"] { --wood-hi: #2A2A2A; --wood: #1E1E1E; --wood-lo: #111; --case-back: #0A0A0A; --case-edge: #262626; }
+.bk-segs { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.lay-seg button { padding: 6px 12px; display: grid; place-items: center; }
+.lay-seg svg { width: 18px; height: 18px; }
+.bookcase { margin: 4px 0 26px; padding: 6px 18px 0; border-radius: 14px; background: linear-gradient(180deg, rgba(0,0,0,.05), transparent 30%), var(--case-back);
+  border: 10px solid var(--case-edge); border-bottom-width: 14px; box-shadow: inset 0 0 40px rgba(0,0,0,.12), 0 18px 30px -22px rgba(0,0,0,.5); }
+.bc-row { position: relative; padding-top: 18px; }
+.bc-books { display: flex; align-items: flex-end; gap: 18px; padding: 0 14px; min-height: 150px; overflow-x: auto; scrollbar-width: none; }
+.bc-book { position: relative; flex: none; }
+.bc-cover.cover { width: 104px; border-radius: 2px 4px 4px 2px; background: linear-gradient(160deg, hsl(var(--hue) 42% 38%), hsl(calc(var(--hue) + 40) 40% 22%));
+  box-shadow: 0 10px 12px -8px rgba(0,0,0,.55), 2px 0 0 rgba(0,0,0,.06); }
+.bc-cover.cover::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 9px; z-index: 2; background: linear-gradient(90deg, rgba(255,255,255,.22), rgba(0,0,0,.18) 55%, transparent); }
+.bc-cover.cover:hover { transform: translateY(-5px); }
+.bc-cover .cv-fallback b { font-size: 12.5px; } .bc-cover .cv-fallback i { font-size: 10px; }
+.bc-prog { position: absolute; z-index: 3; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(0,0,0,.35); }
+.bc-prog span { display: block; height: 100%; background: #F4C861; }
+.bc-fin { position: absolute; z-index: 3; top: 6px; right: 6px; width: 20px; height: 20px; border-radius: 50%; background: #1E8E5A; color: #fff; font-size: 12px; display: grid; place-items: center; box-shadow: 0 1px 3px rgba(0,0,0,.4); }
+.bc-own { position: absolute; z-index: 3; left: 12px; top: 6px; font: 700 9px/1 var(--font-ui); letter-spacing: .1em; text-transform: uppercase; background: rgba(0,0,0,.55); color: #fff; padding: 3px 5px; border-radius: 3px; }
+.bc-more { position: absolute; z-index: 4; right: 5px; bottom: 9px; border: 0; border-radius: 999px; padding: 2px 7px 4px; font-size: 10px; letter-spacing: 1px; background: rgba(0,0,0,.6); color: #fff; cursor: pointer; opacity: 0; transition: opacity .15s; }
+.bc-book:hover .bc-more, .bc-more:focus-visible { opacity: 1; }
+html.ios .bc-more { display: none; }
+html.ios .bc-cover { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.bc-ledge { position: relative; height: 16px; margin: 0 -18px; background: linear-gradient(180deg, var(--wood-hi), var(--wood) 45%, var(--wood-lo)); box-shadow: 0 9px 12px -6px rgba(0,0,0,.45); }
+.bc-label { position: absolute; left: 30px; top: 50%; transform: translateY(-50%); font: 700 9.5px/1 var(--font-ui); letter-spacing: .14em; text-transform: uppercase; color: rgba(255,240,220,.9); text-shadow: 0 1px 0 rgba(0,0,0,.35); }
+.bc-empty { margin: 0 0 14px; align-self: center; color: var(--muted); font-size: 13px; font-style: italic; }
+.menu .menu-note { margin: 4px 12px 6px; max-width: 270px; font-size: 12px; line-height: 1.4; color: var(--muted); white-space: normal; }
+.menu .bm-2 span { display: flex; flex-direction: column; text-align: left; }
+.menu .bm-2 small { white-space: normal; max-width: 250px; font-size: 11.5px; color: var(--muted); font-weight: 400; }
+@media (max-width: 760px) {
+  .bookcase { padding: 4px 10px 0; border-width: 7px; border-bottom-width: 10px; }
+  .bc-books { gap: 12px; padding: 0 8px; min-height: 118px; }
+  .bc-cover.cover { width: 76px; }
+  .bc-ledge { margin: 0 -10px; height: 13px; }
+  .bc-label { left: 18px; font-size: 8.5px; }
+  .bc-cover .cv-fallback { padding: 6px; } .bc-cover .cv-fallback b { font-size: 10px; } .bc-cover .cv-fallback i { display: none; }
+}
 @media (hover: none) { .dp-x { opacity: 1; } .dp-line .dp-t { white-space: normal; line-height: 1.25; } .dp-line { align-items: center; } }
 
 /* text size for the planner (A− / A+, ⌘+ / ⌘−; David, Dec 4: "could use a way to enlarge the text") */
