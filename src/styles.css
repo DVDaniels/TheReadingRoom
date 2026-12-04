@@ -5086,3 +5086,18 @@ html[data-skin="midnight"] .dp.myday { --ag-bg: #0B0B0D; --ag-tile: #17161B; --a
 .ag-gqh span { margin-left: auto; color: var(--ag-faint); font-size: .85em; }
 .ag-gqempty { margin: 0; padding: 14px; border: 2px dashed var(--ag-tile3, var(--ag-tile2)); border-radius: 16px; color: var(--ag-faint); font-family: var(--font-ui); font-size: calc(14px * var(--dpz, 1)); }
 .ag-gview { --c: var(--ag-gold); display: inline-flex; }
+/* Dragging a book to another shelf */
+.bc-ghost.cover { position: fixed; z-index: 1000; pointer-events: none; transform: rotate(-3deg) scale(1.06); box-shadow: 0 24px 40px -14px rgba(0,0,0,.6); }
+.bc-ghost .bc-more { display: none; }
+.bc-lifted { opacity: .3; }
+body.bc-dragging, body.bc-dragging * { user-select: none; -webkit-user-select: none; cursor: grabbing; }
+.bc-row.bc-drop .bc-books { background: color-mix(in srgb, var(--accent) 14%, transparent); border-radius: 8px 8px 0 0; box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); }
+.now-reading.bc-drop { box-shadow: inset 0 0 0 2px var(--accent); }
+.bc-cover.cover { cursor: grab; }
+/* PDF page size, under the page */
+.bk-mid { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; }
+.pdf-zoom { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: center; }
+.bk-foot .pdf-zoom .btn { min-width: 0; padding: 3px 10px; font-size: 12.5px; min-height: 0; }
+.bk-foot .pdf-zoom .pz-n { min-width: 56px; font-variant-numeric: tabular-nums; }
+.pdf-zoom .btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
+@media (max-width: 760px) { .pdf-zoom [data-book="pzwidth"] { display: none; } }

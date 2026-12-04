@@ -3248,6 +3248,19 @@ async fn book_file_save(app: AppHandle, state: State<'_, Shared>, slug: String, 
     Ok(true)
 }
 
+/// Put a book you added on your own site, so a note can link straight to the file (a book you wrote, or one its
+/// writer lets you share; the page asks first). Gives back the file's address on your site.
+#[tauri::command]
+async fn site_book_upload(app: AppHandle, state: State<'_, Shared>, slug: String, title: String) -> Result<String, String> {
+    if !slug.starts_with("local/") {
+        return Err("Free classics are shared with a link to Standard Ebooks.".into());
+    }
+    let (bytes, ext) = book_file_bytes(&app, state.inner(), &slug).await?;
+    let clean: String = title.chars().filter(|c| c.is_alphanumeric() || *c == ' ' || *c == '-').collect::<String>().trim().replace(' ', "-").chars().take(80).collect();
+    let name = format!("{}.{ext}", if clean.is_empty() { "book".to_string() } else { clean.to_lowercase() });
+    social::site_upload_file(bytes, &name, if ext == "pdf" { "application/pdf" } else { "application/epub+zip" }).await
+}
+
 /// The covers of books you added (data: addresses), for the ones that have one on this device
 #[tauri::command]
 async fn book_covers(state: State<'_, Shared>, slugs: Vec<String>) -> Result<std::collections::HashMap<String, String>, String> {
@@ -3976,6 +3989,7 @@ pub fn run() {
             book_forget,
             book_file,
             book_file_save,
+            site_book_upload,
             storefront,
             books_opened,
             audiobook,
