@@ -1,0 +1,20 @@
+# The Reading Room's Ask and Librarian server. Deployed by .github/workflows/ask-server.yml.
+name = "readingroom-ask"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Counts each Plus member's questions per month, and remembers for a few hours that Apple said they have Plus.
+# The deploy workflow creates this namespace the first time and fills in its id.
+[[kv_namespaces]]
+binding = "COUNTS"
+id = "KV_ID"
+
+[vars]
+BUNDLE_ID = "com.daviddaniels.readingroom"
+PLUS_PRODUCT = "com.daviddaniels.readingroom.plus.yearly"
+# Questions each Plus member can ask per month
+ASK_LIMIT = "200"
+LIBRARIAN_LIMIT = "10"
+ASK_MODEL = "claude-haiku-5-5"
+LIBRARIAN_MODEL = "claude-opus-5-5"
