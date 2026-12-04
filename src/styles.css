@@ -4550,3 +4550,7 @@ textarea.dp-in.dp-grow { display: block; width: 100%; resize: none; overflow: hi
 .dp-ri.hab { color: var(--pen) !important; }
 .dp .dp-lab { font-family: var(--font-ui); }
 .dp-line > .dp-n { align-self: flex-start; padding-top: 8px; }
+.dp-edit { text-align: left; font-family: var(--font-read) !important; font-size: inherit !important; color: var(--pen) !important; cursor: text !important; flex: 1; }
+.dp-line.done .dp-edit { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--pen) 55%, transparent); color: var(--lab) !important; }
+.dp-edit:hover { background: color-mix(in srgb, var(--gold) 8%, transparent) !important; }
+.dp-line.editing { border-bottom-color: var(--gold); }

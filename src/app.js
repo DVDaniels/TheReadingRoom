@@ -12356,10 +12356,11 @@
     const all = (S.prefs.mydays ||= {});
     if (!all[k]) {
       all[k] = {};
-      // empty days go after three weeks; days you wrote in (planner notes, wins, Big 3, tasks) are kept for a year
-      const cut = dayKey(new Date(Date.now() - 21 * DAY)), cutYear = dayKey(new Date(Date.now() - 366 * DAY));
+      // empty days go after three weeks; days you wrote in (planner notes, wins, Big 3, tasks) are kept for good, like
+      // old paper planners on a shelf (David, Dec 4)
+      const cut = dayKey(new Date(Date.now() - 21 * DAY));
       const kept = x => !!(x.pad?.trim() || x.win?.trim() || x.b3?.some(Boolean) || x.lt?.length || x.fin?.length || x.notes?.length);
-      for (const d of Object.keys(all)) if (d < cutYear || (d < cut && !kept(all[d]))) delete all[d];
+      for (const d of Object.keys(all)) if (d < cut && !kept(all[d])) delete all[d];
     }
     const d = all[k];
     d.big3 ||= []; d.rm ||= []; d.re ||= []; d.notes ||= []; d.cap ||= {}; d.h ||= {};
@@ -12385,7 +12386,9 @@
     if (!all[key]) {
       all[key] = {};
       const keys = Object.keys(all).sort();
-      while (keys.length > 60) delete all[keys.shift()]; // a year of weekly previews
+      // weeks you wrote in are kept for good; empty ones beyond the last eight go
+      const wrote = w => !!(w.done || w.published || Object.values(w.pv || {}).some(v => Array.isArray(v) ? v.some(x => String(x || '').trim()) : v && typeof v === 'object' && Object.keys(v).length));
+      for (const k of keys.slice(0, -8)) if (!wrote(all[k])) delete all[k];
     }
     const w = all[key]; w.steps ||= {}; w.reads ||= null; w.share ||= { wins: true, made: true, read: true, next: false };
     return w;
@@ -12586,7 +12589,8 @@
     const tick = (x, i) => {
       if (!x) return `<span class="dp-c" aria-hidden="true"></span>${plLine(`<input class="dp-in" type="text" maxlength="160" data-dp-in="b3" data-n="${i}" placeholder="${i === 0 ? `The one that matters most ${DP.off ? 'that day' : 'today'}` : 'Another of the three'}" aria-label="Big 3, number ${i + 1}">`)}`;
       const r = x.id && byId.get(x.id), done = x.done || fin.has(x.id), title = r?.title || x.t;
-      return `<button type="button" class="dp-c${done ? ' done' : ''}" data-pl="b3done" data-n="${i}" aria-pressed="${done}" aria-label="${done ? 'Not done yet' : 'Done'}: ${esc(title)}">${done ? '✓' : ''}</button>${plLine(`<span class="dp-t">${esc(title)}</span>${r?.list && remList() === '*' ? `<small>${esc(r.list)}</small>` : ''}<button type="button" class="dp-x" data-pl="b3off" data-n="${i}" title="Take it out of the Big 3" aria-label="Take ${esc(title)} out of the Big 3">×</button>`, done ? 'done' : '')}`;
+      if (DP.edB3 === i) return `<span class="dp-c${done ? ' done' : ''}" aria-hidden="true">${done ? '✓' : ''}</span>${plLine(plArea(`data-dp-in="b3edit" data-n="${i}" maxlength="300"`, title, 'The task', 'Edit this Big 3'), 'editing')}`;
+      return `<button type="button" class="dp-c${done ? ' done' : ''}" data-pl="b3done" data-n="${i}" aria-pressed="${done}" aria-label="${done ? 'Not done yet' : 'Done'}: ${esc(title)}">${done ? '✓' : ''}</button>${plLine(`<button type="button" class="dp-t dp-edit" data-pl="b3ed" data-n="${i}" title="Click to change it">${esc(title)}</button>${r?.list && remList() === '*' ? `<small>${esc(r.list)}</small>` : ''}<button type="button" class="dp-x" data-pl="b3off" data-n="${i}" title="Take it out of the Big 3" aria-label="Take ${esc(title)} out of the Big 3">×</button>`, done ? 'done' : '')}`;
     };
     const local = (d.lt || []).map(x => ({ id: x.id, title: x.t, local: true }));
     for (const r of local) byId.set(r.id, r);
@@ -12797,6 +12801,7 @@
     if (k === 'zoom') { plSetZoom(n); return; }
     if (k === 'yr') { DP.year += n; DP.sel = null; mdRender(); return; }
     if (k === 'b3done') { const x = d().b3[n]; if (!x) return; if (x.id) plSetDone(x.id, !(x.done || d().fin.some(f => f.id === x.id)), x.t); else { x.done = !x.done; savePrefs(); mdRender(); } return; }
+    if (k === 'b3ed') { DP.edB3 = n; mdRender(); setTimeout(() => { const el = document.querySelector('[data-dp-in="b3edit"]'); if (el) { plGrow(el); el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }, 0); return; }
     if (k === 'b3off') { d().b3[n] = null; savePrefs(); mdRender(); return; }
     if (k === 'tob3') { const arr = d().b3, i = [0, 1, 2].find(j => !arr[j]); if (i == null) return; arr[i] = { id: b.dataset.id, t: plTitle(b.dataset.id) }; savePrefs(); mdRender(); return; }
     if (k === 'done') { plSetDone(b.dataset.id, true, plTitle(b.dataset.id)); return; }
@@ -12839,6 +12844,8 @@
       savePrefs(); mdRender(); status(`“${h.n}” is in Calendar too, as an all-day event.`);
     } catch (err) { status(msg(err), true); }
   }
+  // leaving a Big 3 line you were changing saves it, like pressing Return
+  document.addEventListener('focusout', e => { const el = e.target.closest?.('[data-dp-in="b3edit"]'); if (el && !el.disabled && DP.edB3 != null) el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
   document.addEventListener('submit', e => {
     const f = e.target.closest('[data-dp-form="hl"]'); if (!f) return; e.preventDefault();
     const name = ($('plHlName')?.value || '').trim(); if (!name || !DP.sel?.b) { $('plHlName')?.focus(); return; }
@@ -12851,14 +12858,22 @@
   });
   document.addEventListener('keydown', async e => {
     const el = e.target.closest?.('[data-dp-in]'); if (!el) return;
-    if (e.key === 'Escape') { DP.addAt = null; DP.newEv = null; el.value = ''; el.blur(); mdRender(); return; }
+    if (e.key === 'Escape') { DP.addAt = null; DP.newEv = null; DP.edB3 = null; el.value = ''; el.blur(); mdRender(); return; }
     if (e.key !== 'Enter' || e.isComposing) return;
     e.preventDefault();
     const t = el.value.trim(), kind = el.dataset.dpIn; if (!t) return;
     const day = plDate(), d = plDay();
     el.disabled = true;
     try {
-      if (kind === 'b3' || kind === 'task') {
+      if (kind === 'b3edit') {
+        const x = d.b3[Number(el.dataset.n)]; DP.edB3 = null;
+        if (x && t !== x.t) {
+          const old = x.t; x.t = t;
+          if (plLocal(x.id)) { const lt = (d.lt || []).find(y => y.id === x.id); if (lt) lt.t = t; }
+          else if (x.id) { try { await invoke('reminder_rename', { id: x.id, title: t }); const r = plTasks(plData()).find(y => y.id === x.id); if (r) r.title = t; } catch (err) { x.t = old; throw err; } }
+          status(x.id && !plLocal(x.id) ? 'Changed in Reminders too.' : 'Changed.');
+        }
+      } else if (kind === 'b3' || kind === 'task') {
         let id = '';
         const toRem = plRemOn();
         if (toRem) id = await invoke('reminder_add', { title: t, due: day.getTime() / 1000, timed: false, list: remList() });

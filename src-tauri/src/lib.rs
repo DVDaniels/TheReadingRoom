@@ -2858,6 +2858,16 @@ async fn reminder_due(id: String, due: Option<f64>, timed: Option<bool>) -> Resu
         .map_err(|_| "Couldn't reach Reminders.".to_string())?
 }
 
+#[tauri::command]
+async fn reminder_rename(id: String, title: String) -> Result<(), String> {
+    if title.trim().is_empty() {
+        return Err("Type the task first.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || daybook::rename(&id, &title))
+        .await
+        .map_err(|_| "Couldn't reach Reminders.".to_string())?
+}
+
 // ---- Markets on Today: a few stocks (Finnhub, with your own free key) and coins (CoinGecko, no key)
 
 const FINNHUB_KEY: &str = "finnhub-key";
@@ -3988,6 +3998,7 @@ pub fn run() {
             event_add,
             event_move,
             reminder_due,
+            reminder_rename,
             email_from,
             coin_search,
             markets_key_status,
