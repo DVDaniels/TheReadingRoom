@@ -3201,6 +3201,43 @@ async fn book_pdf(app: AppHandle, state: State<'_, Shared>, slug: String) -> Res
     Ok(tauri::ipc::Response::new(my_book_bytes(&app, state.inner(), id, "pdf")?))
 }
 
+/// A book's file, to send to someone. Free classics come from Standard Ebooks (public domain, so anyone may have
+/// them); a book you added is read from this device. The page only offers your own file after you say it's yours to share.
+async fn book_file_bytes(app: &AppHandle, state: &Shared, slug: &str) -> Result<(Vec<u8>, &'static str), String> {
+    if let Some(id) = slug.strip_prefix("local/") {
+        if let Ok(b) = my_book_bytes(app, state, id, "epub") { return Ok((b, "epub")); }
+        return Ok((my_book_bytes(app, state, id, "pdf")?, "pdf"));
+    }
+    if slug.is_empty() || !slug.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '/') || slug.contains("..") || slug.split('/').count() < 2 {
+        return Err("That book can’t be found.".into());
+    }
+    let url = format!("https://standardebooks.org/ebooks/{slug}/downloads/{}.epub", slug.replace('/', "_"));
+    let (body, _, _) = feeds::get(&state.client, &url).await
+        .map_err(|_| "Couldn’t download the book. Check your connection and try again.".to_string())?;
+    if mybooks::kind_of(&body) != Some("epub") {
+        return Err("The book didn’t download in full. Try again.".into());
+    }
+    Ok((body, "epub"))
+}
+
+/// The book's file as bytes, for the share sheet on iPhone and iPad
+#[tauri::command]
+async fn book_file(app: AppHandle, state: State<'_, Shared>, slug: String) -> Result<tauri::ipc::Response, String> {
+    Ok(tauri::ipc::Response::new(book_file_bytes(&app, state.inner(), &slug).await?.0))
+}
+
+/// Save the book's file where you choose (Mac), to attach to an email or a message. Returns false if you cancel.
+#[tauri::command]
+async fn book_file_save(app: AppHandle, state: State<'_, Shared>, slug: String, title: String) -> Result<bool, String> {
+    let (bytes, ext) = book_file_bytes(&app, state.inner(), &slug).await?;
+    let clean: String = title.chars().filter(|c| !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')).collect::<String>().trim().chars().take(120).collect();
+    let name = format!("{}.{ext}", if clean.is_empty() { "Book".to_string() } else { clean });
+    let Some(file) = app.dialog().file().set_title("Save the book").set_file_name(&name).blocking_save_file() else { return Ok(false) };
+    let path = file.into_path().map_err(|_| "Couldn't save there. Pick another folder.".to_string())?;
+    std::fs::write(&path, &bytes).map_err(|_| "Couldn't save there. Pick another folder.".to_string())?;
+    Ok(true)
+}
+
 /// The covers of books you added (data: addresses), for the ones that have one on this device
 #[tauri::command]
 async fn book_covers(state: State<'_, Shared>, slugs: Vec<String>) -> Result<std::collections::HashMap<String, String>, String> {
@@ -3927,6 +3964,8 @@ pub fn run() {
             book_covers,
             book_cover_set,
             book_forget,
+            book_file,
+            book_file_save,
             storefront,
             books_opened,
             audiobook,

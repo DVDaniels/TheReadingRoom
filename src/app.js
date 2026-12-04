@@ -2427,6 +2427,8 @@
   }
   async function openBook(slug, ch) {
     const b = bookOf(slug); if (!b) return;
+    // Opening a book you'd put on Up next moves it to Reading now
+    if ((S.prefs.shelfOf || {})[slug] === 'next') { const of = { ...S.prefs.shelfOf }; delete of[slug]; S.prefs.shelfOf = of; savePrefs(); }
     if (isPdf(b)) return openPdf(slug, ch);
     B.pdf = null;
     B.open = slug; B.chapters = null; B.loading = true; B.err = ''; B.toc = false;
@@ -2594,7 +2596,8 @@
   const bookLayout = () => store.get('booksLayout') === 'list' ? 'list' : 'shelf';
   function shelfOf(slug) {
     if ((S.prefs.finished || {})[slug]) return 'done';
-    if ((S.prefs.shelfOf || {})[slug] === 'next') return 'next';
+    const pick = (S.prefs.shelfOf || {})[slug];
+    if (pick === 'next' || pick === 'now') return pick;
     return bookPos(slug) ? 'now' : 'next';
   }
   // A cover with no picture still looks like a book: a color of its own, from its title
@@ -2654,6 +2657,31 @@
   ['pointerup', 'pointercancel', 'pointermove'].forEach(t => document.addEventListener(t, e => { if (bcHold && bcHold !== 'fired' && (t !== 'pointermove' || Math.abs(e.movementX) + Math.abs(e.movementY) > 6)) { clearTimeout(bcHold); bcHold = null; } }, { passive: true }));
   document.addEventListener('click', e => { if (bcHold === 'fired' && e.target.closest('.bc-cover')) { e.preventDefault(); e.stopPropagation(); bcHold = null; } }, true);
   const shareIcon = k => $('shareMenu').querySelector(`[data-share="${k}"] svg`)?.outerHTML || '';
+  // The book's file: the share sheet on iPhone and iPad (Messages, Mail, AirDrop…), a Save dialog on the Mac
+  async function sendBookFile(b) {
+    status(`Getting ${b.title} ready…`);
+    try {
+      if (IOS && navigator.canShare) {
+        const buf = await tauriInvoke('book_file', { slug: b.slug }), pdf = isPdf(b);
+        const file = new File([new Uint8Array(buf)], `${b.title.replace(/[\\/:*?"<>|]/g, '')}.${pdf ? 'pdf' : 'epub'}`, { type: pdf ? 'application/pdf' : 'application/epub+zip' });
+        status('');
+        if (navigator.canShare({ files: [file] })) {
+          try { await navigator.share({ files: [file], title: b.title }); }
+          catch (e) {
+            if (e?.name !== 'NotAllowedError') throw e;
+            // The download took long enough that iOS wants a fresh tap before the share sheet opens
+            const menu = $('replyMenu');
+            menu.innerHTML = `<p class="menu-head">${esc(b.title)} is ready</p><button type="button" data-go="1">Send it…</button>`;
+            placeMenu(menu, document.querySelector(`.bc-cover[data-slug="${CSS.escape(b.slug)}"]`) || $('list'));
+            menu.onclick = ev => { if (!ev.target.closest('[data-go]')) return; menu.hidden = true; menu.onclick = null; navigator.share({ files: [file], title: b.title }).catch(() => {}); };
+          }
+          return;
+        }
+      }
+      const saved = await invoke('book_file_save', { slug: b.slug, title: b.title });
+      status(saved ? `${b.title} is saved. Attach it to an email or a message, or AirDrop it.` : '');
+    } catch (e) { if (e?.name !== 'AbortError') status(msg(e), true); else status(''); }
+  }
   async function bookShare(kind, slug, to, anchor) {
     const b = bookOf(slug), it = bookItem(b);
     if (kind === 'note') {
@@ -2670,15 +2698,7 @@
       if (MAIL.account) openMailCompose({ to: '', subject: it.title, body }); else invoke('open_external', { url: `mailto:?subject=${encodeURIComponent(it.title)}&body=${encodeURIComponent(body)}` }).catch(e => status(msg(e), true));
       return;
     }
-    if (kind === 'file') {
-      // Standard Ebooks' editions are public domain (CC0): the EPUB itself can go to a friend
-      const parts = b.slug.split('/'), name = parts.join('_') + '.epub', url = `https://standardebooks.org/ebooks/${b.slug}/downloads/${name}?source=download`;
-      if (IOS && navigator.share) {
-        try { const r = await tauriInvoke('fetch_bytes', { url }); const file = new File([new Uint8Array(r)], name, { type: 'application/epub+zip' }); await navigator.share({ files: [file], title: b.title }); }
-        catch (e) { if (e?.name !== 'AbortError') navigator.share({ title: it.title, url: it.link }).catch(() => {}); }
-      } else invoke('save_download', { url, name }).then(() => status(`${b.title} saved to Downloads. Send it to anyone; it’s free to share.`)).catch(e => status(msg(e), true));
-      return;
-    }
+    if (kind === 'file') return sendBookFile(b);
     if (kind === 'ownfile') {
       const menu = $('replyMenu');
       menu.innerHTML = `<p class="menu-head">Send the file of ${esc(b.title)}?</p><p class="menu-note">Only if you wrote it, or its writer says it’s free to share (a Creative Commons license, for example). For a book you bought, send the link instead, so your friend can get a copy of their own.</p>
@@ -2686,17 +2706,13 @@
       placeMenu(menu, anchor);
       menu.onclick = e => { const x = e.target.closest('[data-ok]'); if (!x) return; menu.hidden = true; menu.onclick = null;
         if (x.dataset.ok === 'link') return bookShare(IOS ? 'sheet' : 'copy', slug);
-        tauriInvoke('book_file', { slug }).then(async buf => {
-          const file = new File([new Uint8Array(buf)], `${b.title}.${isPdf(b) ? 'pdf' : 'epub'}`, { type: isPdf(b) ? 'application/pdf' : 'application/epub+zip' });
-          if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], title: b.title });
-          else invoke('book_export', { slug }).then(() => status(`${b.title} saved to Downloads.`));
-        }).catch(e => { if (e?.name !== 'AbortError') status(msg(e), true); }); };
+        sendBookFile(b); };
       return;
     }
     if (kind === 'move') {
       const fin = { ...(S.prefs.finished || {}) }, of = { ...(S.prefs.shelfOf || {}) };
       if (to === 'done') fin[slug] = fin[slug] || new Date().toISOString(); else delete fin[slug];
-      if (to === 'next') of[slug] = 'next'; else delete of[slug];
+      if (to === 'done') delete of[slug]; else of[slug] = to;
       S.prefs.finished = fin; S.prefs.shelfOf = of; if (to !== 'now' && S.prefs.reading === slug) delete S.prefs.reading;
       savePrefs(); renderList(); return;
     }
