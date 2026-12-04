@@ -12582,10 +12582,12 @@
       const r = x.id && byId.get(x.id), done = x.done || fin.has(x.id), title = r?.title || x.t;
       return `<button type="button" class="dp-c${done ? ' done' : ''}" data-pl="b3done" data-n="${i}" aria-pressed="${done}" aria-label="${done ? 'Not done yet' : 'Done'}: ${esc(title)}">${done ? '✓' : ''}</button>${plLine(`<span class="dp-t">${esc(title)}</span>${r?.list && remList() === '*' ? `<small>${esc(r.list)}</small>` : ''}<button type="button" class="dp-x" data-pl="b3off" data-n="${i}" title="Take it out of the Big 3" aria-label="Take ${esc(title)} out of the Big 3">×</button>`, done ? 'done' : '')}`;
     };
-    const other = tasks.filter(r => !b3ids.has(r.id));
+    const local = (d.lt || []).map(x => ({ id: x.id, title: x.t, local: true }));
+    for (const r of local) byId.set(r.id, r);
+    const other = [...tasks, ...local].filter(r => !b3ids.has(r.id));
     for (const x of d.fin) if (!b3ids.has(x.id) && !other.some(r => r.id === x.id)) other.push({ id: x.id, title: x.t, gone: true });
     for (const [id, m] of Object.entries(d.mk)) if (m && !b3ids.has(id) && !other.some(r => r.id === id)) other.push({ id, title: d.mkT?.[id] || 'Task', gone: true });
-    const rem = dayPrefs().rem && (!data || data.reminders === 'granted');
+    const rem = plRemOn(data);
     const row = r => {
       const m = fin.has(r.id) ? 'done' : d.mk[r.id] || '', due = r.due != null && r.due * 1000 < date.getTime() ? 'from ' + new Date(r.due * 1000).toLocaleDateString(undefined, { weekday: 'short' }) : plTimed(r) ? hm(r.due) : '';
       const acts = r.gone ? '' : `<span class="dp-acts">${b3.filter(Boolean).length < 3 ? `<button type="button" data-pl="tob3" data-id="${esc(r.id)}" title="Make it one of the Big 3">★</button>` : ''}<button type="button" data-pl="mark" data-m="moved" data-id="${esc(r.id)}" title="Move to tomorrow">→</button><button type="button" data-pl="mark" data-m="handed" data-id="${esc(r.id)}" title="Handed off to someone">↳</button><button type="button" data-pl="mark" data-m="dropped" data-id="${esc(r.id)}" title="Drop it (marks it done in Reminders)">✕</button></span>`;
@@ -12616,10 +12618,10 @@
       ${plSetup(data)}
       <div class="dp-cols"><div class="dp-tasks">
         <section class="dp-sec"><h3 class="dp-lab">Big 3<em>the three that matter most ${isToday ? 'today' : 'that day'}</em></h3><div class="dp-b3">${b3.map(tick).join('')}</div></section>
-        <section class="dp-sec dp-other"><h3 class="dp-lab">Other tasks<em>${rem ? (remList() === '*' ? 'from Reminders' : `from “${esc(remList())}” in Reminders`) : 'kept here'}</em></h3>
+        <section class="dp-sec dp-other"><h3 class="dp-lab">Other tasks<em>${rem ? (remList() === '*' ? 'from Reminders' : `from “${esc(remList())}” in Reminders`) : 'kept in the app'}</em></h3>
           ${other.map(row).join('')}
-          ${rem ? plLine(`<span class="dp-mk" aria-hidden="true">+</span><input class="dp-in" type="text" maxlength="200" data-dp-in="task" placeholder="Add a task" aria-label="Add a task">`) : ''}
-          ${!other.length && rem && data ? '<p class="dp-empty">Nothing else due. Tasks you add here go to Reminders.</p>' : ''}</section>
+          ${plLine(`<span class="dp-mk" aria-hidden="true">+</span><input class="dp-in" type="text" maxlength="200" data-dp-in="task" placeholder="Add a task, then press Return" aria-label="Add a task">`)}
+          ${!other.length && rem && data ? '<p class="dp-empty">Nothing else due. Tasks you add here go to Reminders.</p>' : ''}${!rem ? `<p class="dp-empty">Tasks you add here stay in the app. <button class="b-link" type="button" data-dayedit>Use Reminders instead</button></p>` : ''}</section>
         <p class="dp-legend"><span>✓ done</span><span>· to do</span><span>→ moved</span><span>↳ handed off</span><span>✕ dropped</span></p>
       </div>
       <section class="dp-sched" aria-label="Schedule"><h3 class="dp-lab">Schedule<em>${dayPrefs().cal ? 'Calendar' : ''}</em></h3>
@@ -12754,14 +12756,18 @@
   }
 
   // ---- what the planner's buttons and fields do
+  // Reminders on and allowed: tasks go there; otherwise they're kept in the app, on that day's page (ids start l:)
+  const plRemOn = (data = plData()) => !!dayPrefs().rem && (!data || data.reminders === 'granted');
+  const plLocal = id => String(id).startsWith('l:');
   async function plSetDone(id, done, title) {
     const d = plDay();
     if (done) { if (!d.fin.some(x => x.id === id)) d.fin.push({ id, t: title || '' }); } else d.fin = d.fin.filter(x => x.id !== id);
     savePrefs(); mdRender();
+    if (plLocal(id)) return;
     try { await invoke('reminder_done', { id, done }); plRefresh(); }
     catch (err) { d.fin = done ? d.fin.filter(x => x.id !== id) : d.fin; status(msg(err), true); mdRender(); }
   }
-  const plTitle = id => plTasks(plData()).find(r => r.id === id)?.title || plDay().b3.find(x => x?.id === id)?.t || '';
+  const plTitle = id => plTasks(plData()).find(r => r.id === id)?.title || (plDay().lt || []).find(x => x.id === id)?.t || plDay().b3.find(x => x?.id === id)?.t || '';
   document.addEventListener('click', async e => {
     const b = e.target.closest('[data-pl]'); if (!b || !b.closest('.dp')) return;
     const k = b.dataset.pl, n = Number(b.dataset.n), d = () => plDay();
@@ -12774,12 +12780,16 @@
     if (k === 'tob3') { const arr = d().b3, i = [0, 1, 2].find(j => !arr[j]); if (i == null) return; arr[i] = { id: b.dataset.id, t: plTitle(b.dataset.id) }; savePrefs(); mdRender(); return; }
     if (k === 'done') { plSetDone(b.dataset.id, true, plTitle(b.dataset.id)); return; }
     if (k === 'unmark') {
-      const id = b.dataset.id, m = d().mk[id]; delete d().mk[id]; savePrefs(); mdRender();
+      const id = b.dataset.id, m = d().mk[id]; delete d().mk[id];
+      if (plLocal(id)) { if (m === 'moved') { const nx = mdDay(dayKey(addDays(plDate(), 1))); const x = (nx.lt || []).find(t => t.id === id); if (x) { nx.lt = nx.lt.filter(t => t.id !== id); (d().lt ||= []).push(x); } } savePrefs(); mdRender(); return; }
+      savePrefs(); mdRender();
       try { if (m === 'moved') await invoke('reminder_due', { id, due: plDate().getTime() / 1000, timed: false }); if (m === 'dropped') await invoke('reminder_done', { id, done: false }); plRefresh(); } catch (err) { status(msg(err), true); }
       return;
     }
     if (k === 'mark') {
-      const id = b.dataset.id, m = b.dataset.m, dd = d(); dd.mk[id] = m; (dd.mkT ||= {})[id] = plTitle(id); savePrefs(); mdRender();
+      const id = b.dataset.id, m = b.dataset.m, dd = d(); dd.mk[id] = m; (dd.mkT ||= {})[id] = plTitle(id);
+      if (plLocal(id)) { if (m === 'moved') { const x = (dd.lt || []).find(t => t.id === id); if (x) { dd.lt = dd.lt.filter(t => t.id !== id); (mdDay(dayKey(addDays(plDate(), 1))).lt ||= []).push(x); status('Moved to tomorrow’s page.'); } } savePrefs(); mdRender(); return; }
+      savePrefs(); mdRender();
       try {
         if (m === 'moved') { await invoke('reminder_due', { id, due: addDays(plDate(), 1).getTime() / 1000, timed: false }); status('Moved to tomorrow in Reminders.'); }
         if (m === 'dropped') { await invoke('reminder_done', { id, done: true }); status('Dropped. It’s marked done in Reminders.'); }
@@ -12828,9 +12838,11 @@
     try {
       if (kind === 'b3' || kind === 'task') {
         let id = '';
-        if (dayPrefs().rem) id = await invoke('reminder_add', { title: t, due: day.getTime() / 1000, timed: false, list: remList() });
+        const toRem = plRemOn();
+        if (toRem) id = await invoke('reminder_add', { title: t, due: day.getTime() / 1000, timed: false, list: remList() });
+        else if (kind === 'task') { id = 'l:' + Math.random().toString(36).slice(2, 9); (d.lt ||= []).push({ id, t }); }
         if (kind === 'b3') d.b3[Number(el.dataset.n)] = { id, t };
-        status(dayPrefs().rem ? `Added to ${remList() === '*' ? 'Reminders' : `“${remList()}” in Reminders`}.` : 'Added.');
+        status(toRem ? `Added to ${remList() === '*' ? 'Reminders' : `“${remList()}” in Reminders`}.` : 'Added to this day’s page.');
       } else if (kind === 'ev') {
         const h = Number(el.dataset.h), s = new Date(day); s.setHours(h, 0, 0, 0);
         await invoke('event_add', { title: t, start: s.getTime() / 1000, end: s.getTime() / 1000 + 3600, allDay: false });
