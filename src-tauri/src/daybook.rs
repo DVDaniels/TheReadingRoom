@@ -316,10 +316,72 @@ mod apple {
             Ok(e.eventIdentifier().map(|i| ns(&i)).unwrap_or_default())
         }
     }
+
+    /// Move an event to a new time (the Timeline on My Day). `was` is the start it had, so a repeating event moves
+    /// only that one time, not the whole series.
+    pub fn move_event(id: &str, was: f64, start: f64, end: f64) -> Result<(), String> {
+        if status(EKEntityType::Event) != "granted" {
+            return Err("Allow Calendar first (My Day › Your day › Allow).".into());
+        }
+        unsafe {
+            let store = EKEventStore::new();
+            let a = NSDate::dateWithTimeIntervalSince1970(was - 60.0);
+            let b = NSDate::dateWithTimeIntervalSince1970(was + 24.0 * 3600.0);
+            let pred = store.predicateForEventsWithStartDate_endDate_calendars(&a, &b, None);
+            let found: Retained<NSArray<EKEvent>> = store.eventsMatchingPredicate(&pred);
+            let e = found
+                .iter()
+                .find(|e| ns(&e.calendarItemIdentifier()) == id && (e.startDate().timeIntervalSince1970() - was).abs() < 61.0)
+                .or_else(|| found.iter().find(|e| ns(&e.calendarItemIdentifier()) == id))
+                .ok_or("That event isn't in Calendar anymore.")?;
+            if let Some(c) = e.calendar() {
+                if !c.allowsContentModifications() {
+                    return Err(format!("The calendar \"{}\" can't be changed from here.", ns(&c.title())));
+                }
+            }
+            e.setStartDate(Some(&NSDate::dateWithTimeIntervalSince1970(start)));
+            e.setEndDate(Some(&NSDate::dateWithTimeIntervalSince1970(end.max(start + 60.0))));
+            store
+                .saveEvent_span_commit_error(&e, EKSpan::ThisEvent, true)
+                .map_err(|err| format!("Calendar didn't save that ({}).", err.localizedDescription()))
+        }
+    }
+
+    /// Give a reminder a new due date (or none). `timed` keeps the time of day and sets an alert then.
+    pub fn set_due(id: &str, due: Option<f64>, timed: bool) -> Result<(), String> {
+        unsafe {
+            let store = EKEventStore::new();
+            let item = store
+                .calendarItemWithIdentifier(&NSString::from_str(id))
+                .ok_or("That reminder isn't in Reminders anymore.")?;
+            let r: Retained<EKReminder> = item.downcast::<EKReminder>().map_err(|_| "That isn't a reminder.".to_string())?;
+            if let Some(alarms) = r.alarms() {
+                for a in alarms.iter() {
+                    r.removeAlarm(&a);
+                }
+            }
+            match due {
+                Some(t) => {
+                    let date = NSDate::dateWithTimeIntervalSince1970(t);
+                    let mut units = NSCalendarUnit::Year | NSCalendarUnit::Month | NSCalendarUnit::Day;
+                    if timed {
+                        units = units | NSCalendarUnit::Hour | NSCalendarUnit::Minute;
+                    }
+                    let parts = NSCalendar::currentCalendar().components_fromDate(units, &date);
+                    r.setDueDateComponents(Some(&parts));
+                    if timed {
+                        r.addAlarm(&EKAlarm::alarmWithAbsoluteDate(&date));
+                    }
+                }
+                None => r.setDueDateComponents(None),
+            }
+            store.saveReminder_commit_error(&r, true).map_err(|e| format!("Reminders didn't save that ({}).", e.localizedDescription()))
+        }
+    }
 }
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
-pub use apple::{add, add_event, lists, set_done, today};
+pub use apple::{add, add_event, lists, move_event, set_done, set_due, today};
 
 #[cfg(not(any(target_os = "macos", target_os = "ios")))]
 pub fn today(_from: f64, _to: f64, want_cal: bool, want_rem: bool, _ask: bool, _want_done: bool, _list: Option<String>) -> Day {
@@ -345,4 +407,14 @@ pub fn add_event(_title: &str, _start: f64, _end: f64, _all_day: bool) -> Result
 #[cfg(not(any(target_os = "macos", target_os = "ios")))]
 pub fn lists() -> Vec<String> {
     Vec::new()
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "ios")))]
+pub fn move_event(_id: &str, _was: f64, _start: f64, _end: f64) -> Result<(), String> {
+    Err("Calendar is only on Apple devices.".into())
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "ios")))]
+pub fn set_due(_id: &str, _due: Option<f64>, _timed: bool) -> Result<(), String> {
+    Err("Reminders are only on Apple devices.".into())
 }

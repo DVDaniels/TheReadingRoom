@@ -2842,6 +2842,22 @@ async fn event_add(title: String, start: f64, end: f64, all_day: bool) -> Result
         .map_err(|_| "Couldn't reach Calendar.".to_string())?
 }
 
+/// Move an event to a new time (My Day › Timeline). `was` is its start before the move. Times are seconds since 1970.
+#[tauri::command]
+async fn event_move(id: String, was: f64, start: f64, end: f64) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || daybook::move_event(&id, was, start, end))
+        .await
+        .map_err(|_| "Couldn't reach Calendar.".to_string())?
+}
+
+/// Give a reminder a new due date, or none (My Day: Timeline, "Tomorrow"). `timed` keeps the time of day.
+#[tauri::command]
+async fn reminder_due(id: String, due: Option<f64>, timed: Option<bool>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || daybook::set_due(&id, due, timed.unwrap_or(false)))
+        .await
+        .map_err(|_| "Couldn't reach Reminders.".to_string())?
+}
+
 // ---- Markets on Today: a few stocks (Finnhub, with your own free key) and coins (CoinGecko, no key)
 
 const FINNHUB_KEY: &str = "finnhub-key";
@@ -3931,6 +3947,8 @@ pub fn run() {
             reminder_lists,
             reminder_add,
             event_add,
+            event_move,
+            reminder_due,
             email_from,
             coin_search,
             markets_key_status,
