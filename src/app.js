@@ -2101,9 +2101,11 @@
     try {
       const html = await invoke('book_text', { slug });
       B.chapters = parseBook(html, slug);
+      // a book with no parts we can show (an odd EPUB, or a page that isn't a book) says so, instead of a blank page
+      if (!B.chapters.length) throw new Error(isLocal(slug) ? 'This book has no text the reader can show. It may be pictures only, or a kind of EPUB it doesn’t know yet.' : 'The book’s text didn’t come through. Try again in a little while.');
       const pos = bookPos(slug);
       B.ch = Math.min(ch ?? (pos ? pos.ch : Math.max(0, B.chapters.findIndex(c => c.name !== 'Title page'))), B.chapters.length - 1);
-    } catch (e) { B.err = msg(e); }
+    } catch (e) { B.err = msg(e); B.chapters = null; }
     B.loading = false;
     if (B.open !== slug) return;
     B.page = 0; B.want = Number(store.get(`bookPage:${slug}:${B.ch}`)) || 0;
@@ -5226,7 +5228,7 @@
       const wf = e.target.closest('[data-wpforget]');
       if (wf) { try { SOC.accounts = await invoke('site_forget', { site: wf.dataset.wpforget }); openAccounts(); renderRail(); } catch (err) { note(msg(err), true); } return; }
       const d = e.target.closest('[data-disconnect]');
-      if (d) { const n = d.dataset.disconnect; SOC.accounts = await invoke(n === 'tumblr' ? 'tumblr_disconnect' : n === 'micropub' ? 'micropub_disconnect' : n === 'flickr' ? 'flickr_disconnect' : 'social_disconnect', { network: n }); if (n === 'wordpress') { Object.assign(WR, { sub: '', cats: null, drafts: null, recent: null, future: null, at: 0, err: '', folder: null, folderKey: '', cal: null }); Object.assign(BLOG, { data: null, at: 0, loaded: false, failed: false, err: '' }); SOC.comments = null; } if (n === 'flickr') { FL.contacts = FL.act = FL.mine = null; FL.person = null; FL.album = null; FL.sub = ''; FL.albumsMine = { data: null, busy: false, err: '' }; FL.faves = { data: null, busy: false, err: '' }; FL.sres = { data: null, busy: false, err: '' }; FL.at = 0; SOC.flickr = null; } SOC.conv = null; WR.at = 0; BLOG.data = null; TBL.data = null; openAccounts(); renderRail(); }
+      if (d) { const n = d.dataset.disconnect; try { SOC.accounts = await invoke(n === 'tumblr' ? 'tumblr_disconnect' : n === 'micropub' ? 'micropub_disconnect' : n === 'flickr' ? 'flickr_disconnect' : 'social_disconnect', { network: n }); if (n === 'wordpress') { Object.assign(WR, { sub: '', cats: null, drafts: null, recent: null, future: null, at: 0, err: '', folder: null, folderKey: '', cal: null }); Object.assign(BLOG, { data: null, at: 0, loaded: false, failed: false, err: '' }); SOC.comments = null; } if (n === 'flickr') { FL.contacts = FL.act = FL.mine = null; FL.person = null; FL.album = null; FL.sub = ''; FL.albumsMine = { data: null, busy: false, err: '' }; FL.faves = { data: null, busy: false, err: '' }; FL.sres = { data: null, busy: false, err: '' }; FL.at = 0; SOC.flickr = null; } SOC.conv = null; WR.at = 0; BLOG.data = null; TBL.data = null; openAccounts(); renderRail(); } catch (err) { note(msg(err), true); } return; }
     };
     // Micropub: find the site, then its sign-in page (and a code) or an app token
     const mpBegin = async wantToken => {
@@ -14624,7 +14626,8 @@
       ${on && JN.resetCode ? `<p class="note"><b>Choose a new passcode.</b> It was you, so the old one isn’t needed.</p>
         <div class="row"><input class="n-field" id="jnNew1" type="password" autocomplete="off" placeholder="New passcode (4 or more)" aria-label="New passcode"><input class="n-field" id="jnNew2" type="password" autocomplete="off" placeholder="Once more" aria-label="New passcode again"><button class="btn primary" type="button" id="jnResetCode">Save the new passcode</button></div>`
       : on ? `<div class="row"><label class="jn-lockmins">Lock after <select class="n-field" id="jnLockMins">${[1, 5, 15, 30].map(m => `<option value="${m}"${m === jnLockMins() ? ' selected' : ''}>${m} minute${m > 1 ? 's' : ''}</option>`).join('')}</select> without use</label></div>
-        <div class="row"><input class="n-field" id="jnOld" type="password" autocomplete="off" placeholder="Current passcode" aria-label="Current passcode"><input class="n-field" id="jnNew1" type="password" autocomplete="off" placeholder="New passcode" aria-label="New passcode"></div>
+        <div class="row"><input class="n-field" id="jnOld" type="password" autocomplete="off" placeholder="Current passcode" aria-label="Current passcode"></div>
+        <div class="row"><input class="n-field" id="jnNew1" type="password" autocomplete="off" placeholder="New passcode" aria-label="New passcode"><input class="n-field" id="jnNew2" type="password" autocomplete="off" placeholder="New one again" aria-label="New passcode again"></div>
         <div class="row"><button class="btn" type="button" id="jnChangeCode">Change passcode</button><button class="btn danger" type="button" id="jnLockOff">Turn the lock off</button></div>`
       : `<div class="row"><input class="n-field" id="jnNew1" type="password" autocomplete="off" placeholder="Passcode (4 or more)" aria-label="Passcode"><input class="n-field" id="jnNew2" type="password" autocomplete="off" placeholder="Once more" aria-label="Passcode again"><button class="btn" type="button" id="jnLockOn">Turn on the lock</button></div>`}
       <p class="acct-note" id="jnLockNote" aria-live="polite"></p>`;
@@ -14647,6 +14650,7 @@
     if ($('jnChangeCode')) $('jnChangeCode').onclick = async () => {
       if (!(await jnCheck($('jnOld').value))) return say('The current passcode isn’t right.', true);
       const a = $('jnNew1').value; if (a.length < 4) return say('Use at least 4 characters for the new one.', true);
+      if (a !== $('jnNew2').value) return say('The two new ones don’t match.', true); // a typo here would lock you out of your own journal
       await jnSetCode(a); jnSettings(); $('jnLockNote').textContent = 'Passcode changed.';
     };
     if ($('jnLockOff')) $('jnLockOff').onclick = async () => {
