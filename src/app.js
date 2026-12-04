@@ -13013,15 +13013,15 @@
       const first = new Date(yr, m, 1), last = new Date(yr, m + 1, 0).getDate(), off = (first.getDay() + 6) % 7;
       let cells = '<span></span>' + ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(x => `<span class="dn">${x}</span>`).join(''), dd = 1;
       while (dd <= last) {
-        cells += `<span class="wk">${isoWeek(new Date(yr, m, dd))}</span>`; const caps = [];
+        cells += `<span class="wk">${isoWeek(new Date(yr, m, dd))}</span>`;
         for (let i = 0; i < 7; i++) {
           if ((dd === 1 && i < off) || dd > last) { cells += '<span></span>'; continue; }
           const dt = new Date(yr, m, dd), k = dayKey(dt), h = hls.filter(x => k >= x.a && k <= x.b).pop();
-          if (h && (k === h.a || dd === 1) && !caps.some(c => c.id === h.id)) caps.push(h);
-          cells += `<button type="button" class="c${h ? ' hl' : ''}${k < today ? ' past' : ''}${k === today ? ' today' : ''}${inSel(k) ? ' sel' : ''}" data-pl="yday" data-k="${k}" ${h ? `style="--c:${PL_HL[h.c] || PL_HL[0]}" title="${esc(h.n)}"` : ''} aria-label="${esc(dt.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))}${h ? ', ' + esc(h.n) : ''}">${dd}</button>`;
+          // a highlight is one band across its days; its name is in the list above and on hover, not a row in the month
+          const hs = h && (k === h.a || i === 0 || dd === 1), he = h && (k === h.b || i === 6 || dd === last);
+          cells += `<button type="button" class="c${h ? ' hl' : ''}${hs ? ' s' : ''}${he ? ' e' : ''}${k < today ? ' past' : ''}${k === today ? ' today' : ''}${inSel(k) ? ' sel' : ''}" data-pl="yday" data-k="${k}" ${h ? `style="--c:${PL_HL[h.c] || PL_HL[0]}" title="${esc(h.n)}"` : ''} aria-label="${esc(dt.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))}${h ? ', ' + esc(h.n) : ''}">${dd}</button>`;
           dd++;
         }
-        for (const h of caps) cells += `<span></span><span class="cap"><i style="background:${PL_HL[h.c] || PL_HL[0]}"></i>${esc(h.n)}</span>`;
       }
       return `<div class="dp-mo${yr === new Date().getFullYear() && m === new Date().getMonth() ? ' cur' : ''}"><h4>${esc(first.toLocaleDateString(undefined, { month: 'long' }))}</h4><div class="dp-mg">${cells}</div></div>`;
     };
@@ -13032,7 +13032,7 @@
       : `<p class="dp-hint2">${sel ? `${esc(new Date(sel.a + 'T12:00').toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))}: <button type="button" class="b-link" data-pl="yopen">Open this day</button>, or click the last day of a stretch to mark it. <button type="button" class="b-link" data-pl="ycancel">Cancel</button>` : 'Click a day to open it or to start marking a stretch of time (a trip, a release, days off).'}</p>`;
     const mine = hls.filter(h => h.a.slice(0, 4) <= String(yr) && h.b.slice(0, 4) >= String(yr));
     const legend = `<div class="dp-legend2">${mine.map(h => `<span class="dp-hlc"><i style="background:${PL_HL[h.c] || PL_HL[0]}"></i>${esc(h.n)}${h.ev ? '<small class="dp-oncal" title="Also in Calendar">in Calendar</small>' : dayPrefs().cal ? `<button type="button" class="dp-addcal" data-pl="hlcal" data-id="${esc(h.id)}" title="Add it to Calendar as an all-day event">+ Calendar</button>` : ''}<button type="button" data-pl="hldel" data-id="${esc(h.id)}" aria-label="Remove ${esc(h.n)}" title="Remove">×</button></span>`).join('')}</div>`;
-    return `<div class="dp-spread dp-yearp"><div class="dp-page dp-full"><div class="dp-top"><h2 class="dp-dayname">${yr}<span>${yr === new Date().getFullYear() ? `${Math.round((new Date(yr + 1, 0, 1) - new Date()) / DAY)} days left in the year` : 'at a glance'}</span></h2><p class="ag-qlink"><button type="button" class="ag-qbtn" data-pl="qtr" data-n="0">Quarterly review <span>Q${Math.floor(new Date().getMonth() / 3) + 1} ›</span></button></p></div>
+    return `<div class="dp-spread dp-yearp"><div class="dp-page dp-full"><div class="dp-top"><div class="dp-dayrow"><button type="button" class="dp-arr" data-pl="yoff" data-n="-1" title="${yr - 1} (←)" aria-label="Year before, ${yr - 1}">‹</button><h2 class="dp-dayname">${yr}<span>${yr === new Date().getFullYear() ? `${Math.round((new Date(yr + 1, 0, 1) - new Date()) / DAY)} days left in the year` : yr < new Date().getFullYear() ? 'looking back' : 'looking ahead'}</span></h2><button type="button" class="dp-arr" data-pl="yoff" data-n="1" title="${yr + 1} (→)" aria-label="Year after, ${yr + 1}">›</button>${yr !== new Date().getFullYear() ? '<button type="button" class="dp-today" data-pl="yoff" data-n="0">This year</button>' : ''}</div><p class="ag-qlink"><button type="button" class="ag-qbtn" data-pl="qtr" data-n="0">Quarterly review <span>Q${Math.floor(new Date().getMonth() / 3) + 1} ›</span></button></p></div>
       ${legend}${form}<div class="dp-yr">${Array.from({ length: 12 }, (_, m) => month(m)).join('')}</div></div></div>`;
   }
 
@@ -13068,6 +13068,7 @@
     if (k === 'ritdel') { const arr = S.prefs.compass?.rituals?.[b.dataset.r]; if (!arr) return; arr.splice(n, 1); for (const day of Object.values(S.prefs.mydays || {})) { const key = 'r' + b.dataset.r; if (Array.isArray(day[key])) day[key].splice(n, 1); } savePrefs(); mdRender(); return; }
     if (k === 'gadd') { const c = (S.prefs.compass ||= {}), g = (c.goals ||= []); if (g.length >= 10) { status('Ten goals at most.', true); return; } g.push({ id: Math.random().toString(36).slice(2, 9), acct: '', title: '', kind: '' }); savePrefs(); mdRender(); setTimeout(() => [...document.querySelectorAll('[data-gl="title"]')].pop()?.focus(), 0); return; }
     if (k === 'gdel') { const c = S.prefs.compass; if (!c?.goals) return; c.goals = c.goals.filter(x => x.id !== b.dataset.id); DP.goal = null; savePrefs(); mdRender(); return; }
+    if (k === 'yoff') { DP.year = n ? (DP.year || new Date().getFullYear()) + n : new Date().getFullYear(); DP.sel = null; mdRender(); return; }
     if (k === 'qtr') { DP.tab = 'year'; store.set('plTab', 'year'); DP.qtr = true; DP.qoff = 0; mdRender(); setTimeout(() => { $('listView')?.scrollTo({ top: 0 }); $('main')?.scrollTo({ top: 0 }); }, 0); return; }
     if (k === 'qoff') { DP.qoff = (DP.qoff || 0) + n; mdRender(); return; }
     if (k === 'qyear') { DP.qtr = false; mdRender(); return; }
@@ -13283,11 +13284,13 @@
   });
   // ← and → page through days on the Daily page and the Timeline (not while typing)
   document.addEventListener('keydown', e => {
-    if (S.view !== 'myday' || MD.mode === 'week' || S.readerId || !['day', 'time'].includes(plTab())) return;
+    if (S.view !== 'myday' || MD.mode === 'week' || S.readerId || !['day', 'time', 'year'].includes(plTab()) || (plTab() === 'year' && DP.qtr)) return;
     if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
     const a = document.activeElement; if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.isContentEditable)) return;
     if (document.querySelector('dialog[open], .modal:not([hidden])')) return;
-    e.preventDefault(); DP.off += e.key === 'ArrowLeft' ? -1 : 1; DP.addAt = null; DP.newEv = null; mdRender();
+    e.preventDefault();
+    if (plTab() === 'year') { DP.year = (DP.year || new Date().getFullYear()) + (e.key === 'ArrowLeft' ? -1 : 1); DP.sel = null; mdRender(); return; }
+    DP.off += e.key === 'ArrowLeft' ? -1 : 1; DP.addAt = null; DP.newEv = null; mdRender();
   });
   // on iPhone and iPad, swipe the Daily page left or right for the next or previous day
   let plSw = null;

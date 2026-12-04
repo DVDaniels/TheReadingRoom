@@ -5021,3 +5021,10 @@ html[data-skin="midnight"] .dp.myday { --ag-bg: #0B0B0D; --ag-tile: #17161B; --a
 .dp.myday .dp-qname { font-size: calc(34px * var(--dpz, 1)); }
 .dp.myday .dp-qname span { display: block !important; margin: 4px 0 0 !important; font-size: calc(22px * var(--dpz, 1)) !important; }
 .ag-dsec > .ag-radd, .ag-dcols .ag-radd { font-family: var(--font-ui); font-size: calc(14.5px * var(--dpz, 1)) !important; font-weight: 500 !important; color: var(--ag-ink); }
+/* Year: a highlight is one colored band across its days, no label rows inside the month (David, Dec 4) */
+.dp.myday.dp-year .dp-mg { column-gap: 0; row-gap: 4px; }
+.dp.myday.dp-year .dp-mg .c { margin: 0 2px; }
+.dp.myday.dp-year .dp-mg .c.hl { border-radius: 0 !important; margin: 0; color: var(--ag-ink) !important; font-weight: 700; }
+.dp.myday.dp-year .dp-mg .c.hl.s { border-top-left-radius: 99px !important; border-bottom-left-radius: 99px !important; margin-left: 2px; }
+.dp.myday.dp-year .dp-mg .c.hl.e { border-top-right-radius: 99px !important; border-bottom-right-radius: 99px !important; margin-right: 2px; }
+.dp.myday.dp-year .dp-dayrow { align-items: center; }
