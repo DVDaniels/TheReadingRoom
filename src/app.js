@@ -12585,10 +12585,10 @@
     const form = sel?.b ? `<form class="dp-hlform" data-dp-form="hl"><span class="dp-lab">${esc(new Date(sel.a < sel.b ? sel.a + 'T12:00' : sel.b + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' }))}${sel.a !== sel.b ? ' – ' + esc(new Date((sel.a < sel.b ? sel.b : sel.a) + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' })) : ''}</span>
         <input class="dp-in" id="plHlName" type="text" maxlength="40" placeholder="Name it: a trip, a release, days off" aria-label="Highlight name">
         <span class="dp-sw" role="radiogroup" aria-label="Color">${PL_HL.map((c, i) => `<button type="button" role="radio" aria-checked="${(DP.hlc || 0) === i}" class="${(DP.hlc || 0) === i ? 'on' : ''}" data-pl="hlc" data-n="${i}" style="background:${c}" aria-label="Color ${i + 1}"></button>`).join('')}</span>
-        <button class="btn primary" type="submit">Add highlight</button>${sel.a === sel.b ? `<button class="btn" type="button" data-pl="yopen">Open this day</button>` : ''}<button class="btn" type="button" data-pl="ycancel">Cancel</button></form>`
+        ${dayPrefs().cal ? `<label class="dp-tocal"><input type="checkbox" id="plHlCal" checked> Put it on my Calendar too</label>` : ''}<button class="btn primary" type="submit">Add highlight</button>${sel.a === sel.b ? `<button class="btn" type="button" data-pl="yopen">Open this day</button>` : ''}<button class="btn" type="button" data-pl="ycancel">Cancel</button></form>`
       : `<p class="dp-hint2">${sel ? 'Now click the last day.' : 'Click a day, then the last day, to mark a stretch of time.'}</p>`;
     const mine = hls.filter(h => h.a.slice(0, 4) <= String(yr) && h.b.slice(0, 4) >= String(yr));
-    const legend = `<div class="dp-legend2">${mine.map(h => `<span class="dp-hlc"><i style="background:${PL_HL[h.c] || PL_HL[0]}"></i>${esc(h.n)}<button type="button" data-pl="hldel" data-id="${esc(h.id)}" aria-label="Remove ${esc(h.n)}" title="Remove">×</button></span>`).join('')}</div>`;
+    const legend = `<div class="dp-legend2">${mine.map(h => `<span class="dp-hlc"><i style="background:${PL_HL[h.c] || PL_HL[0]}"></i>${esc(h.n)}${h.ev ? '<small class="dp-oncal" title="Also in Calendar">in Calendar</small>' : dayPrefs().cal ? `<button type="button" class="dp-addcal" data-pl="hlcal" data-id="${esc(h.id)}" title="Add it to Calendar as an all-day event">+ Calendar</button>` : ''}<button type="button" data-pl="hldel" data-id="${esc(h.id)}" aria-label="Remove ${esc(h.n)}" title="Remove">×</button></span>`).join('')}</div>`;
     return `<div class="dp-spread dp-yearp"><div class="dp-page dp-full"><div class="dp-top"><h2 class="dp-dayname">${yr}<span>${yr === new Date().getFullYear() ? `${Math.round((new Date(yr + 1, 0, 1) - new Date()) / DAY)} days left in the year` : 'at a glance'}</span></h2></div>
       ${legend}${form}<div class="dp-yr">${Array.from({ length: 12 }, (_, m) => month(m)).join('')}</div></div></div>`;
   }
@@ -12642,15 +12642,26 @@
     if (k === 'ycancel') { DP.sel = null; mdRender(); return; }
     if (k === 'yopen') { const t0 = new Date(); t0.setHours(0, 0, 0, 0); DP.off = Math.round((new Date(DP.sel.a + 'T00:00') - t0) / DAY); DP.sel = null; DP.tab = 'day'; mdRender(); return; }
     if (k === 'hlc') { DP.hlc = n; document.querySelectorAll('.dp-sw button').forEach((x, i) => { x.classList.toggle('on', i === n); x.setAttribute('aria-checked', String(i === n)); }); return; }
+    if (k === 'hlcal') { const h = (S.prefs.hls || []).find(x => x.id === b.dataset.id); if (h) plHlToCal(h); return; }
     if (k === 'hldel') { S.prefs.hls = (S.prefs.hls || []).filter(h => h.id !== b.dataset.id); savePrefs(); mdRender(); return; }
   });
+  // a highlight as an all-day event in Calendar, first day to last day
+  async function plHlToCal(h) {
+    try {
+      const start = new Date(h.a + 'T00:00'), last = new Date(h.b + 'T00:00');
+      h.ev = await invoke('event_add', { title: h.n, start: start.getTime() / 1000, end: last.getTime() / 1000 + 86340, allDay: true }) || '1';
+      savePrefs(); mdRender(); status(`“${h.n}” is in Calendar too, as an all-day event.`);
+    } catch (err) { status(msg(err), true); }
+  }
   document.addEventListener('submit', e => {
     const f = e.target.closest('[data-dp-form="hl"]'); if (!f) return; e.preventDefault();
     const name = ($('plHlName')?.value || '').trim(); if (!name || !DP.sel?.b) { $('plHlName')?.focus(); return; }
     const [a, b] = [DP.sel.a, DP.sel.b].sort();
-    (S.prefs.hls ||= []).push({ id: Math.random().toString(36).slice(2, 9), n: name, c: DP.hlc || 0, a, b });
+    const h = { id: Math.random().toString(36).slice(2, 9), n: name, c: DP.hlc || 0, a, b }, cal = !!$('plHlCal')?.checked;
+    (S.prefs.hls ||= []).push(h);
     if (S.prefs.hls.length > 120) S.prefs.hls.shift();
     DP.sel = null; savePrefs(); mdRender();
+    if (cal) plHlToCal(h);
   });
   document.addEventListener('keydown', async e => {
     const el = e.target.closest?.('[data-dp-in]'); if (!el) return;
