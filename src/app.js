@@ -12556,10 +12556,11 @@
   const plHl = d => { const k = dayKey(d); return (S.prefs.hls || []).filter(h => k >= h.a && k <= h.b); };
   // The day's name and date, with ‹ › to the day before and after, the date opening a date picker, and Today
   // (David, Dec 4: "Can I click on the dates to get to the next day?")
+  const plOrd = n => n + ((n % 100 >= 11 && n % 100 <= 13) ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
   function plDayHead(date) {
     const name = d => esc(d.toLocaleDateString(undefined, { weekday: 'long' }));
     return `<div class="dp-dayrow"><button type="button" class="dp-arr" data-pl="off" data-n="-1" title="${name(addDays(date, -1))} (←)" aria-label="Day before, ${name(addDays(date, -1))}">‹</button>
-      <h2 class="dp-dayname">${name(date)}<label class="dp-pick" title="Pick a day"><span>${esc(date.toLocaleDateString(undefined, { month: 'long', day: 'numeric', ...(date.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) }))}</span><input type="date" data-pl-date value="${dayKey(date)}" aria-label="Pick a day"></label></h2>
+      <h2 class="dp-dayname" title="${esc(date.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }))}">${esc(date.toLocaleDateString(undefined, { weekday: 'short' }))}<label class="dp-pick" title="Pick a day"><span>${esc(date.toLocaleDateString(undefined, { month: 'short' }))} ${plOrd(date.getDate())}${date.getFullYear() !== new Date().getFullYear() ? ', ' + date.getFullYear() : ''}</span><input type="date" data-pl-date value="${dayKey(date)}" aria-label="Pick a day"></label></h2>
       <button type="button" class="dp-arr" data-pl="off" data-n="1" title="${name(addDays(date, 1))} (→)" aria-label="Day after, ${name(addDays(date, 1))}">›</button>
       ${DP.off ? '<button type="button" class="dp-today" data-pl="off" data-n="0">Today</button>' : ''}</div>`;
   }
@@ -12851,7 +12852,7 @@
     const habits = cmp().goals.filter(g => g.kind === 'habit'), days = wk.days;
     const sweep = [['goals', 'Goals'], ['marks', 'Moved and handed-off tasks'], ['notes', 'This week’s notes'], ['inbox', 'Reminders inbox']];
     pv.sw ||= {};
-    const left = `<div class="dp-page dp-left"><div class="dp-top">${plWeeks(wk.mon)}<div class="dp-dayrow"><button type="button" class="dp-arr" data-pl="woff" data-n="-1" aria-label="Week before">‹</button><h2 class="dp-dayname">Weekly preview<span>${esc(fmtRange(wk.mon, wk.sun))}</span></h2><button type="button" class="dp-arr" data-pl="woff" data-n="1" aria-label="Week after">›</button>${DP.woff ? '<button type="button" class="dp-today" data-pl="woff" data-n="0">This week</button>' : ''}</div></div>
+    const left = `<div class="dp-page dp-left"><div class="dp-top">${plWeeks(wk.mon)}<div class="dp-dayrow"><button type="button" class="dp-arr" data-pl="woff" data-n="-1" aria-label="Week before">‹</button><h2 class="dp-dayname" title="Weekly preview">Week ${isoWeek(wk.mon)}<span>${esc(fmtRange(wk.mon, wk.sun))}</span></h2><button type="button" class="dp-arr" data-pl="woff" data-n="1" aria-label="Week after">›</button>${DP.woff ? '<button type="button" class="dp-today" data-pl="woff" data-n="0">This week</button>' : ''}</div></div>
       <section class="dp-sec"><h3 class="dp-lab">Looking back<em>3 to 5 wins from this week</em></h3>
         ${dailyWins.length ? `<div class="dp-from"><span class="dp-lab">From your daily pages</span>${dailyWins.map(([d, t]) => `<p><b>${esc(d.toLocaleDateString(undefined, { weekday: 'short' }))}</b> ${esc(t)}</p>`).join('')}</div>` : ''}
         ${[0, 1, 2, 3, 4].map(i => field('wins', i, i === 0 ? 'Your biggest win this week' : 'Another win', true)).join('')}</section>

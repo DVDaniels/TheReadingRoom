@@ -4810,7 +4810,7 @@ html[data-skin="midnight"] .dp.myday { --ag-bg: #0B0B0D; --ag-tile: #17161B; --a
   .dp.myday.dp-time .dp-dayname { white-space: normal; font-size: calc(30px * var(--dpz, 1)); }
   .dp.myday:not(.dp-day) .dp-spread { gap: 24px; }
 }
-@media (max-width: 860px) { .dp.myday:not(.dp-day) .dp-dayname, .dp.myday:not(.dp-day) .dp-dayname * { white-space: normal !important; overflow: visible !important; text-overflow: clip !important; } .dp.myday:not(.dp-day) .dp-dayname span { display: inline; margin-left: 8px; } }
+@media (max-width: 860px) { .dp.myday:not(.dp-day) .dp-dayname, .dp.myday:not(.dp-day) .dp-dayname * { white-space: normal !important; overflow: visible !important; text-overflow: clip !important; } .dp.myday:not(.dp-day):not(.dp-week):not(.dp-year) .dp-dayname span { display: inline; margin-left: 8px; } .dp.myday.dp-year .dp-dayname span { display: block; margin: 2px 0 0; } }
 
 /* ---- Big 3 stacked top to bottom, rituals in their own tiles, the quote over the schedule, the Goals page (David, Dec 4) */
 .ag-b3 { grid-template-columns: 1fr !important; gap: 10px; }
