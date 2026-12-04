@@ -9716,7 +9716,9 @@
     const d = myDomain(); if (!d || !anySocial() || SOC.mentions) return;
     invoke('social_blog_mentions', { domain: d }).then(m => { SOC.mentions = m; youAlerts(); wfyRefresh(); renderRail(); }).catch(() => {});
   }
-  setInterval(() => { if (!document.hidden) loadConversations(true); if (S.prefs.youAlerts !== false) loadComments(); }, 15 * 60 * 1000);
+  // Every 15 minutes: replies, mentions and comments, so an alert comes on its own. On the Mac this runs with the
+  // window in the background too (that's when an alert matters most); iPhone and iPad pause the page then anyway.
+  setInterval(() => { if (!document.hidden || !IOS) loadConversations(true); if (S.prefs.youAlerts !== false) loadComments(); }, 15 * 60 * 1000);
 
   // ------------------------------------------------------------ Write back: reply to the writer, not the algorithm
   let replyFor = null;
@@ -11442,6 +11444,19 @@
   }
   listen('link-follow', followFromLink);
   followFromLink();
+  // Tapping an alert opens what it's about: a reply or mention in Café › You, a Bluesky message, an email, a story
+  function openFromAlert(id) {
+    id = String(id || ''); if (!id) return;
+    const story = x => { const it = item(x); if (it) { if (S.view !== 'today' && !visible().some(i => i.id === x)) selectView('today'); openReader(x); } };
+    if (id.startsWith('you-') || id === 'alerts-youAlerts') { closeReader(true); SOC.person = null; SOC.tab = 'you'; SOC.youChip = 'all'; selectView('talk'); $('main').scrollTo({ top: 0 }); }
+    else if (id.startsWith('msg-')) { closeReader(true); selectView('chat'); MSG.open = id.slice(4); renderHead(); msgLoadThread(MSG.open); }
+    else if (id.startsWith('mail-')) { selectView('email'); story(id.slice(5)); }
+    else if (id.startsWith('friend-')) story(id.slice(7));
+    else if (id.startsWith('alert-')) story(id.slice(6));
+  }
+  listen('alert-tapped', e => openFromAlert(e.payload));
+  // the app was opened by tapping an alert: wait for the stories to load first
+  setTimeout(() => (loading || Promise.resolve()).then(() => invoke('take_alert_tap')).then(openFromAlert).catch(() => {}), 1500);
   listen('menu-new-folder', openNewFolder);
   listen('menu-import', importOpml);
   listen('menu-export', exportOpml);
