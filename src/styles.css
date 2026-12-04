@@ -5028,3 +5028,7 @@ html[data-skin="midnight"] .dp.myday { --ag-bg: #0B0B0D; --ag-tile: #17161B; --a
 .dp.myday.dp-year .dp-mg .c.hl.s { border-top-left-radius: 99px !important; border-bottom-left-radius: 99px !important; margin-left: 2px; }
 .dp.myday.dp-year .dp-mg .c.hl.e { border-top-right-radius: 99px !important; border-bottom-right-radius: 99px !important; margin-right: 2px; }
 .dp.myday.dp-year .dp-dayrow { align-items: center; }
+/* Daily page: the two columns split the page in half and grow with the window, like the other tabs (David, Dec 4) */
+.dp.myday .ag-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 40px; }
+@media (max-width: 1100px) { .dp.myday .ag-cols { grid-template-columns: minmax(0, 1fr); } }
+.dp.myday.dp-big .ag-cols { grid-template-columns: minmax(0, 1fr); }
