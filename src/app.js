@@ -12541,6 +12541,15 @@
   }
   const plLine = (inner, cls = '') => `<div class="dp-line ${cls}">${inner}</div>`;
   const plHl = d => { const k = dayKey(d); return (S.prefs.hls || []).filter(h => k >= h.a && k <= h.b); };
+  // The day's name and date, with ‹ › to the day before and after, the date opening a date picker, and Today
+  // (David, Dec 4: "Can I click on the dates to get to the next day?")
+  function plDayHead(date) {
+    const name = d => esc(d.toLocaleDateString(undefined, { weekday: 'long' }));
+    return `<div class="dp-dayrow"><button type="button" class="dp-arr" data-pl="off" data-n="-1" title="${name(addDays(date, -1))} (←)" aria-label="Day before, ${name(addDays(date, -1))}">‹</button>
+      <h2 class="dp-dayname">${name(date)}<label class="dp-pick" title="Pick a day"><span>${esc(date.toLocaleDateString(undefined, { month: 'long', day: 'numeric', ...(date.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) }))}</span><input type="date" data-pl-date value="${dayKey(date)}" aria-label="Pick a day"></label></h2>
+      <button type="button" class="dp-arr" data-pl="off" data-n="1" title="${name(addDays(date, 1))} (→)" aria-label="Day after, ${name(addDays(date, 1))}">›</button>
+      ${DP.off ? '<button type="button" class="dp-today" data-pl="off" data-n="0">Today</button>' : ''}</div>`;
+  }
   function plTabsHtml() {
     const t = plTab(), d = plDate();
     const nav = t === 'day' || t === 'time'
@@ -12602,7 +12611,7 @@
     if (hs.length) { let n = 0; for (const ch of k) n = (n * 31 + ch.charCodeAt(0)) >>> 0; const h = hs[n % hs.length], it = S.items.find(i => i.id === h.item_id); quote = `<blockquote class="dp-quote">“${esc(h.text.replace(/\s+/g, ' ').trim())}”<small>From a post you highlighted${it ? ' · ' + esc(cardWriter(it)) : ''}</small></blockquote>`; }
     else if (c.why) quote = `<blockquote class="dp-quote">${esc(c.why)}<small>Why it matters</small></blockquote>`;
     const left = `<div class="dp-page dp-left">
-      <div class="dp-top">${plWeeks(date)}<h2 class="dp-dayname">${esc(date.toLocaleDateString(undefined, { weekday: 'long' }))}<span>${esc(date.toLocaleDateString(undefined, { month: 'long', day: 'numeric' }))}</span></h2>
+      <div class="dp-top">${plWeeks(date)}${plDayHead(date)}
         ${hls.length ? `<div class="dp-hls">${hls.map(h => `<span class="dp-hlc"><i style="background:${PL_HL[h.c] || PL_HL[0]}"></i>${esc(h.n)}</span>`).join('')}</div>` : ''}${ritHtml}</div>
       ${plSetup(data)}
       <div class="dp-cols"><div class="dp-tasks">
@@ -12652,7 +12661,7 @@
       return `<div class="dp-blk ${b.kind}${b.done ? ' done' : ''}${h < 34 ? ' short' : ''}" data-plb="${b.kind}" data-id="${esc(b.id)}" data-s="${b.s}" data-e="${b.e}" style="top:${top + 1}px;height:${h}px;left:calc(${(b.lane / b.lanes) * 100}% + 2px);width:calc(${100 / b.lanes}% - 6px)" title="${esc(b.t)}, ${esc(hm(b.s))}${b.kind === 'ev' ? '–' + esc(hm(b.e)) : ''}${b.kind === 'ev' ? ' · ' + esc(b.cal || 'Calendar') : ' · Reminders'}"><span class="n">${esc(b.t)}</span><small>${esc(hm(b.s))}${b.kind === 'ev' ? '–' + esc(hm(b.e)) : ''}${b.kind === 'rm' ? ' · task' : ''}</small></div>`; };
     const nowS = Date.now() / 1000, nowLine = isToday && nowS > a + PL_H0 * 3600 && nowS < a + PL_H1 * 3600 ? `<div class="dp-now" style="top:${y(nowS)}px"></div>` : '';
     const allDay = (data?.events || []).filter(e => e.all_day), hls = plHl(date);
-    const left = `<div class="dp-page dp-left"><div class="dp-top"><h2 class="dp-dayname">${esc(date.toLocaleDateString(undefined, { weekday: 'long' }))}<span>${esc(date.toLocaleDateString(undefined, { month: 'long', day: 'numeric' }))}</span></h2></div>
+    const left = `<div class="dp-page dp-left"><div class="dp-top">${plDayHead(date)}</div>
       ${plSetup(data)}
       <p class="dp-lab dp-ad">All day<em>${[...hls.map(h => esc(h.n)), ...allDay.map(e => esc(e.title || 'Event'))].join(' · ') || 'nothing'}</em><em class="dp-hint">${IOS ? 'Hold and drag to move' : 'Drag to move · drag across empty time to add'}</em></p>
       <div class="dp-grid" id="plGrid" data-a="${a}" style="height:${(PL_H1 - PL_H0) * HH}px">${hrs}<div class="dp-lanes">${blocks.map(blk).join('')}${DP.newEv ? `<div class="dp-blk new" style="top:${y(DP.newEv.s)}px;height:${Math.max(26, y(DP.newEv.e) - y(DP.newEv.s))}px;left:2px;width:calc(100% - 6px)"><input class="dp-in" type="text" maxlength="160" data-dp-in="newev" placeholder="New event, ${esc(hm(DP.newEv.s))}–${esc(hm(DP.newEv.e))}" aria-label="New event"></div>` : ''}</div>${nowLine}</div>
@@ -12913,6 +12922,33 @@
     e.preventDefault();
     if (step === 0) { store.set('dpZoom', '1'); mdRender(); status('Planner text at the usual size.'); } else plSetZoom(step);
   });
+  document.addEventListener('click', e => {
+    const lab = e.target.closest('.dp-pick'); if (!lab) return;
+    const inp = lab.querySelector('input'); e.preventDefault();
+    try { inp.showPicker(); } catch { inp.focus(); inp.click(); }
+  });
+  document.addEventListener('change', e => {
+    const inp = e.target.closest?.('[data-pl-date]'); if (!inp || !inp.value) return;
+    const t0 = new Date(); t0.setHours(0, 0, 0, 0);
+    DP.off = Math.round((new Date(inp.value + 'T00:00') - t0) / DAY); DP.addAt = null; DP.newEv = null; MD.force = true; mdRender();
+  });
+  // ← and → page through days on the Daily page and the Timeline (not while typing)
+  document.addEventListener('keydown', e => {
+    if (S.view !== 'myday' || MD.mode === 'week' || S.readerId || !['day', 'time'].includes(plTab())) return;
+    if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+    const a = document.activeElement; if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.isContentEditable)) return;
+    if (document.querySelector('dialog[open], .modal:not([hidden])')) return;
+    e.preventDefault(); DP.off += e.key === 'ArrowLeft' ? -1 : 1; DP.addAt = null; DP.newEv = null; mdRender();
+  });
+  // on iPhone and iPad, swipe the Daily page left or right for the next or previous day
+  let plSw = null;
+  document.addEventListener('touchstart', e => { const sp = e.target.closest?.('.dp-day .dp-spread'); plSw = sp && e.touches.length === 1 && !e.target.closest('input, textarea') ? { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() } : null; }, { passive: true });
+  document.addEventListener('touchend', e => {
+    const g = plSw; plSw = null; if (!g || !e.changedTouches.length) return;
+    const dx = e.changedTouches[0].clientX - g.x, dy = e.changedTouches[0].clientY - g.y;
+    if (Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.5 || Date.now() - g.t > 700) return;
+    DP.off += dx < 0 ? 1 : -1; DP.addAt = null; DP.newEv = null; mdRender();
+  }, { passive: true });
   // keep the Now card and the line across the Timeline current
   setInterval(() => { if (S.view === 'myday' && plTab() === 'time' && DP.off === 0 && !DP.drag && !mdTyping()) mdRender(); }, 60 * 1000);
 

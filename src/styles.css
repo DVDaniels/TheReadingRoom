@@ -4520,3 +4520,14 @@ html.ios .bc-cover { -webkit-touch-callout: none; -webkit-user-select: none; use
 .dp.dp-huge .dp-page + .dp-page { border-top: 1px dashed var(--rule); }
 .dp.dp-huge .dp-page { min-height: 0; }
 .dp.dp-huge .dp-pad { min-height: 220px; }
+/* the day's name and date with ‹ › and a date picker (Daily page and Timeline) */
+.dp-dayrow { display: flex; align-items: baseline; gap: 4px; margin-top: 12px; flex-wrap: wrap; }
+.dp-dayrow .dp-dayname { margin: 0; }
+.dp-arr { font-family: var(--font-read) !important; font-size: calc(30px * var(--dpz, 1)) !important; line-height: .9; color: var(--pen) !important; opacity: .7; padding: 0 8px !important; border-radius: 6px; align-self: center; }
+.dp-arr:hover { color: var(--pen) !important; background: color-mix(in srgb, var(--gold) 14%, transparent) !important; }
+.dp-arr:first-child { margin-left: -8px; }
+.dp-pick { position: relative; cursor: pointer; }
+.dp-pick span { border-bottom: 1px dashed transparent; }
+.dp-pick:hover span { border-bottom-color: var(--lab); color: var(--pen); }
+.dp-pick input { position: absolute; left: 10px; bottom: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; border: 0; padding: 0; }
+.dp-today { margin-left: 8px; align-self: center; font-size: calc(10.5px * var(--dpz, 1)) !important; letter-spacing: .16em; text-transform: uppercase; color: var(--accent) !important; border: 1px solid var(--rule) !important; border-radius: 999px; padding: 3px 10px !important; }
