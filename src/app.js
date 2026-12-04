@@ -12461,7 +12461,68 @@
   const MD = { auto: false, wkPhoto: null, mode: null, step: 0, cap: '', capTo: 'task', force: false, refocus: '', tmr: null, wkCal: null, saveT: 0 };
   function myDayOn() { return !hiddenViews().has('myday'); }
   const MD_ACCTS = ['Spiritual', 'Vocational', 'Intellectual', 'Physical', 'Social', 'Avocational', 'Financial'];
+  // the reading goal from Today is always goal 1 on the Goals page, kept in step with it (David, Dec 4): its target is
+  // Today's books-a-year, its progress is books finished in Books. Remove it on the Goals page and it stays off.
+  // ---- dragging goals: by the grip, to reorder; in By quarter, dropping in another quarter changes the goal's quarter.
+  // Mouse, pen and touch alike (the grip doesn't scroll the page); ↑ ↓ on a focused grip moves it one place.
+  function plGoalMove(id, beforeId, q) {
+    const gl = S.prefs.compass?.goals; if (!gl) return; const i = gl.findIndex(x => x.id === id); if (i < 0) return;
+    const [g] = gl.splice(i, 1); if (q !== undefined) g.q = q || '';
+    let j = beforeId ? gl.findIndex(x => x.id === beforeId) : -1;
+    if (j < 0) { if (q !== undefined) { let last = -1; gl.forEach((x, n) => { if ((Number(x.q) || 0) === (Number(q) || 0)) last = n; }); j = last < 0 ? gl.length : last + 1; } else j = gl.length; }
+    gl.splice(j, 0, g); savePrefs(); mdRender();
+    requestAnimationFrame(() => document.querySelector(`[data-ggrip="${CSS.escape(id)}"]`)?.focus({ preventScroll: true }));
+  }
+  let gDrag = null;
+  document.addEventListener('pointerdown', e => {
+    const h = e.target.closest?.('[data-ggrip]'); if (!h || e.button > 0) return;
+    const row = h.closest('.ag-grow'), list = h.closest('.ag-glist'); if (!row || !list) return;
+    e.preventDefault(); h.setPointerCapture?.(e.pointerId);
+    gDrag = { id: h.dataset.ggrip, row, list, y0: e.clientY, moved: false, before: undefined, q: undefined };
+  });
+  document.addEventListener('pointermove', e => {
+    if (!gDrag) return; const D = gDrag, dy = e.clientY - D.y0;
+    if (!D.moved && Math.abs(dy) < 4) return;
+    if (!D.moved) { D.moved = true; D.row.classList.add('dragging'); D.list.classList.add('sorting'); }
+    D.row.style.transform = `translateY(${dy}px)`;
+    D.list.querySelectorAll('.drop-b, .drop-a, .drop-in').forEach(x => x.classList.remove('drop-b', 'drop-a', 'drop-in'));
+    const rows = [...D.list.querySelectorAll('.ag-grow[data-gid]')].filter(r => r !== D.row);
+    const secs = [...D.list.querySelectorAll('.ag-gqsec')];
+    const sec = secs.find(x => { const r = x.getBoundingClientRect(); return e.clientY >= r.top && e.clientY <= r.bottom; });
+    const pool = sec ? rows.filter(r => sec.contains(r)) : rows;
+    const after = pool.find(r => { const b = r.getBoundingClientRect(); return e.clientY < b.top + b.height / 2; });
+    D.before = after ? after.dataset.gid : null; D.q = sec ? Number(sec.dataset.gq) : undefined;
+    if (after) after.classList.add('drop-b'); else if (pool.length) pool[pool.length - 1].classList.add('drop-a'); else if (sec) sec.classList.add('drop-in');
+  });
+  const gDragEnd = ok => {
+    const D = gDrag; if (!D) return; gDrag = null;
+    D.row.style.transform = ''; D.row.classList.remove('dragging'); D.list.classList.remove('sorting');
+    D.list.querySelectorAll('.drop-b, .drop-a, .drop-in').forEach(x => x.classList.remove('drop-b', 'drop-a', 'drop-in'));
+    if (!ok || !D.moved || D.before === undefined) return;
+    if (D.before === null && D.q === undefined) { plGoalMove(D.id, null); return; }
+    if (D.before === null) { plGoalMove(D.id, null, D.q); return; }
+    // dropping before the goal that already follows it changes nothing, unless the quarter changes
+    plGoalMove(D.id, D.before, D.q);
+  };
+  document.addEventListener('pointerup', () => gDragEnd(true));
+  document.addEventListener('pointercancel', () => gDragEnd(false));
+  document.addEventListener('keydown', e => {
+    const h = e.target.closest?.('[data-ggrip]'); if (!h || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+    e.preventDefault(); e.stopPropagation();
+    const gl = S.prefs.compass?.goals || [], i = gl.findIndex(x => x.id === h.dataset.ggrip); if (i < 0) return;
+    if (e.key === 'ArrowUp' && i > 0) plGoalMove(gl[i].id, gl[i - 1].id);
+    else if (e.key === 'ArrowDown' && i < gl.length - 1) plGoalMove(gl[i].id, gl[i + 2]?.id || null);
+  }, true);
+  function plReadGoal() {
+    if (!goalOn() || S.prefs.compass?.noReading) return;
+    const c = (S.prefs.compass ||= {}), gl = (c.goals ||= []);
+    let g = gl.find(x => x.id === 'reading');
+    if (!g) { g = { id: 'reading', kind: 'books', auto: true, areas: ['mind'], q: 4 }; gl.unshift(g); if (gl.length > 10) gl.length = 10; }
+    const b = Number(goalCfg().books) || 12; g.kind = 'books'; g.target = b;
+    if (g.auto !== false) g.title = `Read ${b} books by Dec 31`;
+  }
   const cmp = () => {
+    plReadGoal();
     const c = S.prefs.compass || {};
     return { goals: (c.goals || []).slice(0, 10), why: c.why || '', season: c.season || '', rituals: { m: (c.rituals?.m || []).slice(0, 12), e: (c.rituals?.e || []).slice(0, 12), s: (c.rituals?.s || []).slice(0, 12), d: (c.rituals?.d || []).slice(0, 12) } };
   };
@@ -12621,7 +12682,7 @@
     store.set('dpZoom', String(DP_ZOOM[i])); mdRender();
     status(DP_ZOOM[i] === 1 ? 'Planner text at the usual size.' : `Planner text at ${Math.round(DP_ZOOM[i] * 100)}%.`);
   }
-  const PL_TABS = [['day', 'Daily page'], ['time', 'Timeline'], ['week', 'Weekly preview'], ['rituals', 'Rituals'], ['year', 'Year'], ['goals', 'Goals']];
+  const PL_TABS = [['day', 'Daily page'], ['week', 'Weekly preview'], ['rituals', 'Rituals'], ['year', 'Year'], ['goals', 'Goals']];
   const plTab = () => { if (!DP.tab) DP.tab = PL_TABS.some(([k]) => k === store.get('plTab')) ? store.get('plTab') : 'day'; return DP.tab; };
   const plDate = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return addDays(d, DP.off); };
   const PL_HL = ['#2E9E6F', '#C98A1B', '#3E78C9', '#C0504D', '#8A5CC2'];
@@ -12662,6 +12723,9 @@
   const plLine = (inner, cls = '') => `<div class="dp-line ${cls}">${inner}</div>`;
   // a field that shows everything you wrote: a textarea that grows with its text, on a ruled line
   const plArea = (attrs, val, ph, label) => `<textarea class="dp-in dp-grow" rows="1" ${attrs} placeholder="${esc(ph)}" aria-label="${esc(label || ph)}">${esc(val || '')}</textarea>`;
+  // a reflective question's answer: one text area that grows as you write (David, Dec 4: "text fields, not line fields").
+  // Answers kept as several lines from the old stacked boxes are joined into the first.
+  const plNote = (obj, k, attr, ph, label) => { const a = (obj[k] ||= []); if (a.length > 1) { obj[k] = [a.map(x => (x || '').trim()).filter(Boolean).join('\n')]; } return plLine(plArea(`${attr}="${k}" data-n="0" maxlength="4000"`, obj[k][0], ph, label || ph), 'dp-note'); };
   function plGrow(el) { if (!el) return; el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; }
   const plGrowAll = () => document.querySelectorAll('.dp .dp-grow, .dp .dp-pad').forEach(plGrow);
   const plHl = d => { const k = dayKey(d); return (S.prefs.hls || []).filter(h => k >= h.a && k <= h.b); };
@@ -12752,6 +12816,11 @@
   // ---- Daily rituals: Morning, Workday startup, Workday shutdown, Evening, each a numbered list with minutes and a total,
   // ticked for the day you're looking at (from David's paper planner, Dec 4)
   const PL_RITS = [['m', 'rm', '☀️', 'Morning', 'Before the day gets going'], ['s', 'rs', '💼', 'Workday startup', 'Getting into work'], ['d', 'rd', '🏁', 'Workday shutdown', 'Closing out the work day'], ['e', 're', '🌙', 'Evening', 'Winding down']];
+  // Reading as a ritual (David, Dec 4): Evening by default, can move to Morning; ticks itself off once the day's reading
+  // minutes are met in the app, or by hand for reading done elsewhere (mydays[k].rR)
+  const plReadRit = () => { if (!goalOn()) return null; const v = S.prefs.compass?.readRit ?? 'e'; return v === 'm' || v === 'e' ? v : null; };
+  const plReadMins = () => Math.max(1, Number(goalCfg().mins) || 15);
+  const plReadDone = (k, d) => dayMins(k) >= plReadMins() || !!d?.rR;
   // ---- Quarterly review: the quarter's wins, how far each goal got, what worked, what to keep and change, and getting
   // the next quarter ready (David's paper planner, Dec 4). Reached from Year, and from the Weekly preview near quarter's end.
   const plWeeksLeftQ = mon => { const q0 = new Date(mon.getFullYear(), Math.floor(mon.getMonth() / 3) * 3 + 3, 1); return Math.max(0, Math.ceil((q0 - mon) / (7 * DAY)) - 1); };
@@ -12770,10 +12839,10 @@
         <p class="ag-hint" style="margin-left:0"><button type="button" class="b-link" data-pl="qyear">‹ Back to the year</button></p></div>
       <section class="dp-sec"><h3 class="dp-lab">Looking back<em>3 to 5 of your top wins this quarter</em></h3>${[0, 1, 2, 3, 4].map(i => field('wins', i, i === 0 ? 'Your biggest win this quarter' : 'Another win', true)).join('')}</section>
       <section class="dp-sec"><p class="dp-q">How far did you get on your goals?</p>${goals.length ? goals.map(gRow).join('') : '<p class="dp-empty">No goals yet. <button type="button" class="b-link" data-md="edit">Set your goals</button></p>'}</section>
-      <section class="dp-sec"><p class="dp-q">What worked? What didn’t? Why?</p>${[0, 1, 2].map(i => field('worked', i, i === 0 ? 'What worked, and why' : '')).join('')}</section></div>`;
+      <section class="dp-sec"><p class="dp-q">What worked? What didn’t? Why?</p>${plNote(qv, 'worked', 'data-qv', 'What worked, what didn’t, and why')}</section></div>`;
     const right = `<div class="dp-page dp-right">
-      <section class="dp-sec"><p class="dp-q">What will you keep doing?</p>${[0, 1, 2].map(i => field('cont', i, i === 0 ? 'Keep doing' : '')).join('')}</section>
-      <section class="dp-sec"><p class="dp-q">What will you change?</p>${[0, 1, 2].map(i => field('chg', i, i === 0 ? 'Start, stop or do differently' : '')).join('')}</section>
+      <section class="dp-sec"><p class="dp-q">What will you keep doing?</p>${plNote(qv, 'cont', 'data-qv', 'Keep doing')}</section>
+      <section class="dp-sec"><p class="dp-q">What will you change?</p>${plNote(qv, 'chg', 'data-qv', 'Start, stop or do differently')}</section>
       <section class="dp-sec"><h3 class="dp-lab">Getting Q${nq} ready<em>tick them off as you go</em></h3><div class="ag-qck">${cks.map(([k, l, go]) => `<div class="ag-qrow${ck[k] ? ' on' : ''}"><button type="button" class="ag-rnum${ck[k] ? ' on' : ''}" data-pl="qck" data-k="${k}" aria-pressed="${!!ck[k]}" aria-label="${ck[k] ? 'Not done yet' : 'Done'}: ${esc(l)}">${ck[k] ? '✓' : ''}</button><span>${esc(l)}</span>${go === 'year' ? '<button type="button" class="b-link" data-pl="qyear">Year</button>' : `<button type="button" class="b-link" data-md="${go}">${go === 'edit' ? 'Goals' : 'Rituals'}</button>`}</div>`).join('')}</div></section></div>`;
     return `<div class="dp-spread">${left}${right}</div>`;
   }
@@ -12782,17 +12851,20 @@
     const short = `${date.toLocaleDateString(undefined, { weekday: 'short' })} ${date.toLocaleDateString(undefined, { month: 'short' })} ${plOrd(date.getDate())}`;
     let all = 0, done = 0, totAll = 0;
     const card = ([key, r, icon, name, sub]) => {
-      const list = c.rituals[key], mm = mins[key] || {}, tot = list.reduce((t, x) => t + (Number(mm[x]) || 0), 0), n = list.filter((_, i) => d[r]?.[i]).length;
-      all += list.length; done += n; totAll += tot;
-      return `<section class="ag-rcard ag-rt-${key}"><header><h3>${icon} ${name}</h3><em>${list.length ? `${n} of ${list.length} done${n && n === list.length ? ' ✓' : ''}` : esc(sub)}</em></header>
-        ${list.length ? `<div class="ag-rtab"><span class="h">#</span><span class="h">Activity</span><span class="h r">Min</span><span></span>
-        ${list.map((t, i) => { const on = !!d[r]?.[i]; return `<button type="button" class="ag-rnum${on ? ' on' : ''}" data-md="rit" data-r="${r}" data-n="${i}" data-k="${k}" aria-pressed="${on}" title="${on ? 'Not done yet' : 'Done'}" aria-label="${on ? 'Not done yet' : 'Done'}: ${esc(t)}">${on ? '✓' : i + 1}</button><input class="ag-rtx${on ? ' on' : ''}" type="text" maxlength="60" value="${esc(t)}" data-rt="t" data-r="${key}" data-n="${i}" aria-label="${name}, activity ${i + 1}"><input class="ag-rmin" type="number" min="0" max="240" step="1" inputmode="numeric" value="${mm[t] || ''}" placeholder="–" data-rt="min" data-r="${key}" data-n="${i}" aria-label="Minutes for ${esc(t)}"><button type="button" class="ag-rx" data-pl="ritdel" data-r="${key}" data-n="${i}" title="Take it off" aria-label="Take ${esc(t)} off">×</button>`; }).join('')}</div>` : ''}
+      const list = c.rituals[key], mm = mins[key] || {}, rd = plReadRit() === key, rOn = rd && plReadDone(k, d), rm = plReadMins();
+      const tot = list.reduce((t, x) => t + (Number(mm[x]) || 0), 0) + (rd ? rm : 0), n = list.filter((_, i) => d[r]?.[i]).length + (rOn ? 1 : 0), L = list.length + (rd ? 1 : 0);
+      all += L; done += n; totAll += tot;
+      const other = key === 'e' ? ['m', 'Morning'] : ['e', 'Evening'], got = Math.floor(dayMins(k));
+      const readRow = rd ? `<button type="button" class="ag-rnum ag-rread${rOn ? ' on' : ''}" data-pl="ritread" data-k="${k}" aria-pressed="${rOn}" title="${rOn ? (dayMins(k) >= rm ? 'Done in the app' : 'Not done yet') : `Ticks itself off once you’ve read ${rm} minutes in the app. Tap if you read somewhere else.`}" aria-label="Reading, ${rOn ? 'done' : 'not done yet'}">${rOn ? '✓' : '📖'}</button><span class="ag-rtx ag-rreadt${rOn ? ' on' : ''}">Read ${rm} minutes<small>${rOn && dayMins(k) >= rm ? 'done in the app' : got ? `${got} of ${rm} so far` : 'ticks itself off'} · <button type="button" class="b-link" data-pl="ritreadmv" data-to="${other[0]}">move to ${other[1]}</button></small></span><span class="ag-rmin ag-rmin-ro">${rm}</span><button type="button" class="ag-rx" data-pl="ritreadmv" data-to="off" title="Take it off" aria-label="Take reading off your rituals">×</button>` : '';
+      return `<section class="ag-rcard ag-rt-${key}"><header><h3>${icon} ${name}</h3><em>${L ? `${n} of ${L} done${n && n === L ? ' ✓' : ''}` : esc(sub)}</em></header>
+        ${L ? `<div class="ag-rtab"><span class="h">#</span><span class="h">Activity</span><span class="h r">Min</span><span></span>
+        ${list.map((t, i) => { const on = !!d[r]?.[i]; return `<button type="button" class="ag-rnum${on ? ' on' : ''}" data-md="rit" data-r="${r}" data-n="${i}" data-k="${k}" aria-pressed="${on}" title="${on ? 'Not done yet' : 'Done'}" aria-label="${on ? 'Not done yet' : 'Done'}: ${esc(t)}">${on ? '✓' : i + 1}</button><input class="ag-rtx${on ? ' on' : ''}" type="text" maxlength="60" value="${esc(t)}" data-rt="t" data-r="${key}" data-n="${i}" aria-label="${name}, activity ${i + 1}"><input class="ag-rmin" type="number" min="0" max="240" step="1" inputmode="numeric" value="${mm[t] || ''}" placeholder="–" data-rt="min" data-r="${key}" data-n="${i}" aria-label="Minutes for ${esc(t)}"><button type="button" class="ag-rx" data-pl="ritdel" data-r="${key}" data-n="${i}" title="Take it off" aria-label="Take ${esc(t)} off">×</button>`; }).join('')}${readRow}</div>` : ''}
         ${list.length < 12 ? `<input class="dp-in ag-radd" type="text" maxlength="60" data-dp-in="ritadd" data-r="${key}" placeholder="+ Add an activity" aria-label="Add to your ${name.toLowerCase()} ritual">` : ''}
         <footer><span>Total time</span><b>${tot ? plDur(tot) : '–'}</b></footer></section>`;
     };
     const cards = PL_RITS.map(card).join('');
     return `<div class="ag ag-ritpage"><div class="dp-top"><div class="dp-dayrow"><button type="button" class="dp-arr" data-pl="off" data-n="-1" aria-label="Day before">‹</button><h2 class="dp-dayname">Rituals<span>${DP.off === 0 ? 'Today' : esc(short)}</span></h2><button type="button" class="dp-arr" data-pl="off" data-n="1" aria-label="Day after">›</button>${DP.off ? '<button type="button" class="dp-today" data-pl="off" data-n="0">Today</button>' : ''}</div>
-      <p class="ag-hint" style="margin-left:0">${all ? `${done} of ${all} done ${DP.off === 0 ? 'today' : 'that day'}${totAll ? ` · ${plDur(totAll)} in all` : ''}. Tap a number to tick it off; type over an activity to change it.` : 'The small things you do every day, in order. Add a few to each and set how long they take.'}</p></div>
+      <p class="ag-hint" style="margin-left:0">${all ? `${done} of ${all} done ${DP.off === 0 ? 'today' : 'that day'}${totAll ? ` · ${plDur(totAll)} in all` : ''}. Tap a number to tick it off; type over an activity to change it.` : 'The small things you do every day, in order. Add a few to each and set how long they take.'}${goalOn() && !plReadRit() ? ' <button type="button" class="b-link" data-pl="ritreadmv" data-to="e">Add reading to Evening</button>' : ''}</p></div>
       <div class="ag-rgrid">${cards}</div></div>`;
   }
   // Goals: a numbered list of the year's goals with a done check and the quarter each is due (Annual Goals in David's
@@ -12800,6 +12872,7 @@
   const GL_AREAS = [['body', 'Body'], ['mind', 'Mind'], ['spirit', 'Spirit'], ['love', 'Love'], ['family', 'Family'], ['community', 'Community'], ['money', 'Money'], ['work', 'Work'], ['hobbies', 'Hobbies']];
   const glAreas = g => (g.areas || []).map(a => GL_AREAS.find(x => x[0] === a)?.[1]).filter(Boolean).concat(!g.areas?.length && g.acct ? [g.acct] : []);
   function plGoalsHtml() {
+    plReadGoal();
     const c = S.prefs.compass || {}, goals = (c.goals || []).slice(0, 10), today = mdPeek(dayKey()) || {}, yr = new Date().getFullYear();
     const g0 = DP.goal && goals.find(g => g.id === DP.goal);
     if (g0) return plGoalDetail(g0, goals.indexOf(g0));
@@ -12809,17 +12882,19 @@
       const act = g.kind === 'habit' ? `<button type="button" class="ag-gact${on ? ' on' : ''}" data-md="habit" data-id="${esc(g.id)}" aria-pressed="${on}">${on ? '✓ Today' : 'Did it today'}</button>`
         : g.kind === 'count' && p.target ? `<button type="button" class="ag-gact" data-md="count" data-id="${esc(g.id)}" aria-label="Add one to ${esc(g.title)}">+1</button>` : '';
       return `<div class="ag-grow${g.won ? ' won' : ''}" style="--c:${GL_C[i % GL_C.length]}" data-gid="${esc(g.id)}">
+        <button type="button" class="ag-ggrip" data-ggrip="${esc(g.id)}" title="Drag to reorder${c.gView === 'q' ? ' or move to another quarter' : ''} (or use ↑ ↓)" aria-label="Move ${esc(g.title || 'this goal')}: use the up and down arrow keys">⋮⋮</button>
         <button type="button" class="ag-gwon" data-pl="gwon" data-id="${esc(g.id)}" aria-pressed="${!!g.won}" title="${g.won ? 'Not done yet' : 'Reached it!'}" aria-label="${g.won ? 'Not done yet' : 'Reached it'}: ${esc(g.title || 'goal')}">${g.won ? '✓' : ''}</button>
         <span class="ag-gnum">${String(i + 1).padStart(2, '0')}</span>
         <div class="ag-gmain">${plArea(`data-gl="title" maxlength="120"`, g.title, i === 0 ? 'Read 10 books by Dec 31' : 'A goal for this year', 'Goal')}
-          <div class="ag-gsub">${areas.map(a => `<span class="ag-gtag">${esc(a)}</span>`).join('')}${p.pct != null ? `<span class="ag-gbar" role="img" aria-label="${esc(p.text)}"><i style="width:${Math.round(p.pct * 100)}%"></i></span><span class="ag-gtx">${esc(p.text)}</span>` : ''}${act}</div></div>
+          <div class="ag-gsub">${g.id === 'reading' ? `<span class="ag-gtag link" title="Set on Today; change it here or there">📖 Today’s reading goal</span>` : ''}${areas.map(a => `<span class="ag-gtag">${esc(a)}</span>`).join('')}${p.pct != null ? `<span class="ag-gbar" role="img" aria-label="${esc(p.text)}"><i style="width:${Math.round(p.pct * 100)}%"></i></span><span class="ag-gtx">${esc(p.text)}</span>` : ''}${act}</div></div>
         <div class="ag-gq" role="group" aria-label="Quarter it’s due">${[1, 2, 3, 4].map(q => `<button type="button" class="${Number(g.q) === q ? 'on' : ''}" data-pl="gq" data-id="${esc(g.id)}" data-q="${q}" aria-pressed="${Number(g.q) === q}" title="Due in quarter ${q}">Q${q}</button>`).join('')}</div>
         <button type="button" class="ag-gopen" data-pl="gopen" data-id="${esc(g.id)}" title="Open the goal" aria-label="Open ${esc(g.title || 'this goal')}">›</button></div>`;
     };
     const won = goals.filter(g => g.won).length;
     return `<div class="ag ag-goals"><header class="ag-head"><div><h2 class="ag-date">Goals <em>${yr}</em></h2>
         <p class="ag-sub">${goals.length ? `${won} of ${goals.length} reached · ` : ''}A few goals for the year: what, by when, and the quarter it’s due. Open one to plan it out.</p></div></header>
-      <div class="ag-glist">${goals.map(row).join('')}${goals.length < 10 ? `<button type="button" class="ag-grow add" data-pl="gadd"><span>+</span>Add a goal</button>` : ''}</div>
+      ${goals.length > 1 ? `<div class="ag-seg ag-gview" role="group" aria-label="Show goals"><button type="button" class="${c.gView === 'q' ? '' : 'on'}" data-pl="gview" data-v="" aria-pressed="${c.gView !== 'q'}">In order</button><button type="button" class="${c.gView === 'q' ? 'on' : ''}" data-pl="gview" data-v="q" aria-pressed="${c.gView === 'q'}">By quarter</button></div>` : ''}
+      <div class="ag-glist">${c.gView === 'q' ? [1, 2, 3, 4, 0].map(q => { const mine = goals.filter(g => (Number(g.q) || 0) === q); if (!q && !mine.length) return ''; return `<section class="ag-gqsec" data-gq="${q}"><h3 class="ag-gqh">${q ? `Q${q}<em>${['Jan – Mar', 'Apr – Jun', 'Jul – Sep', 'Oct – Dec'][q - 1]}</em>` : 'No quarter yet'}<span>${mine.length || ''}</span></h3>${mine.map(g => row(g, goals.indexOf(g))).join('') || '<p class="ag-gqempty">Drag a goal here</p>'}</section>`; }).join('') : goals.map(row).join('')}${goals.length < 10 ? `<button type="button" class="ag-grow add" data-pl="gadd"><span>+</span>Add a goal</button>` : ''}</div>
       <div class="ag-gmeta"><label class="ag-box"><span class="ag-q">Season</span><input class="dp-in" type="text" maxlength="40" data-gl="season" value="${esc(c.season || '')}" placeholder="This season, or Q1, or 2027"></label>
         <label class="ag-box ag-gwhy"><span class="ag-q">Why it matters</span>${plArea('data-gl="why" maxlength="300"', c.why, 'One line you want to read every day', 'Why it matters')}</label></div></div>`;
   }
@@ -12835,10 +12910,10 @@
         <div class="ag-nav"><button type="button" class="ag-gwon big${g.won ? ' on' : ''}" data-pl="gwon" data-id="${esc(g.id)}" aria-pressed="${!!g.won}">${g.won ? '✓ Reached' : 'Mark reached'}</button></div></header>
       <section class="ag-box ag-dsec"><span class="ag-q">Part of life</span><div class="ag-areas">${GL_AREAS.map(([k, l]) => { const on = (g.areas || []).includes(k); return `<button type="button" class="${on ? 'on' : ''}" data-pl="garea" data-a="${k}" aria-pressed="${on}">${l}</button>`; }).join('')}</div></section>
       <section class="ag-box ag-dsec"><span class="ag-q">The goal<em>specific, with a date: what will be true, and by when</em></span>${plArea(`data-gl="title" maxlength="120"`, g.title, 'Read 10 books by Dec 31', 'The goal')}
-        <div class="ag-gtype"><div class="ag-seg" role="group" aria-label="Kind of goal"><button type="button" class="${habit ? '' : 'on'}" data-pl="gtype" data-t="a" aria-pressed="${!habit}">Achievement</button><button type="button" class="${habit ? 'on' : ''}" data-pl="gtype" data-t="h" aria-pressed="${habit}">Habit</button></div>
+        <div class="ag-gtype">${g.id === 'reading' ? `<span class="ag-gtag link">📖 Linked to your reading goal on Today</span><label>Books this year <input type="number" min="1" max="1000" data-gl="target" value="${esc(g.target || 12)}"></label><span>${esc(String(goalCfg().mins))} minutes a day · ${streak()} ${streak() === 1 ? 'day' : 'days'} in a row</span>` : `<div class="ag-seg" role="group" aria-label="Kind of goal"><button type="button" class="${habit ? '' : 'on'}" data-pl="gtype" data-t="a" aria-pressed="${!habit}">Achievement</button><button type="button" class="${habit ? 'on' : ''}" data-pl="gtype" data-t="h" aria-pressed="${habit}">Habit</button></div>
           ${habit ? `<label>Days a week <input type="number" min="1" max="7" data-gl="target" value="${esc(g.target || 5)}"></label>`
             : `<label>Track it by <select data-gl="kind">${GL_KINDS.filter(([k]) => k !== 'habit').map(([k, l]) => `<option value="${k}"${(g.kind || '') === k ? ' selected' : ''}>${k ? l : 'How far along I am'}</option>`).join('')}</select></label>
-              ${['count', 'books'].includes(g.kind) ? `<label>Target <input type="number" min="1" max="10000" data-gl="target" value="${esc(g.target || '')}"></label>` : ''}${g.kind === 'count' ? `<label>Done <input type="number" min="0" max="100000" data-gl="done" value="${esc(g.done || 0)}"></label>` : ''}`}
+              ${['count', 'books'].includes(g.kind) ? `<label>Target <input type="number" min="1" max="10000" data-gl="target" value="${esc(g.target || '')}"></label>` : ''}${g.kind === 'count' ? `<label>Done <input type="number" min="0" max="100000" data-gl="done" value="${esc(g.done || 0)}"></label>` : ''}`}`}
           <div class="ag-gq" role="group" aria-label="Quarter it’s due"><span>Due</span>${[1, 2, 3, 4].map(q => `<button type="button" class="${Number(g.q) === q ? 'on' : ''}" data-pl="gq" data-id="${esc(g.id)}" data-q="${q}" aria-pressed="${Number(g.q) === q}">Q${q}</button>`).join('')}</div></div></section>
       <div class="ag-dcols">
       <section class="ag-box ag-dsec"><span class="ag-q">Why it matters<em>write your reasons, then put the strongest first</em></span>
@@ -12880,6 +12955,7 @@
     if (f === 'mot' || f === 'step') { const n = Number(el.dataset.n); if (f === 'mot') (g.mot ||= [])[n] = el.value; else if (g.steps?.[n]) g.steps[n].t = el.value; plGrow(el); mdSaveSoon(); return; }
     if (f === 'pct') { el.style.setProperty('--v', el.value + '%'); const em = el.closest('.ag-dsec')?.querySelector('.ag-q em'); if (em) em.textContent = el.value + '%'; }
     g[f] = f === 'target' || f === 'done' || f === 'pct' ? (Number(el.value) || (f === 'pct' ? 0 : '')) : el.value;
+    if (g.id === 'reading') { if (f === 'title') g.auto = false; if (f === 'target' && Number(el.value) > 0) S.prefs.goal = { ...goalCfg(), books: Number(el.value) }; }
     if (f === 'title') plGrow(el);
     mdSaveSoon();
   });
@@ -12913,7 +12989,7 @@
     const row = r => {
       const m = fin.has(r.id) ? 'done' : d.mk[r.id] || '', due = r.due != null && r.due * 1000 < date.getTime() ? 'from ' + new Date(r.due * 1000).toLocaleDateString(undefined, { weekday: 'short' }) : plTimed(r) ? hm(r.due) : '';
       const acts = r.gone ? '' : `<span class="dp-acts">${b3.filter(Boolean).length < 3 ? `<button type="button" data-pl="tob3" data-id="${esc(r.id)}" title="Make it one of the Big 3">★</button>` : ''}<button type="button" data-pl="mark" data-m="moved" data-id="${esc(r.id)}" title="Move to tomorrow">→</button><button type="button" data-pl="mark" data-m="handed" data-id="${esc(r.id)}" title="Handed off to someone">↳</button><button type="button" data-pl="mark" data-m="dropped" data-id="${esc(r.id)}" title="Drop it (marks it done in Reminders)">✕</button></span>`;
-      return plLine(`<button type="button" class="dp-mk" data-pl="${m && m !== 'done' ? 'unmark' : 'done'}" data-id="${esc(r.id)}" aria-label="${m ? 'Undo' : 'Done'}: ${esc(r.title)}" title="${m === 'moved' ? 'Moved to tomorrow' : m === 'handed' ? 'Handed off' : m === 'dropped' ? 'Dropped' : m === 'done' ? 'Done' : 'Tick it off'}">${plMark[m] || '·'}</button><span class="dp-t">${esc(r.title || 'Reminder')}</span>${due ? `<small>${esc(due)}</small>` : ''}${acts}`, m ? 'done m-' + m : '');
+      return plLine(`<button type="button" class="dp-mk" data-pl="${m && m !== 'done' ? 'unmark' : 'done'}" data-id="${esc(r.id)}" aria-label="${m ? 'Undo' : 'Done'}: ${esc(r.title)}" title="${m === 'moved' ? 'Moved to tomorrow' : m === 'handed' ? 'Handed off' : m === 'dropped' ? 'Dropped' : m === 'done' ? 'Done' : 'Tick it off'}">${plMark[m] || '·'}</button><span class="dp-t"${!m && !r.gone && !plTimed(r) && rem && !String(r.id).startsWith('l:') ? ` data-plu="${esc(r.id)}" title="Drag onto the schedule to give it a time"` : ''}>${esc(r.title || 'Reminder')}</span>${due ? `<small>${esc(due)}</small>` : ''}${acts}`, m ? 'done m-' + m : '');
     };
     const rits = [...c.rituals.m.map((t, i) => ['rm', i, t]), ...c.rituals.e.map((t, i) => ['re', i, t])];
     const habs = c.goals.filter(g => g.kind === 'habit').map(g => { const on = !!d.h?.[g.id]; return `<button type="button" class="dp-ri hab${on ? ' on' : ''}" data-pl="hab" data-id="${esc(g.id)}" data-k="${k}" aria-pressed="${on}" title="Habit: ${esc(g.title)}"><i class="dp-o sq" aria-hidden="true">${on ? '✓' : ''}</i>${esc(g.title)}</button>`; }).join('');
@@ -12926,7 +13002,7 @@
     };
     const habTile = habs ? `<section class="ag-rt ag-rt-h"><h3 class="ag-rh"><span>✦ Habits</span><button class="b-link" type="button" data-pl="tab" data-tab="goals">Goals</button></h3><div class="ag-habs">${habs}</div></section>` : '';
     // rituals live on their own Rituals tab now (David, Dec 4); the Daily page keeps a one-line count of each
-    const ritSum = PL_RITS.filter(([key]) => c.rituals[key].length).map(([key, r, icon, name]) => { const L = c.rituals[key].length, n = c.rituals[key].filter((_, i) => d[r]?.[i]).length; return `<button type="button" class="ag-rsum${n === L ? ' on' : ''}" data-pl="tab" data-tab="rituals"><span>${icon} ${name.replace(/^Workday s/, 'S')}</span><em>${n === L ? '✓' : `${n}/${L}`}</em></button>`; }).join('');
+    const ritSum = PL_RITS.filter(([key]) => c.rituals[key].length || plReadRit() === key).map(([key, r, icon, name]) => { const rd = plReadRit() === key, L = c.rituals[key].length + (rd ? 1 : 0), n = c.rituals[key].filter((_, i) => d[r]?.[i]).length + (rd && plReadDone(k, d) ? 1 : 0); return `<button type="button" class="ag-rsum${n === L ? ' on' : ''}" data-pl="tab" data-tab="rituals"><span>${icon} ${name.replace(/^Workday s/, 'S')}</span><em>${n === L ? '✓' : `${n}/${L}`}</em></button>`; }).join('');
     void ritTile;
     const ritHtml = ritSum || habTile ? `<div class="ag-rits">${ritSum ? `<section class="ag-rt ag-rt-sum"><h3 class="ag-rh"><span>Rituals</span><button class="b-link" type="button" data-pl="tab" data-tab="rituals">Open</button></h3><div class="ag-rsums">${ritSum}</div></section>` : ''}${habTile}</div>` : '';
     const hls = plHl(date);
@@ -12954,11 +13030,11 @@
     let rowsH = '';
     for (let h = H0; h < H1; h++) rowsH += `<div class="ag-hr${DP.addAt === h ? ' adding' : ''}" data-pl="addat" data-h="${h}" style="height:${HH}px" title="Click to add an event at ${h > 12 ? h - 12 : h || 12} ${h >= 12 ? 'pm' : 'am'}"><b>${hName(h)}</b>${DP.addAt === h ? `<input class="dp-in ag-new" type="text" maxlength="160" data-dp-in="ev" data-h="${h}" placeholder="New event at ${h > 12 ? h - 12 : h || 12}${h >= 12 ? ' pm' : ' am'}, then Return" aria-label="New event">` : ''}</div>`;
     const blkH = x => { const top = Math.max(0, yOf(x.s)), ht = Math.max(26, Math.min(yOf(x.e), (H1 - H0) * HH) - top - 4), short = ht < 46;
-      return `<div class="ag-ev ${x.kind}${x.done ? ' done' : ''}${short ? ' short' : ''}" style="top:${top + 2}px;height:${ht}px;left:calc(${(x.lane / x.lanes) * 100}% + 2px);width:calc(${100 / x.lanes}% - 6px);${x.kind === 'ev' ? `--c:${agCol(x.cal)}` : ''}" title="${esc(x.t)}, ${esc(hm(x.s))}${x.kind === 'ev' ? '–' + esc(hm(x.e)) : ''}"><b>${esc(x.t)}</b>${short ? '' : `<small>${esc(hm(x.s))}${x.kind === 'ev' ? ' – ' + esc(hm(x.e)) : ' · reminder'}</small>`}</div>`; };
+      return `<div class="ag-ev ${x.kind}${x.done ? ' done' : ''}${short ? ' short' : ''}" data-plb="${x.kind}" data-id="${esc(x.id)}" data-s="${x.s}" data-e="${x.e}" style="top:${top + 2}px;height:${ht}px;left:calc(${(x.lane / x.lanes) * 100}% + 2px);width:calc(${100 / x.lanes}% - 6px);${x.kind === 'ev' ? `--c:${agCol(x.cal)}` : ''}" title="${esc(x.t)}, ${esc(hm(x.s))}${x.kind === 'ev' ? '–' + esc(hm(x.e)) : ''}"><b>${esc(x.t)}</b><small${short ? ' hidden' : ''}>${esc(hm(x.s))}${x.kind === 'ev' ? ' – ' + esc(hm(x.e)) : ' · reminder'}</small></div>`; };
     const nowS = Date.now() / 1000, nowY = isToday && hOf(nowS) > H0 && hOf(nowS) < H1 ? `<div class="ag-now" style="top:${yOf(nowS)}px"></div>` : '';
-    const sched = `<section class="ag-sched" aria-label="Schedule">${quote}<h3 class="ag-lab">Schedule${dayPrefs().cal ? '' : ' <button class="b-link" type="button" data-dayedit>Show my calendar</button>'}</h3>
-      <div class="ag-tl" style="height:${(H1 - H0) * HH}px">${rowsH}<div class="ag-lanes">${blocks.map(blkH).join('')}</div>${nowY}</div>
-      <p class="ag-hint">Click an hour to add an event${dayPrefs().cal ? '' : ' (needs Calendar)'} · <button class="b-link" type="button" data-pl="tab" data-tab="time">Drag things around on the Timeline</button></p></section>`;
+    const sched = `<section class="ag-sched" aria-label="Schedule">${isToday ? plNowCard(blocks) : ''}${quote}<h3 class="ag-lab">Schedule${dayPrefs().cal ? '' : ' <button class="b-link" type="button" data-dayedit>Show my calendar</button>'}</h3>
+      <div class="ag-tl" id="plGrid" data-a="${dayA}" data-h0="${H0}" data-hh="${HH}" style="height:${(H1 - H0) * HH}px">${rowsH}<div class="ag-lanes">${blocks.map(blkH).join('')}${DP.newEv ? `<div class="ag-ev new" style="top:${yOf(DP.newEv.s) + 2}px;height:${Math.max(30, yOf(DP.newEv.e) - yOf(DP.newEv.s) - 4)}px;left:2px;width:calc(100% - 6px)"><input class="dp-in" type="text" maxlength="160" data-dp-in="newev" placeholder="New event, ${esc(hm(DP.newEv.s))}–${esc(hm(DP.newEv.e))}" aria-label="New event"></div>` : ''}</div>${nowY}</div>
+      <p class="ag-hint">${IOS ? 'Hold and drag to move' : 'Drag to move'} · drag across empty time or click an hour to add${dayPrefs().cal ? '' : ' (needs Calendar)'} · drag a task from Everything else onto a time${dayOn() ? ' · changes are saved in Calendar and Reminders' : ''}</p></section>`;
     // Big 3 as three color cards
     const B3C = ['#FFC24B', '#8FE3B0', '#9CC3FF'];
     const card = (x, i) => {
@@ -13014,6 +13090,17 @@
     flush();
     return out;
   }
+  // what's on now (or next) and how long is left, at the top of the Daily page's schedule (from the old Timeline tab)
+  function plNowCard(blocks) {
+    const nowS = Date.now() / 1000, cur = blocks.find(b => b.s <= nowS && b.e > nowS && !b.done), next = blocks.find(b => b.s > nowS && !b.done);
+    if (cur) { const left = Math.max(1, Math.round((cur.e - nowS) / 60)), pct = Math.min(100, Math.round((nowS - cur.s) / (cur.e - cur.s) * 100));
+      return `<div class="ag-nowc" style="--c:${cur.kind === 'ev' ? agCol(cur.cal) : 'var(--ag-gold)'}"><span class="ag-nowl">Now · ${esc(hm(nowS))}</span><b>${esc(cur.t)}</b><div class="ag-nowbar"><i style="width:${pct}%"></i></div>
+        <div class="ag-nowa"><span>${left >= 120 ? Math.round(left / 6) / 10 + ' hours' : left + (left === 1 ? ' minute' : ' minutes')} left, until ${esc(hm(cur.e))}</span>${cur.kind === 'rm' ? `<button type="button" data-pl="done" data-id="${esc(cur.id)}">✓ Done</button>` : ''}${cur.kind === 'ev' ? `<button type="button" data-pl="plus15" data-id="${esc(cur.id)}" data-s="${cur.s}" data-e="${cur.e}">+15 min</button>` : ''}</div>
+        ${next ? `<p class="ag-nown">Then ${esc(next.t)} at ${esc(hm(next.s))}</p>` : ''}</div>`; }
+    if (!next) return '';
+    const m = Math.round((next.s - nowS) / 60);
+    return `<div class="ag-nowc empty"><span class="ag-nowl">Now · ${esc(hm(nowS))}</span><b>Nothing on right now</b><p class="ag-nown">Next is ${esc(next.t)} at ${esc(hm(next.s))}${m > 0 && m < 600 ? `, in ${plDur(m)}` : ''}</p></div>`;
+  }
   function plTimeHtml() {
     const date = plDate(), data = plData(), HH = plHH(), a = date.getTime() / 1000, isToday = DP.off === 0;
     const y = s => ((s - a) / 3600 - PL_H0) * HH;
@@ -13059,33 +13146,43 @@
   function plWeekHtml() {
     const { wk, w } = plWk(), pv = (w.pv ||= {}), prev = S.prefs.weeks?.[prevWkKey(wk.key)]?.pv || {};
     const dailyWins = wk.days.map(d => [d, (mdPeek(dayKey(d))?.win || '').trim()]).filter(([, t]) => t);
+    // each day's win goes into the numbered wins by itself (David, Dec 4), once: pv.winFrom remembers what came from
+    // which day, so a win you edit or clear here stays that way, and a win changed on its day updates its slot
+    { const wins = (pv.wins ||= []), from = (pv.winFrom ||= {}); let ch = false;
+      for (const [d, t] of dailyWins) { const dk = dayKey(d), was = from[dk]; if (was === t) continue;
+        let i = was != null ? wins.findIndex(x => (x || '').trim() === was) : -1;
+        if (i < 0) { i = wins.findIndex(x => !(x || '').trim()); if (i < 0 || i > 6) i = wins.length < 7 ? wins.length : -1; }
+        if (i >= 0) { wins[i] = t; from[dk] = t; ch = true; } }
+      if (ch) savePrefs(); }
     const marked = []; for (const d of wk.days) { const p = mdPeek(dayKey(d)); for (const [id, m] of Object.entries(p?.mk || {})) if (m === 'moved' || m === 'handed') marked.push([d, m, p.mkT?.[id] || 'A task']); }
     const pads = wk.days.filter(d => (mdPeek(dayKey(d))?.pad || '').trim()).length;
     const arr = (k, n) => { pv[k] ||= []; while (pv[k].length < n) pv[k].push(''); return pv[k]; };
     const field = (k, i, ph, num) => plLine(`${num ? `<span class="dp-n">${i + 1}</span>` : ''}${plArea(`data-dp-wk="${k}" data-n="${i}" maxlength="1000"`, arr(k, i + 1)[i], ph, ph || 'More')}`);
     const lastB3 = (prev.next || []).filter(Boolean);
     pv.pct ||= {};
-    const days = wk.days, streaks = [...cmp().goals.filter(g => g.kind === 'habit'), ...(S.prefs.streaks || []).map(x => ({ id: x.id, title: x.t, own: true }))];
+    const days = wk.days, streaks = [...cmp().goals.filter(g => g.kind === 'habit'), ...(S.prefs.streaks || []).map(x => ({ id: x.id, title: x.t, own: true, read: plIsReadStk(x.t) }))];
+    // reading ticks itself from the app's reading log (David, Dec 4); a streak you named "Read …" becomes that row
+    if (goalOn() && !streaks.some(g => g.read)) streaks.unshift({ id: 'read', title: `Read ${plReadMins()} minutes`, read: true });
     const ov = (pv.ov ||= {}), ovList = [['ev', 'Events'], ['proj', 'Projects'], ['task', 'Tasks'], ['other', 'Other commitments']];
-    const sweep = [['goals', 'Goals'], ['marks', 'Moved and handed-off tasks'], ['notes', 'This week’s notes'], ['inbox', 'Reminders inbox']];
+    const sweep = [['goals', 'Goals', 'Opens your Goals page'], ['marks', 'Moved and handed-off tasks', 'Shows what you moved or handed off this week'], ['notes', 'This week’s notes', 'Shows the notes from your daily pages'], ['inbox', 'Reminders inbox', 'Opens today’s page at Everything else']];
     pv.sw ||= {};
     const left = `<div class="dp-page dp-left"><div class="dp-top">${plWeeks(wk.mon)}<div class="dp-dayrow"><button type="button" class="dp-arr" data-pl="woff" data-n="-1" aria-label="Week before">‹</button><h2 class="dp-dayname" title="Weekly preview">Week ${isoWeek(wk.mon)}<span>${esc(fmtRange(wk.mon, wk.sun))}</span></h2><button type="button" class="dp-arr" data-pl="woff" data-n="1" aria-label="Week after">›</button>${DP.woff ? '<button type="button" class="dp-today" data-pl="woff" data-n="0">This week</button>' : ''}</div></div>
       <section class="dp-sec"><h3 class="dp-lab">Looking back<em>3 to 5 wins from this week</em></h3>
-        ${dailyWins.length ? `<div class="dp-from"><span class="dp-lab">From your daily pages</span>${dailyWins.map(([d, t]) => `<p><b>${esc(d.toLocaleDateString(undefined, { weekday: 'short' }))}</b> ${esc(t)}</p>`).join('')}</div>` : ''}
-        ${[0, 1, 2, 3, 4].map(i => field('wins', i, i === 0 ? 'Your biggest win this week' : 'Another win', true)).join('')}</section>
+        ${Array.from({ length: Math.min(7, Math.max(5, (pv.wins || []).length)) }, (_, i) => field('wins', i, i === 0 ? 'Your biggest win this week' : 'Another win', true)).join('')}${dailyWins.length ? '<p class="ag-hint" style="margin-left:0">Wins from your daily pages fill in here by themselves.</p>' : ''}</section>
       <section class="dp-sec"><p class="dp-q">How far did you get on last week’s Big 3?</p>${lastB3.length ? lastB3.map((t, i) => `<div class="dp-pct"><span class="dp-n">${i + 1}</span><span class="dp-t">${esc(t)}</span><span class="bar"><i style="width:${pv.pct[i] || 0}%"></i></span><select data-dp-wk="pct" data-n="${i}" aria-label="How far on ${esc(t)}">${[0, 25, 50, 75, 100].map(v => `<option value="${v}"${(pv.pct[i] || 0) === v ? ' selected' : ''}>${v}%</option>`).join('')}</select></div>`).join('') : '<p class="dp-empty">Next week’s Big 3 (on the right) shows up here when you look back next week.</p>'}</section>
-      <section class="dp-sec"><p class="dp-q">What worked? What didn’t? Why?</p>${[0, 1, 2].map(i => field('worked', i, i === 0 ? 'What worked, and why' : '')).join('')}</section>
-      <section class="dp-sec"><p class="dp-q">What will you keep doing, or change?</p>${[0, 1].map(i => field('keep', i, i === 0 ? 'Keep, start or stop' : '')).join('')}</section>
+      <section class="dp-sec"><p class="dp-q">What worked? What didn’t? Why?</p>${plNote(pv, 'worked', 'data-dp-wk', 'What worked, what didn’t, and why')}</section>
+      <section class="dp-sec"><p class="dp-q">What will you keep doing, or change?</p>${plNote(pv, 'keep', 'data-dp-wk', 'Keep, start or stop')}</section>
       <div class="dp-foot"><span>Week ${isoWeek(wk.mon)}${plWeeksLeftQ(wk.mon) <= 2 ? ` · <button type="button" class="b-link" data-pl="qtr" data-n="0">Quarterly review</button>` : ''}</span><button type="button" class="b-link" data-md="week">Write it up as Weeknotes →</button></div></div>`;
     const right = `<div class="dp-page dp-right">
-      <section class="dp-sec"><h3 class="dp-lab">Goals and lists<em>a quick sweep</em></h3><div class="dp-chk">${sweep.map(([k, l]) => `<button type="button" class="dp-ri${pv.sw[k] ? ' on' : ''}" data-pl="sweep" data-k="${k}" aria-pressed="${!!pv.sw[k]}"><i class="dp-o" aria-hidden="true">${pv.sw[k] ? '✓' : ''}</i>${l}</button>`).join('')}</div>
-        <div class="dp-from">${marked.length ? `<span class="dp-lab">Moved or handed off this week</span>${marked.slice(0, 8).map(([d, m, t]) => `<p><b>${esc(d.toLocaleDateString(undefined, { weekday: 'short' }))}</b> ${m === 'moved' ? '→' : '↳'} ${esc(t)}</p>`).join('')}` : '<p>Nothing moved or handed off this week.</p>'}
-          <p>${pads ? `Notes on ${pads} ${pads === 1 ? 'day' : 'days'} this week.` : 'No notes this week yet.'} <button type="button" class="b-link" data-md="edit">Open your goals</button></p></div></section>
+      <section class="dp-sec"><h3 class="dp-lab">Goals and lists<em>a quick sweep</em></h3><div class="dp-chk">${sweep.map(([k, l, tip]) => `<button type="button" class="dp-ri dp-go${pv.sw[k] ? ' on' : ''}${DP.wkSw === k ? ' open' : ''}" data-pl="sweepgo" data-k="${k}" title="${esc(tip)}" aria-label="${esc(l)}: ${esc(tip)}"><i class="dp-o" data-pl="sweep" data-k="${k}" title="${pv.sw[k] ? 'Not done yet' : 'Done'}">${pv.sw[k] ? '✓' : ''}</i>${l}<span class="dp-arrow" aria-hidden="true">›</span></button>`).join('')}</div>
+        ${DP.wkSw === 'marks' ? `<div class="dp-from">${marked.length ? `<span class="dp-lab">Moved or handed off this week</span>${marked.slice(0, 12).map(([d, m, t]) => `<p><b>${esc(d.toLocaleDateString(undefined, { weekday: 'short' }))}</b> ${m === 'moved' ? '→' : '↳'} ${esc(t)}</p>`).join('')}` : '<p>Nothing moved or handed off this week.</p>'}</div>`
+        : DP.wkSw === 'notes' ? `<div class="dp-from">${pads ? `<span class="dp-lab">Notes from this week</span>${wk.days.map(d => [d, (mdPeek(dayKey(d))?.pad || '').trim()]).filter(([, t]) => t).map(([d, t]) => `<p><button type="button" class="b-link" data-pl="wkday" data-k="${dayKey(d)}"><b>${esc(d.toLocaleDateString(undefined, { weekday: 'short' }))}</b></button> ${esc(t.length > 240 ? t.slice(0, 240) + '…' : t)}</p>`).join('')}` : '<p>No notes this week yet.</p>'}</div>`
+        : `<p class="ag-hint" style="margin-left:0">Tap one to look it over; it ticks itself off.${marked.length ? ` ${marked.length} moved or handed off.` : ''}${pads ? ` Notes on ${pads} ${pads === 1 ? 'day' : 'days'}.` : ''}</p>`}</section>
       <section class="dp-sec"><h3 class="dp-lab">Streaks<em>habits you’re building, day by day</em></h3><div class="dp-hab dp-stk"><span></span>${days.map((d, i) => `<span class="d" title="${esc(d.toLocaleDateString(undefined, { weekday: 'long' }))}">${i + 1}</span>`).join('')}<span class="d">🔥</span>
-        ${streaks.map(g => `<span class="nm">${esc(g.title)}${g.own ? `<button type="button" class="ag-rx" data-pl="stkdel" data-id="${esc(g.id)}" aria-label="Stop tracking ${esc(g.title)}">×</button>` : ''}</span>${days.map(d => { const on = !!mdPeek(dayKey(d))?.h?.[g.id], fut = d > new Date(); return `<button type="button" class="x${on ? ' on' : ''}" data-pl="hab" data-id="${esc(g.id)}" data-k="${dayKey(d)}" aria-pressed="${on}" aria-label="${esc(g.title)}, ${esc(d.toLocaleDateString(undefined, { weekday: 'long' }))}"${fut ? ' disabled' : ''}>${on ? '✓' : ''}</button>`; }).join('')}<span class="run" title="Days in a row">${plStreak(g.id) || ''}</span>`).join('')}</div>
+        ${streaks.map(g => `<span class="nm">${esc(g.title)}${g.own ? `<button type="button" class="ag-rx" data-pl="stkdel" data-id="${esc(g.id)}" aria-label="Stop tracking ${esc(g.title)}">×</button>` : ''}</span>${days.map(d => { const on = plHabOn(g, dayKey(d)), fut = d > new Date(); return `<button type="button" class="x${on ? ' on' : ''}" data-pl="hab" data-id="${esc(g.id)}" data-k="${dayKey(d)}"${g.read ? ' data-read="1"' : ''} aria-pressed="${on}" aria-label="${esc(g.title)}, ${esc(d.toLocaleDateString(undefined, { weekday: 'long' }))}"${fut ? ' disabled' : ''}>${on ? '✓' : ''}</button>`; }).join('')}<span class="run" title="Days in a row">${plStreak(g.id, g.read) || ''}</span>`).join('')}</div>
         ${streaks.length < 8 ? `<input class="dp-in ag-radd" type="text" maxlength="50" data-dp-in="stkadd" placeholder="+ Track a habit" aria-label="Track a habit">` : ''}</section>
       <section class="dp-sec"><h3 class="dp-lab">Recharge<em>3 ways to rest, move or connect next week</em></h3><div class="dp-boxes">${[0, 1, 2].map(i => `<div><b>${i + 1}</b><textarea class="dp-grow" rows="2" maxlength="300" data-dp-wk="rech" data-n="${i}" placeholder="${['Rest', 'Move', 'Connect'][i]}" aria-label="Recharge ${i + 1}">${esc(arr('rech', 3)[i] || '')}</textarea></div>`).join('')}</div></section>
-      <section class="dp-sec"><h3 class="dp-lab">Next week at a glance<em>look over what’s coming, then note it on the days below</em></h3><div class="dp-chk">${ovList.map(([k, l]) => `<button type="button" class="dp-ri${ov[k] ? ' on' : ''}" data-pl="ovw" data-k="${k}" aria-pressed="${!!ov[k]}"><i class="dp-o" aria-hidden="true">${ov[k] ? '✓' : ''}</i>${l}</button>`).join('')}</div></section>
+      <section class="dp-sec"><h3 class="dp-lab">Next week at a glance<em>look over what’s coming, then note it on the days below</em></h3><div class="dp-chk">${ovList.map(([k, l]) => `<button type="button" class="dp-ri dp-go${ov[k] ? ' on' : ''}" data-pl="ovgo" data-k="${k}" title="Look over next week below" aria-label="${l}: look over next week below"><i class="dp-o" data-pl="ovw" data-k="${k}" title="${ov[k] ? 'Not done yet' : 'Done'}">${ov[k] ? '✓' : ''}</i>${l}<span class="dp-arrow" aria-hidden="true">›</span></button>`).join('')}</div></section>
       <section class="dp-sec"><h3 class="dp-lab">Big 3 for next week<em>what will make next week a good one</em></h3>${[0, 1, 2].map(i => `<div class="dp-b3row"><span class="dp-c" aria-hidden="true"></span>${field('next', i, i === 0 ? 'The most important thing next week' : '')}</div>`).join('')}</section>
       <div class="dp-foot"><span></span><span>Week ${isoWeek(addDays(wk.mon, 7))} starts ${esc(addDays(wk.sun, 1).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' }))}</span></div></div>`;
     // the seven days ahead, one box each, with what's on the calendar and room to note commitments (paper planner's 7-day view)
@@ -13097,9 +13194,11 @@
     return `<div class="dp-spread">${left}${right}</div>${week7}`;
   }
   // a habit's run of days in a row, up to today (yesterday counts if today isn't ticked yet)
-  function plStreak(id) {
-    let d = new Date(), n = 0; if (!mdPeek(dayKey(d))?.h?.[id]) d = addDays(d, -1);
-    while (n < 366 && mdPeek(dayKey(d))?.h?.[id]) { n++; d = addDays(d, -1); }
+  const plIsReadStk = t => goalOn() && /^\s*read\b/i.test(t || '') && !/book/i.test(t || '');
+  const plHabOn = (g, k) => !!mdPeek(k)?.h?.[g.id] || (!!g.read && dayMins(k) >= plReadMins());
+  function plStreak(id, read) {
+    const g = { id, read }; let d = new Date(), n = 0; if (!plHabOn(g, dayKey(d))) d = addDays(d, -1);
+    while (n < 366 && plHabOn(g, dayKey(d))) { n++; d = addDays(d, -1); }
     return n;
   }
   // events for a whole week, fetched once and kept 5 minutes
@@ -13123,15 +13222,15 @@
       const first = new Date(yr, m, 1), last = new Date(yr, m + 1, 0).getDate(), off = (first.getDay() + 6) % 7;
       let cells = '<span></span>' + ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(x => `<span class="dn">${x}</span>`).join(''), dd = 1;
       while (dd <= last) {
-        cells += `<span class="wk">${isoWeek(new Date(yr, m, dd))}</span>`; const caps = [];
+        cells += `<span class="wk">${isoWeek(new Date(yr, m, dd))}</span>`;
         for (let i = 0; i < 7; i++) {
           if ((dd === 1 && i < off) || dd > last) { cells += '<span></span>'; continue; }
           const dt = new Date(yr, m, dd), k = dayKey(dt), h = hls.filter(x => k >= x.a && k <= x.b).pop();
-          if (h && (k === h.a || dd === 1) && !caps.some(c => c.id === h.id)) caps.push(h);
-          cells += `<button type="button" class="c${h ? ' hl' : ''}${k < today ? ' past' : ''}${k === today ? ' today' : ''}${inSel(k) ? ' sel' : ''}" data-pl="yday" data-k="${k}" ${h ? `style="--c:${PL_HL[h.c] || PL_HL[0]}" title="${esc(h.n)}"` : ''} aria-label="${esc(dt.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))}${h ? ', ' + esc(h.n) : ''}">${dd}</button>`;
+          // a highlight is one band across its days; its name is in the list above and on hover, not a row in the month
+          const hs = h && (k === h.a || i === 0 || dd === 1), he = h && (k === h.b || i === 6 || dd === last);
+          cells += `<button type="button" class="c${h ? ' hl' : ''}${hs ? ' s' : ''}${he ? ' e' : ''}${k < today ? ' past' : ''}${k === today ? ' today' : ''}${inSel(k) ? ' sel' : ''}" data-pl="yday" data-k="${k}" ${h ? `style="--c:${PL_HL[h.c] || PL_HL[0]}" title="${esc(h.n)}"` : ''} aria-label="${esc(dt.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))}${h ? ', ' + esc(h.n) : ''}">${dd}</button>`;
           dd++;
         }
-        for (const h of caps) cells += `<span></span><span class="cap"><i style="background:${PL_HL[h.c] || PL_HL[0]}"></i>${esc(h.n)}</span>`;
       }
       return `<div class="dp-mo${yr === new Date().getFullYear() && m === new Date().getMonth() ? ' cur' : ''}"><h4>${esc(first.toLocaleDateString(undefined, { month: 'long' }))}</h4><div class="dp-mg">${cells}</div></div>`;
     };
@@ -13142,7 +13241,7 @@
       : `<p class="dp-hint2">${sel ? `${esc(new Date(sel.a + 'T12:00').toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))}: <button type="button" class="b-link" data-pl="yopen">Open this day</button>, or click the last day of a stretch to mark it. <button type="button" class="b-link" data-pl="ycancel">Cancel</button>` : 'Click a day to open it or to start marking a stretch of time (a trip, a release, days off).'}</p>`;
     const mine = hls.filter(h => h.a.slice(0, 4) <= String(yr) && h.b.slice(0, 4) >= String(yr));
     const legend = `<div class="dp-legend2">${mine.map(h => `<span class="dp-hlc"><i style="background:${PL_HL[h.c] || PL_HL[0]}"></i>${esc(h.n)}${h.ev ? '<small class="dp-oncal" title="Also in Calendar">in Calendar</small>' : dayPrefs().cal ? `<button type="button" class="dp-addcal" data-pl="hlcal" data-id="${esc(h.id)}" title="Add it to Calendar as an all-day event">+ Calendar</button>` : ''}<button type="button" data-pl="hldel" data-id="${esc(h.id)}" aria-label="Remove ${esc(h.n)}" title="Remove">×</button></span>`).join('')}</div>`;
-    return `<div class="dp-spread dp-yearp"><div class="dp-page dp-full"><div class="dp-top"><h2 class="dp-dayname">${yr}<span>${yr === new Date().getFullYear() ? `${Math.round((new Date(yr + 1, 0, 1) - new Date()) / DAY)} days left in the year` : 'at a glance'}</span></h2><p class="ag-qlink"><button type="button" class="ag-qbtn" data-pl="qtr" data-n="0">Quarterly review <span>Q${Math.floor(new Date().getMonth() / 3) + 1} ›</span></button></p></div>
+    return `<div class="dp-spread dp-yearp"><div class="dp-page dp-full"><div class="dp-top"><div class="dp-dayrow"><button type="button" class="dp-arr" data-pl="yoff" data-n="-1" title="${yr - 1} (←)" aria-label="Year before, ${yr - 1}">‹</button><h2 class="dp-dayname">${yr}<span>${yr === new Date().getFullYear() ? `${Math.round((new Date(yr + 1, 0, 1) - new Date()) / DAY)} days left in the year` : yr < new Date().getFullYear() ? 'looking back' : 'looking ahead'}</span></h2><button type="button" class="dp-arr" data-pl="yoff" data-n="1" title="${yr + 1} (→)" aria-label="Year after, ${yr + 1}">›</button>${yr !== new Date().getFullYear() ? '<button type="button" class="dp-today" data-pl="yoff" data-n="0">This year</button>' : ''}</div><p class="ag-qlink"><button type="button" class="ag-qbtn" data-pl="qtr" data-n="0">Quarterly review <span>Q${Math.floor(new Date().getMonth() / 3) + 1} ›</span></button></p></div>
       ${legend}${form}<div class="dp-yr">${Array.from({ length: 12 }, (_, m) => month(m)).join('')}</div></div></div>`;
   }
 
@@ -13175,9 +13274,13 @@
     if (k === 'yr') { DP.year += n; DP.sel = null; mdRender(); return; }
     if (k === 'b3done') { const x = d().b3[n]; if (!x) return; if (x.id) plSetDone(x.id, !(x.done || d().fin.some(f => f.id === x.id)), x.t); else { x.done = !x.done; savePrefs(); mdRender(); } return; }
     if (k === 'b3ed') { DP.edB3 = n; mdRender(); setTimeout(() => { const el = document.querySelector('[data-dp-in="b3edit"]'); if (el) { plGrow(el); el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }, 0); return; }
+    if (k === 'ritread') { const day = mdDay(b.dataset.k); if (dayMins(b.dataset.k) >= plReadMins()) { status('Done: you read your minutes in the app.'); return; } day.rR = !day.rR; savePrefs(); mdRender(); return; }
+    if (k === 'ritreadmv') { (S.prefs.compass ||= {}).readRit = b.dataset.to; savePrefs(); mdRender(); if (b.dataset.to === 'off') status('Reading is off your rituals. You can add it back at the top of this page.'); return; }
     if (k === 'ritdel') { const arr = S.prefs.compass?.rituals?.[b.dataset.r]; if (!arr) return; arr.splice(n, 1); for (const day of Object.values(S.prefs.mydays || {})) { const key = 'r' + b.dataset.r; if (Array.isArray(day[key])) day[key].splice(n, 1); } savePrefs(); mdRender(); return; }
     if (k === 'gadd') { const c = (S.prefs.compass ||= {}), g = (c.goals ||= []); if (g.length >= 10) { status('Ten goals at most.', true); return; } g.push({ id: Math.random().toString(36).slice(2, 9), acct: '', title: '', kind: '' }); savePrefs(); mdRender(); setTimeout(() => [...document.querySelectorAll('[data-gl="title"]')].pop()?.focus(), 0); return; }
-    if (k === 'gdel') { const c = S.prefs.compass; if (!c?.goals) return; c.goals = c.goals.filter(x => x.id !== b.dataset.id); DP.goal = null; savePrefs(); mdRender(); return; }
+    if (k === 'gview') { (S.prefs.compass ||= {}).gView = b.dataset.v; savePrefs(); mdRender(); return; }
+    if (k === 'gdel') { const c = S.prefs.compass; if (!c?.goals) return; if (b.dataset.id === 'reading') c.noReading = true; c.goals = c.goals.filter(x => x.id !== b.dataset.id); DP.goal = null; savePrefs(); mdRender(); return; }
+    if (k === 'yoff') { DP.year = n ? (DP.year || new Date().getFullYear()) + n : new Date().getFullYear(); DP.sel = null; mdRender(); return; }
     if (k === 'qtr') { DP.tab = 'year'; store.set('plTab', 'year'); DP.qtr = true; DP.qoff = 0; mdRender(); setTimeout(() => { $('listView')?.scrollTo({ top: 0 }); $('main')?.scrollTo({ top: 0 }); }, 0); return; }
     if (k === 'qoff') { DP.qoff = (DP.qoff || 0) + n; mdRender(); return; }
     if (k === 'qyear') { DP.qtr = false; mdRender(); return; }
@@ -13220,9 +13323,16 @@
     if (k === 'journal') { dayOne(eveningPage(), 'Evening'); return; }
     if (k === 'plus15') { const s = Number(b.dataset.s), en = Number(b.dataset.e); try { await invoke('event_move', { id: b.dataset.id, was: s, start: s, end: en + 900 }); status('15 more minutes, in Calendar too.'); plRefresh(); } catch (err) { status(msg(err), true); } return; }
     if (k === 'woff') { DP.woff = n === 0 ? 0 : (DP.woff || 0) + n; mdRender(); return; }
+    if (k === 'sweepgo' || k === 'ovgo') { const w = plWk().w, pv = (w.pv ||= {}), o = k === 'ovgo' ? (pv.ov ||= {}) : (pv.sw ||= {}), key = b.dataset.k; o[key] = true; savePrefs();
+      if (k === 'ovgo') { mdRender(); const a = document.querySelector('.dp-ahead'); if (a) { a.scrollIntoView({ behavior: 'smooth', block: 'start' }); a.classList.remove('flash'); void a.offsetWidth; a.classList.add('flash'); } return; }
+      if (key === 'goals') { DP.tab = 'goals'; DP.goal = null; store.set('plTab', 'goals'); DP.wkSw = null; mdRender(); $('main').scrollTo?.({ top: 0 }); return; }
+      if (key === 'inbox') { DP.tab = 'day'; DP.off = 0; store.set('plTab', 'day'); DP.wkSw = null; mdRender(); setTimeout(() => document.querySelector('.dp-other')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60); return; }
+      DP.wkSw = DP.wkSw === key ? null : key; mdRender(); return; }
+    if (k === 'wkday') { const t = plDate(); t.setDate(t.getDate() - DP.off); const [y, m, dd] = b.dataset.k.split('-').map(Number); DP.off = Math.round((new Date(y, m - 1, dd) - t) / DAY); DP.tab = 'day'; store.set('plTab', 'day'); DP.wkSw = null; mdRender(); return; }
     if (k === 'sweep') { const w = plWk().w, sw = ((w.pv ||= {}).sw ||= {}); sw[b.dataset.k] = !sw[b.dataset.k]; savePrefs(); mdRender(); return; }
     if (k === 'ovw') { const w = plWk().w, ov = ((w.pv ||= {}).ov ||= {}); ov[b.dataset.k] = !ov[b.dataset.k]; savePrefs(); mdRender(); return; }
     if (k === 'stkdel') { S.prefs.streaks = (S.prefs.streaks || []).filter(x => x.id !== b.dataset.id); savePrefs(); mdRender(); return; }
+    if (k === 'hab' && b.dataset.read && dayMins(b.dataset.k) >= plReadMins()) { status('Done: you read your minutes in the app that day.'); return; }
     if (k === 'hab') { const day = mdDay(b.dataset.k); day.h[b.dataset.id] = !day.h[b.dataset.id]; savePrefs(); mdRender(); return; }
     if (k === 'yday') { const key = b.dataset.k; DP.sel = !DP.sel || DP.sel.b ? { a: key } : { a: DP.sel.a, b: key }; mdRender(); if (DP.sel.b) setTimeout(() => $('plHlName')?.focus(), 0); return; }
     if (k === 'ycancel') { DP.sel = null; mdRender(); return; }
@@ -13317,9 +13427,9 @@
   // empty time to make an event. Snaps to 15 minutes.
   const plSnap = s => Math.round(s / 900) * 900;
   document.addEventListener('pointerdown', e => {
-    if (e.button > 0 || S.view !== 'myday' || plTab() !== 'time') return;
+    if (e.button > 0 || S.view !== 'myday' || !['day', 'time'].includes(plTab())) return;
     const grid = $('plGrid'); if (!grid) return;
-    const blk = e.target.closest('.dp-blk[data-plb]'), un = e.target.closest('[data-plu]'), inGrid = e.target.closest('#plGrid');
+    const blk = e.target.closest('.dp-blk[data-plb], .ag-ev[data-plb]'), un = e.target.closest('[data-plu]'), inGrid = e.target.closest('#plGrid');
     if (e.target.closest('input, button')) return;
     if (!blk && !un && !inGrid) return;
     DP.drag = { x0: e.clientX, y0: e.clientY, blk, un, inGrid: !blk && !un && inGrid, moved: false, pid: e.pointerId, t0: Date.now() };
@@ -13328,8 +13438,8 @@
   document.addEventListener('pointermove', e => {
     const g = DP.drag; if (!g || e.pointerId !== g.pid) return;
     const grid = $('plGrid'); if (!grid) { DP.drag = null; return; }
-    const HH = plHH(), a = Number(grid.dataset.a), r = grid.getBoundingClientRect();
-    const at = y => a + PL_H0 * 3600 + ((y - r.top) / HH) * 3600;
+    const HH = Number(grid.dataset.hh) || plHH(), H0 = grid.dataset.h0 != null ? Number(grid.dataset.h0) : PL_H0, a = Number(grid.dataset.a), r = grid.getBoundingClientRect();
+    const at = y => a + H0 * 3600 + ((y - r.top) / HH) * 3600;
     if (!g.moved && Math.hypot(e.clientX - g.x0, e.clientY - g.y0) < 6) return;
     // on a phone, a quick swipe scrolls; holding first (300 ms) drags
     if (!g.moved && e.pointerType === 'touch' && Date.now() - g.t0 < 300) { DP.drag = null; return; }
@@ -13337,19 +13447,19 @@
     if (g.blk) {
       const s = Number(g.blk.dataset.s), en = Number(g.blk.dataset.e), ns = plSnap(s + ((e.clientY - g.y0) / HH) * 3600);
       g.to = { s: ns, e: ns + (en - s) }; g.blk.classList.add('dragging');
-      g.blk.style.top = `${((ns - a) / 3600 - PL_H0) * HH + 1}px`;
-      g.blk.querySelector('small').textContent = `${hm(ns)}${g.blk.dataset.plb === 'ev' ? '–' + hm(ns + (en - s)) : ''}`;
+      g.blk.style.top = `${((ns - a) / 3600 - H0) * HH + 2}px`;
+      const sm = g.blk.querySelector('small'); if (sm) sm.hidden = false; if (sm) sm.textContent = `${hm(ns)}${g.blk.dataset.plb === 'ev' ? '–' + hm(ns + (en - s)) : ''}`;
     } else if (g.un) {
       if (!g.ghost) { g.ghost = g.un.cloneNode(true); g.ghost.classList.add('dp-ghost'); document.body.appendChild(g.ghost); }
       g.ghost.style.left = `${e.clientX + 8}px`; g.ghost.style.top = `${e.clientY - 14}px`;
       const over = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
       g.to = over ? { s: plSnap(at(e.clientY)) } : null;
-      g.ghost.querySelector('em').textContent = g.to ? hm(g.to.s) : '⋮⋮';
+      const gem = g.ghost.querySelector('em'); if (gem) gem.textContent = g.to ? hm(g.to.s) : '⋮⋮'; else g.ghost.dataset.at = g.to ? hm(g.to.s) : '';
     } else if (g.inGrid) {
       const s1 = plSnap(at(Math.min(g.y0, e.clientY))), s2 = plSnap(at(Math.max(g.y0, e.clientY)));
       g.to = { s: s1, e: Math.max(s1 + 900, s2) };
-      let box = $('plSel'); if (!box) { box = document.createElement('div'); box.id = 'plSel'; box.className = 'dp-blk sel'; grid.querySelector('.dp-lanes').appendChild(box); }
-      box.style.cssText = `top:${((g.to.s - a) / 3600 - PL_H0) * HH}px;height:${((g.to.e - g.to.s) / 3600) * HH}px;left:2px;width:calc(100% - 6px)`;
+      let box = $('plSel'); if (!box) { box = document.createElement('div'); box.id = 'plSel'; box.className = grid.classList.contains('ag-tl') ? 'ag-ev sel' : 'dp-blk sel'; grid.querySelector('.dp-lanes, .ag-lanes').appendChild(box); }
+      box.style.cssText = `top:${((g.to.s - a) / 3600 - H0) * HH}px;height:${((g.to.e - g.to.s) / 3600) * HH}px;left:2px;width:calc(100% - 6px)`;
       box.textContent = `${hm(g.to.s)}–${hm(g.to.e)}`;
     }
   });
@@ -13393,11 +13503,13 @@
   });
   // ← and → page through days on the Daily page and the Timeline (not while typing)
   document.addEventListener('keydown', e => {
-    if (S.view !== 'myday' || MD.mode === 'week' || S.readerId || !['day', 'time'].includes(plTab())) return;
+    if (S.view !== 'myday' || MD.mode === 'week' || S.readerId || !['day', 'time', 'year'].includes(plTab()) || (plTab() === 'year' && DP.qtr)) return;
     if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
     const a = document.activeElement; if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.isContentEditable)) return;
     if (document.querySelector('dialog[open], .modal:not([hidden])')) return;
-    e.preventDefault(); DP.off += e.key === 'ArrowLeft' ? -1 : 1; DP.addAt = null; DP.newEv = null; mdRender();
+    e.preventDefault();
+    if (plTab() === 'year') { DP.year = (DP.year || new Date().getFullYear()) + (e.key === 'ArrowLeft' ? -1 : 1); DP.sel = null; mdRender(); return; }
+    DP.off += e.key === 'ArrowLeft' ? -1 : 1; DP.addAt = null; DP.newEv = null; mdRender();
   });
   // on iPhone and iPad, swipe the Daily page left or right for the next or previous day
   let plSw = null;
