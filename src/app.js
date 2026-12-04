@@ -12585,6 +12585,9 @@
   }
 
   // ---- the Daily page
+  // event colors by calendar, the same on the Daily page and the Timeline
+  const AG_C = ['#9CC3FF', '#C8A9FF', '#8FE3B0', '#FF9F87', '#FFD36E', '#7FE0E0', '#F7A8D8'];
+  const agCol = cal => { let n = 0; for (const ch of String(cal || '')) n = (n * 31 + ch.charCodeAt(0)) >>> 0; return AG_C[n % AG_C.length]; };
   function plDayHtml() {
     const date = plDate(), k = dayKey(date), data = plData(), d = plDay(k), isToday = DP.off === 0, c = cmp();
     const tasks = plTasks(data), byId = new Map(tasks.map(r => [r.id, r]));
@@ -12635,8 +12638,6 @@
     if (DP.addAt != null) { H0 = Math.min(H0, DP.addAt); H1 = Math.max(H1, DP.addAt + 1); }
     H0 = Math.max(0, H0); H1 = Math.min(24, H1);
     const hName = h => h === 0 || h === 24 ? '12 am' : h === 12 ? 'Noon' : h > 12 ? `${h - 12}` : `${h}`;
-    const AG_C = ['#9CC3FF', '#C8A9FF', '#8FE3B0', '#FF9F87', '#FFD36E', '#7FE0E0', '#F7A8D8'];
-    const agCol = cal => { let n = 0; for (const ch of String(cal || '')) n = (n * 31 + ch.charCodeAt(0)) >>> 0; return AG_C[n % AG_C.length]; };
     const yOf = t => (hOf(t) - H0) * HH;
     let rowsH = '';
     for (let h = H0; h < H1; h++) rowsH += `<div class="ag-hr${DP.addAt === h ? ' adding' : ''}" data-pl="addat" data-h="${h}" style="height:${HH}px" title="Click to add an event at ${h > 12 ? h - 12 : h || 12} ${h >= 12 ? 'pm' : 'am'}"><b>${hName(h)}</b>${DP.addAt === h ? `<input class="dp-in ag-new" type="text" maxlength="160" data-dp-in="ev" data-h="${h}" placeholder="New event at ${h > 12 ? h - 12 : h || 12}${h >= 12 ? ' pm' : ' am'}, then Return" aria-label="New event">` : ''}</div>`;
@@ -12707,7 +12708,7 @@
     const blocks = plBlocks(data, date), d = plDay();
     let hrs = ''; for (let h = PL_H0; h < PL_H1; h++) hrs += `<div class="dp-th" style="height:${HH}px"><b>${h > 12 ? h - 12 : h}${h === 12 ? '<small>pm</small>' : ''}</b></div>`;
     const blk = b => { const top = Math.max(0, y(b.s)), h = Math.max(18, Math.min(y(b.e), (PL_H1 - PL_H0) * HH) - top - 3);
-      return `<div class="dp-blk ${b.kind}${b.done ? ' done' : ''}${h < 34 ? ' short' : ''}" data-plb="${b.kind}" data-id="${esc(b.id)}" data-s="${b.s}" data-e="${b.e}" style="top:${top + 1}px;height:${h}px;left:calc(${(b.lane / b.lanes) * 100}% + 2px);width:calc(${100 / b.lanes}% - 6px)" title="${esc(b.t)}, ${esc(hm(b.s))}${b.kind === 'ev' ? '–' + esc(hm(b.e)) : ''}${b.kind === 'ev' ? ' · ' + esc(b.cal || 'Calendar') : ' · Reminders'}"><span class="n">${esc(b.t)}</span><small>${esc(hm(b.s))}${b.kind === 'ev' ? '–' + esc(hm(b.e)) : ''}${b.kind === 'rm' ? ' · task' : ''}</small></div>`; };
+      return `<div class="dp-blk ${b.kind}${b.done ? ' done' : ''}${h < 34 ? ' short' : ''}" data-plb="${b.kind}" data-id="${esc(b.id)}" data-s="${b.s}" data-e="${b.e}" style="top:${top + 1}px;height:${h}px;left:calc(${(b.lane / b.lanes) * 100}% + 2px);width:calc(${100 / b.lanes}% - 6px);${b.kind === 'ev' ? `--c:${agCol(b.cal)}` : ''}" title="${esc(b.t)}, ${esc(hm(b.s))}${b.kind === 'ev' ? '–' + esc(hm(b.e)) : ''}${b.kind === 'ev' ? ' · ' + esc(b.cal || 'Calendar') : ' · Reminders'}"><span class="n">${esc(b.t)}</span><small>${esc(hm(b.s))}${b.kind === 'ev' ? '–' + esc(hm(b.e)) : ''}${b.kind === 'rm' ? ' · task' : ''}</small></div>`; };
     const nowS = Date.now() / 1000, nowLine = isToday && nowS > a + PL_H0 * 3600 && nowS < a + PL_H1 * 3600 ? `<div class="dp-now" style="top:${y(nowS)}px"></div>` : '';
     const allDay = (data?.events || []).filter(e => e.all_day), hls = plHl(date);
     const left = `<div class="dp-page dp-left"><div class="dp-top">${plDayHead(date)}</div>
