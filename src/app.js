@@ -12999,7 +12999,9 @@
     const field = (k, i, ph, num) => plLine(`${num ? `<span class="dp-n">${i + 1}</span>` : ''}${plArea(`data-dp-wk="${k}" data-n="${i}" maxlength="1000"`, arr(k, i + 1)[i], ph, ph || 'More')}`);
     const lastB3 = (prev.next || []).filter(Boolean);
     pv.pct ||= {};
-    const days = wk.days, streaks = [...cmp().goals.filter(g => g.kind === 'habit'), ...(S.prefs.streaks || []).map(x => ({ id: x.id, title: x.t, own: true }))];
+    const days = wk.days, streaks = [...cmp().goals.filter(g => g.kind === 'habit'), ...(S.prefs.streaks || []).map(x => ({ id: x.id, title: x.t, own: true, read: plIsReadStk(x.t) }))];
+    // reading ticks itself from the app's reading log (David, Dec 4); a streak you named "Read …" becomes that row
+    if (goalOn() && !streaks.some(g => g.read)) streaks.unshift({ id: 'read', title: `Read ${plReadMins()} minutes`, read: true });
     const ov = (pv.ov ||= {}), ovList = [['ev', 'Events'], ['proj', 'Projects'], ['task', 'Tasks'], ['other', 'Other commitments']];
     const sweep = [['goals', 'Goals'], ['marks', 'Moved and handed-off tasks'], ['notes', 'This week’s notes'], ['inbox', 'Reminders inbox']];
     pv.sw ||= {};
@@ -13015,7 +13017,7 @@
         <div class="dp-from">${marked.length ? `<span class="dp-lab">Moved or handed off this week</span>${marked.slice(0, 8).map(([d, m, t]) => `<p><b>${esc(d.toLocaleDateString(undefined, { weekday: 'short' }))}</b> ${m === 'moved' ? '→' : '↳'} ${esc(t)}</p>`).join('')}` : '<p>Nothing moved or handed off this week.</p>'}
           <p>${pads ? `Notes on ${pads} ${pads === 1 ? 'day' : 'days'} this week.` : 'No notes this week yet.'} <button type="button" class="b-link" data-md="edit">Open your goals</button></p></div></section>
       <section class="dp-sec"><h3 class="dp-lab">Streaks<em>habits you’re building, day by day</em></h3><div class="dp-hab dp-stk"><span></span>${days.map((d, i) => `<span class="d" title="${esc(d.toLocaleDateString(undefined, { weekday: 'long' }))}">${i + 1}</span>`).join('')}<span class="d">🔥</span>
-        ${streaks.map(g => `<span class="nm">${esc(g.title)}${g.own ? `<button type="button" class="ag-rx" data-pl="stkdel" data-id="${esc(g.id)}" aria-label="Stop tracking ${esc(g.title)}">×</button>` : ''}</span>${days.map(d => { const on = !!mdPeek(dayKey(d))?.h?.[g.id], fut = d > new Date(); return `<button type="button" class="x${on ? ' on' : ''}" data-pl="hab" data-id="${esc(g.id)}" data-k="${dayKey(d)}" aria-pressed="${on}" aria-label="${esc(g.title)}, ${esc(d.toLocaleDateString(undefined, { weekday: 'long' }))}"${fut ? ' disabled' : ''}>${on ? '✓' : ''}</button>`; }).join('')}<span class="run" title="Days in a row">${plStreak(g.id) || ''}</span>`).join('')}</div>
+        ${streaks.map(g => `<span class="nm">${esc(g.title)}${g.own ? `<button type="button" class="ag-rx" data-pl="stkdel" data-id="${esc(g.id)}" aria-label="Stop tracking ${esc(g.title)}">×</button>` : ''}</span>${days.map(d => { const on = plHabOn(g, dayKey(d)), fut = d > new Date(); return `<button type="button" class="x${on ? ' on' : ''}" data-pl="hab" data-id="${esc(g.id)}" data-k="${dayKey(d)}"${g.read ? ' data-read="1"' : ''} aria-pressed="${on}" aria-label="${esc(g.title)}, ${esc(d.toLocaleDateString(undefined, { weekday: 'long' }))}"${fut ? ' disabled' : ''}>${on ? '✓' : ''}</button>`; }).join('')}<span class="run" title="Days in a row">${plStreak(g.id, g.read) || ''}</span>`).join('')}</div>
         ${streaks.length < 8 ? `<input class="dp-in ag-radd" type="text" maxlength="50" data-dp-in="stkadd" placeholder="+ Track a habit" aria-label="Track a habit">` : ''}</section>
       <section class="dp-sec"><h3 class="dp-lab">Recharge<em>3 ways to rest, move or connect next week</em></h3><div class="dp-boxes">${[0, 1, 2].map(i => `<div><b>${i + 1}</b><textarea class="dp-grow" rows="2" maxlength="300" data-dp-wk="rech" data-n="${i}" placeholder="${['Rest', 'Move', 'Connect'][i]}" aria-label="Recharge ${i + 1}">${esc(arr('rech', 3)[i] || '')}</textarea></div>`).join('')}</div></section>
       <section class="dp-sec"><h3 class="dp-lab">Next week at a glance<em>look over what’s coming, then note it on the days below</em></h3><div class="dp-chk">${ovList.map(([k, l]) => `<button type="button" class="dp-ri${ov[k] ? ' on' : ''}" data-pl="ovw" data-k="${k}" aria-pressed="${!!ov[k]}"><i class="dp-o" aria-hidden="true">${ov[k] ? '✓' : ''}</i>${l}</button>`).join('')}</div></section>
@@ -13030,9 +13032,11 @@
     return `<div class="dp-spread">${left}${right}</div>${week7}`;
   }
   // a habit's run of days in a row, up to today (yesterday counts if today isn't ticked yet)
-  function plStreak(id) {
-    let d = new Date(), n = 0; if (!mdPeek(dayKey(d))?.h?.[id]) d = addDays(d, -1);
-    while (n < 366 && mdPeek(dayKey(d))?.h?.[id]) { n++; d = addDays(d, -1); }
+  const plIsReadStk = t => goalOn() && /^\s*read\b/i.test(t || '') && !/book/i.test(t || '');
+  const plHabOn = (g, k) => !!mdPeek(k)?.h?.[g.id] || (!!g.read && dayMins(k) >= plReadMins());
+  function plStreak(id, read) {
+    const g = { id, read }; let d = new Date(), n = 0; if (!plHabOn(g, dayKey(d))) d = addDays(d, -1);
+    while (n < 366 && plHabOn(g, dayKey(d))) { n++; d = addDays(d, -1); }
     return n;
   }
   // events for a whole week, fetched once and kept 5 minutes
@@ -13159,6 +13163,7 @@
     if (k === 'sweep') { const w = plWk().w, sw = ((w.pv ||= {}).sw ||= {}); sw[b.dataset.k] = !sw[b.dataset.k]; savePrefs(); mdRender(); return; }
     if (k === 'ovw') { const w = plWk().w, ov = ((w.pv ||= {}).ov ||= {}); ov[b.dataset.k] = !ov[b.dataset.k]; savePrefs(); mdRender(); return; }
     if (k === 'stkdel') { S.prefs.streaks = (S.prefs.streaks || []).filter(x => x.id !== b.dataset.id); savePrefs(); mdRender(); return; }
+    if (k === 'hab' && b.dataset.read && dayMins(b.dataset.k) >= plReadMins()) { status('Done: you read your minutes in the app that day.'); return; }
     if (k === 'hab') { const day = mdDay(b.dataset.k); day.h[b.dataset.id] = !day.h[b.dataset.id]; savePrefs(); mdRender(); return; }
     if (k === 'yday') { const key = b.dataset.k; DP.sel = !DP.sel || DP.sel.b ? { a: key } : { a: DP.sel.a, b: key }; mdRender(); if (DP.sel.b) setTimeout(() => $('plHlName')?.focus(), 0); return; }
     if (k === 'ycancel') { DP.sel = null; mdRender(); return; }
