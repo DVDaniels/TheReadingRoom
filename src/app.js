@@ -12510,7 +12510,7 @@
     store.set('dpZoom', String(DP_ZOOM[i])); mdRender();
     status(DP_ZOOM[i] === 1 ? 'Planner text at the usual size.' : `Planner text at ${Math.round(DP_ZOOM[i] * 100)}%.`);
   }
-  const PL_TABS = [['day', 'Daily page'], ['time', 'Timeline'], ['week', 'Weekly preview'], ['year', 'Year']];
+  const PL_TABS = [['day', 'Daily page'], ['time', 'Timeline'], ['week', 'Weekly preview'], ['year', 'Year'], ['goals', 'Goals']];
   const plTab = () => { if (!DP.tab) DP.tab = PL_TABS.some(([k]) => k === store.get('plTab')) ? store.get('plTab') : 'day'; return DP.tab; };
   const plDate = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return addDays(d, DP.off); };
   const PL_HL = ['#2E9E6F', '#C98A1B', '#3E78C9', '#C0504D', '#8A5CC2'];
@@ -12585,6 +12585,101 @@
   }
 
   // ---- the Daily page
+  // ---- the quote of the day (David, Dec 4: "needs to have a new quote everyday"): a short shelf of quotes about days,
+  // work, reading and writing, with the lines you've highlighted mixed in, taken in turn so no two days in a row repeat
+  const PL_QUOTES = [
+    ['How we spend our days is, of course, how we spend our lives.', 'Annie Dillard'],
+    ['Lost time is never found again.', 'Benjamin Franklin'],
+    ['Well done is better than well said.', 'Benjamin Franklin'],
+    ['Either write something worth reading or do something worth writing.', 'Benjamin Franklin'],
+    ['The best way out is always through.', 'Robert Frost'],
+    ['Write it on your heart that every day is the best day in the year.', 'Ralph Waldo Emerson'],
+    ['Finish each day and be done with it. You have done what you could.', 'Ralph Waldo Emerson'],
+    ['Our life is frittered away by detail. Simplify, simplify.', 'Henry David Thoreau'],
+    ['If you have built castles in the air, your work need not be lost; that is where they should be. Now put the foundations under them.', 'Henry David Thoreau'],
+    ['You can’t use up creativity. The more you use, the more you have.', 'Maya Angelou'],
+    ['There is no greater agony than bearing an untold story inside you.', 'Maya Angelou'],
+    ['If there’s a book that you want to read, but it hasn’t been written yet, then you must write it.', 'Toni Morrison'],
+    ['Amateurs sit and wait for inspiration, the rest of us just get up and go to work.', 'Stephen King'],
+    ['If you want to be a writer, you must do two things above all others: read a lot and write a lot.', 'Stephen King'],
+    ['Start where you are. Use what you have. Do what you can.', 'Arthur Ashe'],
+    ['Act as if what you do makes a difference. It does.', 'William James'],
+    ['The days are long, but the years are short.', 'Gretchen Rubin'],
+    ['What you do every day matters more than what you do once in a while.', 'Gretchen Rubin'],
+    ['You do not rise to the level of your goals. You fall to the level of your systems.', 'James Clear'],
+    ['Every action you take is a vote for the type of person you wish to become.', 'James Clear'],
+    ['Almost everything will work again if you unplug it for a few minutes, including you.', 'Anne Lamott'],
+    ['Just take it bird by bird.', 'Anne Lamott'],
+    ['Not all those who wander are lost.', 'J.R.R. Tolkien'],
+    ['All we have to decide is what to do with the time that is given us.', 'J.R.R. Tolkien'],
+    ['A reader lives a thousand lives before he dies.', 'George R.R. Martin'],
+    ['I have always imagined that Paradise will be a kind of library.', 'Jorge Luis Borges'],
+    ['A ship in harbor is safe, but that is not what ships are built for.', 'John A. Shedd'],
+    ['Nothing is particularly hard if you divide it into small jobs.', 'Henry Ford'],
+    ['Plans are worthless, but planning is everything.', 'Dwight D. Eisenhower'],
+    ['Rest is not idleness.', 'John Lubbock'],
+    ['Be regular and orderly in your life, so that you may be violent and original in your work.', 'Gustave Flaubert'],
+    ['Inspiration exists, but it has to find you working.', 'Pablo Picasso'],
+    ['Stay hungry. Stay foolish.', 'Stewart Brand'],
+    ['Make good art.', 'Neil Gaiman'],
+    ['Well begun is half done.', 'Aristotle'],
+    ['The scariest moment is always just before you start.', 'Stephen King'],
+  ];
+  function plQuote(date) {
+    const hs = S.highlights.filter(h => (h.text || '').trim().length > 30 && h.text.length < 260).slice(0, 60);
+    const pool = [...PL_QUOTES.map(([t, by]) => ({ t, by })), ...hs.map(h => { const it = S.items.find(i => i.id === h.item_id); return { t: h.text.replace(/\s+/g, ' ').trim(), by: it ? cardWriter(it) : '', mine: true }; })];
+    // spread your highlights among the shelf, then take one a day in turn
+    pool.sort((a, b) => { const h = x => { let n = 0; for (const ch of x.t) n = (n * 31 + ch.charCodeAt(0)) >>> 0; return n; }; return h(a) - h(b); });
+    const day = Math.floor((date.getTime() - date.getTimezoneOffset() * 60000) / DAY), q = pool[((day % pool.length) + pool.length) % pool.length];
+    return q ? `<blockquote class="dp-quote ag-quote"><span class="ag-qk">Quote of the day</span>“${esc(q.t)}”<small>${q.mine ? 'From a post you highlighted' + (q.by ? ' · ' + esc(q.by) : '') : esc(q.by)}</small></blockquote>` : '';
+  }
+  // ---- the Goals page (David, Dec 4: "There should be a goal setting page"): this season's goals as tiles you edit in
+  // place, with progress and the +1 / did-it-today buttons; why they matter; rituals stay on the Daily page's tiles
+  const GL_KINDS = [['', 'Just the goal'], ['count', 'Count toward a number'], ['habit', 'Days a week'], ['books', 'Books finished this year']];
+  const GL_C = ['#FFC24B', '#8FE3B0', '#9CC3FF', '#FF9F87', '#C8A9FF', '#7FE0E0'];
+  function plGoalsHtml() {
+    const c = S.prefs.compass || {}, goals = (c.goals || []).slice(0, 6), today = mdPeek(dayKey()) || {};
+    const tile = (g, i) => {
+      const p = goalProgress(g), on = !!today.h?.[g.id];
+      const act = g.kind === 'habit' ? `<button type="button" class="ag-gact${on ? ' on' : ''}" data-md="habit" data-id="${esc(g.id)}" aria-pressed="${on}">${on ? '✓ Done today' : 'Did it today'}</button>`
+        : g.kind === 'count' && p.target ? `<button type="button" class="ag-gact" data-md="count" data-id="${esc(g.id)}" aria-label="Add one to ${esc(g.title)}">+1</button>` : '';
+      return `<div class="ag-goal" style="--c:${GL_C[i % GL_C.length]}" data-gid="${esc(g.id)}">
+        <div class="ag-gtop"><input class="dp-in ag-gacct" type="text" list="glAccts" maxlength="24" data-gl="acct" value="${esc(g.acct || '')}" placeholder="Part of life" aria-label="Part of life"><button type="button" class="ag-x" data-pl="gdel" data-id="${esc(g.id)}" title="Remove this goal" aria-label="Remove ${esc(g.title || 'this goal')}">×</button></div>
+        ${plArea(`data-gl="title" maxlength="80"`, g.title, 'The goal, like Read 12 books', 'Goal')}
+        <div class="ag-gk"><select data-gl="kind" aria-label="How it’s counted">${GL_KINDS.map(([k, l]) => `<option value="${k}"${(g.kind || '') === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
+          ${['count', 'habit', 'books'].includes(g.kind) ? `<label>Target <input type="number" min="1" max="${g.kind === 'habit' ? 7 : 10000}" data-gl="target" value="${esc(g.target || '')}" aria-label="Target"></label>` : ''}
+          ${g.kind === 'count' ? `<label>Done <input type="number" min="0" max="100000" data-gl="done" value="${esc(g.done || 0)}" aria-label="Done so far"></label>` : ''}</div>
+        ${p.pct != null ? `<div class="ag-gbar" role="img" aria-label="${esc(p.text)}"><i style="width:${Math.round(p.pct * 100)}%"></i></div>` : ''}
+        <div class="ag-gfoot"><span>${esc(p.text || (g.kind ? '' : 'Write how it’s going on the Weekly preview'))}</span>${act}</div></div>`;
+    };
+    return `<div class="ag ag-goals"><header class="ag-head"><div><h2 class="ag-date">Goals <label class="ag-season"><em>${esc(c.season || 'this season')}</em></label></h2>
+        <p class="ag-sub">Up to six goals, each under a part of your life. The Weekly preview checks in on them every week.</p></div></header>
+      <datalist id="glAccts">${MD_ACCTS.map(a => `<option value="${a}">`).join('')}</datalist>
+      <div class="ag-gmeta"><label class="ag-box"><span class="ag-q">Season</span><input class="dp-in" type="text" maxlength="40" data-gl="season" value="${esc(c.season || '')}" placeholder="This season, or Q1, or 2027"></label>
+        <label class="ag-box ag-gwhy"><span class="ag-q">Why it matters</span>${plArea('data-gl="why" maxlength="300"', c.why, 'One line you want to read every day', 'Why it matters')}</label></div>
+      <div class="ag-goalgrid">${goals.map(tile).join('')}${goals.length < 6 ? `<button type="button" class="ag-goal add" data-pl="gadd"><span>+</span>Add a goal</button>` : ''}</div>
+      <p class="ag-hint" style="margin-left:0">Morning and evening rituals live on the Daily page now: add or take one off right in their tiles. “Books finished this year” counts the books you finish in Books.</p></div>`;
+  }
+  // typing on the Goals page saves as you go; choosing how a goal is counted redraws it
+  document.addEventListener('input', e => {
+    const el = e.target.closest?.('[data-gl]'); if (!el || !el.closest('.ag-goals')) return;
+    const c = (S.prefs.compass ||= {}), f = el.dataset.gl;
+    if (f === 'season' || f === 'why') { c[f] = el.value; mdSaveSoon(); if (f === 'why') plGrow(el); return; }
+    const g = (c.goals || []).find(x => x.id === el.closest('[data-gid]')?.dataset.gid); if (!g) return;
+    g[f] = f === 'target' || f === 'done' ? (Number(el.value) || '') : el.value;
+    if (f === 'title') plGrow(el);
+    mdSaveSoon();
+  });
+  document.addEventListener('change', e => {
+    const el = e.target.closest?.('[data-gl]'); if (!el || !el.closest('.ag-goals')) return;
+    const c = (S.prefs.compass ||= {}), g = (c.goals || []).find(x => x.id === el.closest('[data-gid]')?.dataset.gid);
+    if (el.dataset.gl === 'kind' && g) { g.kind = el.value; if (g.kind === 'books' && !g.target) g.target = goalCfg().books || 12; if (g.kind === 'habit' && !g.target) g.target = 5; }
+    if (el.dataset.gl === 'title' && g && !g.title.trim()) { /* keep empty goals until removed */ }
+    savePrefs(); if (['kind', 'target', 'done'].includes(el.dataset.gl)) mdRender();
+  });
+  // event colors by calendar, the same on the Daily page and the Timeline
+  const AG_C = ['#9CC3FF', '#C8A9FF', '#8FE3B0', '#FF9F87', '#FFD36E', '#7FE0E0', '#F7A8D8'];
+  const agCol = cal => { let n = 0; for (const ch of String(cal || '')) n = (n * 31 + ch.charCodeAt(0)) >>> 0; return AG_C[n % AG_C.length]; };
   function plDayHtml() {
     const date = plDate(), k = dayKey(date), data = plData(), d = plDay(k), isToday = DP.off === 0, c = cmp();
     const tasks = plTasks(data), byId = new Map(tasks.map(r => [r.id, r]));
@@ -12609,8 +12704,15 @@
     };
     const rits = [...c.rituals.m.map((t, i) => ['rm', i, t]), ...c.rituals.e.map((t, i) => ['re', i, t])];
     const habs = c.goals.filter(g => g.kind === 'habit').map(g => { const on = !!d.h?.[g.id]; return `<button type="button" class="dp-ri hab${on ? ' on' : ''}" data-pl="hab" data-id="${esc(g.id)}" data-k="${k}" aria-pressed="${on}" title="Habit: ${esc(g.title)}"><i class="dp-o sq" aria-hidden="true">${on ? '✓' : ''}</i>${esc(g.title)}</button>`; }).join('');
-    const ritHtml = rits.length || habs ? `<div class="dp-rit">${rits.map(([r, i, t]) => { const on = !!d[r]?.[i]; return `<button type="button" class="dp-ri${on ? ' on' : ''}" data-md="rit" data-r="${r}" data-n="${i}" aria-pressed="${on}"><i class="dp-o" aria-hidden="true">${on ? '✓' : ''}</i>${esc(t)}</button>`; }).join('')}${habs}</div>`
-      : `<div class="dp-rit"><button type="button" class="dp-ri add" data-md="edit"><i class="dp-o" aria-hidden="true">+</i>Morning and evening rituals</button></div>`;
+    // Morning and evening rituals in their own tiles (David, Dec 4), ticked for the day you're looking at; add or take one off right here
+    const ritTile = (key, r, icon, name) => {
+      const list = c.rituals[key], n = list.filter((_, i) => d[r]?.[i]).length;
+      return `<section class="ag-rt ag-rt-${key}"><h3 class="ag-rh"><span>${icon} ${name}</span>${list.length ? `<em>${n} of ${list.length}${n && n === list.length ? ' ✓' : ''}</em>` : ''}</h3>
+        ${list.map((t, i) => { const on = !!d[r]?.[i]; return `<div class="ag-ri${on ? ' on' : ''}"><button type="button" class="ag-rb" data-md="rit" data-r="${r}" data-n="${i}" data-k="${k}" aria-pressed="${on}"><i aria-hidden="true">${on ? '✓' : ''}</i><span>${esc(t)}</span></button><button type="button" class="ag-rx" data-pl="ritdel" data-r="${key}" data-n="${i}" title="Take it off your ${name.toLowerCase()} ritual" aria-label="Take ${esc(t)} off">×</button></div>`; }).join('')}
+        ${list.length < 8 ? `<input class="dp-in ag-radd" type="text" maxlength="60" data-dp-in="ritadd" data-r="${key}" placeholder="+ Add to your ${name.toLowerCase()}" aria-label="Add to your ${name.toLowerCase()} ritual">` : ''}</section>`;
+    };
+    const habTile = habs ? `<section class="ag-rt ag-rt-h"><h3 class="ag-rh"><span>✦ Habits</span><button class="b-link" type="button" data-pl="tab" data-tab="goals">Goals</button></h3><div class="ag-habs">${habs}</div></section>` : '';
+    const ritHtml = `<div class="ag-rits">${ritTile('m', 'rm', '☀️', 'Morning')}${ritTile('e', 're', '🌙', 'Evening')}${habTile}</div>`;
     const hls = plHl(date);
     // the schedule: 6 am to 9 pm, each event and timed reminder on its hour
     const evs = (data?.events || []).filter(e => !e.all_day), allDay = (data?.events || []).filter(e => e.all_day), timedR = tasks.filter(plTimed);
@@ -12622,11 +12724,8 @@
       const adding = DP.addAt === h;
       hrs.push(`<div class="dp-h${isToday && now.getHours() === h ? ' now' : ''}" data-pl="addat" data-h="${h}" title="Click to add an event at ${h > 12 ? h - 12 : h} ${h >= 12 ? 'pm' : 'am'}"><b>${h > 12 ? h - 12 : h}${h === 6 ? '<small>am</small>' : h === 12 ? '<small>pm</small>' : ''}</b><span>${items.join('')}${adding ? `<input class="dp-in" type="text" maxlength="160" data-dp-in="ev" data-h="${h}" placeholder="New event at ${h > 12 ? h - 12 : h}${h >= 12 ? ' pm' : ' am'}" aria-label="New event">` : ''}</span></div>`);
     }
-    // a line from something you highlighted: a different one each day
-    const hs = S.highlights.filter(h => (h.text || '').trim().length > 30 && h.text.length < 260);
-    let quote = '';
-    if (hs.length) { let n = 0; for (const ch of k) n = (n * 31 + ch.charCodeAt(0)) >>> 0; const h = hs[n % hs.length], it = S.items.find(i => i.id === h.item_id); quote = `<blockquote class="dp-quote">“${esc(h.text.replace(/\s+/g, ' ').trim())}”<small>From a post you highlighted${it ? ' · ' + esc(cardWriter(it)) : ''}</small></blockquote>`; }
-    else if (c.why) quote = `<blockquote class="dp-quote">${esc(c.why)}<small>Why it matters</small></blockquote>`;
+    // the quote of the day: a different one every day, from a short shelf of quotes plus lines you highlighted
+    const quote = plQuote(date);
     // ---- the dark agenda (David, Dec 4: "more modern and fun to use, not so corporate"; picked "Dark agenda")
     const z = plZoom(), HH = Math.round(54 * z), dayA = date.getTime() / 1000, blocks = plBlocks(data, date);
     const hOf = t => (t - dayA) / 3600;
@@ -12635,15 +12734,13 @@
     if (DP.addAt != null) { H0 = Math.min(H0, DP.addAt); H1 = Math.max(H1, DP.addAt + 1); }
     H0 = Math.max(0, H0); H1 = Math.min(24, H1);
     const hName = h => h === 0 || h === 24 ? '12 am' : h === 12 ? 'Noon' : h > 12 ? `${h - 12}` : `${h}`;
-    const AG_C = ['#9CC3FF', '#C8A9FF', '#8FE3B0', '#FF9F87', '#FFD36E', '#7FE0E0', '#F7A8D8'];
-    const agCol = cal => { let n = 0; for (const ch of String(cal || '')) n = (n * 31 + ch.charCodeAt(0)) >>> 0; return AG_C[n % AG_C.length]; };
     const yOf = t => (hOf(t) - H0) * HH;
     let rowsH = '';
     for (let h = H0; h < H1; h++) rowsH += `<div class="ag-hr${DP.addAt === h ? ' adding' : ''}" data-pl="addat" data-h="${h}" style="height:${HH}px" title="Click to add an event at ${h > 12 ? h - 12 : h || 12} ${h >= 12 ? 'pm' : 'am'}"><b>${hName(h)}</b>${DP.addAt === h ? `<input class="dp-in ag-new" type="text" maxlength="160" data-dp-in="ev" data-h="${h}" placeholder="New event at ${h > 12 ? h - 12 : h || 12}${h >= 12 ? ' pm' : ' am'}, then Return" aria-label="New event">` : ''}</div>`;
     const blkH = x => { const top = Math.max(0, yOf(x.s)), ht = Math.max(26, Math.min(yOf(x.e), (H1 - H0) * HH) - top - 4), short = ht < 46;
       return `<div class="ag-ev ${x.kind}${x.done ? ' done' : ''}${short ? ' short' : ''}" style="top:${top + 2}px;height:${ht}px;left:calc(${(x.lane / x.lanes) * 100}% + 2px);width:calc(${100 / x.lanes}% - 6px);${x.kind === 'ev' ? `--c:${agCol(x.cal)}` : ''}" title="${esc(x.t)}, ${esc(hm(x.s))}${x.kind === 'ev' ? '–' + esc(hm(x.e)) : ''}"><b>${esc(x.t)}</b>${short ? '' : `<small>${esc(hm(x.s))}${x.kind === 'ev' ? ' – ' + esc(hm(x.e)) : ' · reminder'}</small>`}</div>`; };
     const nowS = Date.now() / 1000, nowY = isToday && hOf(nowS) > H0 && hOf(nowS) < H1 ? `<div class="ag-now" style="top:${yOf(nowS)}px"></div>` : '';
-    const sched = `<section class="ag-sched" aria-label="Schedule"><h3 class="ag-lab">Schedule${dayPrefs().cal ? '' : ' <button class="b-link" type="button" data-dayedit>Show my calendar</button>'}</h3>
+    const sched = `<section class="ag-sched" aria-label="Schedule">${quote}<h3 class="ag-lab">Schedule${dayPrefs().cal ? '' : ' <button class="b-link" type="button" data-dayedit>Show my calendar</button>'}</h3>
       <div class="ag-tl" style="height:${(H1 - H0) * HH}px">${rowsH}<div class="ag-lanes">${blocks.map(blkH).join('')}</div>${nowY}</div>
       <p class="ag-hint">Click an hour to add an event${dayPrefs().cal ? '' : ' (needs Calendar)'} · <button class="b-link" type="button" data-pl="tab" data-tab="time">Drag things around on the Timeline</button></p></section>`;
     // Big 3 as three color cards
@@ -12678,7 +12775,6 @@
       <section class="ag-box ag-notes"><h3 class="ag-q">Notes<em>${isToday ? 'they go on tonight’s journal page' : 'for this day'}</em></h3>
         <textarea class="dp-pad ag-pad" data-dp-txt="pad" aria-label="Notes" placeholder="Anything you want to keep from the day. It saves as you type.">${esc(d.pad || '')}</textarea>
         ${d.notes?.length ? `<ul class="dp-caught">${d.notes.map(x => `<li>${esc(x.t)}</li>`).join('')}</ul>` : ''}</section>
-      ${quote}
       ${jnHere() && isToday ? '<p class="ag-foot"><button type="button" class="b-link" data-pl="journal">Write tonight’s journal page →</button></p>' : ''}</div>`;
     const p = mkPicks(), mk = isToday && mkMyDay() ? `<div class="dp-extra">${p.stocks.length ? mkQuadHtml('stock') : ''}${p.coins.length ? mkQuadHtml('coin') : ''}</div>` : '';
     return `<div class="ag">${head}<div class="ag-cols">${main}${sched}</div>${mk}</div>`;
@@ -12707,7 +12803,7 @@
     const blocks = plBlocks(data, date), d = plDay();
     let hrs = ''; for (let h = PL_H0; h < PL_H1; h++) hrs += `<div class="dp-th" style="height:${HH}px"><b>${h > 12 ? h - 12 : h}${h === 12 ? '<small>pm</small>' : ''}</b></div>`;
     const blk = b => { const top = Math.max(0, y(b.s)), h = Math.max(18, Math.min(y(b.e), (PL_H1 - PL_H0) * HH) - top - 3);
-      return `<div class="dp-blk ${b.kind}${b.done ? ' done' : ''}${h < 34 ? ' short' : ''}" data-plb="${b.kind}" data-id="${esc(b.id)}" data-s="${b.s}" data-e="${b.e}" style="top:${top + 1}px;height:${h}px;left:calc(${(b.lane / b.lanes) * 100}% + 2px);width:calc(${100 / b.lanes}% - 6px)" title="${esc(b.t)}, ${esc(hm(b.s))}${b.kind === 'ev' ? '–' + esc(hm(b.e)) : ''}${b.kind === 'ev' ? ' · ' + esc(b.cal || 'Calendar') : ' · Reminders'}"><span class="n">${esc(b.t)}</span><small>${esc(hm(b.s))}${b.kind === 'ev' ? '–' + esc(hm(b.e)) : ''}${b.kind === 'rm' ? ' · task' : ''}</small></div>`; };
+      return `<div class="dp-blk ${b.kind}${b.done ? ' done' : ''}${h < 34 ? ' short' : ''}" data-plb="${b.kind}" data-id="${esc(b.id)}" data-s="${b.s}" data-e="${b.e}" style="top:${top + 1}px;height:${h}px;left:calc(${(b.lane / b.lanes) * 100}% + 2px);width:calc(${100 / b.lanes}% - 6px);${b.kind === 'ev' ? `--c:${agCol(b.cal)}` : ''}" title="${esc(b.t)}, ${esc(hm(b.s))}${b.kind === 'ev' ? '–' + esc(hm(b.e)) : ''}${b.kind === 'ev' ? ' · ' + esc(b.cal || 'Calendar') : ' · Reminders'}"><span class="n">${esc(b.t)}</span><small>${esc(hm(b.s))}${b.kind === 'ev' ? '–' + esc(hm(b.e)) : ''}${b.kind === 'rm' ? ' · task' : ''}</small></div>`; };
     const nowS = Date.now() / 1000, nowLine = isToday && nowS > a + PL_H0 * 3600 && nowS < a + PL_H1 * 3600 ? `<div class="dp-now" style="top:${y(nowS)}px"></div>` : '';
     const allDay = (data?.events || []).filter(e => e.all_day), hls = plHl(date);
     const left = `<div class="dp-page dp-left"><div class="dp-top">${plDayHead(date)}</div>
@@ -12812,7 +12908,7 @@
   function plannerHtml() {
     const t = plTab();
     setTimeout(plGrowAll, 0);
-    const body = t === 'time' ? plTimeHtml() : t === 'week' ? plWeekHtml() : t === 'year' ? plYearHtml() : plDayHtml();
+    const body = t === 'time' ? plTimeHtml() : t === 'week' ? plWeekHtml() : t === 'year' ? plYearHtml() : t === 'goals' ? plGoalsHtml() : plDayHtml();
     return `<section class="myday dp dp-${t}${plZoom() >= 1.3 ? ' dp-big' : ''}${plZoom() >= 1.5 ? ' dp-huge' : ''}" aria-label="My Day" style="--dpz:${plZoom()}">${plTabsHtml()}${MD.auto ? `<p class="md-auto dp-auto" role="note">It’s before ${esc(mdHourName(mdUntil()))}, so The Reading Room opened on My Day. <button type="button" class="b-link" data-md="settings">Change this</button> <button type="button" class="b-link" data-md="autook" aria-label="Hide this note">OK</button></p>` : ''}${body}</section>`;
   }
 
@@ -12838,6 +12934,9 @@
     if (k === 'yr') { DP.year += n; DP.sel = null; mdRender(); return; }
     if (k === 'b3done') { const x = d().b3[n]; if (!x) return; if (x.id) plSetDone(x.id, !(x.done || d().fin.some(f => f.id === x.id)), x.t); else { x.done = !x.done; savePrefs(); mdRender(); } return; }
     if (k === 'b3ed') { DP.edB3 = n; mdRender(); setTimeout(() => { const el = document.querySelector('[data-dp-in="b3edit"]'); if (el) { plGrow(el); el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }, 0); return; }
+    if (k === 'ritdel') { const arr = S.prefs.compass?.rituals?.[b.dataset.r]; if (!arr) return; arr.splice(n, 1); for (const day of Object.values(S.prefs.mydays || {})) { const key = b.dataset.r === 'm' ? 'rm' : 're'; if (Array.isArray(day[key])) day[key].splice(n, 1); } savePrefs(); mdRender(); return; }
+    if (k === 'gadd') { const c = (S.prefs.compass ||= {}), g = (c.goals ||= []); if (g.length >= 6) { status('Six goals at most.', true); return; } g.push({ id: Math.random().toString(36).slice(2, 9), acct: '', title: '', kind: '' }); savePrefs(); mdRender(); setTimeout(() => [...document.querySelectorAll('[data-gl="title"]')].pop()?.focus(), 0); return; }
+    if (k === 'gdel') { const c = S.prefs.compass; if (!c?.goals) return; c.goals = c.goals.filter(g => g.id !== b.dataset.id); savePrefs(); mdRender(); return; }
     if (k === 'b3off') { d().b3[n] = null; savePrefs(); mdRender(); return; }
     if (k === 'tob3') { const arr = d().b3, i = [0, 1, 2].find(j => !arr[j]); if (i == null) return; arr[i] = { id: b.dataset.id, t: plTitle(b.dataset.id) }; savePrefs(); mdRender(); return; }
     if (k === 'done') { plSetDone(b.dataset.id, true, plTitle(b.dataset.id)); return; }
@@ -12900,6 +12999,11 @@
     const t = el.value.trim(), kind = el.dataset.dpIn; if (!t) return;
     const day = plDate(), d = plDay();
     el.disabled = true;
+    if (kind === 'ritadd') {
+      const c = (S.prefs.compass ||= {}), rr = (c.rituals ||= { m: [], e: [] }), arr = (rr[el.dataset.r] ||= []);
+      if (arr.length >= 8) { status('Eight at most. Take one off first.', true); el.disabled = false; return; }
+      arr.push(t); savePrefs(); mdRender(); setTimeout(() => document.querySelector(`[data-dp-in="ritadd"][data-r="${el.dataset.r}"]`)?.focus(), 0); return;
+    }
     try {
       if (kind === 'b3edit') {
         const x = d.b3[Number(el.dataset.n)]; DP.edB3 = null;
@@ -13637,7 +13741,7 @@
     if (k === 'capto') { MD.capTo = b.dataset.to; MD.cap = $('mdCapIn')?.value || ''; if (!MD.whenEdited) MD.when = MD.cap ? mdParseWhen(MD.cap) : null; MD.refocus = 'mdCapIn'; mdRender(); return; }
     if (k === 'wantdate') { MD.wantDate = true; MD.cap = $('mdCapIn')?.value || ''; mdRender(); return; }
     if (k === 'nodate') { MD.wantDate = false; MD.when = null; MD.whenEdited = true; MD.cap = $('mdCapIn')?.value || ''; mdRender(); return; }
-    if (k === 'rit') { const arr = d()[b.dataset.r]; arr[n] = !arr[n]; savePrefs(); mdRender(); return; }
+    if (k === 'rit') { const arr = (b.dataset.k ? mdDay(b.dataset.k) : d())[b.dataset.r]; arr[n] = !arr[n]; savePrefs(); mdRender(); return; }
     if (k === 'habit') { const h = d().h; h[b.dataset.id] = !h[b.dataset.id]; savePrefs(); mdRender(); return; }
     if (k === 'count') { const g = (S.prefs.compass?.goals || []).find(x => x.id === b.dataset.id); if (g) { g.done = (Number(g.done) || 0) + 1; savePrefs(); mdRender(); } return; }
     if (k === 'dayone-today') { dayOne(eveningPage(), 'Evening'); return; }
