@@ -461,31 +461,35 @@
         + `<span class="count">${open || !total ? '' : fmtCount(total)}</span></button>`
         + shown.map(it => it.html || navButton(it.view, it.label, it.count, { icon: it.icon })).join('');
     };
-    $('views').innerHTML =
-      group('read', 'Read', [
+    // What each group holds by default; the person's own arrangement (Arrange sidebar, Dec 4) is applied in navArrange
+    const defs = {
+      read: [
         { view: 'today', label: 'Today', count: unreadIn('today'), icon: ICONS.today },
         mydayNavItem(),
         { view: 'people', label: 'People', count: unreadIn('people'), icon: ICONS.people },
         videosNavItem(),
         ...favChannelNav(),
         { view: 'edition', label: 'Morning Edition', count: '', icon: ICONS.edition },
-        ...mailNavItems()]) +
-      '<hr class="nav-gap">' +
+        ...mailNavItems()],
       // Read, then Write (David, Nov 22)
-      group('write', 'Write', [...wrNavItems(), jnNavItem(), tbNavItem(), ...flNavItems(), ...chatNavItems()], plusLive() ? '<span class="wr-plus grp-plus" title="Writing, your site, your Journal, Tumblr, uploading to Flickr and Chat are part of The Reading Room Plus">Plus</span>' : '') +
-      '<hr class="nav-gap">' +
-      group('explore', 'Explore', [
+      write: [...wrNavItems(), jnNavItem(), tbNavItem(), ...flNavItems(), ...chatNavItems()],
+      explore: [
         { view: 'search', label: 'Search', count: '', icon: ICONS.search },
         { view: 'discover', label: 'Discover', count: newSuggestions() || '', icon: ICONS.discover },
         { view: 'talk', label: 'Café', count: (newYou() + newAnswers() + nbUnread().length) || '', icon: ICONS.talk },
         { view: 'trending', label: 'Trending', count: '', icon: ICONS.trending },
-        { view: 'jobs', label: 'Help Wanted', count: newJobs() || '', icon: ICONS.jobs }]) +
-      '<hr class="nav-gap">' +
-      group('library', 'Library', [
+        { view: 'jobs', label: 'Help Wanted', count: newJobs() || '', icon: ICONS.jobs }],
+      library: [
         { view: 'books', label: 'Books', count: '', icon: ICONS.books },
         { view: 'saved', label: 'Read later', count: toGetTo().length, icon: ICONS.later },
         { view: 'annotated', label: 'Annotated', count: new Set(S.highlights.map(h => h.item_id)).size, icon: ICONS.notes },
-        { view: 'recent', label: 'Recently read', count: '', icon: ICONS.recent }]);
+        { view: 'recent', label: 'Recently read', count: '', icon: ICONS.recent }]
+    };
+    const plusBadge = plusLive() ? '<span class="wr-plus grp-plus" title="Writing, your site, your Journal, Tumblr, uploading to Flickr and Chat are part of The Reading Room Plus">Plus</span>' : '';
+    const laid = navArrange(defs);
+    if (ARR.on) { paintArrange(laid, plusBadge); return; }
+    $('views').innerHTML = laid.map(([g, clusters]) => group(g, navGroupName(g), clusters.flatMap(c => c.items), g === 'write' ? plusBadge : '')).join('<hr class="nav-gap">');
+    navRenames();
     // When one of Writing's folders or a favorite channel is picked, only that line is highlighted, not Writing or
     // Videos above it too (the icon-only sidebar hides those lines, so there the parent stays highlighted).
     if (!document.body.classList.contains('rail-slim'))
@@ -538,9 +542,336 @@
     $('feeds').innerHTML = html;
   }
 
+  // ------------------------------------------------------------ Arrange the sidebar (David, Dec 4)
+  // People can move the tabs in Read, Explore and Library up and down or into another of those groups, put the groups
+  // in another order, and give any of those tabs (and the groups) their own name and icon. Write is Plus: its tabs and
+  // its place (second) stay as they are. Kept in S.prefs.navLayout, so it syncs like hiddenViews:
+  //   { groups: ['read', 'explore', 'library'], items: { read: [view, …], … }, names: { view|grp:id: name }, icons: { view: key } }
+  // A tab the layout doesn't mention (a new one in a later version) shows up in its own group, where it would be anyway.
+  const NAV_GROUPS = { read: 'Read', write: 'Write', explore: 'Explore', library: 'Library' };
+  const NAV_MOVABLE = ['read', 'explore', 'library'];
+  const NAV_ICON_PATHS = {
+    cup: '<path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"/><path d="M16 11h1.5a2.5 2.5 0 0 1 0 5H16"/><path d="M8 3c0 1.5 1 1.5 1 3M12 3c0 1.5 1 1.5 1 3"/>',
+    chat: '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>',
+    book: '<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 19V5"/>',
+    bookmark: '<path d="M6 3h12v18l-6-4-6 4z"/>',
+    star: '<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',
+    heart: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    compass: '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>',
+    news: '<rect x="3" y="4" width="14" height="16" rx="2"/><path d="M17 8h4v10a2 2 0 0 1-4 0M7 8h6M7 12h6M7 16h4"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+    moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
+    leaf: '<path d="M5 19c0-9 6-14 15-14 0 9-5 15-14 15"/><path d="M5 19 13 11"/>',
+    flame: '<path d="M12 21a6 6 0 0 0 6-6c0-4-3-6-4-10-2 2-3 4-3 6-1-1-2-2-2-3-2 2-3 4-3 7a6 6 0 0 0 6 6z"/>',
+    music: '<path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>',
+    camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+    globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/>',
+    home: '<path d="M4 11 12 4l8 7v9H4z"/><path d="M10 20v-5h4v5"/>',
+    bolt: '<path d="M13 3 5 14h6l-1 7 8-11h-6z"/>',
+    people: '<circle cx="9" cy="8" r="3.5"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M21 20a6 6 0 0 0-4-5.6"/>',
+    pin: '<path d="M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/>',
+    mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
+    glasses: '<circle cx="7" cy="14" r="3.5"/><circle cx="17" cy="14" r="3.5"/><path d="M10.5 14h3M3.5 14 5 7M20.5 14 19 7"/>',
+    feather: '<path d="M20 4c-8 0-14 6-14 14v2"/><path d="M20 4c0 8-5 12-11 12M14 10H8"/>',
+    tea: '<path d="M5 8h11v6a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5z"/><path d="M16 10h2a2 2 0 0 1 0 4h-2M3 21h16"/>'
+  };
+  const navIcon = k => NAV_ICON_PATHS[k] ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NAV_ICON_PATHS[k]}</svg>` : '';
+  const ARR_GRIP = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>';
+  const ARR_LINES = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 8h16M4 12h16M4 16h16"/></svg>';
+  const ARR_LOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
+  const ARR = { on: false, laid: null, drag: null, moved: false };
+  const navL = () => (S.prefs.navLayout && typeof S.prefs.navLayout === 'object') ? S.prefs.navLayout : {};
+  const navGroupName = g => (g !== 'write' && navL().names?.['grp:' + g]) || NAV_GROUPS[g];
+  const navName = v => navL().names?.[v] || '';
+  // The tab's own name and icon (before any renaming): from the default lists, kept from the last time they were drawn
+  const NAV_ORIG = {};
+  function navArrange(defs) {
+    const L = navL();
+    // A tab and the lines that belong to it (Email's folders, favorite channels) move together
+    const clusters = {}, pool = new Map();
+    for (const g of Object.keys(defs)) {
+      clusters[g] = [];
+      for (const it of defs[g]) {
+        if (it.sub && clusters[g].length) { clusters[g].at(-1).items.push(it); continue; }
+        const c = { view: it.view, label: it.label, icon: it.icon, items: [it], home: g };
+        clusters[g].push(c);
+        if (NAV_MOVABLE.includes(g)) { pool.set(it.view, c); NAV_ORIG[it.view] = { label: it.label, icon: it.icon }; }
+      }
+    }
+    const out = {}, used = new Set();
+    for (const g of NAV_MOVABLE) {
+      out[g] = [];
+      for (const v of (Array.isArray(L.items?.[g]) ? L.items[g] : [])) { const c = pool.get(v); if (c && !used.has(v)) { out[g].push(c); used.add(v); } }
+    }
+    for (const g of NAV_MOVABLE) clusters[g].forEach((c, i) => {
+      if (used.has(c.view)) return; used.add(c.view);
+      const arr = out[g], prev = clusters[g][i - 1], at = prev ? arr.indexOf(prev) : -1;
+      if (at >= 0) arr.splice(at + 1, 0, c); else if (i === 0) arr.unshift(c); else arr.push(c);
+    });
+    const order = (Array.isArray(L.groups) ? L.groups : []).filter((g, i, a) => NAV_MOVABLE.includes(g) && a.indexOf(g) === i);
+    for (const g of NAV_MOVABLE) if (!order.includes(g)) order.push(g);
+    const laid = order.map(g => [g, out[g]]);
+    laid.splice(1, 0, ['write', clusters.write]); // Plus stays second
+    ARR.laid = laid;
+    return laid;
+  }
+  // Your own names and icons on the drawn sidebar (normal view)
+  function navRenames() {
+    const L = navL();
+    for (const v of new Set([...Object.keys(L.names || {}), ...Object.keys(L.icons || {})])) {
+      if (v.startsWith('grp:') || !NAV_ORIG[v]) continue;
+      const b = $('views').querySelector(`button[data-view="${CSS.escape(v)}"]`); if (!b) continue;
+      const n = navName(v); if (n) { const el = b.querySelector('.name'); if (el) el.textContent = n; b.title = n; }
+      const ic = navIcon(L.icons?.[v]); if (ic) { const el = b.querySelector('.navicon'); if (el) el.innerHTML = ic; }
+    }
+  }
+  function navSave(change) {
+    const L = navL(), laid = ARR.laid || [];
+    const next = {
+      groups: laid.map(x => x[0]).filter(g => NAV_MOVABLE.includes(g)),
+      items: Object.fromEntries(laid.filter(x => NAV_MOVABLE.includes(x[0])).map(([g, cs]) => [g, cs.map(c => c.view)])),
+      names: { ...(L.names || {}) }, icons: { ...(L.icons || {}) }
+    };
+    change(next);
+    S.prefs.navLayout = next; savePrefs();
+    renderRail(); renderHead();
+  }
+  const navCustom = () => { const L = navL(); return !!(L.groups || L.items || Object.keys(L.names || {}).length || Object.keys(L.icons || {}).length); };
+
+  // ---- Edit mode
+  function paintArrange(laid, plusBadge) {
+    const L = navL(), hid = hiddenViews(), ios = document.documentElement.classList.contains('ios');
+    const grip = ios ? ARR_LINES : ARR_GRIP;
+    const row = (c, locked) => {
+      const name = (!locked && navName(c.view)) || c.label, icon = (!locked && navIcon(L.icons?.[c.view])) || c.icon || '';
+      const off = hid.has(c.view);
+      return `<button type="button" class="arr-row${locked ? ' locked' : ''}${off ? ' off' : ''}" ${locked ? 'tabindex="-1"' : `data-arr="${esc(c.view)}" aria-haspopup="menu"`} title="${locked ? 'Part of Plus: stays where it is' : `${esc(name)}: drag to move, or click for more`}">`
+        + `<span class="navicon">${icon}</span><span class="name">${esc(name)}</span>${off ? '<span class="arr-off">Hidden</span>' : ''}${locked ? '' : `<span class="arr-grip">${grip}</span>`}</button>`;
+    };
+    const head = g => g === 'write'
+      ? `<div class="arr-head locked"><span class="grp-name">${NAV_GROUPS.write}</span>${plusBadge}<span class="arr-lock">${ARR_LOCK}Stays put</span></div>`
+      : `<button type="button" class="arr-head" data-arrg="${g}" aria-haspopup="menu" title="Drag to move this group, or click to rename it"><span class="grp-name">${esc(navGroupName(g))}</span><span class="arr-grip">${grip}</span></button>`;
+    const bar = ios
+      ? `<div class="arr-bar"><div class="arr-nav"><button type="button" class="linkish" data-arrdo="reset">Reset</button><button type="button" class="linkish arr-done" data-arrdo="done">Done</button></div>
+          <p>Drag ${ARR_LINES} to move a tab. Tap one to move it, rename it or change its icon. Plus stays where it is.</p></div>`
+      : `<div class="arr-bar"><b>Arrange your sidebar</b><p>Drag a tab to move it, even into another group. Click or right-click one to rename it or change its icon. Plus stays where it is.</p>
+          <div class="row"><button type="button" class="linkish" data-arrdo="reset">Reset to default</button><button type="button" class="btn primary" data-arrdo="done">Done</button></div></div>`;
+    $('views').innerHTML = bar + laid.map(([g, cs]) => `<div class="arr-sec${g === 'write' ? ' locked' : ''}" data-sec="${g}">${head(g)}${cs.map(c => row(c, g === 'write')).join('')}</div>`).join('');
+  }
+  function arrangeSidebar(on) {
+    if (on && phoneSize.matches && !document.documentElement.classList.contains('ios')) { status('Make the window a little wider to arrange the sidebar.'); return; }
+    if (on && document.body.classList.contains('rail-slim')) setSlim(false);
+    ARR.on = !!on; closeArrMenu();
+    document.body.classList.toggle('arranging', ARR.on);
+    if (on && isPhone()) setScreen('feeds');
+    renderRail();
+    if (on) document.querySelector('.rail').scrollTop = 0;
+    else status('Sidebar saved. Reset to default is in Settings › Appearance › Arrange sidebar.');
+  }
+  $('arrangeBtn')?.addEventListener('click', () => arrangeSidebar(!ARR.on));
+  $('setArrange')?.addEventListener('click', () => { closeSettings(); arrangeSidebar(true); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && ARR.on && !document.querySelector('.overlay:not([hidden])')) { if (!$('arrMenu') || $('arrMenu').hidden) arrangeSidebar(false); else closeArrMenu(); } });
+
+  // ---- The menu for one tab or group (click, tap or right-click in Edit mode)
+  function arrMenuEl() {
+    let m = $('arrMenu');
+    if (!m) {
+      m = document.createElement('div'); m.className = 'menu arr-menu'; m.id = 'arrMenu'; m.setAttribute('role', 'menu'); m.hidden = true;
+      m.addEventListener('click', e => { const b = e.target.closest('[data-am]'); if (b && !b.disabled) { e.stopPropagation(); arrMenuDo(b.dataset.am, m._for); } });
+      document.body.appendChild(m);
+    }
+    return m;
+  }
+  function closeArrMenu() { const m = $('arrMenu'); if (m) m.hidden = true; document.querySelectorAll('.arr-row.picked, .arr-head.picked').forEach(x => x.classList.remove('picked')); }
+  document.addEventListener('click', e => { if (!e.target.closest('#arrMenu, [data-arr], [data-arrg], .grp[data-group], #views button[data-view]')) closeArrMenu(); }, true);
+  function openArrMenu(el, at) {
+    const m = arrMenuEl(), L = navL(), laid = ARR.laid || [];
+    closeArrMenu(); el.classList.add('picked');
+    const b = (k, label, extra = '') => `<button type="button" role="menuitem" data-am="${k}"${extra}>${label}</button>`;
+    let html;
+    if (el.dataset.arrg) {
+      const g = el.dataset.arrg, mv = laid.map(x => x[0]).filter(x => NAV_MOVABLE.includes(x)), i = mv.indexOf(g);
+      m._for = { group: g };
+      html = `<div class="menu-head">${esc(navGroupName(g))}</div>` + b('rename', 'Rename…')
+        + (i > 0 ? b('gup', 'Move up') : '') + (i < mv.length - 1 ? b('gdown', 'Move down') : '')
+        + (L.names?.['grp:' + g] ? '<hr>' + b('orig', `Use the original name (${NAV_GROUPS[g]})`) : '');
+    } else {
+      const v = el.dataset.arr, here = laid.find(x => x[1].some(c => c.view === v))?.[0], name = navName(v) || NAV_ORIG[v]?.label || v;
+      m._for = { view: v, group: here };
+      const opt = OPTIONAL_VIEWS.some(x => x[0] === v), hidden = hiddenViews().has(v);
+      html = `<div class="menu-head">Move “${esc(name)}” to</div>`
+        + laid.filter(x => NAV_MOVABLE.includes(x[0])).map(([g]) => g === here ? b('', `${esc(navGroupName(g))}<span class="arr-k">here now</span>`, ' disabled') : b('to:' + g, esc(navGroupName(g)))).join('')
+        + '<hr>' + b('top', `Move to top of ${esc(navGroupName(here))}`) + b('bottom', 'Move to bottom')
+        + '<hr>' + b('rename', 'Rename or change icon…')
+        + (L.names?.[v] || L.icons?.[v] ? b('orig', 'Use the original name and icon') : '')
+        + (opt ? '<hr>' + b(hidden ? 'show' : 'hide', hidden ? 'Show in sidebar' : 'Hide from sidebar') : '');
+    }
+    m.innerHTML = html; m.hidden = false;
+    if (at) { m.style.left = Math.min(at.x, innerWidth - m.offsetWidth - 8) + 'px'; m.style.top = Math.max(8, Math.min(at.y, innerHeight - m.offsetHeight - 8)) + 'px'; }
+    else placeMenu(m, el);
+    m.querySelector('button:not([disabled])')?.focus({ preventScroll: true });
+  }
+  function arrMenuDo(k, f) {
+    closeArrMenu();
+    if (!f) return;
+    if (k === 'rename') { arrEdit(f); return; }
+    if (k === 'hide' || k === 'show') { showView(f.view, k === 'show'); return; }
+    navSave(n => {
+      if (k === 'orig') { if (f.view) { delete n.names[f.view]; delete n.icons[f.view]; } else delete n.names['grp:' + f.group]; return; }
+      if (k === 'gup' || k === 'gdown') { const i = n.groups.indexOf(f.group), j = i + (k === 'gup' ? -1 : 1); if (i >= 0 && j >= 0 && j < n.groups.length) [n.groups[i], n.groups[j]] = [n.groups[j], n.groups[i]]; return; }
+      const from = n.items[f.group]; if (!from) return; const i = from.indexOf(f.view); if (i < 0) return;
+      from.splice(i, 1);
+      if (k === 'top') from.unshift(f.view);
+      else if (k === 'bottom') from.push(f.view);
+      else if (k.startsWith('to:')) (n.items[k.slice(3)] ||= []).push(f.view);
+    });
+  }
+  // Name and icon
+  function arrEdit(f) {
+    const L = navL(), isGroup = !f.view, orig = isGroup ? NAV_GROUPS[f.group] : (NAV_ORIG[f.view]?.label || f.view);
+    const cur = isGroup ? (L.names?.['grp:' + f.group] || '') : (L.names?.[f.view] || '');
+    let icon = isGroup ? '' : (L.icons?.[f.view] || '');
+    const origIcon = isGroup ? '' : (NAV_ORIG[f.view]?.icon || '');
+    const grid = () => `<button type="button" class="arr-ic${icon ? '' : ' on'}" data-aic="" title="The original icon" aria-label="The original icon" aria-pressed="${!icon}">${origIcon}</button>`
+      + Object.keys(NAV_ICON_PATHS).map(k => `<button type="button" class="arr-ic${icon === k ? ' on' : ''}" data-aic="${k}" aria-label="${k}" aria-pressed="${icon === k}">${navIcon(k)}</button>`).join('');
+    const el = sheet('arrEdit', `<h2>${isGroup ? 'Rename this group' : 'Name and icon'}</h2>
+      ${isGroup ? '' : `<div class="arr-prev"><span class="navicon" id="arrPrevIc">${navIcon(icon) || origIcon}</span><span id="arrPrevName">${esc(cur || orig)}</span></div>`}
+      <label class="arr-lbl" for="arrName">Name</label>
+      <input id="arrName" type="text" maxlength="30" autocomplete="off" spellcheck="false" value="${esc(cur || orig)}" placeholder="${esc(orig)}">
+      <span class="arr-was">The original name is “${esc(orig)}”.</span>
+      ${isGroup ? '' : `<span class="arr-lbl">Icon</span><div class="arr-icons" id="arrIcons">${grid()}</div>`}
+      <div class="row sheet-foot"><button class="linkish" type="button" id="arrOrig">Use the original</button><button class="btn" type="button" id="arrCancel">Cancel</button><button class="btn primary" type="button" id="arrSave">Save</button></div>`, isGroup ? 'Rename this group' : 'Name and icon');
+    const inp = el.querySelector('#arrName');
+    setTimeout(() => { if (!isPhone()) { inp.focus(); inp.select(); } }, 30);
+    inp.oninput = () => { const p = el.querySelector('#arrPrevName'); if (p) p.textContent = inp.value.trim() || orig; };
+    el.querySelector('#arrIcons')?.addEventListener('click', e => {
+      const b = e.target.closest('[data-aic]'); if (!b) return;
+      icon = b.dataset.aic; el.querySelector('#arrIcons').innerHTML = grid();
+      el.querySelector('#arrPrevIc').innerHTML = navIcon(icon) || origIcon;
+    });
+    const done = (name, ic) => {
+      el.hidden = true;
+      navSave(n => {
+        const key = isGroup ? 'grp:' + f.group : f.view;
+        const nm = (name || '').trim().slice(0, 30);
+        if (nm && nm !== orig) n.names[key] = nm; else delete n.names[key];
+        if (!isGroup) { if (ic) n.icons[f.view] = ic; else delete n.icons[f.view]; }
+      });
+    };
+    el.querySelector('#arrCancel').onclick = () => { el.hidden = true; };
+    el.querySelector('#arrOrig').onclick = () => done('', '');
+    el.querySelector('#arrSave').onclick = () => done(inp.value, icon);
+    inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); done(inp.value, icon); } };
+  }
+  function arrReset() {
+    const el = sheet('arrReset', `<h2>Put the sidebar back the way it came?</h2>
+      <p>Every tab goes back to its own group and place, with its original name and icon. Tabs you’ve hidden stay hidden.</p>
+      <div class="row sheet-foot"><button class="btn" type="button" id="arrResetNo">Cancel</button><button class="btn primary" type="button" id="arrResetYes">Reset</button></div>`, 'Reset the sidebar');
+    el.querySelector('#arrResetNo').onclick = () => { el.hidden = true; };
+    el.querySelector('#arrResetYes').onclick = () => { el.hidden = true; delete S.prefs.navLayout; savePrefs(); renderRail(); renderHead(); status('The sidebar is back the way it came.'); };
+  }
+
+  // ---- Dragging (pointer events, so it works with a mouse, a trackpad and a finger)
+  $('views').addEventListener('click', e => {
+    if (!ARR.on) return;
+    const d = e.target.closest('[data-arrdo]');
+    if (d) { e.stopPropagation(); if (d.dataset.arrdo === 'done') arrangeSidebar(false); else arrReset(); return; }
+    if (ARR.moved) { ARR.moved = false; e.stopPropagation(); return; }
+    const el = e.target.closest('[data-arr], [data-arrg]');
+    if (el) { e.stopPropagation(); const open = $('arrMenu') && !$('arrMenu').hidden && el.classList.contains('picked'); open ? closeArrMenu() : openArrMenu(el); }
+  });
+  $('views').addEventListener('contextmenu', e => {
+    if (ARR.on) {
+      const el = e.target.closest('[data-arr], [data-arrg]'); if (!el) return;
+      e.preventDefault(); openArrMenu(el, { x: e.clientX, y: e.clientY }); return;
+    }
+    // Outside Edit mode: right-click a group heading or a tab for "Arrange sidebar…"
+    const t = e.target.closest('.grp[data-group], button[data-view]'); if (!t) return;
+    e.preventDefault();
+    const m = arrMenuEl(); m._for = null;
+    m.innerHTML = '<button type="button" role="menuitem" id="arrGo">Arrange sidebar…</button>';
+    m.hidden = false;
+    m.style.left = Math.min(e.clientX, innerWidth - m.offsetWidth - 8) + 'px'; m.style.top = Math.min(e.clientY, innerHeight - m.offsetHeight - 8) + 'px';
+    m.querySelector('#arrGo').onclick = ev => { ev.stopPropagation(); closeArrMenu(); arrangeSidebar(true); };
+  });
+  $('views').addEventListener('pointerdown', e => {
+    if (!ARR.on || e.button) return;
+    const el = e.target.closest('[data-arr], [data-arrg]'); if (!el) return;
+    // With a finger, only the ≡ handle drags (so the list still scrolls); with a mouse, the whole row does
+    if (e.pointerType === 'touch' && !e.target.closest('.arr-grip')) return;
+    const r = el.getBoundingClientRect();
+    ARR.drag = { el, id: e.pointerId, x0: e.clientX, y0: e.clientY, dy: e.clientY - r.top, live: false, group: !!el.dataset.arrg };
+    if (e.pointerType === 'touch') e.preventDefault();
+  });
+  window.addEventListener('pointermove', e => {
+    const d = ARR.drag; if (!d || e.pointerId !== d.id) return;
+    if (!d.live) {
+      if (Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < 6) return;
+      d.live = true; closeArrMenu();
+      const src = d.group ? d.el.closest('.arr-sec') : d.el, r = src.getBoundingClientRect();
+      d.src = src;
+      d.ghost = document.createElement('div'); d.ghost.className = 'nav arr-ghost' + (d.group ? ' is-sec' : '');
+      d.ghost.appendChild(src.cloneNode(true)); d.ghost.style.cssText = `left:${r.left}px;width:${r.width}px;`;
+      d.dy = e.clientY - r.top;
+      document.body.appendChild(d.ghost);
+      d.line = document.createElement('div'); d.line.className = 'arr-line'; document.body.appendChild(d.line);
+      src.classList.add('arr-lifted'); document.body.classList.add('arr-dragging');
+      try { d.el.setPointerCapture(d.id); } catch {}
+    }
+    e.preventDefault();
+    d.ghost.style.top = (e.clientY - d.dy) + 'px';
+    // scroll the sidebar when the tab is held near its top or bottom
+    const rail = document.querySelector('.rail'), rr = rail.getBoundingClientRect();
+    if (e.clientY < rr.top + 48) rail.scrollTop -= 10; else if (e.clientY > rr.bottom - 48) rail.scrollTop += 10;
+    arrTarget(e.clientY);
+  }, { passive: false });
+  // Where a drop at height y would put it: the nearest gap between tabs (or between groups)
+  function arrTarget(y) {
+    const d = ARR.drag, slots = [];
+    const secs = [...$('views').querySelectorAll('.arr-sec:not(.locked)')];
+    if (d.group) {
+      const others = secs.filter(s => s !== d.src);
+      others.forEach((s, i) => slots.push({ i, y: s.getBoundingClientRect().top - 4, s }));
+      if (others.length) { const last = others.at(-1).getBoundingClientRect(); slots.push({ i: others.length, y: last.bottom + 4, s: others.at(-1) }); }
+    } else {
+      for (const s of secs) {
+        const g = s.dataset.sec, rows = [...s.querySelectorAll('.arr-row')].filter(r => r !== d.el);
+        const head = s.querySelector('.arr-head').getBoundingClientRect();
+        rows.forEach((r, i) => slots.push({ g, i, y: r.getBoundingClientRect().top - 3, s }));
+        const lastB = rows.length ? rows.at(-1).getBoundingClientRect().bottom : head.bottom;
+        slots.push({ g, i: rows.length, y: lastB + 2, s });
+      }
+    }
+    let best = null; for (const sl of slots) if (!best || Math.abs(sl.y - y) < Math.abs(best.y - y)) best = sl;
+    d.to = best;
+    if (best) { const sr = best.s.getBoundingClientRect(); Object.assign(d.line.style, { left: sr.left + 4 + 'px', width: sr.width - 8 + 'px', top: best.y - 1.5 + 'px' }); }
+  }
+  function arrDrop(e) {
+    const d = ARR.drag; if (!d || (e && e.pointerId !== d.id)) return;
+    ARR.drag = null;
+    if (!d.live) return;
+    ARR.moved = true; setTimeout(() => { ARR.moved = false; }, 400);
+    d.ghost.remove(); d.line.remove(); d.src.classList.remove('arr-lifted'); document.body.classList.remove('arr-dragging');
+    const to = d.to; if (!to || (e && e.type === 'pointercancel')) { renderRail(); return; }
+    navSave(n => {
+      if (d.group) {
+        const g = d.el.dataset.arrg, rest = n.groups.filter(x => x !== g);
+        rest.splice(to.i, 0, g); n.groups = rest;
+      } else {
+        const v = d.el.dataset.arr;
+        for (const g of Object.keys(n.items)) n.items[g] = n.items[g].filter(x => x !== v);
+        (n.items[to.g] ||= []).splice(to.i, 0, v);
+      }
+    });
+  }
+  window.addEventListener('pointerup', arrDrop);
+  window.addEventListener('pointercancel', arrDrop);
+
   // ------------------------------------------------------------ render: header
   function viewName() {
     if (S.view === 'email' && mailFolder() !== 'inbox') return MAIL_FOLDERS[mailFolder()];
+    if (navName(String(S.view))) return navName(String(S.view));
     const names = { search: 'Search', trending: 'Trending', write: 'Writing', site: siteTabName(), tumblr: 'Tumblr', flickr: 'Flickr', myday: 'My Day', today: 'Today', all: 'All stories', saved: 'Read later', annotated: 'Annotated', recent: 'Recently read', discover: 'Discover', people: 'People', videos: 'Videos', guide: 'How to use The Reading Room', edition: 'The Morning Edition', talk: 'Café', jobs: 'Help Wanted', books: 'Books', email: 'Email' };
     if (names[S.view]) return names[S.view];
     const folder = folderOf(S.view); if (folder) return folder.name;
