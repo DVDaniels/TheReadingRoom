@@ -2563,6 +2563,10 @@ body.home .myday .b-mk, body.home .myday .b-day, .myday .b-panel { grid-area: au
 /* My Day in the sidebar: a birthday within five days */
 .nav .md-bday { margin-left: auto; margin-right: 6px; font-size: 12px; line-height: 1; }
 .nav .md-bday + .count:empty { display: none; }
+.nav .md-next { margin-left: auto; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.nav .md-bday + .md-next { margin-left: 0; }
+.nav .md-next + .count:empty { display: none; }
+body.rail-slim .nav .md-next { display: none; }
 body.rail-slim .nav .md-bday { position: absolute; bottom: 1px; right: 0; margin: 0; font-size: 10px; }
 
 /* Weekly Preview › Weeknotes: a featured image for the post */

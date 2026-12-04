@@ -4162,8 +4162,9 @@
   // The Videos row itself folds its favorites away too (a chevron at its right end, remembered on this device)
   const vidFolded = () => store.get('vidFolded') === '1';
   const favChannelFeeds = () => favChannels().map(u => S.feeds.find(f => f.url === u)).filter(Boolean);
-  // My Day in the sidebar: how many events are still ahead today, and a 🎂 when a birthday is within five days
-  // (David, Nov 21: "a notification to look"). Calendar's own alerts still ring at the time; this is just a nudge.
+  // My Day in the sidebar: the time of the next event today ("now" while one is on), not a count, which read as an
+  // alert to clear (David, Dec 4: "My Day has an alert and I don't know where it's from"); and a 🎂 when a birthday is
+  // within five days (David, Nov 21: "a notification to look"). Calendar's own alerts still ring at the time.
   function mydayNavItem() {
     const it = { view: 'myday', label: 'My Day', count: '', icon: ICONS.myday };
     if (!dayPrefs().cal || !myDayOn()) return it;
@@ -4171,15 +4172,17 @@
     if (!DAYB.data || DAYB.day !== today) setTimeout(() => loadDay(), 0);
     if (!BDAY.list || BDAY.day !== today || Date.now() - BDAY.at > 60 * 60 * 1000) setTimeout(() => loadBirthdays(), 0);
     const now = Date.now() / 1000;
-    const left = DAYB.day === today && DAYB.data?.calendar === 'granted' ? (DAYB.data.events || []).filter(e => !e.all_day && e.end > now).length : 0;
+    const ahead = DAYB.day === today && DAYB.data?.calendar === 'granted' ? (DAYB.data.events || []).filter(e => !e.all_day && e.end > now).sort((a, b) => a.start - b.start) : [];
+    const left = ahead.length, next = ahead[0];
     const t0 = new Date(); t0.setHours(0, 0, 0, 0);
     const bdays = BDAY.day === today ? (BDAY.list || []) : [];
     const soon = bdays.map(e => { const d = new Date(e.start * 1000); d.setHours(0, 0, 0, 0); return { e, n: Math.round((d - t0) / DAY) }; }).filter(x => x.n >= 0 && x.n <= 5).sort((a, b) => a.n - b.n);
     if (!left && !soon.length) return it;
-    const tip = [left ? `${left} ${left === 1 ? 'event' : 'events'} still to come today` : '',
+    const when = next ? (next.start <= now ? 'now' : new Date(next.start * 1000).toLocaleTimeString(undefined, { hour: 'numeric', minute: new Date(next.start * 1000).getMinutes() ? '2-digit' : undefined })) : '';
+    const tip = [next ? `${next.start <= now ? 'On now' : 'Next'}: ${next.title || 'an event'} ${next.start <= now ? `until ${hm(next.end)}` : `at ${hm(next.start)}`}${left > 1 ? ` (${left} events still to come today)` : ''}` : '',
       ...soon.slice(0, 3).map(({ e, n }) => `${e.title || 'A birthday'} ${n === 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`}`)].filter(Boolean).join(' · ');
     const mark = soon.length ? `<span class="md-bday" aria-label="Birthday coming up">🎂</span>` : '';
-    it.html = navButton('myday', 'My Day', left || '', { icon: ICONS.myday, title: `My Day: ${tip}`, mark });
+    it.html = navButton('myday', 'My Day', '', { icon: ICONS.myday, title: `My Day: ${tip}`, mark: mark + (when ? `<span class="md-next" aria-label="${esc(tip)}">${esc(when)}</span>` : '') });
     return it;
   }
   function videosNavItem() {
