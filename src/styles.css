@@ -5052,3 +5052,9 @@ html[data-skin="midnight"] .dp.myday { --ag-bg: #0B0B0D; --ag-tile: #17161B; --a
 .ag-nowa button { background: var(--ag-tile2) !important; color: var(--ag-ink) !important; border-radius: 99px !important; padding: 6px 12px !important; font-weight: 800; font-size: calc(13px * var(--dpz, 1)) !important; }
 .ag-nown { margin: 6px 0 0; font-size: calc(14px * var(--dpz, 1)); color: var(--ag-mute); }
 .ag-gtag.link { background: color-mix(in srgb, var(--ag-gold) 22%, var(--ag-tile2)); color: var(--ag-ink); }
+/* reading as a ritual: ticks itself off from the reading log */
+.ag-rreadt { display: flex; flex-direction: column; gap: 1px; padding: 6px; }
+.ag-rreadt small { font-size: calc(12px * var(--dpz, 1)); color: var(--ag-faint); }
+.ag-rreadt small .b-link { font-size: inherit; }
+.ag-rmin-ro { text-align: right; color: var(--ag-mute); padding-right: 10px; }
+.ag-rread:not(.on) { font-size: calc(13px * var(--dpz, 1)) !important; }

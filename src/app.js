@@ -12654,6 +12654,11 @@
   // ---- Daily rituals: Morning, Workday startup, Workday shutdown, Evening, each a numbered list with minutes and a total,
   // ticked for the day you're looking at (from David's paper planner, Dec 4)
   const PL_RITS = [['m', 'rm', '☀️', 'Morning', 'Before the day gets going'], ['s', 'rs', '💼', 'Workday startup', 'Getting into work'], ['d', 'rd', '🏁', 'Workday shutdown', 'Closing out the work day'], ['e', 're', '🌙', 'Evening', 'Winding down']];
+  // Reading as a ritual (David, Dec 4): Evening by default, can move to Morning; ticks itself off once the day's reading
+  // minutes are met in the app, or by hand for reading done elsewhere (mydays[k].rR)
+  const plReadRit = () => { if (!goalOn()) return null; const v = S.prefs.compass?.readRit ?? 'e'; return v === 'm' || v === 'e' ? v : null; };
+  const plReadMins = () => Math.max(1, Number(goalCfg().mins) || 15);
+  const plReadDone = (k, d) => dayMins(k) >= plReadMins() || !!d?.rR;
   // ---- Quarterly review: the quarter's wins, how far each goal got, what worked, what to keep and change, and getting
   // the next quarter ready (David's paper planner, Dec 4). Reached from Year, and from the Weekly preview near quarter's end.
   const plWeeksLeftQ = mon => { const q0 = new Date(mon.getFullYear(), Math.floor(mon.getMonth() / 3) * 3 + 3, 1); return Math.max(0, Math.ceil((q0 - mon) / (7 * DAY)) - 1); };
@@ -12684,17 +12689,20 @@
     const short = `${date.toLocaleDateString(undefined, { weekday: 'short' })} ${date.toLocaleDateString(undefined, { month: 'short' })} ${plOrd(date.getDate())}`;
     let all = 0, done = 0, totAll = 0;
     const card = ([key, r, icon, name, sub]) => {
-      const list = c.rituals[key], mm = mins[key] || {}, tot = list.reduce((t, x) => t + (Number(mm[x]) || 0), 0), n = list.filter((_, i) => d[r]?.[i]).length;
-      all += list.length; done += n; totAll += tot;
-      return `<section class="ag-rcard ag-rt-${key}"><header><h3>${icon} ${name}</h3><em>${list.length ? `${n} of ${list.length} done${n && n === list.length ? ' ✓' : ''}` : esc(sub)}</em></header>
-        ${list.length ? `<div class="ag-rtab"><span class="h">#</span><span class="h">Activity</span><span class="h r">Min</span><span></span>
-        ${list.map((t, i) => { const on = !!d[r]?.[i]; return `<button type="button" class="ag-rnum${on ? ' on' : ''}" data-md="rit" data-r="${r}" data-n="${i}" data-k="${k}" aria-pressed="${on}" title="${on ? 'Not done yet' : 'Done'}" aria-label="${on ? 'Not done yet' : 'Done'}: ${esc(t)}">${on ? '✓' : i + 1}</button><input class="ag-rtx${on ? ' on' : ''}" type="text" maxlength="60" value="${esc(t)}" data-rt="t" data-r="${key}" data-n="${i}" aria-label="${name}, activity ${i + 1}"><input class="ag-rmin" type="number" min="0" max="240" step="1" inputmode="numeric" value="${mm[t] || ''}" placeholder="–" data-rt="min" data-r="${key}" data-n="${i}" aria-label="Minutes for ${esc(t)}"><button type="button" class="ag-rx" data-pl="ritdel" data-r="${key}" data-n="${i}" title="Take it off" aria-label="Take ${esc(t)} off">×</button>`; }).join('')}</div>` : ''}
+      const list = c.rituals[key], mm = mins[key] || {}, rd = plReadRit() === key, rOn = rd && plReadDone(k, d), rm = plReadMins();
+      const tot = list.reduce((t, x) => t + (Number(mm[x]) || 0), 0) + (rd ? rm : 0), n = list.filter((_, i) => d[r]?.[i]).length + (rOn ? 1 : 0), L = list.length + (rd ? 1 : 0);
+      all += L; done += n; totAll += tot;
+      const other = key === 'e' ? ['m', 'Morning'] : ['e', 'Evening'], got = Math.floor(dayMins(k));
+      const readRow = rd ? `<button type="button" class="ag-rnum ag-rread${rOn ? ' on' : ''}" data-pl="ritread" data-k="${k}" aria-pressed="${rOn}" title="${rOn ? (dayMins(k) >= rm ? 'Done in the app' : 'Not done yet') : `Ticks itself off once you’ve read ${rm} minutes in the app. Tap if you read somewhere else.`}" aria-label="Reading, ${rOn ? 'done' : 'not done yet'}">${rOn ? '✓' : '📖'}</button><span class="ag-rtx ag-rreadt${rOn ? ' on' : ''}">Read ${rm} minutes<small>${rOn && dayMins(k) >= rm ? 'done in the app' : got ? `${got} of ${rm} so far` : 'ticks itself off'} · <button type="button" class="b-link" data-pl="ritreadmv" data-to="${other[0]}">move to ${other[1]}</button></small></span><span class="ag-rmin ag-rmin-ro">${rm}</span><button type="button" class="ag-rx" data-pl="ritreadmv" data-to="off" title="Take it off" aria-label="Take reading off your rituals">×</button>` : '';
+      return `<section class="ag-rcard ag-rt-${key}"><header><h3>${icon} ${name}</h3><em>${L ? `${n} of ${L} done${n && n === L ? ' ✓' : ''}` : esc(sub)}</em></header>
+        ${L ? `<div class="ag-rtab"><span class="h">#</span><span class="h">Activity</span><span class="h r">Min</span><span></span>
+        ${list.map((t, i) => { const on = !!d[r]?.[i]; return `<button type="button" class="ag-rnum${on ? ' on' : ''}" data-md="rit" data-r="${r}" data-n="${i}" data-k="${k}" aria-pressed="${on}" title="${on ? 'Not done yet' : 'Done'}" aria-label="${on ? 'Not done yet' : 'Done'}: ${esc(t)}">${on ? '✓' : i + 1}</button><input class="ag-rtx${on ? ' on' : ''}" type="text" maxlength="60" value="${esc(t)}" data-rt="t" data-r="${key}" data-n="${i}" aria-label="${name}, activity ${i + 1}"><input class="ag-rmin" type="number" min="0" max="240" step="1" inputmode="numeric" value="${mm[t] || ''}" placeholder="–" data-rt="min" data-r="${key}" data-n="${i}" aria-label="Minutes for ${esc(t)}"><button type="button" class="ag-rx" data-pl="ritdel" data-r="${key}" data-n="${i}" title="Take it off" aria-label="Take ${esc(t)} off">×</button>`; }).join('')}${readRow}</div>` : ''}
         ${list.length < 12 ? `<input class="dp-in ag-radd" type="text" maxlength="60" data-dp-in="ritadd" data-r="${key}" placeholder="+ Add an activity" aria-label="Add to your ${name.toLowerCase()} ritual">` : ''}
         <footer><span>Total time</span><b>${tot ? plDur(tot) : '–'}</b></footer></section>`;
     };
     const cards = PL_RITS.map(card).join('');
     return `<div class="ag ag-ritpage"><div class="dp-top"><div class="dp-dayrow"><button type="button" class="dp-arr" data-pl="off" data-n="-1" aria-label="Day before">‹</button><h2 class="dp-dayname">Rituals<span>${DP.off === 0 ? 'Today' : esc(short)}</span></h2><button type="button" class="dp-arr" data-pl="off" data-n="1" aria-label="Day after">›</button>${DP.off ? '<button type="button" class="dp-today" data-pl="off" data-n="0">Today</button>' : ''}</div>
-      <p class="ag-hint" style="margin-left:0">${all ? `${done} of ${all} done ${DP.off === 0 ? 'today' : 'that day'}${totAll ? ` · ${plDur(totAll)} in all` : ''}. Tap a number to tick it off; type over an activity to change it.` : 'The small things you do every day, in order. Add a few to each and set how long they take.'}</p></div>
+      <p class="ag-hint" style="margin-left:0">${all ? `${done} of ${all} done ${DP.off === 0 ? 'today' : 'that day'}${totAll ? ` · ${plDur(totAll)} in all` : ''}. Tap a number to tick it off; type over an activity to change it.` : 'The small things you do every day, in order. Add a few to each and set how long they take.'}${goalOn() && !plReadRit() ? ' <button type="button" class="b-link" data-pl="ritreadmv" data-to="e">Add reading to Evening</button>' : ''}</p></div>
       <div class="ag-rgrid">${cards}</div></div>`;
   }
   // Goals: a numbered list of the year's goals with a done check and the quarter each is due (Annual Goals in David's
@@ -12830,7 +12838,7 @@
     };
     const habTile = habs ? `<section class="ag-rt ag-rt-h"><h3 class="ag-rh"><span>✦ Habits</span><button class="b-link" type="button" data-pl="tab" data-tab="goals">Goals</button></h3><div class="ag-habs">${habs}</div></section>` : '';
     // rituals live on their own Rituals tab now (David, Dec 4); the Daily page keeps a one-line count of each
-    const ritSum = PL_RITS.filter(([key]) => c.rituals[key].length).map(([key, r, icon, name]) => { const L = c.rituals[key].length, n = c.rituals[key].filter((_, i) => d[r]?.[i]).length; return `<button type="button" class="ag-rsum${n === L ? ' on' : ''}" data-pl="tab" data-tab="rituals"><span>${icon} ${name.replace(/^Workday s/, 'S')}</span><em>${n === L ? '✓' : `${n}/${L}`}</em></button>`; }).join('');
+    const ritSum = PL_RITS.filter(([key]) => c.rituals[key].length || plReadRit() === key).map(([key, r, icon, name]) => { const rd = plReadRit() === key, L = c.rituals[key].length + (rd ? 1 : 0), n = c.rituals[key].filter((_, i) => d[r]?.[i]).length + (rd && plReadDone(k, d) ? 1 : 0); return `<button type="button" class="ag-rsum${n === L ? ' on' : ''}" data-pl="tab" data-tab="rituals"><span>${icon} ${name.replace(/^Workday s/, 'S')}</span><em>${n === L ? '✓' : `${n}/${L}`}</em></button>`; }).join('');
     void ritTile;
     const ritHtml = ritSum || habTile ? `<div class="ag-rits">${ritSum ? `<section class="ag-rt ag-rt-sum"><h3 class="ag-rh"><span>Rituals</span><button class="b-link" type="button" data-pl="tab" data-tab="rituals">Open</button></h3><div class="ag-rsums">${ritSum}</div></section>` : ''}${habTile}</div>` : '';
     const hls = plHl(date);
@@ -13090,6 +13098,8 @@
     if (k === 'yr') { DP.year += n; DP.sel = null; mdRender(); return; }
     if (k === 'b3done') { const x = d().b3[n]; if (!x) return; if (x.id) plSetDone(x.id, !(x.done || d().fin.some(f => f.id === x.id)), x.t); else { x.done = !x.done; savePrefs(); mdRender(); } return; }
     if (k === 'b3ed') { DP.edB3 = n; mdRender(); setTimeout(() => { const el = document.querySelector('[data-dp-in="b3edit"]'); if (el) { plGrow(el); el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }, 0); return; }
+    if (k === 'ritread') { const day = mdDay(b.dataset.k); if (dayMins(b.dataset.k) >= plReadMins()) { status('Done: you read your minutes in the app.'); return; } day.rR = !day.rR; savePrefs(); mdRender(); return; }
+    if (k === 'ritreadmv') { (S.prefs.compass ||= {}).readRit = b.dataset.to; savePrefs(); mdRender(); if (b.dataset.to === 'off') status('Reading is off your rituals. You can add it back at the top of this page.'); return; }
     if (k === 'ritdel') { const arr = S.prefs.compass?.rituals?.[b.dataset.r]; if (!arr) return; arr.splice(n, 1); for (const day of Object.values(S.prefs.mydays || {})) { const key = 'r' + b.dataset.r; if (Array.isArray(day[key])) day[key].splice(n, 1); } savePrefs(); mdRender(); return; }
     if (k === 'gadd') { const c = (S.prefs.compass ||= {}), g = (c.goals ||= []); if (g.length >= 10) { status('Ten goals at most.', true); return; } g.push({ id: Math.random().toString(36).slice(2, 9), acct: '', title: '', kind: '' }); savePrefs(); mdRender(); setTimeout(() => [...document.querySelectorAll('[data-gl="title"]')].pop()?.focus(), 0); return; }
     if (k === 'gdel') { const c = S.prefs.compass; if (!c?.goals) return; if (b.dataset.id === 'reading') c.noReading = true; c.goals = c.goals.filter(x => x.id !== b.dataset.id); DP.goal = null; savePrefs(); mdRender(); return; }
