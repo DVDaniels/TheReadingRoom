@@ -12490,6 +12490,14 @@
   // and the Year. Tasks are reminders and events are in Calendar (both on the device, EventKit); the Big 3, the marks
   // (moved, handed off, dropped), notes, the daily win, highlights and the weekly answers stay in the app's prefs.
   const DP = { tab: '', off: 0, cache: {}, busy: '', addAt: null, sel: null, year: 0, drag: null, tick: 0 };
+  // text size, on this device only (A− / A+ on the tabs row, ⌘+ / ⌘− while My Day is open)
+  const DP_ZOOM = [0.9, 1, 1.15, 1.3, 1.5, 1.75];
+  const plZoom = () => { const z = Number(store.get('dpZoom')); return DP_ZOOM.includes(z) ? z : 1; };
+  function plSetZoom(step) {
+    const i = Math.max(0, Math.min(DP_ZOOM.length - 1, DP_ZOOM.indexOf(plZoom()) + step));
+    store.set('dpZoom', String(DP_ZOOM[i])); mdRender();
+    status(DP_ZOOM[i] === 1 ? 'Planner text at the usual size.' : `Planner text at ${Math.round(DP_ZOOM[i] * 100)}%.`);
+  }
   const PL_TABS = [['day', 'Daily page'], ['time', 'Timeline'], ['week', 'Weekly preview'], ['year', 'Year']];
   const plTab = () => { if (!DP.tab) DP.tab = PL_TABS.some(([k]) => k === store.get('plTab')) ? store.get('plTab') : 'day'; return DP.tab; };
   const plDate = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return addDays(d, DP.off); };
@@ -12536,6 +12544,7 @@
       ? `<span class="dp-nav"><button type="button" class="dp-tl" data-pl="off" data-n="-1">‹ ${esc(addDays(d, -1).toLocaleDateString(undefined, { weekday: 'long' }))}</button>${DP.off ? '<button type="button" class="dp-tl on" data-pl="off" data-n="0">Today</button>' : '<span class="dp-tl on">Today</span>'}<button type="button" class="dp-tl" data-pl="off" data-n="1">${esc(addDays(d, 1).toLocaleDateString(undefined, { weekday: 'long' }))} ›</button></span>`
       : t === 'year' ? `<span class="dp-nav"><button type="button" class="dp-tl" data-pl="yr" data-n="-1">‹ ${DP.year - 1}</button><button type="button" class="dp-tl" data-pl="yr" data-n="1">${DP.year + 1} ›</button></span>` : '';
     return `<div class="dp-tabs" role="tablist" aria-label="My Day">${PL_TABS.map(([k, l]) => `<button type="button" role="tab" class="dp-tab${k === t ? ' on' : ''}" aria-selected="${k === t}" data-pl="tab" data-tab="${k}">${l}</button>`).join('')}${nav}
+      <span class="dp-size" role="group" aria-label="Text size"><button type="button" class="s" data-pl="zoom" data-n="-1" title="Smaller text (⌘−)" aria-label="Smaller text"${plZoom() <= DP_ZOOM[0] ? ' disabled' : ''}>A</button><button type="button" class="l" data-pl="zoom" data-n="1" title="Bigger text (⌘+)" aria-label="Bigger text"${plZoom() >= DP_ZOOM[DP_ZOOM.length - 1] ? ' disabled' : ''}>A</button></span>
       <button type="button" class="dp-tl dp-set" data-md="settings" title="My Day settings">${ICONS.gear || ''}<span>Settings</span></button></div>`;
   }
   // When Calendar or Reminders isn't on yet (or the device hasn't been asked), one line that says how
@@ -12617,7 +12626,7 @@
   // ---- the Timeline (drag to move, drag across empty time to add) and what's on now
   const PL_H0 = 6, PL_H1 = 22;
   const plDur = m => { m = Math.round(m); const h = Math.floor(m / 60); return h ? `${h} h${m % 60 ? ` ${m % 60} min` : ''}` : `${m} min`; };
-  const plHH = () => (innerWidth < 700 ? 40 : 46);
+  const plHH = () => Math.round((innerWidth < 700 ? 40 : 46) * plZoom());
   function plBlocks(data, date) {
     const a = date.getTime() / 1000, fin = new Set(plDay(dayKey(date)).fin.map(x => x.id));
     const out = [];
@@ -12718,10 +12727,10 @@
     const form = sel?.b ? `<form class="dp-hlform" data-dp-form="hl"><span class="dp-lab">${esc(new Date(sel.a < sel.b ? sel.a + 'T12:00' : sel.b + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' }))}${sel.a !== sel.b ? ' – ' + esc(new Date((sel.a < sel.b ? sel.b : sel.a) + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' })) : ''}</span>
         <input class="dp-in" id="plHlName" type="text" maxlength="40" placeholder="Name it: a trip, a release, days off" aria-label="Highlight name">
         <span class="dp-sw" role="radiogroup" aria-label="Color">${PL_HL.map((c, i) => `<button type="button" role="radio" aria-checked="${(DP.hlc || 0) === i}" class="${(DP.hlc || 0) === i ? 'on' : ''}" data-pl="hlc" data-n="${i}" style="background:${c}" aria-label="Color ${i + 1}"></button>`).join('')}</span>
-        <button class="btn primary" type="submit">Add highlight</button>${sel.a === sel.b ? `<button class="btn" type="button" data-pl="yopen">Open this day</button>` : ''}<button class="btn" type="button" data-pl="ycancel">Cancel</button></form>`
+        ${dayPrefs().cal ? `<label class="dp-tocal"><input type="checkbox" id="plHlCal" checked> Put it on my Calendar too</label>` : ''}<button class="btn primary" type="submit">Add highlight</button>${sel.a === sel.b ? `<button class="btn" type="button" data-pl="yopen">Open this day</button>` : ''}<button class="btn" type="button" data-pl="ycancel">Cancel</button></form>`
       : `<p class="dp-hint2">${sel ? 'Now click the last day.' : 'Click a day, then the last day, to mark a stretch of time.'}</p>`;
     const mine = hls.filter(h => h.a.slice(0, 4) <= String(yr) && h.b.slice(0, 4) >= String(yr));
-    const legend = `<div class="dp-legend2">${mine.map(h => `<span class="dp-hlc"><i style="background:${PL_HL[h.c] || PL_HL[0]}"></i>${esc(h.n)}<button type="button" data-pl="hldel" data-id="${esc(h.id)}" aria-label="Remove ${esc(h.n)}" title="Remove">×</button></span>`).join('')}</div>`;
+    const legend = `<div class="dp-legend2">${mine.map(h => `<span class="dp-hlc"><i style="background:${PL_HL[h.c] || PL_HL[0]}"></i>${esc(h.n)}${h.ev ? '<small class="dp-oncal" title="Also in Calendar">in Calendar</small>' : dayPrefs().cal ? `<button type="button" class="dp-addcal" data-pl="hlcal" data-id="${esc(h.id)}" title="Add it to Calendar as an all-day event">+ Calendar</button>` : ''}<button type="button" data-pl="hldel" data-id="${esc(h.id)}" aria-label="Remove ${esc(h.n)}" title="Remove">×</button></span>`).join('')}</div>`;
     return `<div class="dp-spread dp-yearp"><div class="dp-page dp-full"><div class="dp-top"><h2 class="dp-dayname">${yr}<span>${yr === new Date().getFullYear() ? `${Math.round((new Date(yr + 1, 0, 1) - new Date()) / DAY)} days left in the year` : 'at a glance'}</span></h2></div>
       ${legend}${form}<div class="dp-yr">${Array.from({ length: 12 }, (_, m) => month(m)).join('')}</div></div></div>`;
   }
@@ -12729,7 +12738,7 @@
   function plannerHtml() {
     const t = plTab();
     const body = t === 'time' ? plTimeHtml() : t === 'week' ? plWeekHtml() : t === 'year' ? plYearHtml() : plDayHtml();
-    return `<section class="myday dp dp-${t}" aria-label="My Day">${plTabsHtml()}${MD.auto ? `<p class="md-auto dp-auto" role="note">It’s before ${esc(mdHourName(mdUntil()))}, so The Reading Room opened on My Day. <button type="button" class="b-link" data-md="settings">Change this</button> <button type="button" class="b-link" data-md="autook" aria-label="Hide this note">OK</button></p>` : ''}${body}</section>`;
+    return `<section class="myday dp dp-${t}${plZoom() >= 1.3 ? ' dp-big' : ''}${plZoom() >= 1.5 ? ' dp-huge' : ''}" aria-label="My Day" style="--dpz:${plZoom()}">${plTabsHtml()}${MD.auto ? `<p class="md-auto dp-auto" role="note">It’s before ${esc(mdHourName(mdUntil()))}, so The Reading Room opened on My Day. <button type="button" class="b-link" data-md="settings">Change this</button> <button type="button" class="b-link" data-md="autook" aria-label="Hide this note">OK</button></p>` : ''}${body}</section>`;
   }
 
   // ---- what the planner's buttons and fields do
@@ -12746,6 +12755,7 @@
     const k = b.dataset.pl, n = Number(b.dataset.n), d = () => plDay();
     if (k === 'tab') { DP.tab = b.dataset.tab; store.set('plTab', DP.tab); DP.addAt = null; DP.newEv = null; mdRender(); $('listView').scrollTo({ top: 0 }); $('main').scrollTo({ top: 0 }); return; }
     if (k === 'off') { DP.off = n === 0 ? 0 : DP.off + n; DP.addAt = null; DP.newEv = null; mdRender(); return; }
+    if (k === 'zoom') { plSetZoom(n); return; }
     if (k === 'yr') { DP.year += n; DP.sel = null; mdRender(); return; }
     if (k === 'b3done') { const x = d().b3[n]; if (!x) return; if (x.id) plSetDone(x.id, !(x.done || d().fin.some(f => f.id === x.id)), x.t); else { x.done = !x.done; savePrefs(); mdRender(); } return; }
     if (k === 'b3off') { d().b3[n] = null; savePrefs(); mdRender(); return; }
@@ -12774,15 +12784,26 @@
     if (k === 'ycancel') { DP.sel = null; mdRender(); return; }
     if (k === 'yopen') { const t0 = new Date(); t0.setHours(0, 0, 0, 0); DP.off = Math.round((new Date(DP.sel.a + 'T00:00') - t0) / DAY); DP.sel = null; DP.tab = 'day'; mdRender(); return; }
     if (k === 'hlc') { DP.hlc = n; document.querySelectorAll('.dp-sw button').forEach((x, i) => { x.classList.toggle('on', i === n); x.setAttribute('aria-checked', String(i === n)); }); return; }
+    if (k === 'hlcal') { const h = (S.prefs.hls || []).find(x => x.id === b.dataset.id); if (h) plHlToCal(h); return; }
     if (k === 'hldel') { S.prefs.hls = (S.prefs.hls || []).filter(h => h.id !== b.dataset.id); savePrefs(); mdRender(); return; }
   });
+  // a highlight as an all-day event in Calendar, first day to last day
+  async function plHlToCal(h) {
+    try {
+      const start = new Date(h.a + 'T00:00'), last = new Date(h.b + 'T00:00');
+      h.ev = await invoke('event_add', { title: h.n, start: start.getTime() / 1000, end: last.getTime() / 1000 + 86340, allDay: true }) || '1';
+      savePrefs(); mdRender(); status(`“${h.n}” is in Calendar too, as an all-day event.`);
+    } catch (err) { status(msg(err), true); }
+  }
   document.addEventListener('submit', e => {
     const f = e.target.closest('[data-dp-form="hl"]'); if (!f) return; e.preventDefault();
     const name = ($('plHlName')?.value || '').trim(); if (!name || !DP.sel?.b) { $('plHlName')?.focus(); return; }
     const [a, b] = [DP.sel.a, DP.sel.b].sort();
-    (S.prefs.hls ||= []).push({ id: Math.random().toString(36).slice(2, 9), n: name, c: DP.hlc || 0, a, b });
+    const h = { id: Math.random().toString(36).slice(2, 9), n: name, c: DP.hlc || 0, a, b }, cal = !!$('plHlCal')?.checked;
+    (S.prefs.hls ||= []).push(h);
     if (S.prefs.hls.length > 120) S.prefs.hls.shift();
     DP.sel = null; savePrefs(); mdRender();
+    if (cal) plHlToCal(h);
   });
   document.addEventListener('keydown', async e => {
     const el = e.target.closest?.('[data-dp-in]'); if (!el) return;
@@ -12881,6 +12902,13 @@
       }
       plRefresh();
     } catch (err) { status(msg(err), true); mdRender(); }
+  });
+  document.addEventListener('keydown', e => {
+    if (S.view !== 'myday' || MD.mode === 'week' || S.readerId || !(e.metaKey || e.ctrlKey) || e.altKey) return;
+    const step = ['=', '+'].includes(e.key) ? 1 : e.key === '-' || e.key === '_' ? -1 : e.key === '0' ? 0 : null;
+    if (step == null) return;
+    e.preventDefault();
+    if (step === 0) { store.set('dpZoom', '1'); mdRender(); status('Planner text at the usual size.'); } else plSetZoom(step);
   });
   // keep the Now card and the line across the Timeline current
   setInterval(() => { if (S.view === 'myday' && plTab() === 'time' && DP.off === 0 && !DP.drag && !mdTyping()) mdRender(); }, 60 * 1000);
