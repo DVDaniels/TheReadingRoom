@@ -1034,7 +1034,7 @@
       : S.view === 'guide' ? 'A five-minute introduction to RSS and this app'
       : S.view === 'search' ? (SR.q ? `Everything about “${SR.q}”` : 'What you follow, blogs, personal sites, the news and what people are saying')
       : S.view === 'edition' ? 'Yesterday’s reading as a front page, made at 6 every morning'
-      : S.view === 'myday' ? (MD.mode === 'week' ? 'Look back at the week, then point the next one' : 'Your goals, your calendar and the markets')
+      : S.view === 'myday' ? (MD.mode === 'week' ? 'Look back at the week, then point the next one' : 'Your planner: Big 3, tasks, schedule and notes')
       : S.view === 'write' ? (WR.sub ? `Writing › ${WR.sub.startsWith('cat-') ? (WR.cats || []).find(c => 'cat-' + c.id === WR.sub)?.name || '' : { ideas: 'Ideas', drafts: 'Drafts', posts: 'Posts', notes: 'Notes', weeknotes: 'Weeknotes' }[WR.sub]}` : 'Notes, posts and Weeknotes for your own site')
       : S.view === 'site' ? (WR.sub && isSiteSub(WR.sub) ? `${siteTabName()} › ${WR.sub.startsWith('cat-') ? (WR.cats || []).find(c => 'cat-' + c.id === WR.sub)?.name || '' : { drafts: 'Drafts', posts: 'Posts', notes: 'Notes', weeknotes: 'Weeknotes' }[WR.sub] || ''}` : wrSite() ? `${wrHost()}: your posts, drafts and numbers` : 'Your own site')
       : S.view === 'tumblr' ? (SOC.accounts?.tumblr ? `${SOC.accounts.tumblr.blog}.tumblr.com: write, queue and schedule, and see who’s talking` : 'Work your Tumblr from here')
@@ -12097,7 +12097,8 @@
     const from = d.getTime(), to = addDays(d, 1).getTime(), inDay = t => { const x = Date.parse(t || ''); return x >= from && x < to; };
     const notes = mdPeek(dayKey(d))?.notes || [];
     const ev = dayPrefs().cal ? (day?.events || []) : [];
-    const happened = [...ev.map(e => `- ${e.all_day ? 'All day' : hm(e.start)}: ${e.title}${e.location ? ` (${e.location})` : ''}`), ...notes.map(x => `- ${x.t}`)];
+    const pd = mdPeek(dayKey(d)) || {}, pad = (pd.pad || '').trim();
+    const happened = [...(pd.win?.trim() ? [`- Daily win: ${pd.win.trim()}`] : []), ...ev.map(e => `- ${e.all_day ? 'All day' : hm(e.start)}: ${e.title}${e.location ? ` (${e.location})` : ''}`), ...notes.map(x => `- ${x.t}`), ...(pad ? ['', pad] : [])];
     const seen = S.items.filter(i => inDay(i.read_at) && isWeb(i.link) && !isEmailItem(i));
     const how = i => isVideoItem(i) ? 'Watched: ' : i.audio ? 'Listened to: ' : '';
     const read = seen.slice(0, 10).map(i => `- ${how(i)}[${headline(i)}](${i.link}) — ${cardWriter(i)}`);
@@ -12341,25 +12342,409 @@
     if (DAYB.data?.calendar === 'granted') return left ? `${left === 1 ? 'One thing' : left === 2 ? 'Two things' : `${left} things`} left on the calendar today.` : 'Nothing else on the calendar today.';
     return 'Your day at a glance: what’s coming up, your goals and the markets.';
   }
-  function mydayHtml() {
-    if (MD.mode === 'week') return weeklyHtml();
-    const evening = mdEvening(), g = mdGreeting(), w = mdWk(), sunday = new Date().getDay() === 0;
-    const head = `<div class="md-top"><div class="md-top-row"><h2>${esc(greeting())}</h2>
-        <div class="md-modes" role="group" aria-label="My Day view"><button type="button" class="linkish" data-md="mode" data-mode="${evening ? 'day' : 'evening'}">${evening ? 'Daytime view' : 'Evening view'}</button>
-        <button type="button" class="linkish" data-md="week">Weekly Preview</button>${cmp().rituals.m.length ? '' : '<button type="button" class="linkish" data-md="edit">Rituals and goals</button>'}
-        <button type="button" class="linkish md-set" data-md="settings" title="Starting the day, goals and rituals, calendar and reminders, journal pages and markets">${ICONS.gear || ''}My Day settings</button></div></div>
-      <p class="b-date">${esc(g.date)}${esc(g.wx)}</p><p class="b-line">${esc(mdSummary(evening))}</p>
-      ${MD.auto ? `<p class="md-auto" role="note">It’s before ${esc(mdHourName(mdUntil()))}, so The Reading Room opened on My Day. <button type="button" class="b-link" data-md="settings">Change this</button> <button type="button" class="b-link" data-md="autook" aria-label="Hide this note">OK</button></p>` : ''}</div>`;
-    const weekCard = sunday && !w.done && !evening ? `<button class="md-weekcard" type="button" data-md="week"><b>Your Weekly Preview is ready</b><span>Ten minutes to look back at the week and point the next one. It ends with a page for Day One and a Weeknotes draft for your site.</span></button>` : '';
-    const body = evening
-      ? `<div class="md-grid">${eveningTodayHtml()}${planTomorrowHtml()}</div>`
-      : `${quadHtml()}${captureHtml()}<div class="md-grid">${compassHtml()}${myDayDayHtml()}</div>`;
-    const people = S.items.filter(i => !i.read && !isMuted(i) && !isEmailItem(i) && isPerson(i.feed_id) && !isOwn(i.feed_id) && Date.now() - Date.parse(i.date) < 4 * DAY).length;
-    const foot = evening
-      ? `<p class="md-foot">Done for the day? <button class="b-link" type="button" data-view="${people ? 'people' : 'today'}">Read something good before bed</button></p>`
-      : `<p class="md-foot">Then go read: <button class="b-link" type="button" data-view="${people ? 'people' : 'today'}">${people ? `${people} new from people you read` : 'Today'}</button></p>`;
-    return `<section class="brief myday" aria-label="My Day">${head}${weekCard}${body}${foot}</section>`;
+
+  // ---- My Day as a paper planner (David, Dec 4, 2026: "look and feel more like my Full Focus planner", but still a
+  // digital planner). A two-page spread per view: the Daily page, the Timeline with what's on now, the Weekly preview
+  // and the Year. Tasks are reminders and events are in Calendar (both on the device, EventKit); the Big 3, the marks
+  // (moved, handed off, dropped), notes, the daily win, highlights and the weekly answers stay in the app's prefs.
+  const DP = { tab: '', off: 0, cache: {}, busy: '', addAt: null, sel: null, year: 0, drag: null, tick: 0 };
+  const PL_TABS = [['day', 'Daily page'], ['time', 'Timeline'], ['week', 'Weekly preview'], ['year', 'Year']];
+  const plTab = () => { if (!DP.tab) DP.tab = PL_TABS.some(([k]) => k === store.get('plTab')) ? store.get('plTab') : 'day'; return DP.tab; };
+  const plDate = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return addDays(d, DP.off); };
+  const PL_HL = ['#2E9E6F', '#C98A1B', '#3E78C9', '#C0504D', '#8A5CC2'];
+  // The day's events and reminders: today's from Your day (DAYB), any other day read for it and kept a few minutes
+  function plData() {
+    if (!dayOn()) return null;
+    if (DP.off === 0) { if (!DAYB.data || DAYB.day !== new Date().toDateString() || Date.now() - DAYB.at > 5 * 60 * 1000) setTimeout(() => loadDay(), 0); return DAYB.data; }
+    const k = dayKey(plDate()), c = DP.cache[k];
+    if ((!c || Date.now() - c.at > 5 * 60 * 1000) && DP.busy !== k) setTimeout(() => plLoad(k), 0);
+    return c?.data || null;
   }
+  async function plLoad(k) {
+    DP.busy = k;
+    try {
+      const a = new Date(k + 'T00:00'), b = addDays(a, 1);
+      const data = await invoke('day_today', { from: a.getTime() / 1000, to: b.getTime() / 1000, calendar: !!dayPrefs().cal, reminders: !!dayPrefs().rem, ask: false, done: a < new Date(), list: remList() });
+      DP.cache[k] = { at: Date.now(), data };
+      if (S.view === 'myday') mdRender();
+    } catch { DP.cache[k] = { at: Date.now(), data: null }; }
+    finally { DP.busy = ''; }
+  }
+  const plRefresh = () => { DAYB.at = 0; DP.cache = {}; setTimeout(() => { loadDay(); if (S.view === 'myday') mdRender(); }, 250); };
+  const plTimed = r => { if (r.due == null) return false; const d = new Date(r.due * 1000); return d.getHours() + d.getMinutes() > 0; };
+  // A day's own notes in the app: the Big 3 (reminder ids and titles), marks, ticked-off tasks, the notes page, the win
+  function plDay(k = dayKey(plDate())) { const d = mdDay(k); d.b3 ||= []; d.mk ||= {}; d.fin ||= []; return d; }
+  function plTasks(data) {
+    const seen = new Set(), out = [];
+    for (const r of [...(data?.todo || []), ...(showUndated() ? data?.undated || [] : [])]) if (!seen.has(r.id)) { seen.add(r.id); out.push(r); }
+    return out;
+  }
+  const plMark = { done: '✓', moved: '→', handed: '↳', dropped: '✕' };
+  // Weeks left in this quarter, 13 down to 1, this one filled
+  function plWeeks(d) {
+    const q0 = new Date(d.getFullYear(), Math.floor(d.getMonth() / 3) * 3, 1), q1 = new Date(d.getFullYear(), Math.floor(d.getMonth() / 3) * 3 + 3, 1);
+    const mon = addDays(d, -((d.getDay() + 6) % 7)), total = Math.ceil((q1 - q0) / (7 * DAY)), left = Math.min(total, Math.max(1, Math.ceil((q1 - mon) / (7 * DAY))));
+    return `<div class="dp-weeks" aria-label="${left} ${left === 1 ? 'week' : 'weeks'} left in the quarter"><span class="dp-weeks-l">Weeks left</span>${Array.from({ length: total }, (_, i) => total - i).map(n => `<i class="${n === left ? 'on' : n > left ? 'gone' : ''}">${n}</i>`).join('')}</div>`;
+  }
+  const plLine = (inner, cls = '') => `<div class="dp-line ${cls}">${inner}</div>`;
+  const plHl = d => { const k = dayKey(d); return (S.prefs.hls || []).filter(h => k >= h.a && k <= h.b); };
+  function plTabsHtml() {
+    const t = plTab(), d = plDate();
+    const nav = t === 'day' || t === 'time'
+      ? `<span class="dp-nav"><button type="button" class="dp-tl" data-pl="off" data-n="-1">‹ ${esc(addDays(d, -1).toLocaleDateString(undefined, { weekday: 'long' }))}</button>${DP.off ? '<button type="button" class="dp-tl on" data-pl="off" data-n="0">Today</button>' : '<span class="dp-tl on">Today</span>'}<button type="button" class="dp-tl" data-pl="off" data-n="1">${esc(addDays(d, 1).toLocaleDateString(undefined, { weekday: 'long' }))} ›</button></span>`
+      : t === 'year' ? `<span class="dp-nav"><button type="button" class="dp-tl" data-pl="yr" data-n="-1">‹ ${DP.year - 1}</button><button type="button" class="dp-tl" data-pl="yr" data-n="1">${DP.year + 1} ›</button></span>` : '';
+    return `<div class="dp-tabs" role="tablist" aria-label="My Day">${PL_TABS.map(([k, l]) => `<button type="button" role="tab" class="dp-tab${k === t ? ' on' : ''}" aria-selected="${k === t}" data-pl="tab" data-tab="${k}">${l}</button>`).join('')}${nav}
+      <button type="button" class="dp-tl dp-set" data-md="settings" title="My Day settings">${ICONS.gear || ''}<span>Settings</span></button></div>`;
+  }
+  // When Calendar or Reminders isn't on yet (or the device hasn't been asked), one line that says how
+  function plSetup(data) {
+    const dev = IOS ? 'this iPhone or iPad' : 'this Mac';
+    if (!dayOn()) return `<p class="dp-setup">Your tasks come from Reminders and your schedule from Calendar, read on ${dev}. <button class="b-link" type="button" data-dayedit>Show my calendar and reminders</button></p>`;
+    if (!data) return '';
+    const ask = [], denied = [];
+    if (data.calendar === 'ask') ask.push('Calendar'); if (data.reminders === 'ask') ask.push('Reminders');
+    if (data.calendar === 'denied') denied.push('Calendars'); if (data.reminders === 'denied') denied.push('Reminders');
+    return (ask.length ? `<p class="dp-setup"><button class="btn" type="button" data-dayask>Allow ${ask.join(' and ')} on ${dev}</button></p>` : '')
+      + (denied.length ? `<p class="dp-setup">The Reading Room can’t see ${denied.join(' or ')} on ${dev}. Turn it on in ${where} › ${denied.join(' / ')}.</p>` : '');
+  }
+
+  // ---- the Daily page
+  function plDayHtml() {
+    const date = plDate(), k = dayKey(date), data = plData(), d = plDay(k), isToday = DP.off === 0, c = cmp();
+    const tasks = plTasks(data), byId = new Map(tasks.map(r => [r.id, r]));
+    const b3 = [0, 1, 2].map(i => d.b3[i] || null), b3ids = new Set(b3.filter(Boolean).map(x => x.id).filter(Boolean));
+    const fin = new Set(d.fin.map(x => x.id));
+    const tick = (x, i) => {
+      if (!x) return `<span class="dp-c" aria-hidden="true"></span>${plLine(`<input class="dp-in" type="text" maxlength="160" data-dp-in="b3" data-n="${i}" placeholder="${i === 0 ? `The one that matters most ${DP.off ? 'that day' : 'today'}` : 'Another of the three'}" aria-label="Big 3, number ${i + 1}">`)}`;
+      const r = x.id && byId.get(x.id), done = x.done || fin.has(x.id), title = r?.title || x.t;
+      return `<button type="button" class="dp-c${done ? ' done' : ''}" data-pl="b3done" data-n="${i}" aria-pressed="${done}" aria-label="${done ? 'Not done yet' : 'Done'}: ${esc(title)}">${done ? '✓' : ''}</button>${plLine(`<span class="dp-t">${esc(title)}</span>${r?.list && remList() === '*' ? `<small>${esc(r.list)}</small>` : ''}<button type="button" class="dp-x" data-pl="b3off" data-n="${i}" title="Take it out of the Big 3" aria-label="Take ${esc(title)} out of the Big 3">×</button>`, done ? 'done' : '')}`;
+    };
+    const other = tasks.filter(r => !b3ids.has(r.id));
+    for (const x of d.fin) if (!b3ids.has(x.id) && !other.some(r => r.id === x.id)) other.push({ id: x.id, title: x.t, gone: true });
+    for (const [id, m] of Object.entries(d.mk)) if (m && !b3ids.has(id) && !other.some(r => r.id === id)) other.push({ id, title: d.mkT?.[id] || 'Task', gone: true });
+    const rem = dayPrefs().rem && (!data || data.reminders === 'granted');
+    const row = r => {
+      const m = fin.has(r.id) ? 'done' : d.mk[r.id] || '', due = r.due != null && r.due * 1000 < date.getTime() ? 'from ' + new Date(r.due * 1000).toLocaleDateString(undefined, { weekday: 'short' }) : plTimed(r) ? hm(r.due) : '';
+      const acts = r.gone ? '' : `<span class="dp-acts">${b3.filter(Boolean).length < 3 ? `<button type="button" data-pl="tob3" data-id="${esc(r.id)}" title="Make it one of the Big 3">★</button>` : ''}<button type="button" data-pl="mark" data-m="moved" data-id="${esc(r.id)}" title="Move to tomorrow">→</button><button type="button" data-pl="mark" data-m="handed" data-id="${esc(r.id)}" title="Handed off to someone">↳</button><button type="button" data-pl="mark" data-m="dropped" data-id="${esc(r.id)}" title="Drop it (marks it done in Reminders)">✕</button></span>`;
+      return plLine(`<button type="button" class="dp-mk" data-pl="${m && m !== 'done' ? 'unmark' : 'done'}" data-id="${esc(r.id)}" aria-label="${m ? 'Undo' : 'Done'}: ${esc(r.title)}" title="${m === 'moved' ? 'Moved to tomorrow' : m === 'handed' ? 'Handed off' : m === 'dropped' ? 'Dropped' : m === 'done' ? 'Done' : 'Tick it off'}">${plMark[m] || '·'}</button><span class="dp-t">${esc(r.title || 'Reminder')}</span>${due ? `<small>${esc(due)}</small>` : ''}${acts}`, m ? 'done m-' + m : '');
+    };
+    const rits = [...c.rituals.m.map((t, i) => ['rm', i, t]), ...c.rituals.e.map((t, i) => ['re', i, t])];
+    const ritHtml = rits.length ? `<div class="dp-rit">${rits.map(([r, i, t]) => { const on = !!d[r]?.[i]; return `<button type="button" class="dp-ri${on ? ' on' : ''}" data-md="rit" data-r="${r}" data-n="${i}" aria-pressed="${on}"><i class="dp-o" aria-hidden="true">${on ? '✓' : ''}</i>${esc(t)}</button>`; }).join('')}</div>`
+      : `<div class="dp-rit"><button type="button" class="dp-ri add" data-md="edit"><i class="dp-o" aria-hidden="true">+</i>Morning and evening rituals</button></div>`;
+    const hls = plHl(date);
+    // the schedule: 6 am to 9 pm, each event and timed reminder on its hour
+    const evs = (data?.events || []).filter(e => !e.all_day), allDay = (data?.events || []).filter(e => e.all_day), timedR = tasks.filter(plTimed);
+    const now = new Date(), hrs = [];
+    for (let h = 6; h <= 21; h++) {
+      const inH = s => { const x = new Date(s * 1000); return x.getHours() === h || (h === 6 && x.getHours() < 6) || (h === 21 && x.getHours() > 21); };
+      const items = [...evs.filter(e => inH(e.start)).map(e => `<span class="dp-sv ev">${esc(e.title || 'Event')}${new Date(e.start * 1000).getMinutes() ? `<small>${esc(hm(e.start))}</small>` : ''}</span>`),
+        ...timedR.filter(r => inH(r.due)).map(r => `<span class="dp-sv rm${fin.has(r.id) ? ' done' : ''}">${esc(r.title)}${new Date(r.due * 1000).getMinutes() ? `<small>${esc(hm(r.due))}</small>` : ''}</span>`)];
+      const adding = DP.addAt === h;
+      hrs.push(`<div class="dp-h${isToday && now.getHours() === h ? ' now' : ''}" data-pl="addat" data-h="${h}"><b>${h > 12 ? h - 12 : h}</b><span>${items.join('')}${adding ? `<input class="dp-in" type="text" maxlength="160" data-dp-in="ev" data-h="${h}" placeholder="New event at ${h > 12 ? h - 12 : h}${h >= 12 ? ' pm' : ' am'}" aria-label="New event">` : ''}</span></div>`);
+    }
+    // a line from something you highlighted: a different one each day
+    const hs = S.highlights.filter(h => (h.text || '').trim().length > 30 && h.text.length < 260);
+    let quote = '';
+    if (hs.length) { let n = 0; for (const ch of k) n = (n * 31 + ch.charCodeAt(0)) >>> 0; const h = hs[n % hs.length], it = S.items.find(i => i.id === h.item_id); quote = `<blockquote class="dp-quote">“${esc(h.text.replace(/\s+/g, ' ').trim())}”<small>From a post you highlighted${it ? ' · ' + esc(cardWriter(it)) : ''}</small></blockquote>`; }
+    else if (c.why) quote = `<blockquote class="dp-quote">${esc(c.why)}<small>Why it matters</small></blockquote>`;
+    const left = `<div class="dp-page dp-left">
+      <div class="dp-top">${plWeeks(date)}<h2 class="dp-dayname">${esc(date.toLocaleDateString(undefined, { weekday: 'long' }))}<span>${esc(date.toLocaleDateString(undefined, { month: 'long', day: 'numeric' }))}</span></h2>
+        ${hls.length ? `<div class="dp-hls">${hls.map(h => `<span class="dp-hlc"><i style="background:${PL_HL[h.c] || PL_HL[0]}"></i>${esc(h.n)}</span>`).join('')}</div>` : ''}${ritHtml}</div>
+      ${plSetup(data)}
+      <div class="dp-cols"><div class="dp-tasks">
+        <section class="dp-sec"><h3 class="dp-lab">Big 3<em>the three that matter most ${isToday ? 'today' : 'that day'}</em></h3><div class="dp-b3">${b3.map(tick).join('')}</div></section>
+        <section class="dp-sec dp-other"><h3 class="dp-lab">Other tasks<em>${rem ? (remList() === '*' ? 'from Reminders' : `from “${esc(remList())}” in Reminders`) : 'kept here'}</em></h3>
+          ${other.map(row).join('')}
+          ${rem ? plLine(`<span class="dp-mk" aria-hidden="true">+</span><input class="dp-in" type="text" maxlength="200" data-dp-in="task" placeholder="Add a task" aria-label="Add a task">`) : ''}
+          ${!other.length && rem && data ? '<p class="dp-empty">Nothing else due. Tasks you add here go to Reminders.</p>' : ''}</section>
+        <p class="dp-legend"><span>✓ done</span><span>· to do</span><span>→ moved</span><span>↳ handed off</span><span>✕ dropped</span></p>
+      </div>
+      <section class="dp-sched" aria-label="Schedule"><h3 class="dp-lab">Schedule<em>${dayPrefs().cal ? 'Calendar' : ''}</em></h3>
+        ${allDay.length ? `<div class="dp-allday">${allDay.map(e => `<span>${evIsBday(e) ? '🎂 ' : ''}${esc(e.title || 'Event')}</span>`).join('')}</div>` : ''}${hrs.join('')}</section></div>
+      <div class="dp-foot"><span>${Math.round((date - new Date(date.getFullYear(), 0, 0)) / DAY)}</span>${dayOn() ? `<span class="dp-sync"><i></i>${dayPrefs().cal && dayPrefs().rem ? 'With Reminders and Calendar' : dayPrefs().rem ? 'With Reminders' : 'With Calendar'}</span>` : ''}</div></div>`;
+    const right = `<div class="dp-page dp-right">${quote}
+      <section class="dp-notes"><h3 class="dp-lab">Notes<em>${isToday ? 'for today; they go on tonight’s journal page' : 'for this day'}</em></h3>
+        <textarea class="dp-pad" data-dp-txt="pad" aria-label="Notes" placeholder="Anything you want to keep from the day">${esc(d.pad || '')}</textarea>
+        ${d.notes?.length ? `<ul class="dp-caught">${d.notes.map(x => `<li>${esc(x.t)}</li>`).join('')}</ul>` : ''}</section>
+      <section class="dp-win"><h3 class="dp-lab">Daily win<em>one thing that went right</em></h3>${plLine(`<input class="dp-in" type="text" maxlength="200" data-dp-txt="win" value="${esc(d.win || '')}" placeholder="Write it before bed…" aria-label="Daily win">`)}</section>
+      <div class="dp-foot">${jnHere() && isToday ? '<button type="button" class="b-link" data-pl="journal">Write tonight’s journal page →</button>' : '<span></span>'}<span>${Math.round((date - new Date(date.getFullYear(), 0, 0)) / DAY) + 1}</span></div></div>`;
+    const p = mkPicks(), mk = isToday && mkAny() ? `<div class="dp-extra">${p.stocks.length ? mkQuadHtml('stock') : ''}${p.coins.length ? mkQuadHtml('coin') : ''}</div>` : '';
+    return `<div class="dp-spread">${left}${right}</div>${mk}`;
+  }
+
+  // ---- the Timeline (drag to move, drag across empty time to add) and what's on now
+  const PL_H0 = 6, PL_H1 = 22;
+  const plDur = m => { m = Math.round(m); const h = Math.floor(m / 60); return h ? `${h} h${m % 60 ? ` ${m % 60} min` : ''}` : `${m} min`; };
+  const plHH = () => (innerWidth < 700 ? 40 : 46);
+  function plBlocks(data, date) {
+    const a = date.getTime() / 1000, fin = new Set(plDay(dayKey(date)).fin.map(x => x.id));
+    const out = [];
+    for (const e of data?.events || []) if (!e.all_day && e.end > a && e.start < a + 86400) out.push({ kind: 'ev', id: e.id, t: e.title || 'Event', s: e.start, e: Math.max(e.end, e.start + 900), cal: e.calendar });
+    for (const r of plTasks(data)) if (plTimed(r) && r.due >= a && r.due < a + 86400) out.push({ kind: 'rm', id: r.id, t: r.title, s: r.due, e: r.due + 1800, done: fin.has(r.id) });
+    out.sort((x, y) => x.s - y.s || y.e - x.e);
+    // side by side where they overlap
+    let group = [], end = 0;
+    const flush = () => { const lanes = []; for (const b of group) { let l = lanes.findIndex(x => x <= b.s); if (l < 0) { l = lanes.length; lanes.push(0); } lanes[l] = b.e; b.lane = l; } for (const b of group) b.lanes = lanes.length; group = []; };
+    for (const b of out) { if (group.length && b.s >= end) flush(); group.push(b); end = Math.max(end, b.e); }
+    flush();
+    return out;
+  }
+  function plTimeHtml() {
+    const date = plDate(), data = plData(), HH = plHH(), a = date.getTime() / 1000, isToday = DP.off === 0;
+    const y = s => ((s - a) / 3600 - PL_H0) * HH;
+    const blocks = plBlocks(data, date), d = plDay();
+    let hrs = ''; for (let h = PL_H0; h < PL_H1; h++) hrs += `<div class="dp-th" style="height:${HH}px"><b>${h > 12 ? h - 12 : h}${h === 12 ? '<small>pm</small>' : ''}</b></div>`;
+    const blk = b => { const top = Math.max(0, y(b.s)), h = Math.max(18, Math.min(y(b.e), (PL_H1 - PL_H0) * HH) - top - 3);
+      return `<div class="dp-blk ${b.kind}${b.done ? ' done' : ''}${h < 34 ? ' short' : ''}" data-plb="${b.kind}" data-id="${esc(b.id)}" data-s="${b.s}" data-e="${b.e}" style="top:${top + 1}px;height:${h}px;left:calc(${(b.lane / b.lanes) * 100}% + 2px);width:calc(${100 / b.lanes}% - 6px)" title="${esc(b.t)}, ${esc(hm(b.s))}${b.kind === 'ev' ? '–' + esc(hm(b.e)) : ''}${b.kind === 'ev' ? ' · ' + esc(b.cal || 'Calendar') : ' · Reminders'}"><span class="n">${esc(b.t)}</span><small>${esc(hm(b.s))}${b.kind === 'ev' ? '–' + esc(hm(b.e)) : ''}${b.kind === 'rm' ? ' · task' : ''}</small></div>`; };
+    const nowS = Date.now() / 1000, nowLine = isToday && nowS > a + PL_H0 * 3600 && nowS < a + PL_H1 * 3600 ? `<div class="dp-now" style="top:${y(nowS)}px"></div>` : '';
+    const allDay = (data?.events || []).filter(e => e.all_day), hls = plHl(date);
+    const left = `<div class="dp-page dp-left"><div class="dp-top"><h2 class="dp-dayname">${esc(date.toLocaleDateString(undefined, { weekday: 'long' }))}<span>${esc(date.toLocaleDateString(undefined, { month: 'long', day: 'numeric' }))}</span></h2></div>
+      ${plSetup(data)}
+      <p class="dp-lab dp-ad">All day<em>${[...hls.map(h => esc(h.n)), ...allDay.map(e => esc(e.title || 'Event'))].join(' · ') || 'nothing'}</em><em class="dp-hint">${IOS ? 'Hold and drag to move' : 'Drag to move · drag across empty time to add'}</em></p>
+      <div class="dp-grid" id="plGrid" data-a="${a}" style="height:${(PL_H1 - PL_H0) * HH}px">${hrs}<div class="dp-lanes">${blocks.map(blk).join('')}${DP.newEv ? `<div class="dp-blk new" style="top:${y(DP.newEv.s)}px;height:${Math.max(26, y(DP.newEv.e) - y(DP.newEv.s))}px;left:2px;width:calc(100% - 6px)"><input class="dp-in" type="text" maxlength="160" data-dp-in="newev" placeholder="New event, ${esc(hm(DP.newEv.s))}–${esc(hm(DP.newEv.e))}" aria-label="New event"></div>` : ''}</div>${nowLine}</div>
+      <div class="dp-foot"><span></span>${dayOn() ? `<span class="dp-sync"><i></i>Moves are saved in Calendar and Reminders</span>` : ''}</div></div>`;
+    // now: what's on (or next), how long is left
+    const cur = isToday ? blocks.find(b => b.s <= nowS && b.e > nowS && !b.done) : null, next = isToday ? blocks.find(b => b.s > nowS && !b.done) : null;
+    const nowCard = cur ? (() => { const left = Math.max(1, Math.round((cur.e - nowS) / 60)), pct = Math.min(100, Math.round((nowS - cur.s) / (cur.e - cur.s) * 100));
+      return `<div class="dp-nowc"><div class="t">${esc(cur.t)}</div><div class="big">${left >= 120 ? Math.round(left / 6) / 10 : left}<small>${left >= 120 ? 'hours left' : left === 1 ? 'minute left' : 'minutes left'}</small></div><div class="bar"><i style="width:${pct}%"></i></div>
+        <div class="acts">${cur.kind === 'rm' ? `<button type="button" data-pl="done" data-id="${esc(cur.id)}">✓ Done</button>` : ''}${cur.kind === 'ev' ? `<button type="button" data-pl="plus15" data-id="${esc(cur.id)}" data-s="${cur.s}" data-e="${cur.e}">+15 min</button>` : ''}<span>until ${esc(hm(cur.e))}</span></div></div>`; })()
+      : `<div class="dp-nowc empty"><div class="t">${isToday ? (next ? 'Nothing on right now.' : 'Nothing else on the clock today.') : 'This is ' + esc(date.toLocaleDateString(undefined, { weekday: 'long' })) + '.'}</div>${next ? `<p>Next is ${esc(next.t)} at ${esc(hm(next.s))}${(() => { const m = Math.round((next.s - nowS) / 60); return m > 0 && m < 600 ? `, in ${plDur(m)}` : ''; })()}.</p>` : ''}</div>`;
+    const unsched = plTasks(data).filter(r => !plTimed(r) && !plDay().fin.some(x => x.id === r.id) && !plDay().mk[r.id]);
+    const endS = a + 21 * 3600, from = Math.max(nowS, a + 8 * 3600);
+    let busy = 0; for (const b of blocks) busy += Math.max(0, Math.min(b.e, endS) - Math.max(b.s, from));
+    const free = Math.max(0, endS - from - busy), done = plDay().fin.length, total = done + plTasks(data).length;
+    const right = `<div class="dp-page dp-right">
+      ${isToday ? `<section class="dp-sec"><h3 class="dp-lab">Now<em>${esc(new Date().toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }))}</em></h3>${nowCard}</section>` : ''}
+      ${isToday && cur && next ? `<section class="dp-sec"><h3 class="dp-lab">Next</h3>${plLine(`<span class="dp-t">${esc(next.t)}</span><small>${esc(hm(next.s))}</small>`)}</section>` : ''}
+      <section class="dp-sec"><h3 class="dp-lab">Not on the clock<em>${unsched.length ? 'drag one onto the day to give it a time' : ''}</em></h3>
+        ${unsched.length ? unsched.slice(0, 12).map(r => `<div class="dp-drag" data-plu="${esc(r.id)}" title="Drag onto the day"><span class="dp-t">${esc(r.title)}</span><em aria-hidden="true">⋮⋮</em></div>`).join('') : `<p class="dp-empty">${dayPrefs().rem ? 'Every task has a time, or there are none.' : 'Turn on Reminders to see your tasks here.'}</p>`}</section>
+      <section class="dp-sec"><h3 class="dp-lab">The rest of ${isToday ? 'today' : 'the day'}</h3>
+        <div class="dp-boxes"><div><b>Done</b>${done} of ${total}</div><div><b>Open time</b>${isToday ? `${plDur(free / 60)} before 9 pm` : '—'}</div><div><b>Outside</b>${(() => { try { if (!isToday || !wxData) return '—'; const w = WX.find(([codes]) => codes.includes(Number(wxData.code))); return `${Math.round(wxData.temp)}°${w ? ', ' + esc(w[3].toLowerCase()) : ''}`; } catch { return '—'; } })()}</div></div></section>
+      <div class="dp-foot"><button type="button" class="b-link" data-pl="tab" data-tab="day">Back to the daily page →</button><span></span></div></div>`;
+    return `<div class="dp-spread">${left}${right}</div>`;
+  }
+
+  // ---- the Weekly preview: look back, then point the next week
+  function plWeekHtml() {
+    const wk = mdWeek(), w = mdWk(wk.key), pv = (w.pv ||= {}), prev = S.prefs.weeks?.[prevWkKey(wk.key)]?.pv || {};
+    const arr = (k, n) => { pv[k] ||= []; while (pv[k].length < n) pv[k].push(''); return pv[k]; };
+    const field = (k, i, ph, num) => plLine(`${num ? `<span class="dp-n">${i + 1}</span>` : ''}<input class="dp-in" type="text" maxlength="200" data-dp-wk="${k}" data-n="${i}" value="${esc(arr(k, i + 1)[i] || '')}" placeholder="${esc(ph)}">`);
+    const lastB3 = (prev.next || []).filter(Boolean);
+    pv.pct ||= {};
+    const habits = cmp().goals.filter(g => g.kind === 'habit'), days = wk.days;
+    const sweep = [['goals', 'Goals'], ['marks', 'Moved and handed-off tasks'], ['notes', 'This week’s notes'], ['inbox', 'Reminders inbox']];
+    pv.sw ||= {};
+    const left = `<div class="dp-page dp-left"><div class="dp-top">${plWeeks(wk.mon)}<h2 class="dp-dayname">Weekly preview<span>${esc(fmtRange(wk.mon, wk.sun))}</span></h2></div>
+      <section class="dp-sec"><h3 class="dp-lab">Looking back<em>3 to 5 wins from this week</em></h3>${[0, 1, 2, 3, 4].map(i => field('wins', i, i === 0 ? 'Your biggest win this week' : 'Another win', true)).join('')}</section>
+      <section class="dp-sec"><p class="dp-q">How far did you get on last week’s Big 3?</p>${lastB3.length ? lastB3.map((t, i) => `<div class="dp-pct"><span class="dp-n">${i + 1}</span><span class="dp-t">${esc(t)}</span><span class="bar"><i style="width:${pv.pct[i] || 0}%"></i></span><select data-dp-wk="pct" data-n="${i}" aria-label="How far on ${esc(t)}">${[0, 25, 50, 75, 100].map(v => `<option value="${v}"${(pv.pct[i] || 0) === v ? ' selected' : ''}>${v}%</option>`).join('')}</select></div>`).join('') : '<p class="dp-empty">Next week’s Big 3 (on the right) shows up here when you look back next week.</p>'}</section>
+      <section class="dp-sec"><p class="dp-q">What worked? What didn’t? Why?</p>${[0, 1, 2].map(i => field('worked', i, i === 0 ? 'What worked, and why' : '')).join('')}</section>
+      <section class="dp-sec"><p class="dp-q">What will you keep doing, or change?</p>${[0, 1].map(i => field('keep', i, i === 0 ? 'Keep, start or stop' : '')).join('')}</section>
+      <div class="dp-foot"><span>Week ${isoWeek(wk.mon)}</span><button type="button" class="b-link" data-md="week">Write it up as Weeknotes →</button></div></div>`;
+    const right = `<div class="dp-page dp-right">
+      <section class="dp-sec"><h3 class="dp-lab">Goals and lists<em>a quick sweep</em></h3><div class="dp-chk">${sweep.map(([k, l]) => `<button type="button" class="dp-ri${pv.sw[k] ? ' on' : ''}" data-pl="sweep" data-k="${k}" aria-pressed="${!!pv.sw[k]}"><i class="dp-o" aria-hidden="true">${pv.sw[k] ? '✓' : ''}</i>${l}</button>`).join('')}</div></section>
+      <section class="dp-sec"><h3 class="dp-lab">Habits<em>this week, day by day</em></h3>${habits.length ? `<div class="dp-hab"><span></span>${days.map(d => `<span class="d">${esc(d.toLocaleDateString(undefined, { weekday: 'narrow' }))}</span>`).join('')}
+        ${habits.map(g => `<span class="nm">${esc(g.title)}</span>${days.map(d => { const on = !!mdPeek(dayKey(d))?.h?.[g.id], fut = d > new Date(); return `<button type="button" class="x${on ? ' on' : ''}" data-pl="hab" data-id="${esc(g.id)}" data-k="${dayKey(d)}" aria-pressed="${on}" aria-label="${esc(g.title)}, ${esc(d.toLocaleDateString(undefined, { weekday: 'long' }))}"${fut ? ' disabled' : ''}>${on ? '✓' : ''}</button>`; }).join('')}`).join('')}</div>`
+        : `<p class="dp-empty">Add a goal counted in days a week and it gets a row here. <button class="b-link" type="button" data-md="edit">Goals and rituals</button></p>`}</section>
+      <section class="dp-sec"><h3 class="dp-lab">Recharge<em>3 ways to rest, move or connect next week</em></h3><div class="dp-boxes">${[0, 1, 2].map(i => `<div><b>${i + 1}</b><textarea rows="2" maxlength="80" data-dp-wk="rech" data-n="${i}" aria-label="Recharge ${i + 1}">${esc(arr('rech', 3)[i] || '')}</textarea></div>`).join('')}</div></section>
+      <section class="dp-sec"><h3 class="dp-lab">Big 3 for next week<em>what will make next week a good one</em></h3>${[0, 1, 2].map(i => `<div class="dp-b3row"><span class="dp-c" aria-hidden="true"></span>${field('next', i, i === 0 ? 'The most important thing next week' : '')}</div>`).join('')}</section>
+      <div class="dp-foot"><span></span><span>Week ${isoWeek(addDays(wk.mon, 7))} starts ${esc(addDays(wk.sun, 1).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' }))}</span></div></div>`;
+    return `<div class="dp-spread">${left}${right}</div>`;
+  }
+  const isoWeek = d => { const x = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())), dn = x.getUTCDay() || 7; x.setUTCDate(x.getUTCDate() + 4 - dn); return Math.ceil(((x - new Date(Date.UTC(x.getUTCFullYear(), 0, 1))) / DAY + 1) / 7); };
+
+  // ---- the Year: twelve months, with your highlights (a trip, a release, days off) as colored stretches
+  function plYearHtml() {
+    if (!DP.year) DP.year = new Date().getFullYear();
+    const yr = DP.year, today = dayKey(), hls = S.prefs.hls || [], sel = DP.sel;
+    const inSel = k => sel && k >= (sel.a < (sel.b || sel.a) ? sel.a : sel.b || sel.a) && k <= (sel.a < (sel.b || sel.a) ? sel.b || sel.a : sel.a);
+    const month = m => {
+      const first = new Date(yr, m, 1), last = new Date(yr, m + 1, 0).getDate(), off = (first.getDay() + 6) % 7;
+      let cells = '<span></span>' + ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(x => `<span class="dn">${x}</span>`).join(''), dd = 1;
+      while (dd <= last) {
+        cells += `<span class="wk">${isoWeek(new Date(yr, m, dd))}</span>`; const caps = [];
+        for (let i = 0; i < 7; i++) {
+          if ((dd === 1 && i < off) || dd > last) { cells += '<span></span>'; continue; }
+          const dt = new Date(yr, m, dd), k = dayKey(dt), h = hls.filter(x => k >= x.a && k <= x.b).pop();
+          if (h && (k === h.a || dd === 1) && !caps.some(c => c.id === h.id)) caps.push(h);
+          cells += `<button type="button" class="c${h ? ' hl' : ''}${k < today ? ' past' : ''}${k === today ? ' today' : ''}${inSel(k) ? ' sel' : ''}" data-pl="yday" data-k="${k}" ${h ? `style="--c:${PL_HL[h.c] || PL_HL[0]}" title="${esc(h.n)}"` : ''} aria-label="${esc(dt.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))}${h ? ', ' + esc(h.n) : ''}">${dd}</button>`;
+          dd++;
+        }
+        for (const h of caps) cells += `<span></span><span class="cap"><i style="background:${PL_HL[h.c] || PL_HL[0]}"></i>${esc(h.n)}</span>`;
+      }
+      return `<div class="dp-mo${yr === new Date().getFullYear() && m === new Date().getMonth() ? ' cur' : ''}"><h4>${esc(first.toLocaleDateString(undefined, { month: 'long' }))}</h4><div class="dp-mg">${cells}</div></div>`;
+    };
+    const form = sel?.b ? `<form class="dp-hlform" data-dp-form="hl"><span class="dp-lab">${esc(new Date(sel.a < sel.b ? sel.a + 'T12:00' : sel.b + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' }))}${sel.a !== sel.b ? ' – ' + esc(new Date((sel.a < sel.b ? sel.b : sel.a) + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' })) : ''}</span>
+        <input class="dp-in" id="plHlName" type="text" maxlength="40" placeholder="Name it: a trip, a release, days off" aria-label="Highlight name">
+        <span class="dp-sw" role="radiogroup" aria-label="Color">${PL_HL.map((c, i) => `<button type="button" role="radio" aria-checked="${(DP.hlc || 0) === i}" class="${(DP.hlc || 0) === i ? 'on' : ''}" data-pl="hlc" data-n="${i}" style="background:${c}" aria-label="Color ${i + 1}"></button>`).join('')}</span>
+        <button class="btn primary" type="submit">Add highlight</button>${sel.a === sel.b ? `<button class="btn" type="button" data-pl="yopen">Open this day</button>` : ''}<button class="btn" type="button" data-pl="ycancel">Cancel</button></form>`
+      : `<p class="dp-hint2">${sel ? 'Now click the last day.' : 'Click a day, then the last day, to mark a stretch of time.'}</p>`;
+    const mine = hls.filter(h => h.a.slice(0, 4) <= String(yr) && h.b.slice(0, 4) >= String(yr));
+    const legend = `<div class="dp-legend2">${mine.map(h => `<span class="dp-hlc"><i style="background:${PL_HL[h.c] || PL_HL[0]}"></i>${esc(h.n)}<button type="button" data-pl="hldel" data-id="${esc(h.id)}" aria-label="Remove ${esc(h.n)}" title="Remove">×</button></span>`).join('')}</div>`;
+    return `<div class="dp-spread dp-yearp"><div class="dp-page dp-full"><div class="dp-top"><h2 class="dp-dayname">${yr}<span>${yr === new Date().getFullYear() ? `${Math.round((new Date(yr + 1, 0, 1) - new Date()) / DAY)} days left in the year` : 'at a glance'}</span></h2></div>
+      ${legend}${form}<div class="dp-yr">${Array.from({ length: 12 }, (_, m) => month(m)).join('')}</div></div></div>`;
+  }
+
+  function plannerHtml() {
+    const t = plTab();
+    const body = t === 'time' ? plTimeHtml() : t === 'week' ? plWeekHtml() : t === 'year' ? plYearHtml() : plDayHtml();
+    return `<section class="myday dp dp-${t}" aria-label="My Day">${plTabsHtml()}${MD.auto ? `<p class="md-auto dp-auto" role="note">It’s before ${esc(mdHourName(mdUntil()))}, so The Reading Room opened on My Day. <button type="button" class="b-link" data-md="settings">Change this</button> <button type="button" class="b-link" data-md="autook" aria-label="Hide this note">OK</button></p>` : ''}${body}</section>`;
+  }
+
+  // ---- what the planner's buttons and fields do
+  async function plSetDone(id, done, title) {
+    const d = plDay();
+    if (done) { if (!d.fin.some(x => x.id === id)) d.fin.push({ id, t: title || '' }); } else d.fin = d.fin.filter(x => x.id !== id);
+    savePrefs(); mdRender();
+    try { await invoke('reminder_done', { id, done }); plRefresh(); }
+    catch (err) { d.fin = done ? d.fin.filter(x => x.id !== id) : d.fin; status(msg(err), true); mdRender(); }
+  }
+  const plTitle = id => plTasks(plData()).find(r => r.id === id)?.title || plDay().b3.find(x => x?.id === id)?.t || '';
+  document.addEventListener('click', async e => {
+    const b = e.target.closest('[data-pl]'); if (!b || !b.closest('.dp')) return;
+    const k = b.dataset.pl, n = Number(b.dataset.n), d = () => plDay();
+    if (k === 'tab') { DP.tab = b.dataset.tab; store.set('plTab', DP.tab); DP.addAt = null; DP.newEv = null; mdRender(); $('listView').scrollTo({ top: 0 }); $('main').scrollTo({ top: 0 }); return; }
+    if (k === 'off') { DP.off = n === 0 ? 0 : DP.off + n; DP.addAt = null; DP.newEv = null; mdRender(); return; }
+    if (k === 'yr') { DP.year += n; DP.sel = null; mdRender(); return; }
+    if (k === 'b3done') { const x = d().b3[n]; if (!x) return; if (x.id) plSetDone(x.id, !(x.done || d().fin.some(f => f.id === x.id)), x.t); else { x.done = !x.done; savePrefs(); mdRender(); } return; }
+    if (k === 'b3off') { d().b3[n] = null; savePrefs(); mdRender(); return; }
+    if (k === 'tob3') { const arr = d().b3, i = [0, 1, 2].find(j => !arr[j]); if (i == null) return; arr[i] = { id: b.dataset.id, t: plTitle(b.dataset.id) }; savePrefs(); mdRender(); return; }
+    if (k === 'done') { plSetDone(b.dataset.id, true, plTitle(b.dataset.id)); return; }
+    if (k === 'unmark') {
+      const id = b.dataset.id, m = d().mk[id]; delete d().mk[id]; savePrefs(); mdRender();
+      try { if (m === 'moved') await invoke('reminder_due', { id, due: plDate().getTime() / 1000, timed: false }); if (m === 'dropped') await invoke('reminder_done', { id, done: false }); plRefresh(); } catch (err) { status(msg(err), true); }
+      return;
+    }
+    if (k === 'mark') {
+      const id = b.dataset.id, m = b.dataset.m, dd = d(); dd.mk[id] = m; (dd.mkT ||= {})[id] = plTitle(id); savePrefs(); mdRender();
+      try {
+        if (m === 'moved') { await invoke('reminder_due', { id, due: addDays(plDate(), 1).getTime() / 1000, timed: false }); status('Moved to tomorrow in Reminders.'); }
+        if (m === 'dropped') { await invoke('reminder_done', { id, done: true }); status('Dropped. It’s marked done in Reminders.'); }
+        plRefresh();
+      } catch (err) { delete dd.mk[id]; savePrefs(); mdRender(); status(msg(err), true); }
+      return;
+    }
+    if (k === 'addat') { if (e.target.closest('input')) return; if (!dayPrefs().cal) { status('Turn on Calendar in My Day settings to add events here.', true); return; } DP.addAt = Number(b.dataset.h); mdRender(); setTimeout(() => document.querySelector('[data-dp-in="ev"]')?.focus(), 0); return; }
+    if (k === 'journal') { dayOne(eveningPage(), 'Evening'); return; }
+    if (k === 'plus15') { const s = Number(b.dataset.s), en = Number(b.dataset.e); try { await invoke('event_move', { id: b.dataset.id, was: s, start: s, end: en + 900 }); status('15 more minutes, in Calendar too.'); plRefresh(); } catch (err) { status(msg(err), true); } return; }
+    if (k === 'sweep') { const w = mdWk(), sw = ((w.pv ||= {}).sw ||= {}); sw[b.dataset.k] = !sw[b.dataset.k]; savePrefs(); mdRender(); return; }
+    if (k === 'hab') { const day = mdDay(b.dataset.k); day.h[b.dataset.id] = !day.h[b.dataset.id]; savePrefs(); mdRender(); return; }
+    if (k === 'yday') { const key = b.dataset.k; DP.sel = !DP.sel || DP.sel.b ? { a: key } : { a: DP.sel.a, b: key }; mdRender(); if (DP.sel.b) setTimeout(() => $('plHlName')?.focus(), 0); return; }
+    if (k === 'ycancel') { DP.sel = null; mdRender(); return; }
+    if (k === 'yopen') { const t0 = new Date(); t0.setHours(0, 0, 0, 0); DP.off = Math.round((new Date(DP.sel.a + 'T00:00') - t0) / DAY); DP.sel = null; DP.tab = 'day'; mdRender(); return; }
+    if (k === 'hlc') { DP.hlc = n; document.querySelectorAll('.dp-sw button').forEach((x, i) => { x.classList.toggle('on', i === n); x.setAttribute('aria-checked', String(i === n)); }); return; }
+    if (k === 'hldel') { S.prefs.hls = (S.prefs.hls || []).filter(h => h.id !== b.dataset.id); savePrefs(); mdRender(); return; }
+  });
+  document.addEventListener('submit', e => {
+    const f = e.target.closest('[data-dp-form="hl"]'); if (!f) return; e.preventDefault();
+    const name = ($('plHlName')?.value || '').trim(); if (!name || !DP.sel?.b) { $('plHlName')?.focus(); return; }
+    const [a, b] = [DP.sel.a, DP.sel.b].sort();
+    (S.prefs.hls ||= []).push({ id: Math.random().toString(36).slice(2, 9), n: name, c: DP.hlc || 0, a, b });
+    if (S.prefs.hls.length > 120) S.prefs.hls.shift();
+    DP.sel = null; savePrefs(); mdRender();
+  });
+  document.addEventListener('keydown', async e => {
+    const el = e.target.closest?.('[data-dp-in]'); if (!el) return;
+    if (e.key === 'Escape') { DP.addAt = null; DP.newEv = null; el.value = ''; el.blur(); mdRender(); return; }
+    if (e.key !== 'Enter' || e.isComposing) return;
+    e.preventDefault();
+    const t = el.value.trim(), kind = el.dataset.dpIn; if (!t) return;
+    const day = plDate(), d = plDay();
+    el.disabled = true;
+    try {
+      if (kind === 'b3' || kind === 'task') {
+        let id = '';
+        if (dayPrefs().rem) id = await invoke('reminder_add', { title: t, due: day.getTime() / 1000, timed: false, list: remList() });
+        if (kind === 'b3') d.b3[Number(el.dataset.n)] = { id, t };
+        status(dayPrefs().rem ? `Added to ${remList() === '*' ? 'Reminders' : `“${remList()}” in Reminders`}.` : 'Added.');
+      } else if (kind === 'ev') {
+        const h = Number(el.dataset.h), s = new Date(day); s.setHours(h, 0, 0, 0);
+        await invoke('event_add', { title: t, start: s.getTime() / 1000, end: s.getTime() / 1000 + 3600, allDay: false });
+        DP.addAt = null; status(`Added to Calendar at ${hm(s.getTime() / 1000)}.`);
+      } else if (kind === 'newev' && DP.newEv) {
+        await invoke('event_add', { title: t, start: DP.newEv.s, end: DP.newEv.e, allDay: false });
+        status(`Added to Calendar, ${hm(DP.newEv.s)}–${hm(DP.newEv.e)}.`); DP.newEv = null;
+      }
+      savePrefs(); MD.refocus = ''; plRefresh();
+      if (kind === 'task') MD.refocus = '';
+      MD.force = true; el.blur(); mdRender();
+      if (kind === 'task') setTimeout(() => document.querySelector('[data-dp-in="task"]')?.focus(), 30);
+    } catch (err) { el.disabled = false; status(msg(err), true); }
+  });
+  document.addEventListener('input', e => {
+    const el = e.target.closest?.('[data-dp-txt], [data-dp-wk]'); if (!el || !el.closest('.dp')) return;
+    if (el.dataset.dpTxt) { plDay()[el.dataset.dpTxt] = el.value; mdSaveSoon(); return; }
+    const w = mdWk(), pv = (w.pv ||= {}), k = el.dataset.dpWk, n = Number(el.dataset.n);
+    if (k === 'pct') { (pv.pct ||= {})[n] = Number(el.value); savePrefs(); mdRender(); return; }
+    (pv[k] ||= [])[n] = el.value; mdSaveSoon();
+  });
+  document.addEventListener('change', e => { const el = e.target.closest?.('[data-dp-wk="pct"]'); if (!el) return; const w = mdWk(); ((w.pv ||= {}).pct ||= {})[Number(el.dataset.n)] = Number(el.value); savePrefs(); mdRender(); });
+
+  // ---- dragging on the Timeline: move a block, drag a task from "Not on the clock" onto the day, or drag across
+  // empty time to make an event. Snaps to 15 minutes.
+  const plSnap = s => Math.round(s / 900) * 900;
+  document.addEventListener('pointerdown', e => {
+    if (e.button > 0 || S.view !== 'myday' || plTab() !== 'time') return;
+    const grid = $('plGrid'); if (!grid) return;
+    const blk = e.target.closest('.dp-blk[data-plb]'), un = e.target.closest('[data-plu]'), inGrid = e.target.closest('#plGrid');
+    if (e.target.closest('input, button')) return;
+    if (!blk && !un && !inGrid) return;
+    DP.drag = { x0: e.clientX, y0: e.clientY, blk, un, inGrid: !blk && !un && inGrid, moved: false, pid: e.pointerId, t0: Date.now() };
+    if (blk || un) e.preventDefault();
+  });
+  document.addEventListener('pointermove', e => {
+    const g = DP.drag; if (!g || e.pointerId !== g.pid) return;
+    const grid = $('plGrid'); if (!grid) { DP.drag = null; return; }
+    const HH = plHH(), a = Number(grid.dataset.a), r = grid.getBoundingClientRect();
+    const at = y => a + PL_H0 * 3600 + ((y - r.top) / HH) * 3600;
+    if (!g.moved && Math.hypot(e.clientX - g.x0, e.clientY - g.y0) < 6) return;
+    // on a phone, a quick swipe scrolls; holding first (300 ms) drags
+    if (!g.moved && e.pointerType === 'touch' && Date.now() - g.t0 < 300) { DP.drag = null; return; }
+    g.moved = true;
+    if (g.blk) {
+      const s = Number(g.blk.dataset.s), en = Number(g.blk.dataset.e), ns = plSnap(s + ((e.clientY - g.y0) / HH) * 3600);
+      g.to = { s: ns, e: ns + (en - s) }; g.blk.classList.add('dragging');
+      g.blk.style.top = `${((ns - a) / 3600 - PL_H0) * HH + 1}px`;
+      g.blk.querySelector('small').textContent = `${hm(ns)}${g.blk.dataset.plb === 'ev' ? '–' + hm(ns + (en - s)) : ''}`;
+    } else if (g.un) {
+      if (!g.ghost) { g.ghost = g.un.cloneNode(true); g.ghost.classList.add('dp-ghost'); document.body.appendChild(g.ghost); }
+      g.ghost.style.left = `${e.clientX + 8}px`; g.ghost.style.top = `${e.clientY - 14}px`;
+      const over = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+      g.to = over ? { s: plSnap(at(e.clientY)) } : null;
+      g.ghost.querySelector('em').textContent = g.to ? hm(g.to.s) : '⋮⋮';
+    } else if (g.inGrid) {
+      const s1 = plSnap(at(Math.min(g.y0, e.clientY))), s2 = plSnap(at(Math.max(g.y0, e.clientY)));
+      g.to = { s: s1, e: Math.max(s1 + 900, s2) };
+      let box = $('plSel'); if (!box) { box = document.createElement('div'); box.id = 'plSel'; box.className = 'dp-blk sel'; grid.querySelector('.dp-lanes').appendChild(box); }
+      box.style.cssText = `top:${((g.to.s - a) / 3600 - PL_H0) * HH}px;height:${((g.to.e - g.to.s) / 3600) * HH}px;left:2px;width:calc(100% - 6px)`;
+      box.textContent = `${hm(g.to.s)}–${hm(g.to.e)}`;
+    }
+  });
+  document.addEventListener('pointerup', async e => {
+    const g = DP.drag; if (!g || e.pointerId !== g.pid) return; DP.drag = null;
+    g.ghost?.remove(); $('plSel')?.remove();
+    if (!g.moved || !g.to) { if (g.blk || g.un) mdRender(); return; }
+    try {
+      if (g.blk) {
+        const id = g.blk.dataset.id, s = Number(g.blk.dataset.s), en = Number(g.blk.dataset.e);
+        if (g.blk.dataset.plb === 'ev') await invoke('event_move', { id, was: s, start: g.to.s, end: g.to.e });
+        else await invoke('reminder_due', { id, due: g.to.s, timed: true });
+        status(`Moved to ${hm(g.to.s)}${g.blk.dataset.plb === 'ev' ? ' in Calendar' : ' in Reminders'}.`);
+        void en;
+      } else if (g.un) {
+        await invoke('reminder_due', { id: g.un.dataset.plu, due: g.to.s, timed: true });
+        status(`It’s on the day at ${hm(g.to.s)}, with a reminder then.`);
+      } else if (g.inGrid) {
+        if (!dayPrefs().cal) { status('Turn on Calendar in My Day settings to add events here.', true); return; }
+        DP.newEv = g.to; mdRender(); setTimeout(() => document.querySelector('[data-dp-in="newev"]')?.focus(), 0); return;
+      }
+      plRefresh();
+    } catch (err) { status(msg(err), true); mdRender(); }
+  });
+  // keep the Now card and the line across the Timeline current
+  setInterval(() => { if (S.view === 'myday' && plTab() === 'time' && DP.off === 0 && !DP.drag && !mdTyping()) mdRender(); }, 60 * 1000);
+
+  // My Day is the planner; the guided Weekly Preview (Weeknotes) still opens from it
+  function mydayHtml() { return MD.mode === 'week' ? weeklyHtml() : plannerHtml(); }
   const marketsInvite = () => '';
 
   // ---- the four quadrants at the top of My Day: Coming up (a list), the month, Stocks, Crypto
