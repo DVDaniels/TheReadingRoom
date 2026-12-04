@@ -12982,6 +12982,14 @@
   function plWeekHtml() {
     const { wk, w } = plWk(), pv = (w.pv ||= {}), prev = S.prefs.weeks?.[prevWkKey(wk.key)]?.pv || {};
     const dailyWins = wk.days.map(d => [d, (mdPeek(dayKey(d))?.win || '').trim()]).filter(([, t]) => t);
+    // each day's win goes into the numbered wins by itself (David, Dec 4), once: pv.winFrom remembers what came from
+    // which day, so a win you edit or clear here stays that way, and a win changed on its day updates its slot
+    { const wins = (pv.wins ||= []), from = (pv.winFrom ||= {}); let ch = false;
+      for (const [d, t] of dailyWins) { const dk = dayKey(d), was = from[dk]; if (was === t) continue;
+        let i = was != null ? wins.findIndex(x => (x || '').trim() === was) : -1;
+        if (i < 0) { i = wins.findIndex(x => !(x || '').trim()); if (i < 0 || i > 6) i = wins.length < 7 ? wins.length : -1; }
+        if (i >= 0) { wins[i] = t; from[dk] = t; ch = true; } }
+      if (ch) savePrefs(); }
     const marked = []; for (const d of wk.days) { const p = mdPeek(dayKey(d)); for (const [id, m] of Object.entries(p?.mk || {})) if (m === 'moved' || m === 'handed') marked.push([d, m, p.mkT?.[id] || 'A task']); }
     const pads = wk.days.filter(d => (mdPeek(dayKey(d))?.pad || '').trim()).length;
     const arr = (k, n) => { pv[k] ||= []; while (pv[k].length < n) pv[k].push(''); return pv[k]; };
@@ -12994,8 +13002,7 @@
     pv.sw ||= {};
     const left = `<div class="dp-page dp-left"><div class="dp-top">${plWeeks(wk.mon)}<div class="dp-dayrow"><button type="button" class="dp-arr" data-pl="woff" data-n="-1" aria-label="Week before">‹</button><h2 class="dp-dayname" title="Weekly preview">Week ${isoWeek(wk.mon)}<span>${esc(fmtRange(wk.mon, wk.sun))}</span></h2><button type="button" class="dp-arr" data-pl="woff" data-n="1" aria-label="Week after">›</button>${DP.woff ? '<button type="button" class="dp-today" data-pl="woff" data-n="0">This week</button>' : ''}</div></div>
       <section class="dp-sec"><h3 class="dp-lab">Looking back<em>3 to 5 wins from this week</em></h3>
-        ${dailyWins.length ? `<div class="dp-from"><span class="dp-lab">From your daily pages</span>${dailyWins.map(([d, t]) => `<p><b>${esc(d.toLocaleDateString(undefined, { weekday: 'short' }))}</b> ${esc(t)}</p>`).join('')}</div>` : ''}
-        ${[0, 1, 2, 3, 4].map(i => field('wins', i, i === 0 ? 'Your biggest win this week' : 'Another win', true)).join('')}</section>
+        ${Array.from({ length: Math.min(7, Math.max(5, (pv.wins || []).length)) }, (_, i) => field('wins', i, i === 0 ? 'Your biggest win this week' : 'Another win', true)).join('')}${dailyWins.length ? '<p class="ag-hint" style="margin-left:0">Wins from your daily pages fill in here by themselves.</p>' : ''}</section>
       <section class="dp-sec"><p class="dp-q">How far did you get on last week’s Big 3?</p>${lastB3.length ? lastB3.map((t, i) => `<div class="dp-pct"><span class="dp-n">${i + 1}</span><span class="dp-t">${esc(t)}</span><span class="bar"><i style="width:${pv.pct[i] || 0}%"></i></span><select data-dp-wk="pct" data-n="${i}" aria-label="How far on ${esc(t)}">${[0, 25, 50, 75, 100].map(v => `<option value="${v}"${(pv.pct[i] || 0) === v ? ' selected' : ''}>${v}%</option>`).join('')}</select></div>`).join('') : '<p class="dp-empty">Next week’s Big 3 (on the right) shows up here when you look back next week.</p>'}</section>
       <section class="dp-sec"><p class="dp-q">What worked? What didn’t? Why?</p>${[0, 1, 2].map(i => field('worked', i, i === 0 ? 'What worked, and why' : '')).join('')}</section>
       <section class="dp-sec"><p class="dp-q">What will you keep doing, or change?</p>${[0, 1].map(i => field('keep', i, i === 0 ? 'Keep, start or stop' : '')).join('')}</section>
