@@ -5062,3 +5062,10 @@ html[data-skin="midnight"] .dp.myday { --ag-bg: #0B0B0D; --ag-tile: #17161B; --a
 .dp-line.dp-note { align-items: flex-start; }
 .dp-line.dp-note .dp-grow { min-height: calc(96px * var(--dpz, 1)); line-height: 1.45; padding-top: 12px; padding-bottom: 12px; }
 .dp.myday:not(.dp-day) .dp-line.dp-note { padding: 0 14px; }
+/* Weekly preview pills open what they name; the circle ticks by hand */
+.dp-go .dp-arrow { opacity: .55; margin-left: 2px; font-size: 1.1em; line-height: 1; }
+.dp-go .dp-o { cursor: pointer; }
+.dp-go .dp-o:hover { border-color: currentColor; }
+.dp.myday:not(.dp-day) .dp-ri.dp-go.open { box-shadow: inset 0 0 0 1.5px var(--ag-gold); }
+.dp-ahead.flash { animation: dpFlash 1.4s ease-out; }
+@keyframes dpFlash { 0%, 30% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ag-gold) 70%, transparent); border-radius: 18px; } 100% { box-shadow: 0 0 0 0 transparent; } }
