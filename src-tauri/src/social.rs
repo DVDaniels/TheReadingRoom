@@ -2653,6 +2653,35 @@ pub(crate) fn photo_bytes(photo: &str) -> Result<Vec<u8>, String> {
     base64::engine::general_purpose::STANDARD.decode(b64.trim()).map_err(|_| "Couldn't read that photo.".to_string())
 }
 
+/// Put a file on your WordPress site (its Media Library) and give back its address, so a note can link to it.
+/// Used for a book you wrote or may share: readers of the note can download it.
+pub async fn site_upload_file(bytes: Vec<u8>, name: &str, mime: &str) -> Result<String, String> {
+    if crate::micropub::is_home() || crate::tumblr::is_home() {
+        return Err("Sending a file to your site works with a WordPress site. Share the link instead.".into());
+    }
+    let s = secret_get("wordpress").ok_or("Connect your site first.")?;
+    let safe: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '-' }).collect();
+    let up = wp_req(&s, reqwest::Method::POST, "/wp/v2/media")
+        .header("Content-Type", mime)
+        .header("Content-Disposition", format!("attachment; filename=\"{safe}\""))
+        .body(bytes)
+        .timeout(Duration::from_secs(180));
+    match call(up).await {
+        Ok(m) => {
+            let url = st(&m, "source_url");
+            if url.starts_with("http") { Ok(url) } else { Err("Your site took the file but didn't say where it is. Look in its Media Library.".into()) }
+        }
+        Err(e) => {
+            let v: Value = serde_json::from_str(&e.1).unwrap_or(Value::Null);
+            if st(&v, "code") == "rest_upload_sideload_error" || st(&v, "message").to_lowercase().contains("file type") {
+                Err(if mime.contains("epub") {
+                    "Your site doesn’t accept EPUB files yet. WordPress blocks them until a plugin allows them (for example “File Upload Types by WPForms”: add epub, application/epub+zip). Then try again.".into()
+                } else { "Your site doesn’t accept this kind of file.".into() })
+            } else { Err(wp_fail(e)) }
+        }
+    }
+}
+
 /// Post a note to your own site: the words, an optional photo (in the note and as its featured image, with its
 /// description), and an optional link. Notes go in the Notes category; `category: "weeknotes"` puts a post in a
 /// Weeknotes category instead (made when missing), so weeknotes sit with the blog's posts; `featured_only` keeps a

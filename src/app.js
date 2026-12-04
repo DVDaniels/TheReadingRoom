@@ -2427,8 +2427,8 @@
   }
   async function openBook(slug, ch) {
     const b = bookOf(slug); if (!b) return;
-    // Opening a book you'd put on Up next moves it to Reading now
-    if ((S.prefs.shelfOf || {})[slug] === 'next') { const of = { ...S.prefs.shelfOf }; delete of[slug]; S.prefs.shelfOf = of; savePrefs(); }
+    // Opening a book doesn't move it: it stays on the shelf it was on until you move it
+    if (!(S.prefs.shelfOf || {})[slug] && !(S.prefs.finished || {})[slug]) { S.prefs.shelfOf = { ...(S.prefs.shelfOf || {}), [slug]: shelfOf(slug) }; savePrefs(); }
     if (isPdf(b)) return openPdf(slug, ch);
     B.pdf = null;
     B.open = slug; B.chapters = null; B.loading = true; B.err = ''; B.toc = false;
@@ -2543,13 +2543,17 @@
   function currentBook() {
     const pick = S.prefs.reading && bookOf(S.prefs.reading) ? S.prefs.reading : null;
     if (pick) return pick;
+    if (S.prefs.reading === '') return null; // you took the last one off, and haven't picked another
+    // Nothing chosen yet: take the one opened last, once, and keep it, so opening another book doesn't swap it
     const opened = Object.entries(S.prefs.books || {}).filter(([slug]) => bookOf(slug) && !(S.prefs.finished || {})[slug]).sort((a, b) => (b[1].at || '').localeCompare(a[1].at || ''));
-    return opened.length ? opened[0][0] : null;
+    if (!opened.length) return null;
+    S.prefs.reading = opened[0][0]; savePrefs();
+    return S.prefs.reading;
   }
   function currentHtml(slug) {
     const b = bookOf(slug), p = bookPos(slug), pct = p && p.of ? Math.round(100 * (p.ch + 1) / p.of) : 0;
     const when = p?.at ? (() => { const d = Math.floor((Date.now() - Date.parse(p.at)) / DAY); return d <= 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`; })() : '';
-    return `<section class="now-reading">
+    return `<section class="now-reading" data-shelf="current">
       <button class="cover big" data-book="open" data-slug="${esc(slug)}" aria-label="Continue ${esc(b.title)}">${coverImg(b)}<span class="cv-fallback"><b>${esc(b.title)}</b><i>${esc(b.author)}</i></span></button>
       <div class="nr-body"><p class="nr-k">Currently reading <button class="nr-change" data-book="choose" aria-haspopup="menu">Change</button></p><h2>${esc(b.title)}</h2><p class="by">${esc(b.author)}</p>
         <p class="why">${esc(b.why)}</p>
@@ -2608,7 +2612,7 @@
     return `<section class="bookcase" aria-label="Your bookshelf">${rows.map(([k, name]) => {
       const list = books.filter(b => shelfOf(b.slug) === k);
       if (!list.length && k !== 'next') return '';
-      return `<div class="bc-row"><div class="bc-books">${list.map(b => {
+      return `<div class="bc-row" data-shelf="${k}"><div class="bc-books">${list.map(b => {
         const p = bookPos(b.slug), pct = p && p.of ? Math.round(100 * (p.ch + 1) / p.of) : 0;
         return `<div class="bc-book" style="--hue:${bookHue(b)}"><button class="cover bc-cover" data-book="open" data-slug="${esc(b.slug)}" aria-label="${p ? 'Continue' : 'Read'} ${esc(b.title)}" title="${esc(b.title)} · ${esc(b.author)}">
             ${coverImg(b, true)}<span class="cv-fallback"><b>${esc(b.title)}</b><i>${esc(b.author)}</i></span>
@@ -2654,8 +2658,58 @@
     const c = IOS && S.view === 'books' && e.target.closest('.bc-cover'); if (!c) return;
     clearTimeout(bcHold); bcHold = setTimeout(() => { bcHold = 'fired'; navigator.vibrate?.(10); bookMenu(c, c.dataset.slug); }, 480);
   }, { passive: true });
+  // Drag a cover to another shelf, or onto Currently reading. Mac: press and move. iPhone/iPad: touch and hold, then move.
+  let bcDrag = null;
+  document.addEventListener('pointerdown', e => {
+    const c = S.view === 'books' && !B.open && e.button === 0 && e.target.closest('.bc-cover'); if (!c) return;
+    bcDrag = { c, slug: c.dataset.slug, x: e.clientX, y: e.clientY, on: false, touch: e.pointerType !== 'mouse' };
+  });
+  const bcTarget = (x, y) => { const el = document.elementFromPoint(x, y); return el && el.closest('.bc-row[data-shelf], .now-reading[data-shelf]'); };
+  document.addEventListener('pointermove', e => {
+    const d = bcDrag; if (!d) return;
+    if (!d.on) {
+      if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 8) return;
+      if (d.touch && bcHold !== 'fired') { bcDrag = null; return; } // a quick swipe scrolls, as usual
+      d.on = true; $('replyMenu').hidden = true;
+      const r = d.c.getBoundingClientRect();
+      d.ghost = d.c.cloneNode(true); d.ghost.className = 'cover bc-cover bc-ghost'; d.ghost.removeAttribute('data-book');
+      Object.assign(d.ghost.style, { width: r.width + 'px', left: r.left + 'px', top: r.top + 'px' });
+      d.dx = e.clientX - r.left; d.dy = e.clientY - r.top;
+      document.body.appendChild(d.ghost); d.c.closest('.bc-book').classList.add('bc-lifted'); document.body.classList.add('bc-dragging');
+    }
+    d.ghost.style.left = (e.clientX - d.dx) + 'px'; d.ghost.style.top = (e.clientY - d.dy) + 'px';
+    const t = bcTarget(e.clientX, e.clientY);
+    document.querySelectorAll('.bc-drop').forEach(x => x !== t && x.classList.remove('bc-drop'));
+    if (t) t.classList.add('bc-drop');
+  });
+  // While dragging on a touch screen, the page mustn't scroll
+  document.addEventListener('touchmove', e => { if (bcDrag?.on) e.preventDefault(); }, { passive: false });
+  const bcEnd = e => {
+    const d = bcDrag; bcDrag = null; if (!d || !d.on) return;
+    d.ghost.remove(); document.body.classList.remove('bc-dragging');
+    document.querySelectorAll('.bc-drop, .bc-lifted').forEach(x => x.classList.remove('bc-drop', 'bc-lifted'));
+    bcHold = 'fired'; // the click that ends a drag doesn't open the book
+    setTimeout(() => { if (bcHold === 'fired') bcHold = null; }, 50);
+    const t = e.type === 'pointerup' && bcTarget(e.clientX, e.clientY); if (!t) return;
+    const to = t.dataset.shelf;
+    if (to === 'current') bookShare('current', d.slug);
+    else if (to !== shelfOf(d.slug) || S.prefs.reading === d.slug) bookShare('move', d.slug, to);
+    status(`${bookOf(d.slug)?.title || 'The book'} is on ${to === 'current' ? 'Currently reading' : { now: 'Reading now', next: 'Up next', done: 'Finished' }[to]}.`);
+  };
+  document.addEventListener('pointerup', bcEnd); document.addEventListener('pointercancel', bcEnd);
   ['pointerup', 'pointercancel', 'pointermove'].forEach(t => document.addEventListener(t, e => { if (bcHold && bcHold !== 'fired' && (t !== 'pointermove' || Math.abs(e.movementX) + Math.abs(e.movementY) > 6)) { clearTimeout(bcHold); bcHold = null; } }, { passive: true }));
   document.addEventListener('click', e => { if (bcHold === 'fired' && e.target.closest('.bc-cover')) { e.preventDefault(); e.stopPropagation(); bcHold = null; } }, true);
+  // A book's cover as a JPEG (the note's photo and featured image); empty when it has none
+  async function bookCoverJpeg(b) {
+    const src = coverOf(b); if (!src) return '';
+    try {
+      const img = new Image(); img.crossOrigin = 'anonymous'; img.src = src; await img.decode();
+      const w = Math.min(1200, img.naturalWidth), h = Math.round(img.naturalHeight * w / img.naturalWidth);
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); ctx.drawImage(img, 0, 0, w, h);
+      return c.toDataURL('image/jpeg', 0.88);
+    } catch { return ''; }
+  }
   const shareIcon = k => $('shareMenu').querySelector(`[data-share="${k}"] svg`)?.outerHTML || '';
   // The book's file: the share sheet on iPhone and iPad (Messages, Mail, AirDrop…), a Save dialog on the Mac
   async function sendBookFile(b) {
@@ -2686,8 +2740,32 @@
     const b = bookOf(slug), it = bookItem(b);
     if (kind === 'note') {
       if (!SOC.accounts?.site) { openAccounts(); status('Connect your site first, then write your note.'); return; }
-      openNote(it);
-      setTimeout(() => { const t = $('nText'); if (t && !t.value) { t.value = `${shelfOf(slug) === 'done' ? 'Just finished' : 'Reading'} ${b.title} by ${b.author}. `; t.dispatchEvent(new Event('input')); t.focus(); } }, 30);
+      const words = `${shelfOf(slug) === 'done' ? 'Just finished' : 'Reading'} ${b.title} by ${b.author}. `;
+      const write = async (item, cover) => {
+        const give = cover ? { photo: cover, alt: `The cover of ${b.title} by ${b.author}` } : null;
+        openNote(item, give);
+        setTimeout(() => { const t = $('nText'); if (t && !t.value) { t.value = words; t.dispatchEvent(new Event('input')); t.focus(); } }, 40);
+      };
+      // A free classic: the note links to its Standard Ebooks page (free to download there), its cover the featured image
+      if (!isLocal(slug)) { write({ ...it, image: coverOf(b) }); return; }
+      // Your own book: put the file itself on your site and link to it, with its cover as the featured image
+      const menu = $('replyMenu');
+      menu.innerHTML = `<p class="menu-head">Share ${esc(b.title)} on your site</p>
+        <p class="menu-note">Putting the file on your site lets anyone who reads the note download it. Only do that for a book you wrote, or one its writer lets you share.</p>
+        <button type="button" data-ok="file">Put the file on my site and link to it</button>
+        <button type="button" data-ok="link">Just recommend it (no file)</button>`;
+      placeMenu(menu, anchor || $('list'));
+      menu.onclick = async e => {
+        const x = e.target.closest('[data-ok]'); if (!x) return; menu.hidden = true; menu.onclick = null;
+        const cover = await bookCoverJpeg(b);
+        if (x.dataset.ok === 'link') { write(it, cover); return; }
+        status(`Putting ${b.title} on your site…`);
+        try {
+          const url = await invoke('site_book_upload', { slug, title: b.title });
+          status('');
+          write({ ...it, id: `book-file-${slug}`, link: url, title: `${b.title} by ${b.author} (${isPdf(b) ? 'PDF' : 'EPUB'})` }, cover);
+        } catch (err) { status(msg(err), true); }
+      };
       return;
     }
     if (kind === 'bluesky' || kind === 'mastodon') { openCompose(it, kind); return; }
@@ -2713,7 +2791,7 @@
       const fin = { ...(S.prefs.finished || {}) }, of = { ...(S.prefs.shelfOf || {}) };
       if (to === 'done') fin[slug] = fin[slug] || new Date().toISOString(); else delete fin[slug];
       if (to === 'done') delete of[slug]; else of[slug] = to;
-      S.prefs.finished = fin; S.prefs.shelfOf = of; if (to !== 'now' && S.prefs.reading === slug) delete S.prefs.reading;
+      S.prefs.finished = fin; S.prefs.shelfOf = of; if (S.prefs.reading === slug) S.prefs.reading = '';
       savePrefs(); renderList(); return;
     }
     if (kind === 'current') { S.prefs.reading = slug; const of = { ...(S.prefs.shelfOf || {}) }; delete of[slug]; S.prefs.shelfOf = of; savePrefs(); renderList(); $('main').scrollTo({ top: 0, behavior: 'smooth' }); return; }
@@ -2918,7 +2996,7 @@
       if (o.error) { status(`${o.name}: ${o.error}`, true); continue; }
       last = await addBookToShelf(o.book, null, o.name);
     }
-    if (last) { S.prefs.reading = last; savePrefs(); selectView('books'); B.open = null; renderHead(); renderList(); }
+    if (last) { if (!currentBook()) { S.prefs.reading = last; savePrefs(); } selectView('books'); B.open = null; renderHead(); renderList(); }
   }
   listen('books-opened', takeOpenedBooks);
   setTimeout(takeOpenedBooks, 1500);
@@ -2970,7 +3048,7 @@
       } catch (e) { B.importErr = `${f.name}: ${msg(e)}`; }
     }
     B.importing = ''; renderList();
-    if (last && files.length === 1 && !B.importErr) { S.prefs.reading = last; savePrefs(); renderList(); $('main').scrollTo({ top: 0, behavior: 'smooth' }); }
+    if (last && files.length === 1 && !B.importErr && !currentBook()) { S.prefs.reading = last; savePrefs(); renderList(); $('main').scrollTo({ top: 0, behavior: 'smooth' }); }
   }
   document.addEventListener('change', e => { if (e.target.id === 'bookFile') { const f = [...e.target.files]; e.target.value = ''; if (f.length) importBooks(f); } });
   // Drag a book file onto the Books page (Mac)
