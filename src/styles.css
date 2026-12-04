@@ -5032,3 +5032,22 @@ html[data-skin="midnight"] .dp.myday { --ag-bg: #0B0B0D; --ag-tile: #17161B; --a
 .dp.myday .ag-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 40px; }
 @media (max-width: 1100px) { .dp.myday .ag-cols { grid-template-columns: minmax(0, 1fr); } }
 .dp.myday.dp-big .ag-cols { grid-template-columns: minmax(0, 1fr); }
+/* the Timeline tab is folded into the Daily page: drag on the schedule, and the Now card above it (David, Dec 4) */
+.ag-tl .ag-ev[data-plb] { cursor: grab; touch-action: none; }
+.ag-tl .ag-ev.dragging { cursor: grabbing; box-shadow: 0 10px 24px -8px rgba(0,0,0,.45); z-index: 5; opacity: .95; }
+.ag-tl .ag-ev.sel { background: color-mix(in srgb, var(--ag-gold) 22%, transparent) !important; border: 2px dashed var(--ag-gold); color: var(--ag-ink); font-family: var(--font-ui); font-weight: 700; font-size: 13px; display: flex !important; align-items: center; justify-content: center; pointer-events: none; z-index: 4; }
+.ag-tl .ag-ev.new { background: var(--ag-tile) !important; border: 2px solid var(--ag-gold); z-index: 6; padding: 4px 8px; }
+.ag-tl .ag-ev.new .dp-in { width: 100%; font-family: var(--font-ui); font-size: calc(15px * var(--dpz, 1)); color: var(--ag-ink); }
+.dp-other .dp-t[data-plu] { cursor: grab; }
+.dp-ghost[data-at]:not([data-at=""])::after { content: attr(data-at); margin-left: 10px; font-weight: 800; color: var(--ag-gold, #C9A75A); }
+.dp-ghost { position: fixed; z-index: 1000; pointer-events: none; background: var(--ag-tile, #222); color: var(--ag-ink, #fff); padding: 8px 12px; border-radius: 12px; box-shadow: 0 10px 30px -10px rgba(0,0,0,.5); font-family: var(--font-ui); }
+.ag-nowc { background: linear-gradient(135deg, color-mix(in srgb, var(--c) 30%, var(--ag-tile)), var(--ag-tile) 75%); border-radius: 22px; padding: 16px 20px; margin-bottom: 16px; font-family: var(--font-ui); }
+.ag-nowc.empty { background: var(--ag-tile); }
+.ag-nowl { display: block; font-size: calc(12px * var(--dpz, 1)); font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--ag-mute); margin-bottom: 4px; }
+.ag-nowc b { display: block; font-size: calc(22px * var(--dpz, 1)); font-weight: 800; color: var(--ag-ink); letter-spacing: -.01em; line-height: 1.2; }
+.ag-nowbar { height: 8px; border-radius: 99px; background: var(--ag-tile3); overflow: hidden; margin: 10px 0 8px; }
+.ag-nowbar i { display: block; height: 100%; background: var(--c); border-radius: 99px; }
+.ag-nowa { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: calc(14px * var(--dpz, 1)); color: var(--ag-mute); }
+.ag-nowa span { margin-right: auto; }
+.ag-nowa button { background: var(--ag-tile2) !important; color: var(--ag-ink) !important; border-radius: 99px !important; padding: 6px 12px !important; font-weight: 800; font-size: calc(13px * var(--dpz, 1)) !important; }
+.ag-nown { margin: 6px 0 0; font-size: calc(14px * var(--dpz, 1)); color: var(--ag-mute); }

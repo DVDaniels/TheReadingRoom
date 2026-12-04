@@ -12511,7 +12511,7 @@
     store.set('dpZoom', String(DP_ZOOM[i])); mdRender();
     status(DP_ZOOM[i] === 1 ? 'Planner text at the usual size.' : `Planner text at ${Math.round(DP_ZOOM[i] * 100)}%.`);
   }
-  const PL_TABS = [['day', 'Daily page'], ['time', 'Timeline'], ['week', 'Weekly preview'], ['rituals', 'Rituals'], ['year', 'Year'], ['goals', 'Goals']];
+  const PL_TABS = [['day', 'Daily page'], ['week', 'Weekly preview'], ['rituals', 'Rituals'], ['year', 'Year'], ['goals', 'Goals']];
   const plTab = () => { if (!DP.tab) DP.tab = PL_TABS.some(([k]) => k === store.get('plTab')) ? store.get('plTab') : 'day'; return DP.tab; };
   const plDate = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return addDays(d, DP.off); };
   const PL_HL = ['#2E9E6F', '#C98A1B', '#3E78C9', '#C0504D', '#8A5CC2'];
@@ -12803,7 +12803,7 @@
     const row = r => {
       const m = fin.has(r.id) ? 'done' : d.mk[r.id] || '', due = r.due != null && r.due * 1000 < date.getTime() ? 'from ' + new Date(r.due * 1000).toLocaleDateString(undefined, { weekday: 'short' }) : plTimed(r) ? hm(r.due) : '';
       const acts = r.gone ? '' : `<span class="dp-acts">${b3.filter(Boolean).length < 3 ? `<button type="button" data-pl="tob3" data-id="${esc(r.id)}" title="Make it one of the Big 3">★</button>` : ''}<button type="button" data-pl="mark" data-m="moved" data-id="${esc(r.id)}" title="Move to tomorrow">→</button><button type="button" data-pl="mark" data-m="handed" data-id="${esc(r.id)}" title="Handed off to someone">↳</button><button type="button" data-pl="mark" data-m="dropped" data-id="${esc(r.id)}" title="Drop it (marks it done in Reminders)">✕</button></span>`;
-      return plLine(`<button type="button" class="dp-mk" data-pl="${m && m !== 'done' ? 'unmark' : 'done'}" data-id="${esc(r.id)}" aria-label="${m ? 'Undo' : 'Done'}: ${esc(r.title)}" title="${m === 'moved' ? 'Moved to tomorrow' : m === 'handed' ? 'Handed off' : m === 'dropped' ? 'Dropped' : m === 'done' ? 'Done' : 'Tick it off'}">${plMark[m] || '·'}</button><span class="dp-t">${esc(r.title || 'Reminder')}</span>${due ? `<small>${esc(due)}</small>` : ''}${acts}`, m ? 'done m-' + m : '');
+      return plLine(`<button type="button" class="dp-mk" data-pl="${m && m !== 'done' ? 'unmark' : 'done'}" data-id="${esc(r.id)}" aria-label="${m ? 'Undo' : 'Done'}: ${esc(r.title)}" title="${m === 'moved' ? 'Moved to tomorrow' : m === 'handed' ? 'Handed off' : m === 'dropped' ? 'Dropped' : m === 'done' ? 'Done' : 'Tick it off'}">${plMark[m] || '·'}</button><span class="dp-t"${!m && !r.gone && !plTimed(r) && rem && !String(r.id).startsWith('l:') ? ` data-plu="${esc(r.id)}" title="Drag onto the schedule to give it a time"` : ''}>${esc(r.title || 'Reminder')}</span>${due ? `<small>${esc(due)}</small>` : ''}${acts}`, m ? 'done m-' + m : '');
     };
     const rits = [...c.rituals.m.map((t, i) => ['rm', i, t]), ...c.rituals.e.map((t, i) => ['re', i, t])];
     const habs = c.goals.filter(g => g.kind === 'habit').map(g => { const on = !!d.h?.[g.id]; return `<button type="button" class="dp-ri hab${on ? ' on' : ''}" data-pl="hab" data-id="${esc(g.id)}" data-k="${k}" aria-pressed="${on}" title="Habit: ${esc(g.title)}"><i class="dp-o sq" aria-hidden="true">${on ? '✓' : ''}</i>${esc(g.title)}</button>`; }).join('');
@@ -12844,11 +12844,11 @@
     let rowsH = '';
     for (let h = H0; h < H1; h++) rowsH += `<div class="ag-hr${DP.addAt === h ? ' adding' : ''}" data-pl="addat" data-h="${h}" style="height:${HH}px" title="Click to add an event at ${h > 12 ? h - 12 : h || 12} ${h >= 12 ? 'pm' : 'am'}"><b>${hName(h)}</b>${DP.addAt === h ? `<input class="dp-in ag-new" type="text" maxlength="160" data-dp-in="ev" data-h="${h}" placeholder="New event at ${h > 12 ? h - 12 : h || 12}${h >= 12 ? ' pm' : ' am'}, then Return" aria-label="New event">` : ''}</div>`;
     const blkH = x => { const top = Math.max(0, yOf(x.s)), ht = Math.max(26, Math.min(yOf(x.e), (H1 - H0) * HH) - top - 4), short = ht < 46;
-      return `<div class="ag-ev ${x.kind}${x.done ? ' done' : ''}${short ? ' short' : ''}" style="top:${top + 2}px;height:${ht}px;left:calc(${(x.lane / x.lanes) * 100}% + 2px);width:calc(${100 / x.lanes}% - 6px);${x.kind === 'ev' ? `--c:${agCol(x.cal)}` : ''}" title="${esc(x.t)}, ${esc(hm(x.s))}${x.kind === 'ev' ? '–' + esc(hm(x.e)) : ''}"><b>${esc(x.t)}</b>${short ? '' : `<small>${esc(hm(x.s))}${x.kind === 'ev' ? ' – ' + esc(hm(x.e)) : ' · reminder'}</small>`}</div>`; };
+      return `<div class="ag-ev ${x.kind}${x.done ? ' done' : ''}${short ? ' short' : ''}" data-plb="${x.kind}" data-id="${esc(x.id)}" data-s="${x.s}" data-e="${x.e}" style="top:${top + 2}px;height:${ht}px;left:calc(${(x.lane / x.lanes) * 100}% + 2px);width:calc(${100 / x.lanes}% - 6px);${x.kind === 'ev' ? `--c:${agCol(x.cal)}` : ''}" title="${esc(x.t)}, ${esc(hm(x.s))}${x.kind === 'ev' ? '–' + esc(hm(x.e)) : ''}"><b>${esc(x.t)}</b><small${short ? ' hidden' : ''}>${esc(hm(x.s))}${x.kind === 'ev' ? ' – ' + esc(hm(x.e)) : ' · reminder'}</small></div>`; };
     const nowS = Date.now() / 1000, nowY = isToday && hOf(nowS) > H0 && hOf(nowS) < H1 ? `<div class="ag-now" style="top:${yOf(nowS)}px"></div>` : '';
-    const sched = `<section class="ag-sched" aria-label="Schedule">${quote}<h3 class="ag-lab">Schedule${dayPrefs().cal ? '' : ' <button class="b-link" type="button" data-dayedit>Show my calendar</button>'}</h3>
-      <div class="ag-tl" style="height:${(H1 - H0) * HH}px">${rowsH}<div class="ag-lanes">${blocks.map(blkH).join('')}</div>${nowY}</div>
-      <p class="ag-hint">Click an hour to add an event${dayPrefs().cal ? '' : ' (needs Calendar)'} · <button class="b-link" type="button" data-pl="tab" data-tab="time">Drag things around on the Timeline</button></p></section>`;
+    const sched = `<section class="ag-sched" aria-label="Schedule">${isToday ? plNowCard(blocks) : ''}${quote}<h3 class="ag-lab">Schedule${dayPrefs().cal ? '' : ' <button class="b-link" type="button" data-dayedit>Show my calendar</button>'}</h3>
+      <div class="ag-tl" id="plGrid" data-a="${dayA}" data-h0="${H0}" data-hh="${HH}" style="height:${(H1 - H0) * HH}px">${rowsH}<div class="ag-lanes">${blocks.map(blkH).join('')}${DP.newEv ? `<div class="ag-ev new" style="top:${yOf(DP.newEv.s) + 2}px;height:${Math.max(30, yOf(DP.newEv.e) - yOf(DP.newEv.s) - 4)}px;left:2px;width:calc(100% - 6px)"><input class="dp-in" type="text" maxlength="160" data-dp-in="newev" placeholder="New event, ${esc(hm(DP.newEv.s))}–${esc(hm(DP.newEv.e))}" aria-label="New event"></div>` : ''}</div>${nowY}</div>
+      <p class="ag-hint">${IOS ? 'Hold and drag to move' : 'Drag to move'} · drag across empty time or click an hour to add${dayPrefs().cal ? '' : ' (needs Calendar)'} · drag a task from Everything else onto a time${dayOn() ? ' · changes are saved in Calendar and Reminders' : ''}</p></section>`;
     // Big 3 as three color cards
     const B3C = ['#FFC24B', '#8FE3B0', '#9CC3FF'];
     const card = (x, i) => {
@@ -12903,6 +12903,17 @@
     for (const b of out) { if (group.length && b.s >= end) flush(); group.push(b); end = Math.max(end, b.e); }
     flush();
     return out;
+  }
+  // what's on now (or next) and how long is left, at the top of the Daily page's schedule (from the old Timeline tab)
+  function plNowCard(blocks) {
+    const nowS = Date.now() / 1000, cur = blocks.find(b => b.s <= nowS && b.e > nowS && !b.done), next = blocks.find(b => b.s > nowS && !b.done);
+    if (cur) { const left = Math.max(1, Math.round((cur.e - nowS) / 60)), pct = Math.min(100, Math.round((nowS - cur.s) / (cur.e - cur.s) * 100));
+      return `<div class="ag-nowc" style="--c:${cur.kind === 'ev' ? agCol(cur.cal) : 'var(--ag-gold)'}"><span class="ag-nowl">Now · ${esc(hm(nowS))}</span><b>${esc(cur.t)}</b><div class="ag-nowbar"><i style="width:${pct}%"></i></div>
+        <div class="ag-nowa"><span>${left >= 120 ? Math.round(left / 6) / 10 + ' hours' : left + (left === 1 ? ' minute' : ' minutes')} left, until ${esc(hm(cur.e))}</span>${cur.kind === 'rm' ? `<button type="button" data-pl="done" data-id="${esc(cur.id)}">✓ Done</button>` : ''}${cur.kind === 'ev' ? `<button type="button" data-pl="plus15" data-id="${esc(cur.id)}" data-s="${cur.s}" data-e="${cur.e}">+15 min</button>` : ''}</div>
+        ${next ? `<p class="ag-nown">Then ${esc(next.t)} at ${esc(hm(next.s))}</p>` : ''}</div>`; }
+    if (!next) return '';
+    const m = Math.round((next.s - nowS) / 60);
+    return `<div class="ag-nowc empty"><span class="ag-nowl">Now · ${esc(hm(nowS))}</span><b>Nothing on right now</b><p class="ag-nown">Next is ${esc(next.t)} at ${esc(hm(next.s))}${m > 0 && m < 600 ? `, in ${plDur(m)}` : ''}</p></div>`;
   }
   function plTimeHtml() {
     const date = plDate(), data = plData(), HH = plHH(), a = date.getTime() / 1000, isToday = DP.off === 0;
@@ -13208,9 +13219,9 @@
   // empty time to make an event. Snaps to 15 minutes.
   const plSnap = s => Math.round(s / 900) * 900;
   document.addEventListener('pointerdown', e => {
-    if (e.button > 0 || S.view !== 'myday' || plTab() !== 'time') return;
+    if (e.button > 0 || S.view !== 'myday' || !['day', 'time'].includes(plTab())) return;
     const grid = $('plGrid'); if (!grid) return;
-    const blk = e.target.closest('.dp-blk[data-plb]'), un = e.target.closest('[data-plu]'), inGrid = e.target.closest('#plGrid');
+    const blk = e.target.closest('.dp-blk[data-plb], .ag-ev[data-plb]'), un = e.target.closest('[data-plu]'), inGrid = e.target.closest('#plGrid');
     if (e.target.closest('input, button')) return;
     if (!blk && !un && !inGrid) return;
     DP.drag = { x0: e.clientX, y0: e.clientY, blk, un, inGrid: !blk && !un && inGrid, moved: false, pid: e.pointerId, t0: Date.now() };
@@ -13219,8 +13230,8 @@
   document.addEventListener('pointermove', e => {
     const g = DP.drag; if (!g || e.pointerId !== g.pid) return;
     const grid = $('plGrid'); if (!grid) { DP.drag = null; return; }
-    const HH = plHH(), a = Number(grid.dataset.a), r = grid.getBoundingClientRect();
-    const at = y => a + PL_H0 * 3600 + ((y - r.top) / HH) * 3600;
+    const HH = Number(grid.dataset.hh) || plHH(), H0 = grid.dataset.h0 != null ? Number(grid.dataset.h0) : PL_H0, a = Number(grid.dataset.a), r = grid.getBoundingClientRect();
+    const at = y => a + H0 * 3600 + ((y - r.top) / HH) * 3600;
     if (!g.moved && Math.hypot(e.clientX - g.x0, e.clientY - g.y0) < 6) return;
     // on a phone, a quick swipe scrolls; holding first (300 ms) drags
     if (!g.moved && e.pointerType === 'touch' && Date.now() - g.t0 < 300) { DP.drag = null; return; }
@@ -13228,19 +13239,19 @@
     if (g.blk) {
       const s = Number(g.blk.dataset.s), en = Number(g.blk.dataset.e), ns = plSnap(s + ((e.clientY - g.y0) / HH) * 3600);
       g.to = { s: ns, e: ns + (en - s) }; g.blk.classList.add('dragging');
-      g.blk.style.top = `${((ns - a) / 3600 - PL_H0) * HH + 1}px`;
-      g.blk.querySelector('small').textContent = `${hm(ns)}${g.blk.dataset.plb === 'ev' ? '–' + hm(ns + (en - s)) : ''}`;
+      g.blk.style.top = `${((ns - a) / 3600 - H0) * HH + 2}px`;
+      const sm = g.blk.querySelector('small'); if (sm) sm.hidden = false; if (sm) sm.textContent = `${hm(ns)}${g.blk.dataset.plb === 'ev' ? '–' + hm(ns + (en - s)) : ''}`;
     } else if (g.un) {
       if (!g.ghost) { g.ghost = g.un.cloneNode(true); g.ghost.classList.add('dp-ghost'); document.body.appendChild(g.ghost); }
       g.ghost.style.left = `${e.clientX + 8}px`; g.ghost.style.top = `${e.clientY - 14}px`;
       const over = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
       g.to = over ? { s: plSnap(at(e.clientY)) } : null;
-      g.ghost.querySelector('em').textContent = g.to ? hm(g.to.s) : '⋮⋮';
+      const gem = g.ghost.querySelector('em'); if (gem) gem.textContent = g.to ? hm(g.to.s) : '⋮⋮'; else g.ghost.dataset.at = g.to ? hm(g.to.s) : '';
     } else if (g.inGrid) {
       const s1 = plSnap(at(Math.min(g.y0, e.clientY))), s2 = plSnap(at(Math.max(g.y0, e.clientY)));
       g.to = { s: s1, e: Math.max(s1 + 900, s2) };
-      let box = $('plSel'); if (!box) { box = document.createElement('div'); box.id = 'plSel'; box.className = 'dp-blk sel'; grid.querySelector('.dp-lanes').appendChild(box); }
-      box.style.cssText = `top:${((g.to.s - a) / 3600 - PL_H0) * HH}px;height:${((g.to.e - g.to.s) / 3600) * HH}px;left:2px;width:calc(100% - 6px)`;
+      let box = $('plSel'); if (!box) { box = document.createElement('div'); box.id = 'plSel'; box.className = grid.classList.contains('ag-tl') ? 'ag-ev sel' : 'dp-blk sel'; grid.querySelector('.dp-lanes, .ag-lanes').appendChild(box); }
+      box.style.cssText = `top:${((g.to.s - a) / 3600 - H0) * HH}px;height:${((g.to.e - g.to.s) / 3600) * HH}px;left:2px;width:calc(100% - 6px)`;
       box.textContent = `${hm(g.to.s)}–${hm(g.to.e)}`;
     }
   });
