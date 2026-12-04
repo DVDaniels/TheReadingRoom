@@ -12351,7 +12351,19 @@
   const MD = { auto: false, wkPhoto: null, mode: null, step: 0, cap: '', capTo: 'task', force: false, refocus: '', tmr: null, wkCal: null, saveT: 0 };
   function myDayOn() { return !hiddenViews().has('myday'); }
   const MD_ACCTS = ['Spiritual', 'Vocational', 'Intellectual', 'Physical', 'Social', 'Avocational', 'Financial'];
+  // the reading goal from Today is always goal 1 on the Goals page, kept in step with it (David, Dec 4): its target is
+  // Today's books-a-year, its progress is books finished in Books. Remove it on the Goals page and it stays off.
+  function plReadGoal() {
+    if (!goalOn() || S.prefs.compass?.noReading) return;
+    const c = (S.prefs.compass ||= {}), gl = (c.goals ||= []);
+    let g = gl.find(x => x.id === 'reading');
+    if (!g) { g = { id: 'reading', kind: 'books', auto: true, areas: ['mind'], q: 4 }; gl.unshift(g); if (gl.length > 10) gl.length = 10; }
+    else if (gl[0] !== g) { gl.splice(gl.indexOf(g), 1); gl.unshift(g); }
+    const b = Number(goalCfg().books) || 12; g.kind = 'books'; g.target = b;
+    if (g.auto !== false) g.title = `Read ${b} books by Dec 31`;
+  }
   const cmp = () => {
+    plReadGoal();
     const c = S.prefs.compass || {};
     return { goals: (c.goals || []).slice(0, 10), why: c.why || '', season: c.season || '', rituals: { m: (c.rituals?.m || []).slice(0, 12), e: (c.rituals?.e || []).slice(0, 12), s: (c.rituals?.s || []).slice(0, 12), d: (c.rituals?.d || []).slice(0, 12) } };
   };
@@ -12690,6 +12702,7 @@
   const GL_AREAS = [['body', 'Body'], ['mind', 'Mind'], ['spirit', 'Spirit'], ['love', 'Love'], ['family', 'Family'], ['community', 'Community'], ['money', 'Money'], ['work', 'Work'], ['hobbies', 'Hobbies']];
   const glAreas = g => (g.areas || []).map(a => GL_AREAS.find(x => x[0] === a)?.[1]).filter(Boolean).concat(!g.areas?.length && g.acct ? [g.acct] : []);
   function plGoalsHtml() {
+    plReadGoal();
     const c = S.prefs.compass || {}, goals = (c.goals || []).slice(0, 10), today = mdPeek(dayKey()) || {}, yr = new Date().getFullYear();
     const g0 = DP.goal && goals.find(g => g.id === DP.goal);
     if (g0) return plGoalDetail(g0, goals.indexOf(g0));
@@ -12702,7 +12715,7 @@
         <button type="button" class="ag-gwon" data-pl="gwon" data-id="${esc(g.id)}" aria-pressed="${!!g.won}" title="${g.won ? 'Not done yet' : 'Reached it!'}" aria-label="${g.won ? 'Not done yet' : 'Reached it'}: ${esc(g.title || 'goal')}">${g.won ? '✓' : ''}</button>
         <span class="ag-gnum">${String(i + 1).padStart(2, '0')}</span>
         <div class="ag-gmain">${plArea(`data-gl="title" maxlength="120"`, g.title, i === 0 ? 'Read 10 books by Dec 31' : 'A goal for this year', 'Goal')}
-          <div class="ag-gsub">${areas.map(a => `<span class="ag-gtag">${esc(a)}</span>`).join('')}${p.pct != null ? `<span class="ag-gbar" role="img" aria-label="${esc(p.text)}"><i style="width:${Math.round(p.pct * 100)}%"></i></span><span class="ag-gtx">${esc(p.text)}</span>` : ''}${act}</div></div>
+          <div class="ag-gsub">${g.id === 'reading' ? `<span class="ag-gtag link" title="Set on Today; change it here or there">📖 Today’s reading goal</span>` : ''}${areas.map(a => `<span class="ag-gtag">${esc(a)}</span>`).join('')}${p.pct != null ? `<span class="ag-gbar" role="img" aria-label="${esc(p.text)}"><i style="width:${Math.round(p.pct * 100)}%"></i></span><span class="ag-gtx">${esc(p.text)}</span>` : ''}${act}</div></div>
         <div class="ag-gq" role="group" aria-label="Quarter it’s due">${[1, 2, 3, 4].map(q => `<button type="button" class="${Number(g.q) === q ? 'on' : ''}" data-pl="gq" data-id="${esc(g.id)}" data-q="${q}" aria-pressed="${Number(g.q) === q}" title="Due in quarter ${q}">Q${q}</button>`).join('')}</div>
         <button type="button" class="ag-gopen" data-pl="gopen" data-id="${esc(g.id)}" title="Open the goal" aria-label="Open ${esc(g.title || 'this goal')}">›</button></div>`;
     };
@@ -12725,10 +12738,10 @@
         <div class="ag-nav"><button type="button" class="ag-gwon big${g.won ? ' on' : ''}" data-pl="gwon" data-id="${esc(g.id)}" aria-pressed="${!!g.won}">${g.won ? '✓ Reached' : 'Mark reached'}</button></div></header>
       <section class="ag-box ag-dsec"><span class="ag-q">Part of life</span><div class="ag-areas">${GL_AREAS.map(([k, l]) => { const on = (g.areas || []).includes(k); return `<button type="button" class="${on ? 'on' : ''}" data-pl="garea" data-a="${k}" aria-pressed="${on}">${l}</button>`; }).join('')}</div></section>
       <section class="ag-box ag-dsec"><span class="ag-q">The goal<em>specific, with a date: what will be true, and by when</em></span>${plArea(`data-gl="title" maxlength="120"`, g.title, 'Read 10 books by Dec 31', 'The goal')}
-        <div class="ag-gtype"><div class="ag-seg" role="group" aria-label="Kind of goal"><button type="button" class="${habit ? '' : 'on'}" data-pl="gtype" data-t="a" aria-pressed="${!habit}">Achievement</button><button type="button" class="${habit ? 'on' : ''}" data-pl="gtype" data-t="h" aria-pressed="${habit}">Habit</button></div>
+        <div class="ag-gtype">${g.id === 'reading' ? `<span class="ag-gtag link">📖 Linked to your reading goal on Today</span><label>Books this year <input type="number" min="1" max="1000" data-gl="target" value="${esc(g.target || 12)}"></label><span>${esc(String(goalCfg().mins))} minutes a day · ${streak()} ${streak() === 1 ? 'day' : 'days'} in a row</span>` : `<div class="ag-seg" role="group" aria-label="Kind of goal"><button type="button" class="${habit ? '' : 'on'}" data-pl="gtype" data-t="a" aria-pressed="${!habit}">Achievement</button><button type="button" class="${habit ? 'on' : ''}" data-pl="gtype" data-t="h" aria-pressed="${habit}">Habit</button></div>
           ${habit ? `<label>Days a week <input type="number" min="1" max="7" data-gl="target" value="${esc(g.target || 5)}"></label>`
             : `<label>Track it by <select data-gl="kind">${GL_KINDS.filter(([k]) => k !== 'habit').map(([k, l]) => `<option value="${k}"${(g.kind || '') === k ? ' selected' : ''}>${k ? l : 'How far along I am'}</option>`).join('')}</select></label>
-              ${['count', 'books'].includes(g.kind) ? `<label>Target <input type="number" min="1" max="10000" data-gl="target" value="${esc(g.target || '')}"></label>` : ''}${g.kind === 'count' ? `<label>Done <input type="number" min="0" max="100000" data-gl="done" value="${esc(g.done || 0)}"></label>` : ''}`}
+              ${['count', 'books'].includes(g.kind) ? `<label>Target <input type="number" min="1" max="10000" data-gl="target" value="${esc(g.target || '')}"></label>` : ''}${g.kind === 'count' ? `<label>Done <input type="number" min="0" max="100000" data-gl="done" value="${esc(g.done || 0)}"></label>` : ''}`}`}
           <div class="ag-gq" role="group" aria-label="Quarter it’s due"><span>Due</span>${[1, 2, 3, 4].map(q => `<button type="button" class="${Number(g.q) === q ? 'on' : ''}" data-pl="gq" data-id="${esc(g.id)}" data-q="${q}" aria-pressed="${Number(g.q) === q}">Q${q}</button>`).join('')}</div></div></section>
       <div class="ag-dcols">
       <section class="ag-box ag-dsec"><span class="ag-q">Why it matters<em>write your reasons, then put the strongest first</em></span>
@@ -12770,6 +12783,7 @@
     if (f === 'mot' || f === 'step') { const n = Number(el.dataset.n); if (f === 'mot') (g.mot ||= [])[n] = el.value; else if (g.steps?.[n]) g.steps[n].t = el.value; plGrow(el); mdSaveSoon(); return; }
     if (f === 'pct') { el.style.setProperty('--v', el.value + '%'); const em = el.closest('.ag-dsec')?.querySelector('.ag-q em'); if (em) em.textContent = el.value + '%'; }
     g[f] = f === 'target' || f === 'done' || f === 'pct' ? (Number(el.value) || (f === 'pct' ? 0 : '')) : el.value;
+    if (g.id === 'reading') { if (f === 'title') g.auto = false; if (f === 'target' && Number(el.value) > 0) S.prefs.goal = { ...goalCfg(), books: Number(el.value) }; }
     if (f === 'title') plGrow(el);
     mdSaveSoon();
   });
@@ -13078,7 +13092,7 @@
     if (k === 'b3ed') { DP.edB3 = n; mdRender(); setTimeout(() => { const el = document.querySelector('[data-dp-in="b3edit"]'); if (el) { plGrow(el); el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }, 0); return; }
     if (k === 'ritdel') { const arr = S.prefs.compass?.rituals?.[b.dataset.r]; if (!arr) return; arr.splice(n, 1); for (const day of Object.values(S.prefs.mydays || {})) { const key = 'r' + b.dataset.r; if (Array.isArray(day[key])) day[key].splice(n, 1); } savePrefs(); mdRender(); return; }
     if (k === 'gadd') { const c = (S.prefs.compass ||= {}), g = (c.goals ||= []); if (g.length >= 10) { status('Ten goals at most.', true); return; } g.push({ id: Math.random().toString(36).slice(2, 9), acct: '', title: '', kind: '' }); savePrefs(); mdRender(); setTimeout(() => [...document.querySelectorAll('[data-gl="title"]')].pop()?.focus(), 0); return; }
-    if (k === 'gdel') { const c = S.prefs.compass; if (!c?.goals) return; c.goals = c.goals.filter(x => x.id !== b.dataset.id); DP.goal = null; savePrefs(); mdRender(); return; }
+    if (k === 'gdel') { const c = S.prefs.compass; if (!c?.goals) return; if (b.dataset.id === 'reading') c.noReading = true; c.goals = c.goals.filter(x => x.id !== b.dataset.id); DP.goal = null; savePrefs(); mdRender(); return; }
     if (k === 'yoff') { DP.year = n ? (DP.year || new Date().getFullYear()) + n : new Date().getFullYear(); DP.sel = null; mdRender(); return; }
     if (k === 'qtr') { DP.tab = 'year'; store.set('plTab', 'year'); DP.qtr = true; DP.qoff = 0; mdRender(); setTimeout(() => { $('listView')?.scrollTo({ top: 0 }); $('main')?.scrollTo({ top: 0 }); }, 0); return; }
     if (k === 'qoff') { DP.qoff = (DP.qoff || 0) + n; mdRender(); return; }
