@@ -5349,3 +5349,15 @@ html:has(body.app-myday), body.app-myday { overflow-x: clip; }
 .ag-ev:hover .ag-evh::after, .ag-ev.sizing .ag-evh::after { opacity: .35; }
 @media (hover: none) { .ag-evh { height: 18px; } .ag-evh::after { opacity: .25; } }
 .ag-ev.sizing { cursor: ns-resize; }
+
+/* Rituals and habits as small checkboxes above the schedule, like the paper page (David, Dec 5) */
+.ag-cks { list-style: none; margin: 0 0 14px; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.ag-cks li { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ag-ckb { flex: none; width: calc(18px * var(--dpz, 1)); height: calc(18px * var(--dpz, 1)); border-radius: 50% !important; border: 1.5px solid color-mix(in srgb, var(--ag-ink) 40%, transparent) !important; background: transparent !important; padding: 0 !important; display: grid !important; place-items: center; font: 800 calc(11px * var(--dpz, 1)) var(--font-ui) !important; color: #15131A !important; cursor: pointer; }
+.ag-ckb.sq { border-radius: 4px !important; }
+.ag-ckb:hover { border-color: #8FE3B0 !important; }
+.ag-cks li.on .ag-ckb { background: #8FE3B0 !important; border-color: #8FE3B0 !important; }
+.ag-ckl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; background: none !important; border: 0 !important; padding: 0 !important; font: 700 calc(11.5px * var(--dpz, 1)) var(--font-ui) !important; letter-spacing: .06em; text-transform: uppercase; color: var(--ag-mute) !important; cursor: pointer; }
+span.ag-ckl { cursor: default; }
+.ag-ckl em { font-style: normal; font-weight: 600; color: var(--ag-faint); margin-left: 6px; letter-spacing: 0; }
+.ag-cks li.on .ag-ckl { color: var(--ag-faint) !important; text-decoration: line-through; }

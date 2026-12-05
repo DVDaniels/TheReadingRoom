@@ -13418,7 +13418,15 @@
     // rituals live on their own Rituals tab now (David, Dec 4); the Daily page keeps a one-line count of each
     const ritSum = PL_RITS.filter(([key]) => c.rituals[key].length || plReadRit() === key).map(([key, r, icon, name]) => { const rd = plReadRit() === key, L = c.rituals[key].length + (rd ? 1 : 0), n = c.rituals[key].filter((_, i) => d[r]?.[i]).length + (rd && plReadDone(k, d) ? 1 : 0); return `<button type="button" class="ag-rsum${n === L ? ' on' : ''}" data-pl="tab" data-tab="rituals"><span>${icon} ${name.replace(/^Workday s/, 'S')}</span><em>${n === L ? '✓' : `${n}/${L}`}</em></button>`; }).join('');
     void ritTile;
-    const ritHtml = ritSum || habTile ? `<div class="ag-rits">${ritSum ? `<section class="ag-rt ag-rt-sum"><h3 class="ag-rh"><span>Rituals</span><button class="b-link" type="button" data-pl="tab" data-tab="rituals">Open</button></h3><div class="ag-rsums">${ritSum}</div></section>` : ''}${habTile}</div>` : '';
+    void ritSum; void habTile;
+    // Rituals and habits as small checkboxes above the schedule, like the paper planner (David, Dec 5: "not so
+    // prominent ... only small checkboxes"). Ticking a ritual ticks all its steps; its name opens the Rituals page.
+    const ritBox = PL_RITS.filter(([key]) => c.rituals[key].length || plReadRit() === key).map(([key, r, , name]) => {
+      const rd = plReadRit() === key, L = c.rituals[key].length + (rd ? 1 : 0), n = c.rituals[key].filter((_, i) => d[r]?.[i]).length + (rd && plReadDone(k, d) ? 1 : 0), on = n === L;
+      return `<li class="${on ? 'on' : ''}"><button type="button" class="ag-ckb" data-pl="ritall" data-r="${r}" data-key="${key}" data-k="${k}" aria-pressed="${on}" aria-label="${on ? 'Not done yet' : 'Done'}: ${esc(name)} ritual">${on ? '✓' : ''}</button><button type="button" class="ag-ckl" data-pl="tab" data-tab="rituals" title="Open your ${esc(name.toLowerCase())} ritual">${esc(name)} ritual${!on && n ? `<em>${n}/${L}</em>` : ''}</button></li>`; }).join('');
+    const habBox = c.goals.filter(g => g.kind === 'habit').map(g => { const on = !!d.h?.[g.id];
+      return `<li class="${on ? 'on' : ''}"><button type="button" class="ag-ckb sq" data-pl="hab" data-id="${esc(g.id)}" data-k="${k}" aria-pressed="${on}" aria-label="${on ? 'Not done yet' : 'Done'}: ${esc(g.title)}">${on ? '✓' : ''}</button><span class="ag-ckl" title="A habit from your goals">${esc(g.title || 'Habit')}</span></li>`; }).join('');
+    const ritHtml = ritBox || habBox ? `<ul class="ag-cks" aria-label="Rituals and habits">${ritBox}${habBox}</ul>` : '';
     const hls = plHl(date);
     // the schedule: 6 am to 9 pm, each event and timed reminder on its hour
     const evs = (data?.events || []).filter(e => !e.all_day), allDay = (data?.events || []).filter(e => e.all_day), timedR = tasks.filter(plTimed);
@@ -13448,7 +13456,7 @@
     const nowS = Date.now() / 1000, nowY = isToday && hOf(nowS) > H0 && hOf(nowS) < H1 ? `<div class="ag-now" style="top:${yOf(nowS)}px"></div>` : '';
     const hLab = h => h === 0 || h === 24 ? 'Midnight' : h === 12 ? 'Noon' : h > 12 ? `${h - 12} PM` : `${h} AM`;
     const hSel = (k, v, lo, hi) => `<select class="ag-hsel" data-plhrs="${k}" aria-label="Schedule ${k === '0' ? 'starts' : 'ends'} at">${Array.from({ length: hi - lo + 1 }, (_, i) => lo + i).map(h => `<option value="${h}"${h === v ? ' selected' : ''}>${hLab(h)}</option>`).join('')}</select>`;
-    const sched = `<section class="ag-sched" aria-label="Schedule">${isToday ? plNowCard(blocks) : ''}${quote}<h3 class="ag-lab">Schedule<em class="ag-hrs">${hSel('0', sHrs[0], 0, 12)}<span>to</span>${hSel('1', sHrs[1], 13, 24)}</em>${dayPrefs().cal ? '' : ' <button class="b-link" type="button" data-dayedit>Show my calendar</button>'}</h3>
+    const sched = `<section class="ag-sched" aria-label="Schedule">${ritHtml}${isToday ? plNowCard(blocks) : ''}${quote}<h3 class="ag-lab">Schedule<em class="ag-hrs">${hSel('0', sHrs[0], 0, 12)}<span>to</span>${hSel('1', sHrs[1], 13, 24)}</em>${dayPrefs().cal ? '' : ' <button class="b-link" type="button" data-dayedit>Show my calendar</button>'}</h3>
       <div class="ag-tl" id="plGrid" data-a="${dayA}" data-h0="${H0}" data-hh="${HH}" style="height:${(H1 - H0) * HH}px">${rowsH}<div class="ag-lanes">${blocks.map(blkH).join('')}${DP.newEv ? `<div class="ag-ev new" style="top:${yOf(DP.newEv.s) + 2}px;height:${Math.max(30, yOf(DP.newEv.e) - yOf(DP.newEv.s) - 4)}px;left:2px;width:calc(100% - 6px)"><input class="dp-in" type="text" maxlength="160" data-dp-in="newev" placeholder="New event, ${esc(hm(DP.newEv.s))}–${esc(hm(DP.newEv.e))}" aria-label="New event"></div>` : ''}</div>${nowY}</div>
       <p class="ag-hint">${IOS ? 'Hold and drag to move' : 'Drag to move'} · drag an event’s bottom edge to change when it ends · drag across empty time or click an hour to add${dayPrefs().cal ? '' : ' (needs Calendar)'} · drag a task from Everything else onto a time${dayOn() ? ' · changes are saved in Calendar and Reminders' : ''}</p></section>`;
     // Big 3: three compact rows, a number in its color and the task on one line (David, Dec 5: "dial down the color")
@@ -13474,7 +13482,6 @@
       ${plSetup(data)}
       <section class="ag-sec"><h3 class="ag-lab">Big 3${setB3 ? `<em>${nB3} of ${setB3} done${nB3 && nB3 === setB3 ? ' 🎉' : ''}</em>` : ''}</h3><div class="ag-b3">${b3.map(card).join('')}</div>
         ${wkB3.length ? `<p class="ag-wk"><b>This week’s Big 3</b> ${wkB3.map(t => esc(t)).join(' · ')}</p>` : ''}</section>
-      ${ritHtml}
       <section class="ag-sec dp-other"><h3 class="ag-lab">Everything else<em>${rem ? (remList() === '*' ? 'from Reminders' : `from “${esc(remList())}”`) : 'kept in the app'}</em></h3>
         ${other.map(row).join('')}
         <div class="dp-line ag-add"><span class="dp-mk" aria-hidden="true">+</span><input class="dp-in" type="text" maxlength="200" data-dp-in="task" placeholder="Add a task" aria-label="Add a task (press Return to add it)"></div>
@@ -13767,6 +13774,7 @@
       if (k === 'pstepb3' && st?.[n]) { plStepToB3(st[n], x.id); return; }
     }
     if (k === 'howoff') { S.prefs.planHow = 'off'; savePrefs(); mdRender(); status('Hidden. It’s in How to use My Day any time.'); return; }
+    if (k === 'ritall') { const day = mdDay(b.dataset.k), list = (S.prefs.compass?.rituals?.[b.dataset.key]) || [], arr = (day[b.dataset.r] ||= []); const all = list.every((_, i) => arr[i]); list.forEach((_, i) => { arr[i] = !all; }); savePrefs(); mdRender(); return; }
     if (k === 'b3off') { d().b3[n] = null; savePrefs(); mdRender(); return; }
     if (k === 'tob3') { const arr = d().b3, i = [0, 1, 2].find(j => !arr[j]); if (i == null) return; arr[i] = { id: b.dataset.id, t: plTitle(b.dataset.id) }; savePrefs(); mdRender(); return; }
     if (k === 'done') { plSetDone(b.dataset.id, true, plTitle(b.dataset.id)); return; }
