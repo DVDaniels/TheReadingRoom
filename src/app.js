@@ -12466,7 +12466,7 @@
   // ---- dragging goals: by the grip, to reorder; in By quarter, dropping in another quarter changes the goal's quarter.
   // Mouse, pen and touch alike (the grip doesn't scroll the page); ↑ ↓ on a focused grip moves it one place.
   function plGoalMove(id, beforeId, q) {
-    const gl = S.prefs.compass?.goals; if (!gl) return; const i = gl.findIndex(x => x.id === id); if (i < 0) return;
+    const gl = plGL(); const i = gl.findIndex(x => x.id === id); if (i < 0) return;
     const [g] = gl.splice(i, 1); if (q !== undefined) g.q = q || '';
     let j = beforeId ? gl.findIndex(x => x.id === beforeId) : -1;
     if (j < 0) { if (q !== undefined) { let last = -1; gl.forEach((x, n) => { if ((Number(x.q) || 0) === (Number(q) || 0)) last = n; }); j = last < 0 ? gl.length : last + 1; } else j = gl.length; }
@@ -12509,20 +12509,43 @@
   document.addEventListener('keydown', e => {
     const h = e.target.closest?.('[data-ggrip]'); if (!h || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
     e.preventDefault(); e.stopPropagation();
-    const gl = S.prefs.compass?.goals || [], i = gl.findIndex(x => x.id === h.dataset.ggrip); if (i < 0) return;
+    const gl = plGL(), i = gl.findIndex(x => x.id === h.dataset.ggrip); if (i < 0) return;
     if (e.key === 'ArrowUp' && i > 0) plGoalMove(gl[i].id, gl[i - 1].id);
     else if (e.key === 'ArrowDown' && i < gl.length - 1) plGoalMove(gl[i].id, gl[i + 2]?.id || null);
   }, true);
-  function plReadGoal() {
-    if (!goalOn() || S.prefs.compass?.noReading) return;
-    const c = (S.prefs.compass ||= {}), gl = (c.goals ||= []);
+  // ---- goals by year (David, Dec 4: "I will need to set goals for next year"). compass.goals is always this year's
+  // list (the rest of the app reads it); other years live in compass.goalYears[y]. On New Year's, this year's list is
+  // filed under its year and next year's (if you set it up ahead) becomes compass.goals.
+  const plCurY = () => new Date().getFullYear();
+  function plGoalYearSync() {
+    const c = S.prefs.compass; if (!c) return; const y = plCurY();
+    if (!c.goalsYear) { c.goalsYear = y; return; }
+    if (c.goalsYear === y) return;
+    const ys = (c.goalYears ||= {}); ys[c.goalsYear] = c.goals || []; c.goals = ys[y] || []; delete ys[y]; c.goalsYear = y;
+    if (c.noReadingY?.[y]) c.noReading = true; else delete c.noReading;
+    savePrefs();
+  }
+  const plGY = () => plCurY() + (DP.gyoff || 0); // the year the Goals page shows
+  function plGL(y = plGY()) { const c = (S.prefs.compass ||= {}); plGoalYearSync(); if (y === plCurY()) return (c.goals ||= []); const ys = (c.goalYears ||= {}); return (ys[y] ||= []); }
+  const finishedIn = y => Object.values(S.prefs.finished || {}).filter(at => (at || '').startsWith(String(y))).length;
+  function plReadGoal(y = plCurY()) {
+    const c = S.prefs.compass || {}, cur = y === plCurY();
+    if (!goalOn() || (cur ? c.noReading : c.noReadingY?.[y])) return;
+    const gl = plGL(y);
     let g = gl.find(x => x.id === 'reading');
     if (!g) { g = { id: 'reading', kind: 'books', auto: true, areas: ['mind'], q: 4 }; gl.unshift(g); if (gl.length > 10) gl.length = 10; }
-    const b = Number(goalCfg().books) || 12; g.kind = 'books'; g.target = b;
-    if (g.auto !== false) g.title = `Read ${b} books by Dec 31`;
+    g.kind = 'books'; g.yr = y; if (cur || !Number(g.target)) g.target = Number(goalCfg().books) || 12; // this year's follows Today; another year's keeps its own
+    if (g.auto !== false) g.title = `Read ${g.target} books by Dec 31${cur ? '' : ', ' + y}`;
+  }
+  // a new year's list from last year's unfinished goals: same title, parts of life, why and steps, progress cleared
+  function plCarryGoals(y) {
+    const from = plGL(y - 1).filter(g => !g.won && g.id !== 'reading' && (g.title || '').trim()), to = plGL(y), have = new Set(to.map(g => (g.title || '').trim().toLowerCase()));
+    let n = 0; for (const g of from) { if (to.length >= 10) break; if (have.has(g.title.trim().toLowerCase())) continue;
+      to.push({ ...JSON.parse(JSON.stringify(g)), id: Math.random().toString(36).slice(2, 9), won: false, done: 0, pct: 0, q: '', steps: (g.steps || []).map(st => ({ t: st.t, done: false })) }); n++; }
+    savePrefs(); mdRender(); status(n ? `Brought over ${n} unfinished ${n === 1 ? 'goal' : 'goals'} from ${y - 1}.` : `Nothing to bring over from ${y - 1}.`);
   }
   const cmp = () => {
-    plReadGoal();
+    plGoalYearSync(); plReadGoal();
     const c = S.prefs.compass || {};
     return { goals: (c.goals || []).slice(0, 10), why: c.why || '', season: c.season || '', rituals: { m: (c.rituals?.m || []).slice(0, 12), e: (c.rituals?.e || []).slice(0, 12), s: (c.rituals?.s || []).slice(0, 12), d: (c.rituals?.d || []).slice(0, 12) } };
   };
@@ -12578,7 +12601,7 @@
   const curWeekDays = () => { const now = new Date(), mon = addDays(now, -((now.getDay() + 6) % 7)); mon.setHours(0, 0, 0, 0); return Array.from({ length: 7 }, (_, i) => addDays(mon, i)); };
   function goalProgress(g, days = curWeekDays()) {
     if (g.kind === 'books') {
-      const target = Number(g.target) || goalCfg().books || 12, n = finishedThisYear();
+      const target = Number(g.target) || goalCfg().books || 12, n = g.yr && g.yr !== plCurY() ? finishedIn(g.yr) : finishedThisYear();
       return { n, target, text: `${n} of ${target}`, pct: Math.min(1, n / target) };
     }
     if (g.kind === 'habit') {
@@ -12872,27 +12895,28 @@
   const GL_AREAS = [['body', 'Body'], ['mind', 'Mind'], ['spirit', 'Spirit'], ['love', 'Love'], ['family', 'Family'], ['community', 'Community'], ['money', 'Money'], ['work', 'Work'], ['hobbies', 'Hobbies']];
   const glAreas = g => (g.areas || []).map(a => GL_AREAS.find(x => x[0] === a)?.[1]).filter(Boolean).concat(!g.areas?.length && g.acct ? [g.acct] : []);
   function plGoalsHtml() {
-    plReadGoal();
-    const c = S.prefs.compass || {}, goals = (c.goals || []).slice(0, 10), today = mdPeek(dayKey()) || {}, yr = new Date().getFullYear();
+    const yr = plGY(); plReadGoal(yr);
+    const c = S.prefs.compass || {}, goals = plGL(yr).slice(0, 10), today = mdPeek(dayKey()) || {}, cur = yr === plCurY(), have = new Set(plGL(yr).map(g => (g.title || '').trim().toLowerCase())), prevL = yr - 1 === plCurY() ? (c.goals || []) : (c.goalYears?.[yr - 1] || []), prevOpen = prevL.some(g => !g.won && g.id !== 'reading' && (g.title || '').trim() && !have.has(g.title.trim().toLowerCase()));
     const g0 = DP.goal && goals.find(g => g.id === DP.goal);
     if (g0) return plGoalDetail(g0, goals.indexOf(g0));
     DP.goal = null;
     const row = (g, i) => {
-      const p = goalProgress(g), on = !!today.h?.[g.id], areas = glAreas(g);
-      const act = g.kind === 'habit' ? `<button type="button" class="ag-gact${on ? ' on' : ''}" data-md="habit" data-id="${esc(g.id)}" aria-pressed="${on}">${on ? '✓ Today' : 'Did it today'}</button>`
+      const p = cur || g.kind === 'books' ? goalProgress(g) : {}, on = !!today.h?.[g.id], areas = glAreas(g);
+      const act = !cur ? '' : g.kind === 'habit' ? `<button type="button" class="ag-gact${on ? ' on' : ''}" data-md="habit" data-id="${esc(g.id)}" aria-pressed="${on}">${on ? '✓ Today' : 'Did it today'}</button>`
         : g.kind === 'count' && p.target ? `<button type="button" class="ag-gact" data-md="count" data-id="${esc(g.id)}" aria-label="Add one to ${esc(g.title)}">+1</button>` : '';
       return `<div class="ag-grow${g.won ? ' won' : ''}" style="--c:${GL_C[i % GL_C.length]}" data-gid="${esc(g.id)}">
         <button type="button" class="ag-ggrip" data-ggrip="${esc(g.id)}" title="Drag to reorder${c.gView === 'q' ? ' or move to another quarter' : ''} (or use ↑ ↓)" aria-label="Move ${esc(g.title || 'this goal')}: use the up and down arrow keys">⋮⋮</button>
         <button type="button" class="ag-gwon" data-pl="gwon" data-id="${esc(g.id)}" aria-pressed="${!!g.won}" title="${g.won ? 'Not done yet' : 'Reached it!'}" aria-label="${g.won ? 'Not done yet' : 'Reached it'}: ${esc(g.title || 'goal')}">${g.won ? '✓' : ''}</button>
         <span class="ag-gnum">${String(i + 1).padStart(2, '0')}</span>
         <div class="ag-gmain">${plArea(`data-gl="title" maxlength="120"`, g.title, i === 0 ? 'Read 10 books by Dec 31' : 'A goal for this year', 'Goal')}
-          <div class="ag-gsub">${g.id === 'reading' ? `<span class="ag-gtag link" title="Set on Today; change it here or there">📖 Today’s reading goal</span>` : ''}${areas.map(a => `<span class="ag-gtag">${esc(a)}</span>`).join('')}${p.pct != null ? `<span class="ag-gbar" role="img" aria-label="${esc(p.text)}"><i style="width:${Math.round(p.pct * 100)}%"></i></span><span class="ag-gtx">${esc(p.text)}</span>` : ''}${act}</div></div>
+          <div class="ag-gsub">${g.id === 'reading' ? (cur ? `<span class="ag-gtag link" title="Set on Today; change it here or there">📖 Today’s reading goal</span>` : '<span class="ag-gtag link">📖 Reading goal</span>') : ''}${areas.map(a => `<span class="ag-gtag">${esc(a)}</span>`).join('')}${p.pct != null ? `<span class="ag-gbar" role="img" aria-label="${esc(p.text)}"><i style="width:${Math.round(p.pct * 100)}%"></i></span><span class="ag-gtx">${esc(p.text)}</span>` : ''}${act}</div></div>
         <div class="ag-gq" role="group" aria-label="Quarter it’s due">${[1, 2, 3, 4].map(q => `<button type="button" class="${Number(g.q) === q ? 'on' : ''}" data-pl="gq" data-id="${esc(g.id)}" data-q="${q}" aria-pressed="${Number(g.q) === q}" title="Due in quarter ${q}">Q${q}</button>`).join('')}</div>
         <button type="button" class="ag-gopen" data-pl="gopen" data-id="${esc(g.id)}" title="Open the goal" aria-label="Open ${esc(g.title || 'this goal')}">›</button></div>`;
     };
     const won = goals.filter(g => g.won).length;
     return `<div class="ag ag-goals"><header class="ag-head"><div><h2 class="ag-date">Goals <em>${yr}</em></h2>
-        <p class="ag-sub">${goals.length ? `${won} of ${goals.length} reached · ` : ''}A few goals for the year: what, by when, and the quarter it’s due. Open one to plan it out.</p></div></header>
+        <p class="ag-sub">${goals.length ? `${won} of ${goals.length} reached · ` : ''}A few goals for the year: what, by when, and the quarter it’s due. Open one to plan it out.</p></div><div class="ag-yarrows"><button type="button" class="dp-arr" data-pl="gyoff" data-n="-1" aria-label="Year before">‹</button><button type="button" class="dp-arr" data-pl="gyoff" data-n="1" aria-label="Year after">›</button>${DP.gyoff ? '<button type="button" class="dp-today" data-pl="gyoff" data-n="0">This year</button>' : ''}</div></header>
+      ${prevOpen && yr >= plCurY() ? `<p class="ag-hint ag-carry" style="margin-left:0">${yr > plCurY() ? `Setting up ${yr}. ` : ''}<button type="button" class="b-link" data-pl="gcarry" data-y="${yr}">Bring over unfinished goals from ${yr - 1}</button></p>` : ''}
       ${goals.length > 1 ? `<div class="ag-seg ag-gview" role="group" aria-label="Show goals"><button type="button" class="${c.gView === 'q' ? '' : 'on'}" data-pl="gview" data-v="" aria-pressed="${c.gView !== 'q'}">In order</button><button type="button" class="${c.gView === 'q' ? 'on' : ''}" data-pl="gview" data-v="q" aria-pressed="${c.gView === 'q'}">By quarter</button></div>` : ''}
       <div class="ag-glist">${c.gView === 'q' ? [1, 2, 3, 4, 0].map(q => { const mine = goals.filter(g => (Number(g.q) || 0) === q); if (!q && !mine.length) return ''; return `<section class="ag-gqsec" data-gq="${q}"><h3 class="ag-gqh">${q ? `Q${q}<em>${['Jan – Mar', 'Apr – Jun', 'Jul – Sep', 'Oct – Dec'][q - 1]}</em>` : 'No quarter yet'}<span>${mine.length || ''}</span></h3>${mine.map(g => row(g, goals.indexOf(g))).join('') || '<p class="ag-gqempty">Drag a goal here</p>'}</section>`; }).join('') : goals.map(row).join('')}${goals.length < 10 ? `<button type="button" class="ag-grow add" data-pl="gadd"><span>+</span>Add a goal</button>` : ''}</div>
       <div class="ag-gmeta"><label class="ag-box"><span class="ag-q">Season</span><input class="dp-in" type="text" maxlength="40" data-gl="season" value="${esc(c.season || '')}" placeholder="This season, or Q1, or 2027"></label>
@@ -12951,17 +12975,17 @@
     const el = e.target.closest?.('[data-gl]'); if (!el || !el.closest('.ag-goals')) return;
     const c = (S.prefs.compass ||= {}), f = el.dataset.gl;
     if (f === 'season' || f === 'why') { c[f] = el.value; mdSaveSoon(); if (f === 'why') plGrow(el); return; }
-    const g = (c.goals || []).find(x => x.id === el.closest('[data-gid]')?.dataset.gid); if (!g) return;
+    const g = plGL().find(x => x.id === el.closest('[data-gid]')?.dataset.gid); if (!g) return;
     if (f === 'mot' || f === 'step') { const n = Number(el.dataset.n); if (f === 'mot') (g.mot ||= [])[n] = el.value; else if (g.steps?.[n]) g.steps[n].t = el.value; plGrow(el); mdSaveSoon(); return; }
     if (f === 'pct') { el.style.setProperty('--v', el.value + '%'); const em = el.closest('.ag-dsec')?.querySelector('.ag-q em'); if (em) em.textContent = el.value + '%'; }
     g[f] = f === 'target' || f === 'done' || f === 'pct' ? (Number(el.value) || (f === 'pct' ? 0 : '')) : el.value;
-    if (g.id === 'reading') { if (f === 'title') g.auto = false; if (f === 'target' && Number(el.value) > 0) S.prefs.goal = { ...goalCfg(), books: Number(el.value) }; }
+    if (g.id === 'reading') { if (f === 'title') g.auto = false; if (f === 'target' && Number(el.value) > 0 && plGY() === plCurY()) S.prefs.goal = { ...goalCfg(), books: Number(el.value) }; }
     if (f === 'title') plGrow(el);
     mdSaveSoon();
   });
   document.addEventListener('change', e => {
     const el = e.target.closest?.('[data-gl]'); if (!el || !el.closest('.ag-goals')) return;
-    const c = (S.prefs.compass ||= {}), g = (c.goals || []).find(x => x.id === el.closest('[data-gid]')?.dataset.gid);
+    const c = (S.prefs.compass ||= {}), g = plGL().find(x => x.id === el.closest('[data-gid]')?.dataset.gid);
     if (el.dataset.gl === 'kind' && g) { g.kind = el.value; if (g.kind === 'books' && !g.target) g.target = goalCfg().books || 12; if (g.kind === 'habit' && !g.target) g.target = 5; }
     if (el.dataset.gl === 'title' && g && !g.title.trim()) { /* keep empty goals until removed */ }
     savePrefs(); if (['kind', 'target', 'done', 'pct'].includes(el.dataset.gl)) mdRender();
@@ -13021,7 +13045,7 @@
     // ---- the dark agenda (David, Dec 4: "more modern and fun to use, not so corporate"; picked "Dark agenda")
     const z = plZoom(), HH = Math.round(54 * z), dayA = date.getTime() / 1000, blocks = plBlocks(data, date);
     const hOf = t => (t - dayA) / 3600;
-    let H0 = 7, H1 = 19;
+    const sHrs = plHours(); let H0 = sHrs[0], H1 = sHrs[1];
     for (const x of blocks) { H0 = Math.min(H0, Math.floor(hOf(x.s))); H1 = Math.max(H1, Math.ceil(hOf(x.e))); }
     if (DP.addAt != null) { H0 = Math.min(H0, DP.addAt); H1 = Math.max(H1, DP.addAt + 1); }
     H0 = Math.max(0, H0); H1 = Math.min(24, H1);
@@ -13032,7 +13056,9 @@
     const blkH = x => { const top = Math.max(0, yOf(x.s)), ht = Math.max(26, Math.min(yOf(x.e), (H1 - H0) * HH) - top - 4), short = ht < 46;
       return `<div class="ag-ev ${x.kind}${x.done ? ' done' : ''}${short ? ' short' : ''}" data-plb="${x.kind}" data-id="${esc(x.id)}" data-s="${x.s}" data-e="${x.e}" style="top:${top + 2}px;height:${ht}px;left:calc(${(x.lane / x.lanes) * 100}% + 2px);width:calc(${100 / x.lanes}% - 6px);${x.kind === 'ev' ? `--c:${agCol(x.cal)}` : ''}" title="${esc(x.t)}, ${esc(hm(x.s))}${x.kind === 'ev' ? '–' + esc(hm(x.e)) : ''}"><b>${esc(x.t)}</b><small${short ? ' hidden' : ''}>${esc(hm(x.s))}${x.kind === 'ev' ? ' – ' + esc(hm(x.e)) : ' · reminder'}</small></div>`; };
     const nowS = Date.now() / 1000, nowY = isToday && hOf(nowS) > H0 && hOf(nowS) < H1 ? `<div class="ag-now" style="top:${yOf(nowS)}px"></div>` : '';
-    const sched = `<section class="ag-sched" aria-label="Schedule">${isToday ? plNowCard(blocks) : ''}${quote}<h3 class="ag-lab">Schedule${dayPrefs().cal ? '' : ' <button class="b-link" type="button" data-dayedit>Show my calendar</button>'}</h3>
+    const hLab = h => h === 0 || h === 24 ? 'Midnight' : h === 12 ? 'Noon' : h > 12 ? `${h - 12} PM` : `${h} AM`;
+    const hSel = (k, v, lo, hi) => `<select class="ag-hsel" data-plhrs="${k}" aria-label="Schedule ${k === '0' ? 'starts' : 'ends'} at">${Array.from({ length: hi - lo + 1 }, (_, i) => lo + i).map(h => `<option value="${h}"${h === v ? ' selected' : ''}>${hLab(h)}</option>`).join('')}</select>`;
+    const sched = `<section class="ag-sched" aria-label="Schedule">${isToday ? plNowCard(blocks) : ''}${quote}<h3 class="ag-lab">Schedule<em class="ag-hrs">${hSel('0', sHrs[0], 0, 12)}<span>to</span>${hSel('1', sHrs[1], 13, 24)}</em>${dayPrefs().cal ? '' : ' <button class="b-link" type="button" data-dayedit>Show my calendar</button>'}</h3>
       <div class="ag-tl" id="plGrid" data-a="${dayA}" data-h0="${H0}" data-hh="${HH}" style="height:${(H1 - H0) * HH}px">${rowsH}<div class="ag-lanes">${blocks.map(blkH).join('')}${DP.newEv ? `<div class="ag-ev new" style="top:${yOf(DP.newEv.s) + 2}px;height:${Math.max(30, yOf(DP.newEv.e) - yOf(DP.newEv.s) - 4)}px;left:2px;width:calc(100% - 6px)"><input class="dp-in" type="text" maxlength="160" data-dp-in="newev" placeholder="New event, ${esc(hm(DP.newEv.s))}–${esc(hm(DP.newEv.e))}" aria-label="New event"></div>` : ''}</div>${nowY}</div>
       <p class="ag-hint">${IOS ? 'Hold and drag to move' : 'Drag to move'} · drag across empty time or click an hour to add${dayPrefs().cal ? '' : ' (needs Calendar)'} · drag a task from Everything else onto a time${dayOn() ? ' · changes are saved in Calendar and Reminders' : ''}</p></section>`;
     // Big 3 as three color cards
@@ -13049,7 +13075,7 @@
     const nB3 = b3.filter(x => x && (x.done || fin.has(x.id))).length, setB3 = b3.filter(Boolean).length;
     const wkB3 = (() => { const mon = addDays(date, -((date.getDay() + 6) % 7)); return (S.prefs.weeks?.[prevWkKey(dayKey(addDays(mon, 6)))]?.pv?.next || []).filter(t => t && t.trim()); })();
     const q0 = new Date(date.getFullYear(), Math.floor(date.getMonth() / 3) * 3 + 3, 1), mon = addDays(date, -((date.getDay() + 6) % 7)), wLeft = Math.max(1, Math.ceil((q0 - mon) / (7 * DAY)));
-    const subs = [`${wLeft} ${wLeft === 1 ? 'week' : 'weeks'} left this quarter`, ...hls.map(h => `<span class="ag-hl"><i style="background:${PL_HL[h.c] || PL_HL[0]}"></i>${esc(h.n)}</span>`), ...allDay.map(e => `${evIsBday(e) ? '🎂 ' : ''}${esc(e.title || 'Event')}`)];
+    const subs = [`${wLeft} ${wLeft === 1 ? 'week' : 'weeks'} left this quarter`, ...plHolOn(dayKey(date)).map(h => `<span class="ag-hol">${esc(h.n)}</span>`), ...hls.map(h => `<span class="ag-hl"><i style="background:${PL_HL[h.c] || PL_HL[0]}"></i>${esc(h.n)}</span>`), ...allDay.map(e => `${evIsBday(e) ? '🎂 ' : ''}${esc(e.title || 'Event')}`)];
     const dn = date.toLocaleDateString(undefined, { weekday: 'long' }), dd = date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(date.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) });
     const head = `<header class="ag-head"><div><h2 class="ag-date">${esc(dn)} <label class="ag-pick" title="Pick a day"><em>${esc(dd)}</em><input type="date" data-pl-date value="${k}" aria-label="Pick a day"></label></h2>
         <p class="ag-sub">${subs.join(' · ')}</p></div>
@@ -13075,6 +13101,9 @@
 
   // ---- the Timeline (drag to move, drag across empty time to add) and what's on now
   const PL_H0 = 6, PL_H1 = 22;
+  // the Daily page's schedule hours (David, Dec 4: 5 am to 11 pm), set from the selects by the Schedule heading
+  const plHours = () => { const h = S.prefs.dayHours || []; const a = Number.isInteger(h[0]) ? h[0] : 5, b = Number.isInteger(h[1]) ? h[1] : 23; return [Math.max(0, Math.min(12, a)), Math.max(13, Math.min(24, b))]; };
+  document.addEventListener('change', e => { const el = e.target.closest?.('[data-plhrs]'); if (!el) return; const h = plHours(); h[Number(el.dataset.plhrs)] = Number(el.value); S.prefs.dayHours = h; savePrefs(); mdRender(); });
   const plDur = m => { m = Math.round(m); const h = Math.floor(m / 60); return h ? `${h} h${m % 60 ? ` ${m % 60} min` : ''}` : `${m} min`; };
   const plHH = () => Math.round((innerWidth < 700 ? 40 : 46) * plZoom());
   function plBlocks(data, date) {
@@ -13214,9 +13243,31 @@
   const isoWeek = d => { const x = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())), dn = x.getUTCDay() || 7; x.setUTCDate(x.getUTCDate() + 4 - dn); return Math.ceil(((x - new Date(Date.UTC(x.getUTCFullYear(), 0, 1))) / DAY + 1) / 7); };
 
   // ---- the Year: twelve months, with your highlights (a trip, a release, days off) as colored stretches
+  // ---- holidays on the Year page (David, Dec 4): their own set, apart from the stretches you mark. US holidays are
+  // built in (on by default with a US region), each can be hidden, and you can add your own (once or every year).
+  // prefs.holidays = { on, hide: [names], own: [{ id, n, d: 'MM-DD' (every year) or 'YYYY-MM-DD' }] }
+  const plNth = (y, m, wd, n) => { if (n > 0) { const d = new Date(y, m, 1); return new Date(y, m, 1 + ((wd - d.getDay() + 7) % 7) + (n - 1) * 7); } const d = new Date(y, m + 1, 0); return new Date(y, m, d.getDate() - ((d.getDay() - wd + 7) % 7)); };
+  const plEaster = y => { const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451), mo = Math.floor((h + l - 7 * m + 114) / 31), da = ((h + l - 7 * m + 114) % 31) + 1; return new Date(y, mo - 1, da); };
+  function plUsHolidays(y) {
+    const D = (m, d) => new Date(y, m, d);
+    return [['New Year’s Day', D(0, 1)], ['Martin Luther King Jr. Day', plNth(y, 0, 1, 3)], ['Valentine’s Day', D(1, 14)], ['Presidents’ Day', plNth(y, 1, 1, 3)], ['St. Patrick’s Day', D(2, 17)], ['Easter', plEaster(y)],
+      ['Mother’s Day', plNth(y, 4, 0, 2)], ['Memorial Day', plNth(y, 4, 1, -1)], ['Father’s Day', plNth(y, 5, 0, 3)], ['Juneteenth', D(5, 19)], ['Independence Day', D(6, 4)], ['Labor Day', plNth(y, 8, 1, 1)],
+      ['Halloween', D(9, 31)], ['Veterans Day', D(10, 11)], ['Thanksgiving', plNth(y, 10, 4, 4)], ['Christmas Eve', D(11, 24)], ['Christmas Day', D(11, 25)], ['New Year’s Eve', D(11, 31)]].map(([n, d]) => ({ n, k: dayKey(d), us: true }));
+  }
+  const plHolCfg = () => { const h = S.prefs.holidays || {}; return { on: h.on ?? /-US$/i.test(navigator.language || ''), hide: h.hide || [], own: h.own || [] }; };
+  const plHolCache = {};
+  function plHolidays(y) {
+    const cfg = plHolCfg(), key = y + JSON.stringify(cfg);
+    if (plHolCache[y]?.key === key) return plHolCache[y].list;
+    const own = cfg.own.map(h => ({ n: h.n, k: h.d.length === 5 ? `${y}-${h.d}` : h.d, id: h.id, every: h.d.length === 5 })).filter(h => h.k.startsWith(String(y)));
+    const list = [...(cfg.on ? plUsHolidays(y).filter(h => !cfg.hide.includes(h.n)) : []), ...own].sort((a, b) => a.k < b.k ? -1 : 1);
+    plHolCache[y] = { key, list }; return list;
+  }
+  const plHolOn = k => plHolidays(Number(k.slice(0, 4))).filter(h => h.k === k);
   function plYearHtml() {
     if (!DP.year) DP.year = new Date().getFullYear();
-    const yr = DP.year, today = dayKey(), hls = S.prefs.hls || [], sel = DP.sel;
+    const yr = DP.year, today = dayKey(), hls = S.prefs.hls || [], sel = DP.sel, hols = plHolidays(yr), hmap = new Map();
+    for (const h of hols) hmap.set(h.k, hmap.has(h.k) ? hmap.get(h.k) + ' · ' + h.n : h.n);
     const inSel = k => sel && k >= (sel.a < (sel.b || sel.a) ? sel.a : sel.b || sel.a) && k <= (sel.a < (sel.b || sel.a) ? sel.b || sel.a : sel.a);
     const month = m => {
       const first = new Date(yr, m, 1), last = new Date(yr, m + 1, 0).getDate(), off = (first.getDay() + 6) % 7;
@@ -13225,10 +13276,10 @@
         cells += `<span class="wk">${isoWeek(new Date(yr, m, dd))}</span>`;
         for (let i = 0; i < 7; i++) {
           if ((dd === 1 && i < off) || dd > last) { cells += '<span></span>'; continue; }
-          const dt = new Date(yr, m, dd), k = dayKey(dt), h = hls.filter(x => k >= x.a && k <= x.b).pop();
+          const dt = new Date(yr, m, dd), k = dayKey(dt), h = hls.filter(x => k >= x.a && k <= x.b).pop(), hol = hmap.get(k);
           // a highlight is one band across its days; its name is in the list above and on hover, not a row in the month
           const hs = h && (k === h.a || i === 0 || dd === 1), he = h && (k === h.b || i === 6 || dd === last);
-          cells += `<button type="button" class="c${h ? ' hl' : ''}${hs ? ' s' : ''}${he ? ' e' : ''}${k < today ? ' past' : ''}${k === today ? ' today' : ''}${inSel(k) ? ' sel' : ''}" data-pl="yday" data-k="${k}" ${h ? `style="--c:${PL_HL[h.c] || PL_HL[0]}" title="${esc(h.n)}"` : ''} aria-label="${esc(dt.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))}${h ? ', ' + esc(h.n) : ''}">${dd}</button>`;
+          cells += `<button type="button" class="c${hol ? ' hol' : ''}${h ? ' hl' : ''}${hs ? ' s' : ''}${he ? ' e' : ''}${k < today ? ' past' : ''}${k === today ? ' today' : ''}${inSel(k) ? ' sel' : ''}" data-pl="yday" data-k="${k}" ${h ? `style="--c:${PL_HL[h.c] || PL_HL[0]}"` : ''}${h || hol ? ` title="${esc([hol, h?.n].filter(Boolean).join(' · '))}"` : ''} aria-label="${esc(dt.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))}${hol ? ', ' + esc(hol) : ''}${h ? ', ' + esc(h.n) : ''}">${dd}</button>`;
           dd++;
         }
       }
@@ -13240,9 +13291,15 @@
         ${dayPrefs().cal ? `<label class="dp-tocal"><input type="checkbox" id="plHlCal" checked> Put it on my Calendar too</label>` : ''}<button class="btn primary" type="submit">Add highlight</button>${sel.a === sel.b ? `<button class="btn" type="button" data-pl="yopen">Open this day</button>` : ''}<button class="btn" type="button" data-pl="ycancel">Cancel</button></form>`
       : `<p class="dp-hint2">${sel ? `${esc(new Date(sel.a + 'T12:00').toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))}: <button type="button" class="b-link" data-pl="yopen">Open this day</button>, or click the last day of a stretch to mark it. <button type="button" class="b-link" data-pl="ycancel">Cancel</button>` : 'Click a day to open it or to start marking a stretch of time (a trip, a release, days off).'}</p>`;
     const mine = hls.filter(h => h.a.slice(0, 4) <= String(yr) && h.b.slice(0, 4) >= String(yr));
+    const cfg = plHolCfg(), fmtK = k => new Date(k + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    const holStrip = `<details class="dp-hols"${DP.holOpen ? ' open' : ''}><summary data-pl="holopen"><span class="dp-holdot" aria-hidden="true"></span>Holidays<em>${hols.length ? `${hols.length} in ${yr}` : 'none shown'}</em></summary>
+      <div class="dp-holbody"><label class="dp-holon"><input type="checkbox" data-hol="on"${cfg.on ? ' checked' : ''}> Show US holidays</label>
+      <div class="dp-hollist">${hols.map(h => `<span class="dp-holc${h.us ? '' : ' own'}"><b>${esc(fmtK(h.k))}</b>${esc(h.n)}${h.every ? '<small>every year</small>' : ''}<button type="button" data-pl="holdel" data-n="${esc(h.n)}" data-id="${esc(h.id || '')}" aria-label="${h.us ? 'Hide' : 'Remove'} ${esc(h.n)}" title="${h.us ? 'Hide' : 'Remove'}">×</button></span>`).join('')}</div>
+      ${cfg.hide.length && cfg.on ? `<p class="dp-hint2">${cfg.hide.length} hidden. <button type="button" class="b-link" data-pl="holshow">Show them again</button></p>` : ''}
+      <form class="dp-holadd" data-dp-form="hol"><input class="dp-in" id="plHolName" type="text" maxlength="40" placeholder="Add a holiday: a birthday, a local day off" aria-label="Holiday name"><input class="dp-in" id="plHolDate" type="date" value="${esc(sel?.a && !sel.b ? sel.a : `${yr}-01-01`)}" aria-label="Date"><label><input type="checkbox" id="plHolEvery" checked> Every year</label><button class="btn" type="submit">Add</button></form></div></details>`;
     const legend = `<div class="dp-legend2">${mine.map(h => `<span class="dp-hlc"><i style="background:${PL_HL[h.c] || PL_HL[0]}"></i>${esc(h.n)}${h.ev ? '<small class="dp-oncal" title="Also in Calendar">in Calendar</small>' : dayPrefs().cal ? `<button type="button" class="dp-addcal" data-pl="hlcal" data-id="${esc(h.id)}" title="Add it to Calendar as an all-day event">+ Calendar</button>` : ''}<button type="button" data-pl="hldel" data-id="${esc(h.id)}" aria-label="Remove ${esc(h.n)}" title="Remove">×</button></span>`).join('')}</div>`;
     return `<div class="dp-spread dp-yearp"><div class="dp-page dp-full"><div class="dp-top"><div class="dp-dayrow"><button type="button" class="dp-arr" data-pl="yoff" data-n="-1" title="${yr - 1} (←)" aria-label="Year before, ${yr - 1}">‹</button><h2 class="dp-dayname">${yr}<span>${yr === new Date().getFullYear() ? `${Math.round((new Date(yr + 1, 0, 1) - new Date()) / DAY)} days left in the year` : yr < new Date().getFullYear() ? 'looking back' : 'looking ahead'}</span></h2><button type="button" class="dp-arr" data-pl="yoff" data-n="1" title="${yr + 1} (→)" aria-label="Year after, ${yr + 1}">›</button>${yr !== new Date().getFullYear() ? '<button type="button" class="dp-today" data-pl="yoff" data-n="0">This year</button>' : ''}</div><p class="ag-qlink"><button type="button" class="ag-qbtn" data-pl="qtr" data-n="0">Quarterly review <span>Q${Math.floor(new Date().getMonth() / 3) + 1} ›</span></button></p></div>
-      ${legend}${form}<div class="dp-yr">${Array.from({ length: 12 }, (_, m) => month(m)).join('')}</div></div></div>`;
+      ${legend}${holStrip}${form}<div class="dp-yr">${Array.from({ length: 12 }, (_, m) => month(m)).join('')}</div></div></div>`;
   }
 
   function plannerHtml() {
@@ -13277,9 +13334,11 @@
     if (k === 'ritread') { const day = mdDay(b.dataset.k); if (dayMins(b.dataset.k) >= plReadMins()) { status('Done: you read your minutes in the app.'); return; } day.rR = !day.rR; savePrefs(); mdRender(); return; }
     if (k === 'ritreadmv') { (S.prefs.compass ||= {}).readRit = b.dataset.to; savePrefs(); mdRender(); if (b.dataset.to === 'off') status('Reading is off your rituals. You can add it back at the top of this page.'); return; }
     if (k === 'ritdel') { const arr = S.prefs.compass?.rituals?.[b.dataset.r]; if (!arr) return; arr.splice(n, 1); for (const day of Object.values(S.prefs.mydays || {})) { const key = 'r' + b.dataset.r; if (Array.isArray(day[key])) day[key].splice(n, 1); } savePrefs(); mdRender(); return; }
-    if (k === 'gadd') { const c = (S.prefs.compass ||= {}), g = (c.goals ||= []); if (g.length >= 10) { status('Ten goals at most.', true); return; } g.push({ id: Math.random().toString(36).slice(2, 9), acct: '', title: '', kind: '' }); savePrefs(); mdRender(); setTimeout(() => [...document.querySelectorAll('[data-gl="title"]')].pop()?.focus(), 0); return; }
+    if (k === 'gyoff') { DP.gyoff = n === 0 ? 0 : (DP.gyoff || 0) + n; DP.goal = null; mdRender(); return; }
+    if (k === 'gcarry') { plCarryGoals(Number(b.dataset.y)); return; }
+    if (k === 'gadd') { const g = plGL(); if (g.length >= 10) { status('Ten goals at most.', true); return; } g.push({ id: Math.random().toString(36).slice(2, 9), acct: '', title: '', kind: '' }); savePrefs(); mdRender(); setTimeout(() => [...document.querySelectorAll('[data-gl="title"]')].pop()?.focus(), 0); return; }
     if (k === 'gview') { (S.prefs.compass ||= {}).gView = b.dataset.v; savePrefs(); mdRender(); return; }
-    if (k === 'gdel') { const c = S.prefs.compass; if (!c?.goals) return; if (b.dataset.id === 'reading') c.noReading = true; c.goals = c.goals.filter(x => x.id !== b.dataset.id); DP.goal = null; savePrefs(); mdRender(); return; }
+    if (k === 'gdel') { const c = (S.prefs.compass ||= {}), gl = plGL(), y = plGY(); if (b.dataset.id === 'reading') { if (y === plCurY()) c.noReading = true; (c.noReadingY ||= {})[y] = true; } const i = gl.findIndex(x => x.id === b.dataset.id); if (i >= 0) gl.splice(i, 1); DP.goal = null; savePrefs(); mdRender(); return; }
     if (k === 'yoff') { DP.year = n ? (DP.year || new Date().getFullYear()) + n : new Date().getFullYear(); DP.sel = null; mdRender(); return; }
     if (k === 'qtr') { DP.tab = 'year'; store.set('plTab', 'year'); DP.qtr = true; DP.qoff = 0; mdRender(); setTimeout(() => { $('listView')?.scrollTo({ top: 0 }); $('main')?.scrollTo({ top: 0 }); }, 0); return; }
     if (k === 'qoff') { DP.qoff = (DP.qoff || 0) + n; mdRender(); return; }
@@ -13288,7 +13347,7 @@
     if (k === 'gopen') { DP.goal = b.dataset.id; mdRender(); setTimeout(() => { $('listView')?.scrollTo({ top: 0 }); $('main')?.scrollTo({ top: 0 }); }, 0); return; }
     if (k === 'gback') { DP.goal = null; mdRender(); return; }
     {
-      const gl = S.prefs.compass?.goals || [], g = gl.find(x => x.id === (b.dataset.id || DP.goal));
+      const gl = plGL(), g = gl.find(x => x.id === (b.dataset.id || DP.goal));
       if (k === 'gwon' && g) { g.won = !g.won; savePrefs(); mdRender(); if (g.won) status(g.cel ? `Reached! Time for: ${g.cel}` : 'Reached! 🎉'); return; }
       if (k === 'gq' && g) { g.q = Number(g.q) === Number(b.dataset.q) ? '' : Number(b.dataset.q); savePrefs(); mdRender(); return; }
       if (k === 'garea' && g) { const a = (g.areas ||= []), x = b.dataset.a; g.areas = a.includes(x) ? a.filter(y => y !== x) : [...a, x]; savePrefs(); mdRender(); return; }
@@ -13339,6 +13398,9 @@
     if (k === 'yopen') { const t0 = new Date(); t0.setHours(0, 0, 0, 0); DP.off = Math.round((new Date(DP.sel.a + 'T00:00') - t0) / DAY); DP.sel = null; DP.tab = 'day'; mdRender(); return; }
     if (k === 'hlc') { DP.hlc = n; document.querySelectorAll('.dp-sw button').forEach((x, i) => { x.classList.toggle('on', i === n); x.setAttribute('aria-checked', String(i === n)); }); return; }
     if (k === 'hlcal') { const h = (S.prefs.hls || []).find(x => x.id === b.dataset.id); if (h) plHlToCal(h); return; }
+    if (k === 'holopen') { e.preventDefault(); DP.holOpen = !DP.holOpen; mdRender(); return; }
+    if (k === 'holdel') { const h = (S.prefs.holidays ||= {}); if (b.dataset.id) h.own = (h.own || []).filter(x => x.id !== b.dataset.id); else (h.hide ||= []).push(b.dataset.n); savePrefs(); mdRender(); return; }
+    if (k === 'holshow') { (S.prefs.holidays ||= {}).hide = []; savePrefs(); mdRender(); return; }
     if (k === 'hldel') { S.prefs.hls = (S.prefs.hls || []).filter(h => h.id !== b.dataset.id); savePrefs(); mdRender(); return; }
   });
   // a highlight as an all-day event in Calendar, first day to last day
@@ -13351,6 +13413,13 @@
   }
   // leaving a Big 3 line you were changing saves it, like pressing Return
   document.addEventListener('focusout', e => { const el = e.target.closest?.('[data-dp-in="b3edit"]'); if (el && !el.disabled && DP.edB3 != null) el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+  document.addEventListener('change', e => { const el = e.target.closest?.('[data-hol="on"]'); if (!el) return; const c = plHolCfg(); S.prefs.holidays = { ...(S.prefs.holidays || {}), on: el.checked, hide: c.hide, own: c.own }; savePrefs(); mdRender(); });
+  document.addEventListener('submit', e => {
+    const f = e.target.closest('[data-dp-form="hol"]'); if (!f) return; e.preventDefault();
+    const n = ($('plHolName')?.value || '').trim(), d = $('plHolDate')?.value || ''; if (!n || !/^\d{4}-\d\d-\d\d$/.test(d)) { (n ? $('plHolDate') : $('plHolName'))?.focus(); return; }
+    const h = (S.prefs.holidays ||= {}); (h.own ||= []).push({ id: Math.random().toString(36).slice(2, 9), n, d: $('plHolEvery')?.checked ? d.slice(5) : d });
+    if (h.own.length > 60) h.own.shift(); DP.holOpen = true; savePrefs(); mdRender(); status(`Added ${n}.`);
+  });
   document.addEventListener('submit', e => {
     const f = e.target.closest('[data-dp-form="hl"]'); if (!f) return; e.preventDefault();
     const name = ($('plHlName')?.value || '').trim(); if (!name || !DP.sel?.b) { $('plHlName')?.focus(); return; }
@@ -13370,7 +13439,7 @@
     const day = plDate(), d = plDay();
     el.disabled = true;
     if (kind === 'gmot' || kind === 'gstep') {
-      const g = (S.prefs.compass?.goals || []).find(x => x.id === DP.goal); if (!g) { el.disabled = false; return; }
+      const g = plGL().find(x => x.id === DP.goal); if (!g) { el.disabled = false; return; }
       if (kind === 'gmot') (g.mot ||= []).push(t); else (g.steps ||= []).push({ t, done: false });
       savePrefs(); mdRender(); setTimeout(() => document.querySelector(`[data-dp-in="${kind}"]`)?.focus(), 0); return;
     }
