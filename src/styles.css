@@ -5383,3 +5383,10 @@ html:has(body.app-myday), body.app-myday { overflow-x: clip; }
   .dp .dp-other .dp-line:focus-within .dp-acts { display: flex; }
   .dp .dp-other .dp-t:focus { outline: none; }
 }
+
+/* the event card on the schedule: rename, repeat, delete (Dec 5) */
+#plEvPanel .ev-f { display: flex; flex-direction: column; gap: 4px; margin: 12px 0 4px; font-weight: 600; font-size: 13px; color: var(--muted); }
+#plEvPanel .ev-f .n-field { width: 100%; font-size: 15px; color: var(--text); }
+#plEvPanel .ev-foot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 16px; }
+#plEvPanel .ev-ask { flex-basis: 100%; margin: 0 0 4px; font-weight: 600; }
+.ag-ev:not(.dragging) { cursor: pointer; }

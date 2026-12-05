@@ -2853,6 +2853,22 @@ async fn event_move(id: String, was: f64, start: f64, end: f64) -> Result<(), St
         .map_err(|_| "Couldn't reach Calendar.".to_string())?
 }
 
+/// Delete an event from Calendar (the event card on My Day). `future`: a repeating event's this-and-all-after.
+#[tauri::command]
+async fn event_delete(id: String, was: f64, future: bool) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || daybook::delete_event(&id, was, future))
+        .await
+        .map_err(|_| "Couldn't reach Calendar.".to_string())?
+}
+
+/// Rename an event and set how it repeats (the event card on My Day).
+#[tauri::command]
+async fn event_edit(id: String, was: f64, title: String, repeat: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || daybook::edit_event(&id, was, &title, &repeat))
+        .await
+        .map_err(|_| "Couldn't reach Calendar.".to_string())?
+}
+
 /// Give a reminder a new due date, or none (My Day: Timeline, "Tomorrow"). `timed` keeps the time of day.
 #[tauri::command]
 async fn reminder_due(id: String, due: Option<f64>, timed: Option<bool>) -> Result<(), String> {
@@ -4059,6 +4075,8 @@ pub fn run() {
             reminder_add,
             event_add,
             event_move,
+            event_delete,
+            event_edit,
             reminder_due,
             reminder_rename,
             email_from,

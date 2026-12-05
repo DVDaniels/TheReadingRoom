@@ -13452,7 +13452,7 @@
     let rowsH = '';
     for (let h = H0; h < H1; h++) rowsH += `<div class="ag-hr${DP.addAt === h ? ' adding' : ''}" data-pl="addat" data-h="${h}" style="height:${HH}px" title="Click to add an event at ${h > 12 ? h - 12 : h || 12} ${h >= 12 ? 'pm' : 'am'}"><b>${hName(h)}</b>${DP.addAt === h ? `<input class="dp-in ag-new" type="text" maxlength="160" data-dp-in="ev" data-h="${h}" placeholder="New event at ${h > 12 ? h - 12 : h || 12}${h >= 12 ? ' pm' : ' am'}, then Return" aria-label="New event">` : ''}</div>`;
     const blkH = x => { const top = Math.max(0, yOf(x.s)), ht = Math.max(26, Math.min(yOf(x.e), (H1 - H0) * HH) - top - 4), short = ht < 46;
-      return `<div class="ag-ev ${x.kind}${x.done ? ' done' : ''}${short ? ' short' : ''}" data-plb="${x.kind}" data-id="${esc(x.id)}" data-s="${x.s}" data-e="${x.e}" style="top:${top + 2}px;height:${ht}px;left:calc(${(x.lane / x.lanes) * 100}% + 2px);width:calc(${100 / x.lanes}% - 6px);${x.kind === 'ev' ? `--c:${agCol(x.cal)}` : ''}" title="${esc(x.t)}, ${esc(hm(x.s))}${x.kind === 'ev' ? '–' + esc(hm(x.e)) : ''}"><b>${esc(x.t)}</b><small${short ? ' hidden' : ''}>${esc(hm(x.s))}${x.kind === 'ev' ? ' – ' + esc(hm(x.e)) : ' · reminder'}</small>${x.kind === 'ev' ? '<span class="ag-evh" data-plh title="Drag to make it longer or shorter" aria-hidden="true"></span>' : ''}</div>`; };
+      return `<div class="ag-ev ${x.kind}${x.done ? ' done' : ''}${short ? ' short' : ''}" data-plb="${x.kind}" data-id="${esc(x.id)}" data-s="${x.s}" data-e="${x.e}"${x.kind === 'ev' ? ` data-t="${esc(x.t)}" data-cal="${esc(x.cal || '')}"${x.rep ? ' data-rep="1"' : ''}` : ''} style="top:${top + 2}px;height:${ht}px;left:calc(${(x.lane / x.lanes) * 100}% + 2px);width:calc(${100 / x.lanes}% - 6px);${x.kind === 'ev' ? `--c:${agCol(x.cal)}` : ''}" title="${esc(x.t)}, ${esc(hm(x.s))}${x.kind === 'ev' ? '–' + esc(hm(x.e)) : ''}"><b>${esc(x.t)}</b><small${short ? ' hidden' : ''}>${esc(hm(x.s))}${x.kind === 'ev' ? ' – ' + esc(hm(x.e)) : ' · reminder'}</small>${x.kind === 'ev' ? '<span class="ag-evh" data-plh title="Drag to make it longer or shorter" aria-hidden="true"></span>' : ''}</div>`; };
     const nowS = Date.now() / 1000, nowY = isToday && hOf(nowS) > H0 && hOf(nowS) < H1 ? `<div class="ag-now" style="top:${yOf(nowS)}px"></div>` : '';
     const hLab = h => h === 0 || h === 24 ? 'Midnight' : h === 12 ? 'Noon' : h > 12 ? `${h - 12} PM` : `${h} AM`;
     const hSel = (k, v, lo, hi) => `<select class="ag-hsel" data-plhrs="${k}" aria-label="Schedule ${k === '0' ? 'starts' : 'ends'} at">${Array.from({ length: hi - lo + 1 }, (_, i) => lo + i).map(h => `<option value="${h}"${h === v ? ' selected' : ''}>${hLab(h)}</option>`).join('')}</select>`;
@@ -13507,7 +13507,7 @@
   function plBlocks(data, date) {
     const a = date.getTime() / 1000, fin = new Set(plDay(dayKey(date)).fin.map(x => x.id));
     const out = [];
-    for (const e of data?.events || []) if (!e.all_day && e.end > a && e.start < a + 86400) out.push({ kind: 'ev', id: e.id, t: e.title || 'Event', s: e.start, e: Math.max(e.end, e.start + 900), cal: e.calendar });
+    for (const e of data?.events || []) if (!e.all_day && e.end > a && e.start < a + 86400) out.push({ kind: 'ev', id: e.id, t: e.title || 'Event', s: e.start, e: Math.max(e.end, e.start + 900), cal: e.calendar, rep: !!e.repeats, e0: e.end });
     for (const r of plTasks(data)) if (plTimed(r) && r.due >= a && r.due < a + 86400) out.push({ kind: 'rm', id: r.id, t: r.title, s: r.due, e: r.due + 1800, done: fin.has(r.id) });
     out.sort((x, y) => x.s - y.s || y.e - x.e);
     // side by side where they overlap
@@ -13966,9 +13966,40 @@
       box.textContent = `${hm(g.to.s)}–${hm(g.to.e)}`;
     }
   });
+  // Tap an event on the schedule: rename it, make it repeat, or delete it (David, Dec 5). Saved in Calendar.
+  const PL_REP = [['', 'Never'], ['daily', 'Every day'], ['weekdays', 'Every weekday (Mon–Fri)'], ['weekly', 'Every week'], ['monthly', 'Every month'], ['yearly', 'Every year']];
+  function plEvCard(ds) {
+    const s = Number(ds.s), en = Number(ds.e), rep = ds.rep === '1', t = ds.t || 'Event';
+    const when = `${new Date(s * 1000).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}, ${hm(s)} – ${hm(en)}`;
+    const el = sheet('plEvPanel', `<h2>Event</h2>
+      <label class="ev-f"><span>Name</span><input class="n-field" id="plEvT" type="text" maxlength="160" value="${esc(t)}"></label>
+      <p class="note">${esc(when)}${ds.cal ? ` · ${esc(ds.cal)}` : ''}${rep ? ' · repeats' : ''}</p>
+      <label class="ev-f"><span>Repeat</span><select class="n-field" id="plEvR">${rep ? '<option value="keep" selected>Keep how it repeats now</option>' : ''}${PL_REP.map(([v, l]) => `<option value="${v}"${!rep && !v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+      ${rep ? '<p class="note">Changes apply to this time and the ones after it, as in Calendar.</p>' : ''}
+      <div class="row sheet-foot ev-foot" id="plEvFoot"><button class="btn danger ev-del" type="button" id="plEvDel">Delete…</button><span style="flex:1"></span><button class="btn" type="button" id="plEvNo">Cancel</button><button class="btn primary" type="button" id="plEvOk">Save</button></div>`, 'Event');
+    const close = () => { el.hidden = true; mdRender(); };
+    $('plEvNo').onclick = close;
+    $('plEvOk').onclick = async () => {
+      const title = $('plEvT').value.trim(), r = $('plEvR').value;
+      if (!title) { $('plEvT').focus(); return; }
+      if (title === t && r === (rep ? 'keep' : '')) { close(); return; }
+      try { await invoke('event_edit', { id: ds.id, was: s, title, repeat: r }); el.hidden = true; status(r && r !== 'keep' ? `Saved in Calendar: ${PL_REP.find(x => x[0] === r)[1].toLowerCase()}.` : 'Saved in Calendar.'); plRefresh(); }
+      catch (err) { status(msg(err), true); }
+    };
+    $('plEvDel').onclick = () => {
+      const del = async future => { try { await invoke('event_delete', { id: ds.id, was: s, future }); el.hidden = true; status(future ? 'Deleted this and the ones after it from Calendar.' : 'Deleted from Calendar.'); plRefresh(); } catch (err) { status(msg(err), true); } };
+      $('plEvFoot').innerHTML = `<p class="ev-ask">Delete “${esc(t)}” from Calendar${rep ? '? It repeats.' : ' on all your devices?'}</p>
+        <button class="btn" type="button" id="plEvKeep">Keep it</button>${rep ? '<button class="btn danger ev-del" type="button" id="plEvOne">Only this one</button><button class="btn danger ev-del" type="button" id="plEvAll">This and all after it</button>' : '<button class="btn danger ev-del" type="button" id="plEvOne">Delete</button>'}`;
+      $('plEvKeep').onclick = close; $('plEvOne').onclick = () => del(false); if ($('plEvAll')) $('plEvAll').onclick = () => del(true);
+      $('plEvKeep').focus();
+    };
+    $('plEvT').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('plEvOk').click(); } });
+    setTimeout(() => $('plEvT').focus(), 0);
+  }
   document.addEventListener('pointerup', async e => {
     const g = DP.drag; if (!g || e.pointerId !== g.pid) return; DP.drag = null;
     g.ghost?.remove(); $('plSel')?.remove();
+    if (!g.moved && g.blk?.dataset.plb === 'ev' && !g.size) { plEvCard(g.blk.dataset); return; }
     if (!g.moved || !g.to) { if (g.blk || g.un) mdRender(); return; }
     try {
       if (g.blk) {

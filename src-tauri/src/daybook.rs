@@ -16,6 +16,8 @@ pub struct Event {
     pub calendar: String,
     /// On the Birthdays calendar the system makes from Contacts
     pub birthday: bool,
+    /// Part of a repeating series (so deleting asks: only this one, or this and all after it)
+    pub repeats: bool,
 }
 
 #[derive(Serialize, Clone, Debug, Default)]
@@ -53,7 +55,8 @@ mod apple {
     use objc2::rc::Retained;
     use objc2::runtime::Bool;
     use objc2::{sel, ClassType};
-    use objc2_event_kit::{EKAlarm, EKAuthorizationStatus, EKCalendar, EKCalendarType, EKEntityType, EKEvent, EKEventStore, EKReminder, EKSpan};
+    use objc2_event_kit::{EKAlarm, EKAuthorizationStatus, EKCalendar, EKCalendarType, EKEntityType, EKEvent, EKEventStore, EKRecurrenceDayOfWeek, EKRecurrenceFrequency, EKRecurrenceRule, EKReminder, EKSpan, EKWeekday};
+    use objc2::AllocAnyThread;
     use objc2_foundation::{NSArray, NSCalendar, NSCalendarUnit, NSDate, NSError, NSString};
     use std::sync::mpsc;
     use std::time::Duration;
@@ -111,6 +114,7 @@ mod apple {
                     location: e.location().map(|l| ns(&l)).unwrap_or_default(),
                     calendar: e.calendar().map(|c| ns(&c.title())).unwrap_or_default(),
                     birthday: e.calendar().map(|c| c.r#type() == EKCalendarType::Birthday).unwrap_or(false),
+                    repeats: e.hasRecurrenceRules(),
                 })
                 .collect();
             out.sort_by(|a, b| (!a.all_day).cmp(&!b.all_day).then(a.start.partial_cmp(&b.start).unwrap_or(std::cmp::Ordering::Equal)));
@@ -347,6 +351,87 @@ mod apple {
         }
     }
 
+    /// The one time of an event that starts at `was` (a repeating event has the same id every time), if it can be changed.
+    unsafe fn find_event(store: &EKEventStore, id: &str, was: f64) -> Result<Retained<EKEvent>, String> {
+        let a = NSDate::dateWithTimeIntervalSince1970(was - 60.0);
+        let b = NSDate::dateWithTimeIntervalSince1970(was + 24.0 * 3600.0);
+        let pred = store.predicateForEventsWithStartDate_endDate_calendars(&a, &b, None);
+        let found: Retained<NSArray<EKEvent>> = store.eventsMatchingPredicate(&pred);
+        let e = found
+            .iter()
+            .find(|e| ns(&e.calendarItemIdentifier()) == id && (e.startDate().timeIntervalSince1970() - was).abs() < 61.0)
+            .or_else(|| found.iter().find(|e| ns(&e.calendarItemIdentifier()) == id))
+            .ok_or("That event isn't in Calendar anymore.")?;
+        if let Some(c) = e.calendar() {
+            if !c.allowsContentModifications() {
+                return Err(format!("The calendar \"{}\" can't be changed from here.", ns(&c.title())));
+            }
+        }
+        Ok(e)
+    }
+
+    /// Delete an event (the card on My Day's schedule). For a repeating one, `future` takes this time and every
+    /// time after it; otherwise only this one.
+    pub fn delete_event(id: &str, was: f64, future: bool) -> Result<(), String> {
+        if status(EKEntityType::Event) != "granted" {
+            return Err("Allow Calendar first (My Day › Your day › Allow).".into());
+        }
+        unsafe {
+            let store = EKEventStore::new();
+            let e = find_event(&store, id, was)?;
+            store
+                .removeEvent_span_commit_error(&e, if future { EKSpan::FutureEvents } else { EKSpan::ThisEvent }, true)
+                .map_err(|err| format!("Calendar didn't delete that ({}).", err.localizedDescription()))
+        }
+    }
+
+    fn rule(freq: EKRecurrenceFrequency) -> Retained<EKRecurrenceRule> {
+        unsafe { EKRecurrenceRule::initRecurrenceWithFrequency_interval_end(EKRecurrenceRule::alloc(), freq, 1, None) }
+    }
+
+    /// Rename an event and set how it repeats: "" never, daily, weekdays, weekly, monthly, yearly, or "keep".
+    /// A repeating event changes from this time on, the way Calendar does it.
+    pub fn edit_event(id: &str, was: f64, title: &str, repeat: &str) -> Result<(), String> {
+        if status(EKEntityType::Event) != "granted" {
+            return Err("Allow Calendar first (My Day › Your day › Allow).".into());
+        }
+        if title.trim().is_empty() {
+            return Err("Give the event a name first.".into());
+        }
+        unsafe {
+            let store = EKEventStore::new();
+            let e = find_event(&store, id, was)?;
+            let had = e.hasRecurrenceRules();
+            e.setTitle(Some(&NSString::from_str(title.trim())));
+            if repeat != "keep" {
+                let r = match repeat {
+                    "daily" => Some(rule(EKRecurrenceFrequency::Daily)),
+                    "weekly" => Some(rule(EKRecurrenceFrequency::Weekly)),
+                    "monthly" => Some(rule(EKRecurrenceFrequency::Monthly)),
+                    "yearly" => Some(rule(EKRecurrenceFrequency::Yearly)),
+                    "weekdays" => {
+                        let days: Vec<Retained<EKRecurrenceDayOfWeek>> = [EKWeekday::Monday, EKWeekday::Tuesday, EKWeekday::Wednesday, EKWeekday::Thursday, EKWeekday::Friday]
+                            .into_iter()
+                            .map(|d| EKRecurrenceDayOfWeek::dayOfWeek(d))
+                            .collect();
+                        let arr = NSArray::from_retained_slice(&days);
+                        Some(EKRecurrenceRule::initRecurrenceWithFrequency_interval_daysOfTheWeek_daysOfTheMonth_monthsOfTheYear_weeksOfTheYear_daysOfTheYear_setPositions_end(
+                            EKRecurrenceRule::alloc(), EKRecurrenceFrequency::Weekly, 1, Some(&arr), None, None, None, None, None, None))
+                    }
+                    _ => None,
+                };
+                match r {
+                    Some(r) => e.setRecurrenceRules(Some(&NSArray::from_retained_slice(&[r]))),
+                    None => e.setRecurrenceRules(None),
+                }
+            }
+            let span = if had || repeat != "keep" { EKSpan::FutureEvents } else { EKSpan::ThisEvent };
+            store
+                .saveEvent_span_commit_error(&e, span, true)
+                .map_err(|err| format!("Calendar didn't save that ({}).", err.localizedDescription()))
+        }
+    }
+
     /// Give a reminder a new due date (or none). `timed` keeps the time of day and sets an alert then.
     pub fn set_due(id: &str, due: Option<f64>, timed: bool) -> Result<(), String> {
         unsafe {
@@ -394,7 +479,7 @@ mod apple {
 }
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
-pub use apple::{add, add_event, lists, move_event, rename, set_done, set_due, today};
+pub use apple::{add, add_event, delete_event, edit_event, lists, move_event, rename, set_done, set_due, today};
 
 #[cfg(not(any(target_os = "macos", target_os = "ios")))]
 pub fn today(_from: f64, _to: f64, want_cal: bool, want_rem: bool, _ask: bool, _want_done: bool, _list: Option<String>) -> Day {
@@ -424,6 +509,16 @@ pub fn lists() -> Vec<String> {
 
 #[cfg(not(any(target_os = "macos", target_os = "ios")))]
 pub fn move_event(_id: &str, _was: f64, _start: f64, _end: f64) -> Result<(), String> {
+    Err("Calendar is only on Apple devices.".into())
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "ios")))]
+pub fn delete_event(_id: &str, _was: f64, _future: bool) -> Result<(), String> {
+    Err("Calendar is only on Apple devices.".into())
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "ios")))]
+pub fn edit_event(_id: &str, _was: f64, _title: &str, _repeat: &str) -> Result<(), String> {
     Err("Calendar is only on Apple devices.".into())
 }
 
