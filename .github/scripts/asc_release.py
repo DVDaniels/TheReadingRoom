@@ -24,7 +24,10 @@ import glob, hashlib, os, sys, time
 import jwt, requests
 
 API = "https://api.appstoreconnect.apple.com/v1"
-BUNDLE = "com.daviddaniels.readingroom"
+# MYDAY=1: the same steps for My Day by The Reading Room, with its texts in appstore/myday/<version>/
+MYDAY = os.environ.get("MYDAY") == "1"
+BUNDLE = "com.daviddaniels.myday" if MYDAY else "com.daviddaniels.readingroom"
+ROOT = "appstore/myday" if MYDAY else "appstore"
 DONE = {"READY_FOR_SALE", "READY_FOR_DISTRIBUTION", "PENDING_DEVELOPER_RELEASE", "PROCESSING_FOR_DISTRIBUTION",
         "PROCESSING_FOR_APP_STORE", "REPLACED_WITH_NEW_VERSION", "ACCEPTED"}
 EDITABLE = {"PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED", "INVALID_BINARY"}
@@ -55,12 +58,12 @@ def note(t, m):
     print(f"::notice title={t}::{m}")
 
 
-LOCALES = sorted(d for d in os.listdir("appstore/locales") if os.path.isdir(f"appstore/locales/{d}")) \
-    if os.path.isdir("appstore/locales") else []
+LOCALES = sorted(d for d in os.listdir(f"{ROOT}/locales") if os.path.isdir(f"{ROOT}/locales/{d}")) \
+    if os.path.isdir(f"{ROOT}/locales") else []
 
 
 def loc_text(locale, version, name):
-    for p in (f"appstore/{version}/{locale}/{name}", f"appstore/locales/{locale}/{name}"):
+    for p in (f"{ROOT}/{version}/{locale}/{name}", f"{ROOT}/locales/{locale}/{name}"):
         if os.path.exists(p):
             return open(p).read().strip()
     return None
@@ -76,7 +79,7 @@ def soft(fn, title, *a, **kw):
 
 
 def text(version, name, fallback=None):
-    for p in (f"appstore/{version}/{name}", fallback):
+    for p in (f"{ROOT}/{version}/{name}", fallback):
         if p and os.path.exists(p):
             return open(p).read().strip()
     return None
@@ -133,7 +136,7 @@ def prepare(platform, version_string, build_no):
     # What's New is only allowed once an earlier version has been on the App Store
     released = any(state(x) in DONE for x in versions(platform) if x["id"] != v["id"])
     attrs = {
-        "whatsNew": text(version_string, f"whats-new-{kind}.txt", f"appstore/{version_string}/whats-new.txt") if released else None,
+        "whatsNew": text(version_string, f"whats-new-{kind}.txt", f"{ROOT}/{version_string}/whats-new.txt") if released else None,
         "description": text(version_string, f"description-{kind}.txt"),
         "promotionalText": text(version_string, "promo.txt"),
         "keywords": text(version_string, "keywords.txt"),
@@ -220,6 +223,13 @@ def prepare(platform, version_string, build_no):
             if prev:
                 pr = (call("GET", f"/appStoreVersions/{prev['id']}/appStoreReviewDetail").get("data") or {}).get("attributes", {})
                 contact = {k: pr[k] for k in ("contactFirstName", "contactLastName", "contactPhone", "contactEmail") if pr.get(k)}
+            if not contact and MYDAY:  # a brand-new app: the same App Review contact as The Reading Room
+                rr = call("GET", "/apps", params={"filter[bundleId]": "com.daviddaniels.readingroom"})["data"][0]["id"]
+                for x in call("GET", f"/apps/{rr}/appStoreVersions", params={"filter[platform]": platform, "limit": 5})["data"]:
+                    pr = (call("GET", f"/appStoreVersions/{x['id']}/appStoreReviewDetail").get("data") or {}).get("attributes", {})
+                    contact = {k: pr[k] for k in ("contactFirstName", "contactLastName", "contactPhone", "contactEmail") if pr.get(k)}
+                    if contact:
+                        break
             call("POST", "/appStoreReviewDetails", json={"data": {"type": "appStoreReviewDetails",
                  "attributes": {**contact, "demoAccountRequired": False, "notes": notes},
                  "relationships": {"appStoreVersion": {"data": {"type": "appStoreVersions", "id": v["id"]}}}}})
@@ -247,7 +257,7 @@ def screenshots(platform, version_string, loc):
     """New screenshots in appstore/<version>/screenshots/ replace that device's set. New ones go up first and the old
     ones come off only once all of them are in, so a failed upload never leaves the page without pictures."""
     for kind, pattern in SHOT_SETS[platform]:
-        files = sorted(glob.glob(f"appstore/{version_string}/screenshots/{pattern}"))
+        files = sorted(glob.glob(f"{ROOT}/{version_string}/screenshots/{pattern}"))
         if not files:
             continue
         sets = {x["attributes"]["screenshotDisplayType"]: x for x in
@@ -285,7 +295,7 @@ def previews(platform, version_string, loc):
     Same order as screenshots: new ones up first, the old ones off after. A failed preview is reported but doesn't stop the
     release: the version keeps its screenshots."""
     for kind, pattern in PREVIEW_SETS[platform]:
-        files = sorted(glob.glob(f"appstore/{version_string}/previews/{pattern}"))[:3]   # Apple takes up to 3 per device
+        files = sorted(glob.glob(f"{ROOT}/{version_string}/previews/{pattern}"))[:3]   # Apple takes up to 3 per device
         if not files:
             continue
         try:
