@@ -3489,13 +3489,20 @@ async fn reply_options(state: State<'_, Shared>, item_id: String) -> Result<repl
     Ok(opts)
 }
 
+/// The bundle id of My Day by The Reading Room: the same code built as the planner on its own (tauri.myday.conf.json).
+pub const MYDAY_ID: &str = "com.daviddaniels.myday";
+pub fn is_myday_app<R: tauri::Runtime>(app: &AppHandle<R>) -> bool {
+    app.config().identifier == MYDAY_ID
+}
+
 /// Which kind of device the page is running on, so it can lay itself out to match.
 #[tauri::command]
-fn app_info() -> serde_json::Value {
+fn app_info(app: AppHandle) -> serde_json::Value {
     let platform = if cfg!(target_os = "ios") { "ios" } else if cfg!(target_os = "macos") { "macos" } else { "other" };
     // the Journal's map tiles: CARTO's key (CARTO_KEY at build time; tile keys are public by design)
     let map_key = option_env!("CARTO_KEY").map(str::trim).unwrap_or("");
-    serde_json::json!({ "platform": platform, "mobile": cfg!(mobile), "version": env!("CARGO_PKG_VERSION"), "map_key": map_key })
+    let flavor = if is_myday_app(&app) { "myday" } else { "readingroom" };
+    serde_json::json!({ "platform": platform, "mobile": cfg!(mobile), "version": env!("CARGO_PKG_VERSION"), "map_key": map_key, "flavor": flavor })
 }
 
 #[tauri::command]
@@ -3859,14 +3866,15 @@ pub fn run() {
                     }
                 }
             });
-            // Check feeds now, then every 30 minutes while the app is open.
-            tauri::async_runtime::spawn(async move {
+            // Check feeds now, then every 30 minutes while the app is open. My Day by The Reading Room (the planner
+            // on its own) has no feeds to check.
+            if !is_myday_app(&handle) { tauri::async_runtime::spawn(async move {
                 wait_for_window(&handle.state::<Shared>().inner().clone()).await;
                 loop {
                     refresh_feeds(handle.clone(), None).await;
                     tokio::time::sleep(REFRESH_EVERY).await;
                 }
-            });
+            }); }
             Ok(())
         })
         .on_window_event(|window, event| {

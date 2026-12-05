@@ -1,0 +1,25 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "My Day",
+  "identifier": "com.daviddaniels.myday",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "My Day",
+        "url": "myday.html",
+        "width": 1180,
+        "height": 820,
+        "minWidth": 420,
+        "minHeight": 480,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "dragDropEnabled": false
+      }
+    ]
+  },
+  "bundle": {
+    "category": "Productivity",
+    "shortDescription": "A daily planner"
+  }
+}

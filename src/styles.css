@@ -5231,3 +5231,26 @@ body.bc-dragging, body.bc-dragging * { user-select: none; -webkit-user-select: n
 .nq-card:hover b { color: var(--accent); }
 .nq-thumb { width: 84px; height: 84px; object-fit: cover; border-radius: 8px; flex: none; }
 @media (max-width: 760px) { .nq-thumb { width: 64px; height: 64px; } }
+
+/* ------------------------------------------------------------ My Day by The Reading Room (the planner as its own app)
+   Same page as The Reading Room, marked body.app-myday: no sidebar, no reading tabs, and Settings keeps only what the
+   planner uses (look, My Day settings, calendar and reminders, markets, sync, help). */
+body.app-myday .app { grid-template-columns: minmax(0, 1fr); }
+body.app-myday .rail,
+body.app-myday #toFeeds,
+body.app-myday #hideViewBtn,
+body.app-myday #refresh,
+body.app-myday .set-show,
+body.app-myday .set-icon,
+body.app-myday .set-arrange,
+body.app-myday #setExp,
+body.app-myday #expList li[data-exp="email"],
+body.app-myday .set-group:has(#importBtn),
+body.app-myday .set-list li:has(#muteBtn),
+body.app-myday .set-list li:has(#rulesBtn),
+body.app-myday .set-list li:has(#yearBtn),
+body.app-myday .set-list li:has(#socialBtn),
+body.app-myday #plusRow,
+body.app-myday .set-list li:has(#offlineBtn),
+body.app-myday .set-list li:has(#rateBtn),
+body.app-myday #mydaySetPanel .note:has([data-mh="settings"]) { display: none !important; }

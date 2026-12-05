@@ -6,6 +6,16 @@
   // and liking (taking a like back stays free). Everything else goes straight through.
   const invoke = (cmd, args) => (cmd === 'site_note' || cmd === 'site_post' || cmd === 'site_post_publish' || cmd === 'tumblr_write' || cmd === 'tumblr_post' || cmd === 'tumblr_publish' || cmd === 'flickr_upload' || cmd === 'bsky_chat_send' || (cmd === 'site_like' && args?.on !== false)) && !plusOk() ? plusBlocked(cmd) : tauriInvoke(cmd, args);
   const { listen } = window.__TAURI__.event;
+  // My Day by The Reading Room: the planner on its own, as a separate app (its own bundle id and App Store page).
+  // It opens myday.html, a copy of index.html marked data-app="myday" (tools/myday-page.sh makes it at build time).
+  // Everything else about the page is the same code; this switch keeps it on My Day and leaves out the reading parts.
+  const MYDAY_APP = document.documentElement.dataset.app === 'myday';
+  document.body.classList.toggle('app-myday', MYDAY_APP);
+  if (MYDAY_APP) {
+    document.title = 'My Day';
+    const exp = document.querySelector('#settingsPanel .set-group:has(#expList) h3'); if (exp) exp.textContent = 'Your planner';
+    const syncNote = document.getElementById('syncBtn')?.nextElementSibling; if (syncNote) syncNote.textContent = 'Your planner pages, goals, rituals and projects through iCloud Drive';
+  }
   // Ask for the stories saved on this device first thing, before the many other launch requests (accounts, mail,
   // weather…), so they're first in line and show at once. load() picks this up the first time.
   let firstState = tauriInvoke('get_state'); firstState.catch(() => {});
@@ -959,6 +969,8 @@
     const real = $('moreMenu')._items?.[+b.dataset.moreI]; closeMoreMenu(); real?.click();
   });
   document.addEventListener('click', e => { if (!e.target.closest('#moreMenu, #toolsMore')) closeMoreMenu(); });
+  // The planner app has no sidebar, so its Settings live in the header
+  if (MYDAY_APP) document.addEventListener('click', e => { if (e.target.closest('[data-mdapp="settings"]')) $('settingsBtn').click(); });
   window.addEventListener('resize', closeMoreMenu);
   new ResizeObserver(() => paintMoreBtn()).observe($('listTop'));
   // ---- One header for every tab (Dec 3): the title on the left; on the right at most one white pill (the tab's main
@@ -973,7 +985,8 @@
     // A dark pill carries data-more: on a narrow header it folds into ••• so the title keeps its room.
     const v = S.view, pill = (attrs, label, primary) => `<button class="btn${primary ? ' primary' : ''}" type="button" ${attrs}>${label}</button>`;
     const more = (attrs, label) => `<button class="btn" type="button" data-more="always" ${attrs}>${label}</button>`;
-    el.innerHTML = v === 'chat' && plusOk() && !MSG.open ? pill('data-msg="new"', 'New chat', true) + more('data-msg="url" data-url="https://bsky.app/messages"', 'Open Bluesky')
+    el.innerHTML = MYDAY_APP ? pill('data-mdapp="settings"', 'Settings')
+      : v === 'chat' && plusOk() && !MSG.open ? pill('data-msg="new"', 'New chat', true) + more('data-msg="url" data-url="https://bsky.app/messages"', 'Open Bluesky')
       : v === 'jobs' ? pill('data-job="manage" data-more', 'Manage job feeds')
       : v === 'people' ? more('id="choosePeople"', 'Choose who’s here') + more('data-view="talk"', 'See them in Café')
       : v === 'annotated' && S.highlights.length ? more('data-export="all"', IOS ? 'Share all highlights' : 'Export all highlights')
@@ -1919,16 +1932,17 @@
       S.mutes = s.mutes || []; S.lists = s.lists || []; S.prefs = s.prefs && typeof s.prefs === 'object' ? s.prefs : {};
       PLUS.prefsReady = true; plusGraceCheck();
       buildKinds(); buildPersons(); buildMutes(); renderMutes();
-      setTimeout(scanSites, 4000);
+      if (!MYDAY_APP) setTimeout(scanSites, 4000);
       const oldMine = store.get('myFeed'); // earlier builds kept this on one device only
       if (oldMine && !('mine' in S.prefs)) { const f = feedById(oldMine); S.prefs.mine = oldMine === 'none' ? 'none' : f ? f.url : undefined; if (S.prefs.mine) savePrefs(); store.set('myFeed', ''); }
       const valid = ['today', 'trending', 'chat', 'journal', 'myday', 'write', 'site', 'tumblr', 'flickr', 'edition', 'email', 'all', 'saved', 'annotated', 'recent', 'discover', 'search', 'people', 'guide', 'talk', 'jobs', 'books', 'videos'].includes(S.view) || folderOf(S.view) || feedById(S.view);
       if (!valid) S.view = 'all';
       if (!loadedOnce && hiddenViews().has(S.view)) S.view = 'today';
+      if (MYDAY_APP) S.view = 'myday';
       // Mornings start on My Day (My Day settings › Starting the day turns this off)
       if (!loadedOnce && S.view === 'today' && myDayOn() && mdMorningStart() && new Date().getHours() < mdUntil()) { S.view = 'myday'; MD.auto = true; }
       loadedOnce = true;
-      render(); if (firstRunDue()) openFirstRun(); else welcome(); processNew();
+      render(); if (MYDAY_APP) return; if (firstRunDue()) openFirstRun(); else welcome(); processNew();
     } catch (e) { status(msg(e), true); }
   }
 
@@ -1969,6 +1983,7 @@
   }
 
   function selectView(v) {
+    if (MYDAY_APP && v !== 'myday') return; // the planner app has no other tabs
     if (v === 'search' && S.view === 'search' && SR.q) { srClear(); return; } // Search again: back to the plain page
     const was = S.view;
     if (document.body.classList.contains('jn-focus')) { try { jnFocusOff(); } catch {} }
@@ -5928,7 +5943,7 @@
     if (!confirm(`Remove all ${u.count} saved episodes and videos (${mb(u.bytes)}) from this ${deviceName()}? You can save them again any time.`)) return;
     await invoke('offline_clear').catch(e => status(msg(e), true)); OFF.map = {}; OFF.save(); renderList(); status('Removed everything saved for offline.');
   });
-  $('settingsBtn').onclick = () => { paintShowSettings(); paintOfflineSetting(); $('setVer').textContent = APP.version ? `The Reading Room ${APP.version}` : ''; $('settingsPanel').hidden = false; $('settingsPanel').querySelector('.sheet').scrollTop = 0; $('settingsDone').focus({ preventScroll: true }); };
+  $('settingsBtn').onclick = () => { paintShowSettings(); paintOfflineSetting(); $('setVer').textContent = APP.version ? `${MYDAY_APP ? 'My Day' : 'The Reading Room'} ${APP.version}` : ''; $('settingsPanel').hidden = false; $('settingsPanel').querySelector('.sheet').scrollTop = 0; $('settingsDone').focus({ preventScroll: true }); };
   $('settingsPanel').addEventListener('mousedown', e => { if (e.target.id === 'settingsPanel') closeSettings(); });
   $('settingsDone').onclick = e => { e.stopPropagation(); closeSettings(); };
   // Help and feedback: GitHub issues (the app has no server or mail of its own), the App Store's review page, the support page
@@ -12602,7 +12617,7 @@
   // saves a private review to Day One and a Weeknotes draft for your site. Goals and "what got in the way" never
   // go into anything public.
   const MD = { auto: false, wkPhoto: null, mode: null, step: 0, cap: '', capTo: 'task', force: false, refocus: '', tmr: null, wkCal: null, saveT: 0 };
-  function myDayOn() { return !hiddenViews().has('myday'); }
+  function myDayOn() { return MYDAY_APP || !hiddenViews().has('myday'); }
   const MD_ACCTS = ['Spiritual', 'Vocational', 'Intellectual', 'Physical', 'Social', 'Avocational', 'Financial'];
   // the reading goal from Today is always goal 1 on the Goals page, kept in step with it (David, Dec 4): its target is
   // Today's books-a-year, its progress is books finished in Books. Remove it on the Goals page and it stays off.
