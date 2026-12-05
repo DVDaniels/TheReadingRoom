@@ -13021,7 +13021,7 @@
     // ---- the dark agenda (David, Dec 4: "more modern and fun to use, not so corporate"; picked "Dark agenda")
     const z = plZoom(), HH = Math.round(54 * z), dayA = date.getTime() / 1000, blocks = plBlocks(data, date);
     const hOf = t => (t - dayA) / 3600;
-    let H0 = 7, H1 = 19;
+    const sHrs = plHours(); let H0 = sHrs[0], H1 = sHrs[1];
     for (const x of blocks) { H0 = Math.min(H0, Math.floor(hOf(x.s))); H1 = Math.max(H1, Math.ceil(hOf(x.e))); }
     if (DP.addAt != null) { H0 = Math.min(H0, DP.addAt); H1 = Math.max(H1, DP.addAt + 1); }
     H0 = Math.max(0, H0); H1 = Math.min(24, H1);
@@ -13032,7 +13032,9 @@
     const blkH = x => { const top = Math.max(0, yOf(x.s)), ht = Math.max(26, Math.min(yOf(x.e), (H1 - H0) * HH) - top - 4), short = ht < 46;
       return `<div class="ag-ev ${x.kind}${x.done ? ' done' : ''}${short ? ' short' : ''}" data-plb="${x.kind}" data-id="${esc(x.id)}" data-s="${x.s}" data-e="${x.e}" style="top:${top + 2}px;height:${ht}px;left:calc(${(x.lane / x.lanes) * 100}% + 2px);width:calc(${100 / x.lanes}% - 6px);${x.kind === 'ev' ? `--c:${agCol(x.cal)}` : ''}" title="${esc(x.t)}, ${esc(hm(x.s))}${x.kind === 'ev' ? '–' + esc(hm(x.e)) : ''}"><b>${esc(x.t)}</b><small${short ? ' hidden' : ''}>${esc(hm(x.s))}${x.kind === 'ev' ? ' – ' + esc(hm(x.e)) : ' · reminder'}</small></div>`; };
     const nowS = Date.now() / 1000, nowY = isToday && hOf(nowS) > H0 && hOf(nowS) < H1 ? `<div class="ag-now" style="top:${yOf(nowS)}px"></div>` : '';
-    const sched = `<section class="ag-sched" aria-label="Schedule">${isToday ? plNowCard(blocks) : ''}${quote}<h3 class="ag-lab">Schedule${dayPrefs().cal ? '' : ' <button class="b-link" type="button" data-dayedit>Show my calendar</button>'}</h3>
+    const hLab = h => h === 0 || h === 24 ? 'Midnight' : h === 12 ? 'Noon' : h > 12 ? `${h - 12} PM` : `${h} AM`;
+    const hSel = (k, v, lo, hi) => `<select class="ag-hsel" data-plhrs="${k}" aria-label="Schedule ${k === '0' ? 'starts' : 'ends'} at">${Array.from({ length: hi - lo + 1 }, (_, i) => lo + i).map(h => `<option value="${h}"${h === v ? ' selected' : ''}>${hLab(h)}</option>`).join('')}</select>`;
+    const sched = `<section class="ag-sched" aria-label="Schedule">${isToday ? plNowCard(blocks) : ''}${quote}<h3 class="ag-lab">Schedule<em class="ag-hrs">${hSel('0', sHrs[0], 0, 12)}<span>to</span>${hSel('1', sHrs[1], 13, 24)}</em>${dayPrefs().cal ? '' : ' <button class="b-link" type="button" data-dayedit>Show my calendar</button>'}</h3>
       <div class="ag-tl" id="plGrid" data-a="${dayA}" data-h0="${H0}" data-hh="${HH}" style="height:${(H1 - H0) * HH}px">${rowsH}<div class="ag-lanes">${blocks.map(blkH).join('')}${DP.newEv ? `<div class="ag-ev new" style="top:${yOf(DP.newEv.s) + 2}px;height:${Math.max(30, yOf(DP.newEv.e) - yOf(DP.newEv.s) - 4)}px;left:2px;width:calc(100% - 6px)"><input class="dp-in" type="text" maxlength="160" data-dp-in="newev" placeholder="New event, ${esc(hm(DP.newEv.s))}–${esc(hm(DP.newEv.e))}" aria-label="New event"></div>` : ''}</div>${nowY}</div>
       <p class="ag-hint">${IOS ? 'Hold and drag to move' : 'Drag to move'} · drag across empty time or click an hour to add${dayPrefs().cal ? '' : ' (needs Calendar)'} · drag a task from Everything else onto a time${dayOn() ? ' · changes are saved in Calendar and Reminders' : ''}</p></section>`;
     // Big 3 as three color cards
@@ -13075,6 +13077,9 @@
 
   // ---- the Timeline (drag to move, drag across empty time to add) and what's on now
   const PL_H0 = 6, PL_H1 = 22;
+  // the Daily page's schedule hours (David, Dec 4: 5 am to 11 pm), set from the selects by the Schedule heading
+  const plHours = () => { const h = S.prefs.dayHours || []; const a = Number.isInteger(h[0]) ? h[0] : 5, b = Number.isInteger(h[1]) ? h[1] : 23; return [Math.max(0, Math.min(12, a)), Math.max(13, Math.min(24, b))]; };
+  document.addEventListener('change', e => { const el = e.target.closest?.('[data-plhrs]'); if (!el) return; const h = plHours(); h[Number(el.dataset.plhrs)] = Number(el.value); S.prefs.dayHours = h; savePrefs(); mdRender(); });
   const plDur = m => { m = Math.round(m); const h = Math.floor(m / 60); return h ? `${h} h${m % 60 ? ` ${m % 60} min` : ''}` : `${m} min`; };
   const plHH = () => Math.round((innerWidth < 700 ? 40 : 46) * plZoom());
   function plBlocks(data, date) {

@@ -5101,3 +5101,8 @@ body.bc-dragging, body.bc-dragging * { user-select: none; -webkit-user-select: n
 .bk-foot .pdf-zoom .pz-n { min-width: 56px; font-variant-numeric: tabular-nums; }
 .pdf-zoom .btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
 @media (max-width: 760px) { .pdf-zoom [data-book="pzwidth"] { display: none; } }
+/* schedule hours, picked by the Schedule heading */
+.ag-hrs { display: inline-flex; align-items: center; gap: 6px; margin-left: 10px; font-style: normal; text-transform: none; letter-spacing: 0; }
+.ag-hrs span { color: var(--ag-faint); font-weight: 600; font-size: .95em; }
+.ag-hsel { appearance: none; -webkit-appearance: none; background: var(--ag-tile2); color: var(--ag-mute); border: 0; border-radius: 99px; padding: 3px 10px; font: 700 calc(12px * var(--dpz, 1)) var(--font-ui); cursor: pointer; }
+.ag-hsel:hover, .ag-hsel:focus { color: var(--ag-ink); outline: none; }
