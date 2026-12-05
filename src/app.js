@@ -13444,13 +13444,13 @@
     let rowsH = '';
     for (let h = H0; h < H1; h++) rowsH += `<div class="ag-hr${DP.addAt === h ? ' adding' : ''}" data-pl="addat" data-h="${h}" style="height:${HH}px" title="Click to add an event at ${h > 12 ? h - 12 : h || 12} ${h >= 12 ? 'pm' : 'am'}"><b>${hName(h)}</b>${DP.addAt === h ? `<input class="dp-in ag-new" type="text" maxlength="160" data-dp-in="ev" data-h="${h}" placeholder="New event at ${h > 12 ? h - 12 : h || 12}${h >= 12 ? ' pm' : ' am'}, then Return" aria-label="New event">` : ''}</div>`;
     const blkH = x => { const top = Math.max(0, yOf(x.s)), ht = Math.max(26, Math.min(yOf(x.e), (H1 - H0) * HH) - top - 4), short = ht < 46;
-      return `<div class="ag-ev ${x.kind}${x.done ? ' done' : ''}${short ? ' short' : ''}" data-plb="${x.kind}" data-id="${esc(x.id)}" data-s="${x.s}" data-e="${x.e}" style="top:${top + 2}px;height:${ht}px;left:calc(${(x.lane / x.lanes) * 100}% + 2px);width:calc(${100 / x.lanes}% - 6px);${x.kind === 'ev' ? `--c:${agCol(x.cal)}` : ''}" title="${esc(x.t)}, ${esc(hm(x.s))}${x.kind === 'ev' ? '–' + esc(hm(x.e)) : ''}"><b>${esc(x.t)}</b><small${short ? ' hidden' : ''}>${esc(hm(x.s))}${x.kind === 'ev' ? ' – ' + esc(hm(x.e)) : ' · reminder'}</small></div>`; };
+      return `<div class="ag-ev ${x.kind}${x.done ? ' done' : ''}${short ? ' short' : ''}" data-plb="${x.kind}" data-id="${esc(x.id)}" data-s="${x.s}" data-e="${x.e}" style="top:${top + 2}px;height:${ht}px;left:calc(${(x.lane / x.lanes) * 100}% + 2px);width:calc(${100 / x.lanes}% - 6px);${x.kind === 'ev' ? `--c:${agCol(x.cal)}` : ''}" title="${esc(x.t)}, ${esc(hm(x.s))}${x.kind === 'ev' ? '–' + esc(hm(x.e)) : ''}"><b>${esc(x.t)}</b><small${short ? ' hidden' : ''}>${esc(hm(x.s))}${x.kind === 'ev' ? ' – ' + esc(hm(x.e)) : ' · reminder'}</small>${x.kind === 'ev' ? '<span class="ag-evh" data-plh title="Drag to make it longer or shorter" aria-hidden="true"></span>' : ''}</div>`; };
     const nowS = Date.now() / 1000, nowY = isToday && hOf(nowS) > H0 && hOf(nowS) < H1 ? `<div class="ag-now" style="top:${yOf(nowS)}px"></div>` : '';
     const hLab = h => h === 0 || h === 24 ? 'Midnight' : h === 12 ? 'Noon' : h > 12 ? `${h - 12} PM` : `${h} AM`;
     const hSel = (k, v, lo, hi) => `<select class="ag-hsel" data-plhrs="${k}" aria-label="Schedule ${k === '0' ? 'starts' : 'ends'} at">${Array.from({ length: hi - lo + 1 }, (_, i) => lo + i).map(h => `<option value="${h}"${h === v ? ' selected' : ''}>${hLab(h)}</option>`).join('')}</select>`;
     const sched = `<section class="ag-sched" aria-label="Schedule">${isToday ? plNowCard(blocks) : ''}${quote}<h3 class="ag-lab">Schedule<em class="ag-hrs">${hSel('0', sHrs[0], 0, 12)}<span>to</span>${hSel('1', sHrs[1], 13, 24)}</em>${dayPrefs().cal ? '' : ' <button class="b-link" type="button" data-dayedit>Show my calendar</button>'}</h3>
       <div class="ag-tl" id="plGrid" data-a="${dayA}" data-h0="${H0}" data-hh="${HH}" style="height:${(H1 - H0) * HH}px">${rowsH}<div class="ag-lanes">${blocks.map(blkH).join('')}${DP.newEv ? `<div class="ag-ev new" style="top:${yOf(DP.newEv.s) + 2}px;height:${Math.max(30, yOf(DP.newEv.e) - yOf(DP.newEv.s) - 4)}px;left:2px;width:calc(100% - 6px)"><input class="dp-in" type="text" maxlength="160" data-dp-in="newev" placeholder="New event, ${esc(hm(DP.newEv.s))}–${esc(hm(DP.newEv.e))}" aria-label="New event"></div>` : ''}</div>${nowY}</div>
-      <p class="ag-hint">${IOS ? 'Hold and drag to move' : 'Drag to move'} · drag across empty time or click an hour to add${dayPrefs().cal ? '' : ' (needs Calendar)'} · drag a task from Everything else onto a time${dayOn() ? ' · changes are saved in Calendar and Reminders' : ''}</p></section>`;
+      <p class="ag-hint">${IOS ? 'Hold and drag to move' : 'Drag to move'} · drag an event’s bottom edge to change when it ends · drag across empty time or click an hour to add${dayPrefs().cal ? '' : ' (needs Calendar)'} · drag a task from Everything else onto a time${dayOn() ? ' · changes are saved in Calendar and Reminders' : ''}</p></section>`;
     // Big 3: three compact rows, a number in its color and the task on one line (David, Dec 5: "dial down the color")
     const B3C = ['#FFC24B', '#8FE3B0', '#9CC3FF'];
     const card = (x, i) => {
@@ -13919,7 +13919,7 @@
     const blk = e.target.closest('.dp-blk[data-plb], .ag-ev[data-plb]'), un = e.target.closest('[data-plu]'), inGrid = e.target.closest('#plGrid');
     if (e.target.closest('input, button')) return;
     if (!blk && !un && !inGrid) return;
-    DP.drag = { x0: e.clientX, y0: e.clientY, blk, un, inGrid: !blk && !un && inGrid, moved: false, pid: e.pointerId, t0: Date.now() };
+    DP.drag = { x0: e.clientX, y0: e.clientY, blk, un, inGrid: !blk && !un && inGrid, moved: false, pid: e.pointerId, t0: Date.now(), size: !!(blk && e.target.closest('[data-plh]')) };
     if (blk || un) e.preventDefault();
   });
   document.addEventListener('pointermove', e => {
@@ -13931,7 +13931,13 @@
     // on a phone, a quick swipe scrolls; holding first (300 ms) drags
     if (!g.moved && e.pointerType === 'touch' && Date.now() - g.t0 < 300) { DP.drag = null; return; }
     g.moved = true;
-    if (g.blk) {
+    if (g.blk && g.size) {
+      // the handle on an event's bottom edge: drag to change when it ends (15 minutes at least)
+      const s = Number(g.blk.dataset.s), en = Number(g.blk.dataset.e), ne = Math.max(s + 900, plSnap(en + ((e.clientY - g.y0) / HH) * 3600));
+      g.to = { s, e: ne }; g.blk.classList.add('dragging', 'sizing');
+      g.blk.style.height = `${Math.max(26, ((ne - s) / 3600) * HH - 4)}px`;
+      const sm = g.blk.querySelector('small'); if (sm) { sm.hidden = false; sm.textContent = `${hm(s)} – ${hm(ne)}`; }
+    } else if (g.blk) {
       const s = Number(g.blk.dataset.s), en = Number(g.blk.dataset.e), ns = plSnap(s + ((e.clientY - g.y0) / HH) * 3600);
       g.to = { s: ns, e: ns + (en - s) }; g.blk.classList.add('dragging');
       g.blk.style.top = `${((ns - a) / 3600 - H0) * HH + 2}px`;
@@ -13959,7 +13965,7 @@
         const id = g.blk.dataset.id, s = Number(g.blk.dataset.s), en = Number(g.blk.dataset.e);
         if (g.blk.dataset.plb === 'ev') await invoke('event_move', { id, was: s, start: g.to.s, end: g.to.e });
         else await invoke('reminder_due', { id, due: g.to.s, timed: true });
-        status(`Moved to ${hm(g.to.s)}${g.blk.dataset.plb === 'ev' ? ' in Calendar' : ' in Reminders'}.`);
+        status(g.size ? `Now ends at ${hm(g.to.e)} in Calendar.` : `Moved to ${hm(g.to.s)}${g.blk.dataset.plb === 'ev' ? ' in Calendar' : ' in Reminders'}.`);
         void en;
       } else if (g.un) {
         await invoke('reminder_due', { id: g.un.dataset.plu, due: g.to.s, timed: true });

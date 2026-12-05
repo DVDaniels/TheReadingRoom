@@ -5342,3 +5342,10 @@ html:has(body.app-myday), body.app-myday { overflow-x: clip; }
 .g-tree .g-t3 { padding-left: 46px; color: var(--muted); }
 .g-tree .g-t3 span { color: var(--accent); font-weight: 600; }
 @media (max-width: 760px) { .g-how4 { flex-direction: column; } .g-how4 .g-arrow { display: none; } }
+
+/* the handle on an event's bottom edge: drag to change when it ends (David, Dec 5) */
+.ag-evh { position: absolute; left: 0; right: 0; bottom: 0; height: 12px; cursor: ns-resize; touch-action: none; }
+.ag-evh::after { content: ''; position: absolute; left: 50%; bottom: 4px; width: 28px; height: 4px; margin-left: -14px; border-radius: 2px; background: currentColor; opacity: 0; transition: opacity .15s; }
+.ag-ev:hover .ag-evh::after, .ag-ev.sizing .ag-evh::after { opacity: .35; }
+@media (hover: none) { .ag-evh { height: 18px; } .ag-evh::after { opacity: .25; } }
+.ag-ev.sizing { cursor: ns-resize; }
