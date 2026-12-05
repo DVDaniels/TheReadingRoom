@@ -1,3 +1,4 @@
+# Needs the test harness from project files test-dec5/harness (harness.py with TT_PAGE, data.py from tools/screenshots).
 """My Day App Store screens: the planner with made-up plans (no real people)."""
 import os, sys, json
 from datetime import datetime, timedelta, timezone
