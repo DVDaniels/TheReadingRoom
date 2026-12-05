@@ -37,6 +37,71 @@ pub struct SyncFile {
     /// Followed lists (dynamic OPML, version 1.2.1 and later); the whole set travels together, newest wins.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lists: Option<PrefsRec>,
+    /// When the reading part of `prefs` last changed (1.4.3 and later). `prefs.at` is the later of this and the
+    /// planner's time, so builds before 1.4.3 (which take the whole set) still pick up planner changes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prefs_reading_at: Option<String>,
+    /// The My Day planner's part of the settings (PLANNER_KEYS), with its own time (1.4.3 and later), so a change
+    /// to your planner and a change to your reading settings made on two devices at once both survive, and
+    /// My Day by The Reading Room (the planner as its own app) can share the sync folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub planner: Option<PrefsRec>,
+}
+
+/// The settings that belong to the My Day planner. Everything else in prefs is reading settings.
+pub const PLANNER_KEYS: &[&str] = &[
+    "mydays", "compass", "projects", "projSort", "quarters", "holidays", "dayHours", "hls", "weeks", "streaks",
+    "day", "dayone", "mydayMorning", "mydayUntil",
+];
+
+/// Set at start-up in My Day by The Reading Room: it sends and takes only the planner's part.
+pub static PLANNER_ONLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+fn planner_only() -> bool {
+    PLANNER_ONLY.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Settings split in two: (reading part, planner part).
+pub fn split_prefs(v: &serde_json::Value) -> (serde_json::Value, serde_json::Value) {
+    let mut reading = serde_json::Map::new();
+    let mut planner = serde_json::Map::new();
+    if let Some(o) = v.as_object() {
+        for (k, x) in o {
+            if PLANNER_KEYS.contains(&k.as_str()) { planner.insert(k.clone(), x.clone()); } else { reading.insert(k.clone(), x.clone()); }
+        }
+    }
+    (reading.into(), planner.into())
+}
+
+/// `base` with its planner part (planner = true) or its reading part replaced by the same part of `from`.
+fn replace_part(base: &serde_json::Value, from: &serde_json::Value, planner: bool) -> serde_json::Value {
+    let mut out = serde_json::Map::new();
+    let is_planner = |k: &str| PLANNER_KEYS.contains(&k);
+    if let Some(o) = base.as_object() {
+        for (k, x) in o { if is_planner(k) != planner { out.insert(k.clone(), x.clone()); } }
+    }
+    if let Some(o) = from.as_object() {
+        for (k, x) in o { if is_planner(k) == planner { out.insert(k.clone(), x.clone()); } }
+    }
+    out.into()
+}
+
+/// The planner part's time here; before 1.4.3 there was only prefs_at.
+fn planner_at(conn: &Connection) -> rusqlite::Result<Option<String>> {
+    Ok(db::get_meta(conn, "planner_at")?.or(db::get_meta(conn, "prefs_at")?))
+}
+
+/// Saves new settings, giving the planner part and the reading part each a new time only if it changed.
+pub fn save_prefs(conn: &Connection, prefs: &serde_json::Value, now: &str) -> rusqlite::Result<()> {
+    let old: serde_json::Value = db::get_meta(conn, "prefs")?.and_then(|p| serde_json::from_str(&p).ok()).unwrap_or_default();
+    let (old_r, old_p) = split_prefs(&old);
+    let (new_r, new_p) = split_prefs(prefs);
+    if db::get_meta(conn, "planner_at")?.is_none() {
+        if let Some(at) = db::get_meta(conn, "prefs_at")? { db::set_meta(conn, "planner_at", &at)?; }
+    }
+    db::set_meta(conn, "prefs", &prefs.to_string())?;
+    if new_r != old_r { db::set_meta(conn, "prefs_at", now)?; }
+    if new_p != old_p { db::set_meta(conn, "planner_at", now)?; }
+    Ok(())
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -237,10 +302,21 @@ pub fn export(conn: &Connection, device_id: &str, device_name: &str) -> rusqlite
         (Some(w), Some(at)) => Some(MuteRec { words: serde_json::from_str(&w).unwrap_or_default(), at }),
         _ => None,
     };
-    f.prefs = match (db::get_meta(conn, "prefs")?, db::get_meta(conn, "prefs_at")?) {
-        (Some(p), Some(at)) => serde_json::from_str(&p).ok().map(|data| PrefsRec { data, at }),
-        _ => None,
-    };
+    if let Some(data) = db::get_meta(conn, "prefs")?.and_then(|p| serde_json::from_str::<serde_json::Value>(&p).ok()) {
+        let reading_at = db::get_meta(conn, "prefs_at")?;
+        let plan_at = planner_at(conn)?;
+        if let Some(at) = &plan_at {
+            f.planner = Some(PrefsRec { data: split_prefs(&data).1, at: at.clone() });
+        }
+        // The planner app sends only its planner part: its own reading settings are just defaults.
+        if !planner_only() {
+            let both = match (&reading_at, &plan_at) { (Some(a), Some(b)) => Some(a.max(b).clone()), (a, b) => a.clone().or(b.clone()) };
+            if let Some(at) = both {
+                f.prefs = Some(PrefsRec { data, at });
+                f.prefs_reading_at = reading_at;
+            }
+        }
+    }
     f.lists = match (db::get_meta(conn, "lists")?, db::get_meta(conn, "lists_at")?) {
         (Some(p), Some(at)) => serde_json::from_str(&p).ok().map(|data| PrefsRec { data, at }),
         _ => None,
@@ -459,14 +535,27 @@ pub fn merge(conn: &mut Connection, remote: &SyncFile) -> rusqlite::Result<Appli
         }
     }
 
-    // Reading preferences: the newest set wins.
-    if let Some(p) = &remote.prefs {
-        let local_at = db::get_meta(&tx, "prefs_at")?;
-        if newer(&Some(p.at.clone()), &local_at) {
-            db::set_meta(&tx, "prefs", &p.data.to_string())?;
-            db::set_meta(&tx, "prefs_at", &p.at)?;
-            out.changes += 1;
+    // Settings, in two parts that each go by their own time: the planner's and the reading ones.
+    // A device before 1.4.3 sends one set with one time; its planner part counts as changed then too.
+    let local: serde_json::Value = db::get_meta(&tx, "prefs")?.and_then(|p| serde_json::from_str(&p).ok()).unwrap_or_default();
+    let mut now = local.clone();
+    let plan = remote.planner.clone().or_else(|| remote.prefs.clone());
+    if let Some(p) = &plan {
+        if newer(&Some(p.at.clone()), &planner_at(&tx)?) {
+            now = replace_part(&now, &p.data, true);
+            db::set_meta(&tx, "planner_at", &p.at)?;
         }
+    }
+    if let (Some(p), false) = (&remote.prefs, planner_only()) {
+        let at = remote.prefs_reading_at.clone().unwrap_or_else(|| p.at.clone());
+        if newer(&Some(at.clone()), &db::get_meta(&tx, "prefs_at")?) {
+            now = replace_part(&now, &p.data, false);
+            db::set_meta(&tx, "prefs_at", &at)?;
+        }
+    }
+    if now != local {
+        db::set_meta(&tx, "prefs", &now.to_string())?;
+        out.changes += 1;
     }
 
     // Followed lists: the newest set wins. Each device checks the lists itself.
@@ -580,6 +669,43 @@ mod tests {
         let fb = export(&b, "b", "B").unwrap();
         merge(&mut a, &fb).unwrap();
         assert!(db::get_meta(&a, "mutes").unwrap().unwrap().contains("football"));
+    }
+
+    #[test]
+    fn planner_and_reading_settings_merge_separately() {
+        let (mut a, _da) = fresh("split-a");
+        let (mut b, _db) = fresh("split-b");
+        let both = r#"{"hidden":["x.com"],"compass":{"season":"Winter"}}"#;
+        save_prefs(&a, &serde_json::from_str(both).unwrap(), "2026-12-05T08:00:00.000Z").unwrap();
+        merge(&mut b, &export(&a, "a", "A").unwrap()).unwrap();
+        // at the same time: a reading change on A, a planner change on B (later)
+        save_prefs(&a, &serde_json::from_str(r#"{"hidden":["x.com","y.com"],"compass":{"season":"Winter"}}"#).unwrap(), "2026-12-05T09:00:00.000Z").unwrap();
+        save_prefs(&b, &serde_json::from_str(r#"{"hidden":["x.com"],"compass":{"season":"Spring"}}"#).unwrap(), "2026-12-05T10:00:00.000Z").unwrap();
+        let (fa, fb) = (export(&a, "a", "A").unwrap(), export(&b, "b", "B").unwrap());
+        merge(&mut a, &fb).unwrap();
+        merge(&mut b, &fa).unwrap();
+        for c in [&a, &b] {
+            let p = db::get_meta(c, "prefs").unwrap().unwrap();
+            assert!(p.contains("y.com") && p.contains("Spring"), "{p}");
+        }
+    }
+
+    #[test]
+    fn planner_app_sends_and_takes_only_the_planner() {
+        let (mut rr, _d1) = fresh("only-rr");
+        let (mut pl, _d2) = fresh("only-pl");
+        save_prefs(&rr, &serde_json::from_str(r#"{"hidden":["x.com"],"mydays":{"2026-12-05":{"b3":["Write"]}}}"#).unwrap(), "2026-12-05T08:00:00.000Z").unwrap();
+        PLANNER_ONLY.store(true, std::sync::atomic::Ordering::Relaxed);
+        merge(&mut pl, &export(&rr, "rr", "RR").unwrap()).unwrap();
+        let p = db::get_meta(&pl, "prefs").unwrap().unwrap();
+        assert!(p.contains("Write") && !p.contains("x.com"), "{p}");
+        save_prefs(&pl, &serde_json::from_str(r#"{"theme":"dark","mydays":{"2026-12-05":{"b3":["Write","Run"]}}}"#).unwrap(), "2026-12-05T09:00:00.000Z").unwrap();
+        let fp = export(&pl, "pl", "PL").unwrap();
+        PLANNER_ONLY.store(false, std::sync::atomic::Ordering::Relaxed);
+        assert!(fp.prefs.is_none() && fp.planner.is_some());
+        merge(&mut rr, &fp).unwrap();
+        let p = db::get_meta(&rr, "prefs").unwrap().unwrap();
+        assert!(p.contains("Run") && p.contains("x.com") && !p.contains("theme"), "{p}");
     }
 
     #[test]
