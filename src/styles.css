@@ -5309,3 +5309,36 @@ html:has(body.app-myday), body.app-myday { overflow-x: clip; }
 .myday .md-guide .g-up { font-family: var(--font-ui); font-size: 12px !important; font-weight: 500; color: var(--muted); }
 .myday .md-guide .g-how > div:not(.g-arrow) { background: var(--accent-soft); }
 .myday .md-guide b, .myday .md-guide strong { font-weight: 650; }
+
+/* ---- Goals → projects → steps → Big 3 (Dec 5): steps inside a project, ★ to today's Big 3, and the "how a goal breaks down" strip */
+.ag-psteps { border-top: 1px solid color-mix(in srgb, var(--ag-ink) 8%, transparent); padding-top: 8px; display: flex; flex-direction: column; gap: 4px; }
+.ag-psl { font: 700 calc(13px * var(--dpz, 1)) var(--font-ui); color: var(--ag-gold); }
+.ag-psl em { font-style: normal; font-weight: 500; color: var(--ag-faint); margin-left: 8px; }
+.ag-psteps .ag-dlist .dp-in { font-size: calc(14.5px * var(--dpz, 1)); background: transparent; border: 0; resize: none; padding: 2px 0; line-height: 1.35; }
+.ag-psteps .ag-rnum { width: calc(24px * var(--dpz, 1)); height: calc(24px * var(--dpz, 1)); font-size: calc(11.5px * var(--dpz, 1)) !important; }
+.ag-psteps .ag-radd { margin-top: 2px; padding: 5px 6px !important; font-size: calc(13.5px * var(--dpz, 1)); font-family: var(--font-ui); background: transparent; color: var(--ag-ink); }
+.ag-dlist.steps.wide li { grid-template-columns: calc(28px * var(--dpz, 1)) minmax(0, 1fr) 24px 24px 24px; }
+.ag-dlist li:hover .ag-star, .ag-star:focus-visible { opacity: .9; }
+.ag-rx.ag-star.on, .ag-prow .ag-rx.ag-star.on { opacity: 1; color: var(--ag-gold) !important; }
+.ag-prange:disabled { opacity: .9; }
+.ag-prange:disabled::-webkit-slider-thumb { display: none; }
+.ag-prange:disabled::-moz-range-thumb { display: none; }
+.ag-b3from { display: block; margin-top: 2px; font-size: .72em; font-weight: 600; color: var(--ag-faint); }
+.ag-how { background: var(--ag-tile); border-radius: 16px; padding: 14px 16px 10px; margin: 0 0 16px; }
+.ag-how ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; counter-reset: how; }
+.ag-how li { position: relative; background: var(--ag-tile2); border-radius: 12px; padding: 10px 12px 10px 40px; display: flex; flex-direction: column; gap: 2px; counter-increment: how; }
+.ag-how li::before { content: counter(how); position: absolute; left: 10px; top: 10px; width: 22px; height: 22px; border-radius: 50%; background: var(--ag-gold); color: #15131A; font: 800 12px/22px var(--font-ui); text-align: center; }
+.ag-how li:not(:last-child)::after { content: '›'; position: absolute; right: -8px; top: 50%; transform: translateY(-50%); color: var(--ag-faint); font: 700 16px var(--font-ui); z-index: 1; }
+.ag-how b { font: 750 calc(14.5px * var(--dpz, 1)) var(--font-ui); color: var(--ag-ink); }
+.ag-how span { font: 500 calc(12.5px * var(--dpz, 1)) var(--font-ui); color: var(--ag-mute); line-height: 1.35; }
+.ag-how p { margin: 10px 0 0; font: 500 calc(12.5px * var(--dpz, 1)) var(--font-ui); color: var(--ag-faint); }
+.ag-how .b-link { font-size: inherit; }
+@media (max-width: 700px) { .ag-how ol { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ag-how li:nth-child(2)::after { display: none; } }
+.md-guide h3 { font-size: 16px; margin: 18px 0 8px; }
+.g-tree { background: var(--accent-soft); border-radius: 14px; padding: 12px 16px; margin: 0 0 8px; }
+.g-tree p { margin: 3px 0; font-size: 15px; }
+.g-tree span { color: var(--muted); font-size: 13px; margin-left: 6px; }
+.g-tree .g-t2 { padding-left: 22px; margin-top: 8px; }
+.g-tree .g-t3 { padding-left: 46px; color: var(--muted); }
+.g-tree .g-t3 span { color: var(--accent); font-weight: 600; }
+@media (max-width: 760px) { .g-how4 { flex-direction: column; } .g-how4 .g-arrow { display: none; } }
