@@ -2342,8 +2342,7 @@ fn set_prefs(state: State<'_, Shared>, prefs: serde_json::Value) -> Result<(), S
     }
     {
         let conn = state.db.lock().unwrap();
-        db::set_meta(&conn, "prefs", &prefs.to_string()).map_err(err)?;
-        db::set_meta(&conn, "prefs_at", &chrono::Utc::now().format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string()).map_err(err)?;
+        sync::save_prefs(&conn, &prefs, &chrono::Utc::now().format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string()).map_err(err)?;
     }
     changed(state.inner());
     Ok(())
@@ -3868,6 +3867,7 @@ pub fn run() {
             });
             // Check feeds now, then every 30 minutes while the app is open. My Day by The Reading Room (the planner
             // on its own) has no feeds to check.
+            sync::PLANNER_ONLY.store(is_myday_app(&handle), Ordering::Relaxed);
             if !is_myday_app(&handle) { tauri::async_runtime::spawn(async move {
                 wait_for_window(&handle.state::<Shared>().inner().clone()).await;
                 loop {
