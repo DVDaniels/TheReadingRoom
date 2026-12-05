@@ -5106,3 +5106,7 @@ body.bc-dragging, body.bc-dragging * { user-select: none; -webkit-user-select: n
 .ag-hrs span { color: var(--ag-faint); font-weight: 600; font-size: .95em; }
 .ag-hsel { appearance: none; -webkit-appearance: none; background: var(--ag-tile2); color: var(--ag-mute); border: 0; border-radius: 99px; padding: 3px 10px; font: 700 calc(12px * var(--dpz, 1)) var(--font-ui); cursor: pointer; }
 .ag-hsel:hover, .ag-hsel:focus { color: var(--ag-ink); outline: none; }
+/* Goals: year arrows */
+.ag-goals .ag-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.ag-yarrows { display: flex; gap: 10px; align-items: center; flex-shrink: 0; }
+.ag-carry { margin-top: -4px; }
