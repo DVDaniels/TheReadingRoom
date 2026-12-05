@@ -5361,3 +5361,11 @@ html:has(body.app-myday), body.app-myday { overflow-x: clip; }
 span.ag-ckl { cursor: default; }
 .ag-ckl em { font-style: normal; font-weight: 600; color: var(--ag-faint); margin-left: 6px; letter-spacing: 0; }
 .ag-cks li.on .ag-ckl { color: var(--ag-faint) !important; text-decoration: line-through; }
+
+/* Quote of the day up top, beside the date (David, Dec 5) */
+.ag .ag-quote.ag-hq { flex: 1 1 260px; max-width: 520px; margin: 6px 0 0 auto; padding: 12px 16px; font-size: calc(15px * var(--dpz, 1)); line-height: 1.4; }
+.ag .ag-quote.ag-hq .ag-qk { font-size: calc(11px * var(--dpz, 1)); margin-bottom: 4px; }
+.ag .ag-quote.ag-hq small { margin-top: 6px; font-size: calc(12px * var(--dpz, 1)); }
+.ag-head:has(.ag-hq) { flex-wrap: wrap; align-items: flex-start; }
+@media (max-width: 760px) { .ag .ag-quote.ag-hq { order: 3; flex-basis: 100%; max-width: none; margin: 4px 0 0; } }
+@media (max-width: 760px) { .ag-head:has(.ag-hq) > div:first-child { flex: 1 1 0; min-width: 0; } .ag-head:has(.ag-hq) > .ag-nav { order: 2; } }
