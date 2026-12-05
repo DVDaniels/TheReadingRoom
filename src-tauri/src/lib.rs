@@ -3391,6 +3391,39 @@ async fn person_blogroll(state: State<'_, Shared>, site: String) -> Result<Vec<d
         .map_err(|_| "Their site took too long to answer.".to_string())
 }
 
+#[derive(Serialize)]
+struct NowPage {
+    url: String,
+    title: String,
+    text: String,
+}
+
+/// A person's /now page (nownownow.com): what they're focused on these days, as lines of text. None when their
+/// site has none: a missing page, or one that sends you to the home page instead. Café › Neighborhood checks the
+/// people you read about once a day and says when one changes.
+#[tauri::command]
+async fn now_page(state: State<'_, Shared>, site: String) -> Result<Option<NowPage>, String> {
+    let base = url::Url::parse(&site).map_err(|_| "That doesn't look like a web address.".to_string())?;
+    if !matches!(base.scheme(), "http" | "https") {
+        return Ok(None);
+    }
+    for path in ["/now/", "/now"] {
+        let Ok(u) = base.join(path) else { continue };
+        let Ok(Ok((body, final_url, _))) = tokio::time::timeout(Duration::from_secs(20), feeds::get(&state.client, u.as_str())).await else { continue };
+        let at = url::Url::parse(&final_url).ok();
+        if !at.is_some_and(|a| a.path().trim_end_matches('/').ends_with("/now")) {
+            continue;
+        }
+        let (title, text) = watch::text_of(&String::from_utf8_lossy(&body), &final_url);
+        if text.chars().count() < 40 {
+            continue;
+        }
+        let text: String = text.chars().take(8000).collect();
+        return Ok(Some(NowPage { url: final_url, title, text }));
+    }
+    Ok(None)
+}
+
 #[tauri::command]
 async fn discover_scan(app: AppHandle, state: State<'_, Shared>) -> Result<Option<discover::Report>, String> {
     if state.discovering.swap(true, Ordering::SeqCst) {
@@ -3940,6 +3973,7 @@ pub fn run() {
             social::people_likes,
             social::post_comments,
             person_blogroll,
+            now_page,
             social::site_like,
             social::social_like,
             webmention::wm_counts,

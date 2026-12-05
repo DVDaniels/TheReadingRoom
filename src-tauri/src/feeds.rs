@@ -50,6 +50,8 @@ pub struct ParsedItem {
     pub thread: String,
     /// What the post answers (source:inReplyTo): permalink, feed, feed name — tab-separated
     pub reply: String,
+    /// The question the post asks its readers, near its end ("What are you reading this winter?"); empty if none
+    pub ask: String,
 }
 
 /// A post's place in a conversation, from the source namespace (source.scripting.com) that rss.chat feeds use.
@@ -250,6 +252,42 @@ pub fn plain(s: &str, limit: usize) -> String {
         Some(i) if i > limit / 2 => format!("{}…", &cut[..i]),
         _ => format!("{cut}…"),
     }
+}
+
+/// The question a post asks its readers, when it asks one: near the end of the post (its last few sentences),
+/// a sentence ending in "?" that speaks to the reader ("What are you reading this winter?"), or a line inviting
+/// an answer ("Let me know if you've found a better way."). Not a pitch (subscribe, support me). Empty when none.
+pub fn reader_question(html: &str) -> String {
+    static SENT: OnceLock<Regex> = OnceLock::new();
+    static YOU: OnceLock<Regex> = OnceLock::new();
+    static INVITE: OnceLock<Regex> = OnceLock::new();
+    static PITCH: OnceLock<Regex> = OnceLock::new();
+    let text = plain(html, 60_000);
+    if text.is_empty() {
+        return String::new();
+    }
+    // the last 1,200 characters, where a post turns to its readers
+    let n = text.chars().count();
+    let tail: String = text.chars().skip(n.saturating_sub(1200)).collect();
+    let mut sents: Vec<&str> = re(&SENT, r#"[^.!?]+[.!?]+[\x{201D}\x{2019}"')]*"#).find_iter(&tail).map(|m| m.as_str().trim()).collect();
+    if n > 1200 && !sents.is_empty() {
+        sents.remove(0); // cut off at its start
+    }
+    let you = re(&YOU, r"(?i)\b(you|your|yours|you['\x{2019}](re|ve|d|ll)|anyone|anybody|readers?|y['\x{2019}]all|folks)\b");
+    let invite = re(&INVITE, r"(?i)\b(let me know|i['\x{2019}]?d (love|like) to (hear|know)|i would (love|like) to (hear|know)|tell me (about|what|how|if|your)|drop me a (line|note)|write (to )?me|send me (yours|a note|a link|an email)|hit reply|reply (by|via) (email|mail)|leave a comment|in the comments|share yours|get in touch)\b");
+    let pitch = re(&PITCH, r"(?i)\b(subscribe|newsletter|sponsor|patreon|ko-fi|support (me|this|my)|buy me|paid members?|upgrade)\b");
+    let last = sents.len();
+    for (k, s) in sents.iter().enumerate().rev().take(6) {
+        // "Did you like this post? Subscribe…" sets up a pitch, not a conversation
+        if s.chars().count() < 12 || pitch.is_match(s) || (k + 1 < last && pitch.is_match(sents[k + 1])) {
+            continue;
+        }
+        let asks = s.trim_end_matches(|c: char| "\u{201D}\u{2019}\"')".contains(c)).ends_with('?') && you.is_match(s);
+        if asks || invite.is_match(s) {
+            return plain(s, 220);
+        }
+    }
+    String::new()
 }
 
 pub(crate) async fn get(client: &reqwest::Client, url: &str) -> Result<(Vec<u8>, String, String), String> {
@@ -589,7 +627,8 @@ pub fn parse(body: &[u8], base: &str) -> Result<Fetched, String> {
             let reply = if meta.reply_to.is_empty() { String::new() } else { format!("{}\t{}\t{}", meta.reply_to, meta.reply_feed, meta.reply_title.replace('\t', " ")) };
             let tags = story_tags(e.categories.iter().map(|c| c.label.clone().unwrap_or_else(|| c.term.clone())));
             let videos = story_videos(&format!("{full} {body}"));
-            ParsedItem { key, title, link, date, summary, image, audio, shares, paid, links, comments, tags, videos, thread, reply }
+            let ask = reader_question(if full.is_empty() { &body } else { &full });
+            ParsedItem { key, title, link, date, summary, image, audio, shares, paid, links, comments, tags, videos, thread, reply, ask }
         })
         .collect();
     Ok(Fetched { url: base.to_string(), title, site, items, tips: tips_of(&String::from_utf8_lossy(body)) })
@@ -809,6 +848,7 @@ pub fn to_new_items(feed_id: i64, items: &[ParsedItem]) -> Vec<NewItem> {
             videos: p.videos.clone(),
             thread: p.thread.clone(),
             reply: p.reply.clone(),
+            ask: p.ask.clone(),
         })
         .collect()
 }
@@ -833,6 +873,17 @@ mod tips_tests {
 
 #[cfg(test)]
 mod tests {
+    use super::reader_question;
+
+    #[test]
+    fn questions_for_readers() {
+        assert_eq!(reader_question("<p>I switched to paper notebooks this year.</p><p>What are you reading this winter?</p>"), "What are you reading this winter?");
+        assert_eq!(reader_question("<p>Long post. Let me know if you found a better way to do this.</p>"), "Let me know if you found a better way to do this.");
+        assert_eq!(reader_question("<p>Why do cats knock things over? Nobody knows. Science is still out.</p>"), "");
+        assert_eq!(reader_question("<p>Did you like this post? Subscribe to my newsletter!</p>"), "");
+        assert_eq!(reader_question(""), "");
+    }
+
     #[test]
     fn usual_feed_places() {
         let c = super::feed_candidates("https://www.theatlantic.com/");

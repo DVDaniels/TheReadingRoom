@@ -79,6 +79,8 @@ pub struct Item {
     pub thread: String,
     /// What it answers (source:inReplyTo): the parent's permalink, its feed and the feed's name, tab-separated
     pub reply: String,
+    /// The question it asks its readers, near its end; empty if none (Café › Questions)
+    pub ask: String,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -113,6 +115,7 @@ pub struct NewItem {
     pub videos: String,
     pub thread: String,
     pub reply: String,
+    pub ask: String,
 }
 
 fn has_column(conn: &Connection, table: &str, col: &str) -> rusqlite::Result<bool> {
@@ -207,7 +210,8 @@ pub fn open(path: &Path, seed_defaults: bool) -> rusqlite::Result<Connection> {
         conn.execute("ALTER TABLE items ADD COLUMN tags TEXT DEFAULT ''", [])?;
     }
     // Version 1.4: conversations in feeds (source:comments, source:inReplyTo — rss.chat)
-    for col in ["thread", "reply"] {
+    // Version 1.4.2: the question a post asks its readers (Café › Questions)
+    for col in ["thread", "reply", "ask"] {
         if !has_column(&conn, "items", col)? {
             conn.execute(&format!("ALTER TABLE items ADD COLUMN {col} TEXT DEFAULT ''"), [])?;
         }
@@ -504,7 +508,7 @@ pub fn items(conn: &Connection, limit: i64) -> rusqlite::Result<Vec<Item>> {
         "COALESCE(links, '')"
     };
     let mut st = conn.prepare(&format!(
-        "SELECT id, feed_id, title, link, date, summary, image, read, saved, read_at, COALESCE(audio, ''), COALESCE(shares, ''), COALESCE(byline, ''), COALESCE(paid, 0), {links}, COALESCE(comments, -1), COALESCE(tags, ''), COALESCE(videos, ''), COALESCE(thread, ''), COALESCE(reply, '')
+        "SELECT id, feed_id, title, link, date, summary, image, read, saved, read_at, COALESCE(audio, ''), COALESCE(shares, ''), COALESCE(byline, ''), COALESCE(paid, 0), {links}, COALESCE(comments, -1), COALESCE(tags, ''), COALESCE(videos, ''), COALESCE(thread, ''), COALESCE(reply, ''), COALESCE(ask, '')
          FROM items
          WHERE id IN (SELECT id FROM items ORDER BY date DESC LIMIT ?1)
             OR saved=1 OR id IN (SELECT item_id FROM highlights)
@@ -534,6 +538,7 @@ pub fn items(conn: &Connection, limit: i64) -> rusqlite::Result<Vec<Item>> {
             videos: r.get(17)?,
             thread: r.get(18)?,
             reply: r.get(19)?,
+            ask: r.get(20)?,
         })
     })?;
     rows.collect()
@@ -642,11 +647,14 @@ pub fn store_fetch(
             if !it.reply.is_empty() {
                 tx.execute("UPDATE items SET reply=?1 WHERE id=?2", params![it.reply, id])?;
             }
+            if !it.ask.is_empty() {
+                tx.execute("UPDATE items SET ask=?1 WHERE id=?2", params![it.ask, id])?;
+            }
             continue;
         }
         tx.execute(
-            "INSERT INTO items(id, feed_id, title, link, date, summary, image, fetched_at, audio, shares, paid, links, comments, tags, videos, thread, reply) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17)",
-            params![it.id, feed.id, it.title, it.link, it.date, it.summary, it.image, now, it.audio, it.shares, it.paid as i64, it.links, it.comments, it.tags, it.videos, it.thread, it.reply],
+            "INSERT INTO items(id, feed_id, title, link, date, summary, image, fetched_at, audio, shares, paid, links, comments, tags, videos, thread, reply, ask) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)",
+            params![it.id, feed.id, it.title, it.link, it.date, it.summary, it.image, now, it.audio, it.shares, it.paid as i64, it.links, it.comments, it.tags, it.videos, it.thread, it.reply, it.ask],
         )?;
         added += 1;
     }
