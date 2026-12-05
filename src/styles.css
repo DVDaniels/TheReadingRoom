@@ -5280,6 +5280,12 @@ body.app-myday .md-nav button svg { color: var(--muted); flex: none; }
 body.app-myday .md-nav button[aria-current="true"] svg { color: var(--accent); }
 @media (min-width: 761px) {
   body.app-myday .app { grid-template-columns: 232px minmax(0, 1fr); }
+  /* collapsed sidebar: icons only, and the page gets the room (David, Dec 5) */
+  body.app-myday.rail-slim .app { grid-template-columns: 68px minmax(0, 1fr); }
+  body.app-myday.rail-slim .md-foot { align-items: center; padding-left: 0; }
+  body.app-myday.rail-slim .md-foot .md-lab { display: none; }
+  body.app-myday .md-foot button { display: inline-flex; align-items: center; gap: 8px; }
+  body.app-myday .md-foot svg { flex: none; }
   body.app-myday .dp-tabs .dp-tab,
   body.app-myday #headExtra [data-mdapp="settings"] { display: none; }
 }
