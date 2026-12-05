@@ -112,6 +112,12 @@ def products():
     check()
 
 
+# the yes/no questions; every other answer is a frequency (NONE, INFREQUENT…)
+BOOLS = {"advertising", "ageAssurance", "gambling", "healthOrWellnessTopics", "lootBox", "messagingAndChat", "parentalControls",
+         "unrestrictedWebAccess", "userGeneratedContent", "datingAndRelationships", "sharedLocation", "socialMedia",
+         "socialMediaAgeRestricted"}
+
+
 def listing():
     # free to download
     pts = call("GET", f"/apps/{AID}/appPricePoints", params={"filter[territory]": "USA", "limit": 200})["data"]
@@ -146,8 +152,7 @@ def listing():
             for k, v in ar["attributes"].items():  # nothing objectionable: every frequency NONE, every yes/no false
                 if k in ("ageRatingOverride", "ageRatingOverrideV2", "koreaAgeRatingOverride", "kidsAgeBand", "developerAgeRatingInfoUrl"):
                     continue
-                if isinstance(v, bool) or k.startswith(("is", "unrestricted", "lootBox", "gambling", "advertising", "ageAssurance",
-                        "healthOrWellness", "messaging", "parental", "userGenerated", "contests")):
+                if isinstance(v, bool) or k in BOOLS or k.startswith("is"):
                     a[k] = False
                 else:
                     a[k] = "NONE"
