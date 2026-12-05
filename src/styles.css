@@ -4039,6 +4039,11 @@ body.jn-focus .journal .jn-read h4 { font-size: 1.1em; }
   #rListen .lbl, #rBackLabel { display: none; }
   #rListen { padding-left: 9px; padding-right: 9px; }
 }
+#rSave .w-sm, #rOriginal .w-sm { display: none; }
+@container rbar (max-width: 569px) {
+  #rSave .w-lg, #rOriginal .w-lg { display: none; }
+  #rSave .w-sm, #rOriginal .w-sm { display: inline; }
+}
 @container rbar (max-width: 599px) {
   .reader-bar, .reader-bar > .row { gap: 4px; }
   .reader-bar .btn:not(#rBack) { padding-left: 9px; padding-right: 9px; }
@@ -5231,3 +5236,10 @@ body.bc-dragging, body.bc-dragging * { user-select: none; -webkit-user-select: n
 .nq-card:hover b { color: var(--accent); }
 .nq-thumb { width: 84px; height: 84px; object-fit: cover; border-radius: 8px; flex: none; }
 @media (max-width: 760px) { .nq-thumb { width: 64px; height: 64px; } }
+
+/* Test pass, Dec 5. Touch screens show a task's buttons all the time, so the "hover" hint is only for a mouse. */
+@media (hover: none) { .dp-legend .dp-hov { display: none; } }
+/* "Rituals" and "Today" had no place to break, so on an iPhone the heading ran under the day arrows */
+.dp.myday.dp-rituals .dp-dayname { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .22em; }
+.dp.myday.dp-rituals .dp-dayname span { margin-left: 0 !important; }
+
