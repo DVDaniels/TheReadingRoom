@@ -271,6 +271,9 @@ pub struct Note {
     pub reposts: i64,
     /// Who reposted or boosted it into your timeline, if that's how it arrived
     pub via: String,
+    /// The post it quotes (a Bluesky quote post, a Mastodon quote), with its own link card
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quote: Option<Box<Note>>,
 }
 
 // ------------------------------------------------------------------ Bluesky
@@ -563,6 +566,50 @@ pub async fn bsky_chat_send(id: String, text: String, request: Option<bool>, pos
     Ok(chat_message(&m, &me))
 }
 
+/// The link card or first picture of a Bluesky embed view (external, images, or the media half of recordWithMedia)
+fn bsky_card(embed: &Value) -> (String, String, String, String) {
+    let ext = if embed["external"].is_object() { &embed["external"] } else { &embed["media"]["external"] };
+    let pics = if embed["images"].is_array() { &embed["images"] } else { &embed["media"]["images"] };
+    let pic = pics.as_array().and_then(|a| a.first()).map(|p| st(p, "thumb")).unwrap_or_default();
+    let thumb = Some(st(ext, "thumb")).filter(|x| !x.is_empty()).unwrap_or(pic);
+    (st(ext, "uri"), st(ext, "title"), st(ext, "description"), thumb)
+}
+
+/// The post a Bluesky post quotes (app.bsky.embed.record / recordWithMedia), when it can be seen: not one that was
+/// deleted, or whose author blocks you or keeps it to signed-in people. Lists and feeds quoted this way are skipped.
+fn bsky_quote(embed: &Value) -> Option<Box<Note>> {
+    let t = st(embed, "$type");
+    let rec = if t.starts_with("app.bsky.embed.recordWithMedia") {
+        &embed["record"]["record"]
+    } else if t.starts_with("app.bsky.embed.record") {
+        &embed["record"]
+    } else {
+        return None;
+    };
+    if st(rec, "$type") != "app.bsky.embed.record#viewRecord" {
+        return None;
+    }
+    let author = bsky_person(&rec["author"]);
+    let uri = st(rec, "uri");
+    let inner = rec["embeds"].as_array().and_then(|a| a.first()).cloned().unwrap_or(Value::Null);
+    let (link, link_title, link_description, image) = bsky_card(&inner);
+    Some(Box::new(Note {
+        network: "bluesky".into(),
+        url: bsky_web_url(&uri, &author.handle),
+        id: uri,
+        cid: st(rec, "cid"),
+        text: st(&rec["value"], "text"),
+        created_at: st(&rec["value"], "createdAt"),
+        link,
+        link_title,
+        link_description,
+        image,
+        author,
+        kind: "quote".into(),
+        ..Default::default()
+    }))
+}
+
 fn bsky_note(post: &Value, kind: &str) -> Note {
     let author = bsky_person(&post["author"]);
     let rec = &post["record"];
@@ -581,6 +628,7 @@ fn bsky_note(post: &Value, kind: &str) -> Note {
         link_title: Some(st(post, "embed.external.title")).filter(|x| !x.is_empty()).unwrap_or_else(|| st(post, "embed.media.external.title")),
         link_description: Some(st(post, "embed.external.description")).filter(|x| !x.is_empty()).unwrap_or_else(|| st(post, "embed.media.external.description")),
         image: Some(st(post, "embed.external.thumb")).filter(|x| !x.is_empty()).unwrap_or_else(|| st(post, "embed.media.external.thumb")),
+        quote: bsky_quote(&post["embed"]),
         root_id: st(rec, "reply.root.uri"),
         root_cid: st(rec, "reply.root.cid"),
         parent_id: st(rec, "reply.parent.uri"),
@@ -744,6 +792,9 @@ fn masto_note(s: &Value, kind: &str) -> Note {
         image: st(s, "card.image"),
         parent_id: st(s, "in_reply_to_id"),
         kind: kind.into(),
+        // Mastodon 4.5 quotes: shown only once the quoted person allowed it
+        quote: s["quote"]["quoted_status"].is_object().then(|| s["quote"]["state"].as_str().map_or(true, |x| x == "accepted"))
+            .filter(|ok| *ok).map(|_| Box::new(masto_note(&s["quote"]["quoted_status"], "quote"))),
         ..Default::default()
     }
 }
@@ -3297,6 +3348,45 @@ mod note_tests {
         let f = fit("one two three four five six", 15);
         assert!(f.chars().count() <= 15 && f.ends_with('…'), "{f}");
         assert_eq!(f, "one two three…");
+    }
+}
+
+#[cfg(test)]
+mod quote_tests {
+    use super::*;
+
+    #[test]
+    fn bluesky_quote_with_link_card() {
+        let post = json!({
+            "uri": "at://did:plc:a/app.bsky.feed.post/1", "cid": "c1",
+            "author": { "did": "did:plc:a", "handle": "vhbelvadi.com", "displayName": "V.H. Belvadi" },
+            "record": { "text": "A wonderful contribution", "createdAt": "2026-12-05T09:29:00Z" },
+            "embed": { "$type": "app.bsky.embed.record#view", "record": {
+                "$type": "app.bsky.embed.record#viewRecord", "uri": "at://did:plc:b/app.bsky.feed.post/2", "cid": "c2",
+                "author": { "did": "did:plc:b", "handle": "joshuamorris.info", "displayName": "Joshua Morris" },
+                "value": { "text": "My reply to the December IndieWeb Carnival", "createdAt": "2026-12-05T09:00:00Z" },
+                "embeds": [{ "$type": "app.bsky.embed.external#view", "external": { "uri": "https://joshuamorris.info/x/", "title": "I can value the work.", "description": "Four words", "thumb": "https://cdn/t.jpg" } }]
+            } }
+        });
+        let n = bsky_note(&post, "post");
+        let q = n.quote.expect("quoted post");
+        assert_eq!(q.author.handle, "@joshuamorris.info");
+        assert_eq!(q.text, "My reply to the December IndieWeb Carnival");
+        assert_eq!(q.link, "https://joshuamorris.info/x/");
+        assert_eq!(q.link_title, "I can value the work.");
+        assert!(q.url.contains("bsky.app/profile/joshuamorris.info/post/2"));
+        // a deleted or blocked quote shows nothing
+        let gone = json!({ "uri": "at://x/app.bsky.feed.post/3", "author": {}, "record": {}, "embed": { "$type": "app.bsky.embed.record#view", "record": { "$type": "app.bsky.embed.record#viewNotFound" } } });
+        assert!(bsky_note(&gone, "post").quote.is_none());
+    }
+
+    #[test]
+    fn mastodon_quote() {
+        let s = json!({ "id": "1", "content": "<p>Yes</p>", "account": { "acct": "a@b" },
+            "quote": { "state": "accepted", "quoted_status": { "id": "2", "content": "<p>Original</p>", "account": { "acct": "c@d" }, "card": { "url": "https://e/f", "title": "F" } } } });
+        let q = masto_note(&s, "post").quote.expect("quoted toot");
+        assert_eq!(q.text, "Original");
+        assert_eq!(q.link_title, "F");
     }
 }
 
