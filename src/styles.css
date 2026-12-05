@@ -5240,8 +5240,6 @@ body.bc-dragging, body.bc-dragging * { user-select: none; -webkit-user-select: n
 /* ------------------------------------------------------------ My Day by The Reading Room (the planner as its own app)
    Same page as The Reading Room, marked body.app-myday: no sidebar, no reading tabs, and Settings keeps only what the
    planner uses (look, My Day settings, calendar and reminders, markets, sync, help). */
-body.app-myday .app { grid-template-columns: minmax(0, 1fr); }
-body.app-myday .rail,
 body.app-myday #toFeeds,
 body.app-myday #hideViewBtn,
 body.app-myday #refresh,
@@ -5267,3 +5265,19 @@ body.app-myday #mydaySetPanel .note:has([data-mh="settings"]) { display: none !i
 /* My Day tabs: Day and Week on an iPhone-sized window, so all six fit on one line (David, Dec 5) */
 .dp-tab .dp-tl-sm { display: none; }
 @media (max-width: 520px) { .dp-tab .dp-tl-lg { display: none; } .dp-tab .dp-tl-sm { display: inline; } .dp-tabs { column-gap: 11px; } }
+
+/* The planner's pages in the sidebar on wide windows (Mac, iPad); an iPhone-sized window keeps the tabs on top */
+body.app-myday .rail > :not(.brand):not(#mdNav):not(.md-foot),
+body.app-myday .brand .arr-edit { display: none !important; }
+body.app-myday .md-foot { margin-top: auto; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; font-size: 13px; padding-left: 10px; }
+body.app-myday .md-nav button svg { color: var(--muted); flex: none; }
+body.app-myday .md-nav button[aria-current="true"] svg { color: var(--accent); }
+@media (min-width: 761px) {
+  body.app-myday .app { grid-template-columns: 232px minmax(0, 1fr); }
+  body.app-myday .dp-tabs .dp-tab,
+  body.app-myday #headExtra [data-mdapp="settings"] { display: none; }
+}
+@media (max-width: 760px) {
+  body.app-myday .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  body.app-myday .rail { display: none !important; }
+}

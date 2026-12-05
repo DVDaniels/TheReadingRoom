@@ -14392,12 +14392,38 @@
   // ---- render, without wiping what you're typing
   const mdTyping = () => { const a = document.activeElement; return !!a && $('list')?.contains(a) && (a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && !['checkbox', 'radio'].includes(a.type))); };
   function mdRender() { MD.force = true; renderList(); }
+  // My Day by The Reading Room: the planner's pages in the sidebar (wide windows; iPhone keeps the tabs on top)
+  const MD_NAV_ICONS = {
+    day: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+    week: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+    rituals: '<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/>',
+    year: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+    goals: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
+    projects: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  };
+  function mdAppNav() {
+    let nav = $('mdNav');
+    if (!nav) {
+      const brand = document.querySelector('.rail .brand'); if (!brand) return;
+      brand.querySelector('svg').outerHTML = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg>`;
+      brand.querySelector('.brand-text').innerHTML = 'My Day<span class="tagline">by The Reading Room</span>';
+      nav = document.createElement('nav'); nav.className = 'nav md-nav'; nav.id = 'mdNav'; nav.setAttribute('aria-label', 'Planner');
+      brand.after(nav);
+      const foot = document.createElement('div'); foot.className = 'md-foot'; foot.innerHTML = '<button class="linkish" type="button" data-mdapp="mdset">My Day settings</button><button class="linkish" type="button" data-mdapp="settings">Settings</button>';
+      nav.after(foot);
+      nav.addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (!b) return; DP.goal = null; DP.qtr = false; DP.qoff = 0; DP.tab = b.dataset.tab; store.set('plTab', DP.tab); DP.addAt = null; DP.newEv = null; mdRender(); $('listView').scrollTo({ top: 0 }); $('main').scrollTo({ top: 0 }); });
+      foot.addEventListener('click', e => { if (e.target.closest('[data-mdapp="mdset"]')) openMydaySettings(); });
+    }
+    const t = plTab();
+    nav.innerHTML = PL_TABS.map(([k, l]) => `<button type="button" data-tab="${k}"${k === t ? ' aria-current="true"' : ''}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MD_NAV_ICONS[k] || ''}</svg><span class="name">${l}</span></button>`).join('');
+  }
   function paintMyDay() {
     if (!MD.force && mdTyping()) return;
     MD.force = false;
     const y = $('main').scrollTop, ly = $('listView').scrollTop;
     $('list').innerHTML = mydayHtml();
     $('main').scrollTop = y; $('listView').scrollTop = ly;
+    if (MYDAY_APP) mdAppNav();
     if (MD.refocus) { const el = $(MD.refocus); MD.refocus = ''; if (el) { el.focus(); try { el.setSelectionRange(el.value.length, el.value.length); } catch {} } }
   }
 
