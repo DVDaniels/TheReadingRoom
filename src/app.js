@@ -13075,7 +13075,7 @@
     const nB3 = b3.filter(x => x && (x.done || fin.has(x.id))).length, setB3 = b3.filter(Boolean).length;
     const wkB3 = (() => { const mon = addDays(date, -((date.getDay() + 6) % 7)); return (S.prefs.weeks?.[prevWkKey(dayKey(addDays(mon, 6)))]?.pv?.next || []).filter(t => t && t.trim()); })();
     const q0 = new Date(date.getFullYear(), Math.floor(date.getMonth() / 3) * 3 + 3, 1), mon = addDays(date, -((date.getDay() + 6) % 7)), wLeft = Math.max(1, Math.ceil((q0 - mon) / (7 * DAY)));
-    const subs = [`${wLeft} ${wLeft === 1 ? 'week' : 'weeks'} left this quarter`, ...hls.map(h => `<span class="ag-hl"><i style="background:${PL_HL[h.c] || PL_HL[0]}"></i>${esc(h.n)}</span>`), ...allDay.map(e => `${evIsBday(e) ? '🎂 ' : ''}${esc(e.title || 'Event')}`)];
+    const subs = [`${wLeft} ${wLeft === 1 ? 'week' : 'weeks'} left this quarter`, ...plHolOn(dayKey(date)).map(h => `<span class="ag-hol">${esc(h.n)}</span>`), ...hls.map(h => `<span class="ag-hl"><i style="background:${PL_HL[h.c] || PL_HL[0]}"></i>${esc(h.n)}</span>`), ...allDay.map(e => `${evIsBday(e) ? '🎂 ' : ''}${esc(e.title || 'Event')}`)];
     const dn = date.toLocaleDateString(undefined, { weekday: 'long' }), dd = date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(date.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) });
     const head = `<header class="ag-head"><div><h2 class="ag-date">${esc(dn)} <label class="ag-pick" title="Pick a day"><em>${esc(dd)}</em><input type="date" data-pl-date value="${k}" aria-label="Pick a day"></label></h2>
         <p class="ag-sub">${subs.join(' · ')}</p></div>
@@ -13243,9 +13243,31 @@
   const isoWeek = d => { const x = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())), dn = x.getUTCDay() || 7; x.setUTCDate(x.getUTCDate() + 4 - dn); return Math.ceil(((x - new Date(Date.UTC(x.getUTCFullYear(), 0, 1))) / DAY + 1) / 7); };
 
   // ---- the Year: twelve months, with your highlights (a trip, a release, days off) as colored stretches
+  // ---- holidays on the Year page (David, Dec 4): their own set, apart from the stretches you mark. US holidays are
+  // built in (on by default with a US region), each can be hidden, and you can add your own (once or every year).
+  // prefs.holidays = { on, hide: [names], own: [{ id, n, d: 'MM-DD' (every year) or 'YYYY-MM-DD' }] }
+  const plNth = (y, m, wd, n) => { if (n > 0) { const d = new Date(y, m, 1); return new Date(y, m, 1 + ((wd - d.getDay() + 7) % 7) + (n - 1) * 7); } const d = new Date(y, m + 1, 0); return new Date(y, m, d.getDate() - ((d.getDay() - wd + 7) % 7)); };
+  const plEaster = y => { const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451), mo = Math.floor((h + l - 7 * m + 114) / 31), da = ((h + l - 7 * m + 114) % 31) + 1; return new Date(y, mo - 1, da); };
+  function plUsHolidays(y) {
+    const D = (m, d) => new Date(y, m, d);
+    return [['New Year’s Day', D(0, 1)], ['Martin Luther King Jr. Day', plNth(y, 0, 1, 3)], ['Valentine’s Day', D(1, 14)], ['Presidents’ Day', plNth(y, 1, 1, 3)], ['St. Patrick’s Day', D(2, 17)], ['Easter', plEaster(y)],
+      ['Mother’s Day', plNth(y, 4, 0, 2)], ['Memorial Day', plNth(y, 4, 1, -1)], ['Father’s Day', plNth(y, 5, 0, 3)], ['Juneteenth', D(5, 19)], ['Independence Day', D(6, 4)], ['Labor Day', plNth(y, 8, 1, 1)],
+      ['Halloween', D(9, 31)], ['Veterans Day', D(10, 11)], ['Thanksgiving', plNth(y, 10, 4, 4)], ['Christmas Eve', D(11, 24)], ['Christmas Day', D(11, 25)], ['New Year’s Eve', D(11, 31)]].map(([n, d]) => ({ n, k: dayKey(d), us: true }));
+  }
+  const plHolCfg = () => { const h = S.prefs.holidays || {}; return { on: h.on ?? /-US$/i.test(navigator.language || ''), hide: h.hide || [], own: h.own || [] }; };
+  const plHolCache = {};
+  function plHolidays(y) {
+    const cfg = plHolCfg(), key = y + JSON.stringify(cfg);
+    if (plHolCache[y]?.key === key) return plHolCache[y].list;
+    const own = cfg.own.map(h => ({ n: h.n, k: h.d.length === 5 ? `${y}-${h.d}` : h.d, id: h.id, every: h.d.length === 5 })).filter(h => h.k.startsWith(String(y)));
+    const list = [...(cfg.on ? plUsHolidays(y).filter(h => !cfg.hide.includes(h.n)) : []), ...own].sort((a, b) => a.k < b.k ? -1 : 1);
+    plHolCache[y] = { key, list }; return list;
+  }
+  const plHolOn = k => plHolidays(Number(k.slice(0, 4))).filter(h => h.k === k);
   function plYearHtml() {
     if (!DP.year) DP.year = new Date().getFullYear();
-    const yr = DP.year, today = dayKey(), hls = S.prefs.hls || [], sel = DP.sel;
+    const yr = DP.year, today = dayKey(), hls = S.prefs.hls || [], sel = DP.sel, hols = plHolidays(yr), hmap = new Map();
+    for (const h of hols) hmap.set(h.k, hmap.has(h.k) ? hmap.get(h.k) + ' · ' + h.n : h.n);
     const inSel = k => sel && k >= (sel.a < (sel.b || sel.a) ? sel.a : sel.b || sel.a) && k <= (sel.a < (sel.b || sel.a) ? sel.b || sel.a : sel.a);
     const month = m => {
       const first = new Date(yr, m, 1), last = new Date(yr, m + 1, 0).getDate(), off = (first.getDay() + 6) % 7;
@@ -13254,10 +13276,10 @@
         cells += `<span class="wk">${isoWeek(new Date(yr, m, dd))}</span>`;
         for (let i = 0; i < 7; i++) {
           if ((dd === 1 && i < off) || dd > last) { cells += '<span></span>'; continue; }
-          const dt = new Date(yr, m, dd), k = dayKey(dt), h = hls.filter(x => k >= x.a && k <= x.b).pop();
+          const dt = new Date(yr, m, dd), k = dayKey(dt), h = hls.filter(x => k >= x.a && k <= x.b).pop(), hol = hmap.get(k);
           // a highlight is one band across its days; its name is in the list above and on hover, not a row in the month
           const hs = h && (k === h.a || i === 0 || dd === 1), he = h && (k === h.b || i === 6 || dd === last);
-          cells += `<button type="button" class="c${h ? ' hl' : ''}${hs ? ' s' : ''}${he ? ' e' : ''}${k < today ? ' past' : ''}${k === today ? ' today' : ''}${inSel(k) ? ' sel' : ''}" data-pl="yday" data-k="${k}" ${h ? `style="--c:${PL_HL[h.c] || PL_HL[0]}" title="${esc(h.n)}"` : ''} aria-label="${esc(dt.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))}${h ? ', ' + esc(h.n) : ''}">${dd}</button>`;
+          cells += `<button type="button" class="c${hol ? ' hol' : ''}${h ? ' hl' : ''}${hs ? ' s' : ''}${he ? ' e' : ''}${k < today ? ' past' : ''}${k === today ? ' today' : ''}${inSel(k) ? ' sel' : ''}" data-pl="yday" data-k="${k}" ${h ? `style="--c:${PL_HL[h.c] || PL_HL[0]}"` : ''}${h || hol ? ` title="${esc([hol, h?.n].filter(Boolean).join(' · '))}"` : ''} aria-label="${esc(dt.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))}${hol ? ', ' + esc(hol) : ''}${h ? ', ' + esc(h.n) : ''}">${dd}</button>`;
           dd++;
         }
       }
@@ -13269,9 +13291,15 @@
         ${dayPrefs().cal ? `<label class="dp-tocal"><input type="checkbox" id="plHlCal" checked> Put it on my Calendar too</label>` : ''}<button class="btn primary" type="submit">Add highlight</button>${sel.a === sel.b ? `<button class="btn" type="button" data-pl="yopen">Open this day</button>` : ''}<button class="btn" type="button" data-pl="ycancel">Cancel</button></form>`
       : `<p class="dp-hint2">${sel ? `${esc(new Date(sel.a + 'T12:00').toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))}: <button type="button" class="b-link" data-pl="yopen">Open this day</button>, or click the last day of a stretch to mark it. <button type="button" class="b-link" data-pl="ycancel">Cancel</button>` : 'Click a day to open it or to start marking a stretch of time (a trip, a release, days off).'}</p>`;
     const mine = hls.filter(h => h.a.slice(0, 4) <= String(yr) && h.b.slice(0, 4) >= String(yr));
+    const cfg = plHolCfg(), fmtK = k => new Date(k + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    const holStrip = `<details class="dp-hols"${DP.holOpen ? ' open' : ''}><summary data-pl="holopen"><span class="dp-holdot" aria-hidden="true"></span>Holidays<em>${hols.length ? `${hols.length} in ${yr}` : 'none shown'}</em></summary>
+      <div class="dp-holbody"><label class="dp-holon"><input type="checkbox" data-hol="on"${cfg.on ? ' checked' : ''}> Show US holidays</label>
+      <div class="dp-hollist">${hols.map(h => `<span class="dp-holc${h.us ? '' : ' own'}"><b>${esc(fmtK(h.k))}</b>${esc(h.n)}${h.every ? '<small>every year</small>' : ''}<button type="button" data-pl="holdel" data-n="${esc(h.n)}" data-id="${esc(h.id || '')}" aria-label="${h.us ? 'Hide' : 'Remove'} ${esc(h.n)}" title="${h.us ? 'Hide' : 'Remove'}">×</button></span>`).join('')}</div>
+      ${cfg.hide.length && cfg.on ? `<p class="dp-hint2">${cfg.hide.length} hidden. <button type="button" class="b-link" data-pl="holshow">Show them again</button></p>` : ''}
+      <form class="dp-holadd" data-dp-form="hol"><input class="dp-in" id="plHolName" type="text" maxlength="40" placeholder="Add a holiday: a birthday, a local day off" aria-label="Holiday name"><input class="dp-in" id="plHolDate" type="date" value="${esc(sel?.a && !sel.b ? sel.a : `${yr}-01-01`)}" aria-label="Date"><label><input type="checkbox" id="plHolEvery" checked> Every year</label><button class="btn" type="submit">Add</button></form></div></details>`;
     const legend = `<div class="dp-legend2">${mine.map(h => `<span class="dp-hlc"><i style="background:${PL_HL[h.c] || PL_HL[0]}"></i>${esc(h.n)}${h.ev ? '<small class="dp-oncal" title="Also in Calendar">in Calendar</small>' : dayPrefs().cal ? `<button type="button" class="dp-addcal" data-pl="hlcal" data-id="${esc(h.id)}" title="Add it to Calendar as an all-day event">+ Calendar</button>` : ''}<button type="button" data-pl="hldel" data-id="${esc(h.id)}" aria-label="Remove ${esc(h.n)}" title="Remove">×</button></span>`).join('')}</div>`;
     return `<div class="dp-spread dp-yearp"><div class="dp-page dp-full"><div class="dp-top"><div class="dp-dayrow"><button type="button" class="dp-arr" data-pl="yoff" data-n="-1" title="${yr - 1} (←)" aria-label="Year before, ${yr - 1}">‹</button><h2 class="dp-dayname">${yr}<span>${yr === new Date().getFullYear() ? `${Math.round((new Date(yr + 1, 0, 1) - new Date()) / DAY)} days left in the year` : yr < new Date().getFullYear() ? 'looking back' : 'looking ahead'}</span></h2><button type="button" class="dp-arr" data-pl="yoff" data-n="1" title="${yr + 1} (→)" aria-label="Year after, ${yr + 1}">›</button>${yr !== new Date().getFullYear() ? '<button type="button" class="dp-today" data-pl="yoff" data-n="0">This year</button>' : ''}</div><p class="ag-qlink"><button type="button" class="ag-qbtn" data-pl="qtr" data-n="0">Quarterly review <span>Q${Math.floor(new Date().getMonth() / 3) + 1} ›</span></button></p></div>
-      ${legend}${form}<div class="dp-yr">${Array.from({ length: 12 }, (_, m) => month(m)).join('')}</div></div></div>`;
+      ${legend}${holStrip}${form}<div class="dp-yr">${Array.from({ length: 12 }, (_, m) => month(m)).join('')}</div></div></div>`;
   }
 
   function plannerHtml() {
@@ -13370,6 +13398,9 @@
     if (k === 'yopen') { const t0 = new Date(); t0.setHours(0, 0, 0, 0); DP.off = Math.round((new Date(DP.sel.a + 'T00:00') - t0) / DAY); DP.sel = null; DP.tab = 'day'; mdRender(); return; }
     if (k === 'hlc') { DP.hlc = n; document.querySelectorAll('.dp-sw button').forEach((x, i) => { x.classList.toggle('on', i === n); x.setAttribute('aria-checked', String(i === n)); }); return; }
     if (k === 'hlcal') { const h = (S.prefs.hls || []).find(x => x.id === b.dataset.id); if (h) plHlToCal(h); return; }
+    if (k === 'holopen') { e.preventDefault(); DP.holOpen = !DP.holOpen; mdRender(); return; }
+    if (k === 'holdel') { const h = (S.prefs.holidays ||= {}); if (b.dataset.id) h.own = (h.own || []).filter(x => x.id !== b.dataset.id); else (h.hide ||= []).push(b.dataset.n); savePrefs(); mdRender(); return; }
+    if (k === 'holshow') { (S.prefs.holidays ||= {}).hide = []; savePrefs(); mdRender(); return; }
     if (k === 'hldel') { S.prefs.hls = (S.prefs.hls || []).filter(h => h.id !== b.dataset.id); savePrefs(); mdRender(); return; }
   });
   // a highlight as an all-day event in Calendar, first day to last day
@@ -13382,6 +13413,13 @@
   }
   // leaving a Big 3 line you were changing saves it, like pressing Return
   document.addEventListener('focusout', e => { const el = e.target.closest?.('[data-dp-in="b3edit"]'); if (el && !el.disabled && DP.edB3 != null) el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+  document.addEventListener('change', e => { const el = e.target.closest?.('[data-hol="on"]'); if (!el) return; const c = plHolCfg(); S.prefs.holidays = { ...(S.prefs.holidays || {}), on: el.checked, hide: c.hide, own: c.own }; savePrefs(); mdRender(); });
+  document.addEventListener('submit', e => {
+    const f = e.target.closest('[data-dp-form="hol"]'); if (!f) return; e.preventDefault();
+    const n = ($('plHolName')?.value || '').trim(), d = $('plHolDate')?.value || ''; if (!n || !/^\d{4}-\d\d-\d\d$/.test(d)) { (n ? $('plHolDate') : $('plHolName'))?.focus(); return; }
+    const h = (S.prefs.holidays ||= {}); (h.own ||= []).push({ id: Math.random().toString(36).slice(2, 9), n, d: $('plHolEvery')?.checked ? d.slice(5) : d });
+    if (h.own.length > 60) h.own.shift(); DP.holOpen = true; savePrefs(); mdRender(); status(`Added ${n}.`);
+  });
   document.addEventListener('submit', e => {
     const f = e.target.closest('[data-dp-form="hl"]'); if (!f) return; e.preventDefault();
     const name = ($('plHlName')?.value || '').trim(); if (!name || !DP.sel?.b) { $('plHlName')?.focus(); return; }

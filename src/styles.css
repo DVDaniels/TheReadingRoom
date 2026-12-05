@@ -5110,3 +5110,25 @@ body.bc-dragging, body.bc-dragging * { user-select: none; -webkit-user-select: n
 .ag-goals .ag-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
 .ag-yarrows { display: flex; gap: 10px; align-items: center; flex-shrink: 0; }
 .ag-carry { margin-top: -4px; }
+/* holidays: their own mark (a small dot under the date) and list, apart from your highlight bands */
+.dp-mg .c.hol { position: relative; font-weight: 700; }
+.dp-mg .c.hol::after { content: ''; position: absolute; left: 50%; bottom: 2px; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: #FF7A6B; }
+.dp.myday.dp-year .dp-mg .c.hol:not(.hl) { color: #FF9F87; }
+.dp-hols { margin: 12px 0 0; }
+.dp-hols summary { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-family: var(--font-ui); font-weight: 800; font-size: calc(13px * var(--dpz, 1)); color: var(--ag-ink, var(--pen)); list-style: none; }
+.dp-hols summary::-webkit-details-marker { display: none; }
+.dp-hols summary em { font-style: normal; font-weight: 600; color: var(--ag-faint, var(--lab)); }
+.dp-holdot { width: 8px; height: 8px; border-radius: 50%; background: #FF7A6B; }
+.dp-holbody { margin-top: 10px; display: flex; flex-direction: column; gap: 10px; }
+.dp-holon { font-family: var(--font-ui); font-size: calc(13px * var(--dpz, 1)); color: var(--ag-mute, var(--lab)); display: inline-flex; gap: 6px; align-items: center; }
+.dp-hollist { display: flex; flex-wrap: wrap; gap: 6px; }
+.dp-holc { display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px 4px 10px; border-radius: 99px; background: var(--ag-tile, var(--card)); font-family: var(--font-ui); font-size: calc(12.5px * var(--dpz, 1)); color: var(--ag-ink, var(--pen)); }
+.dp-holc b { color: #FF9F87; font-weight: 800; }
+.dp-holc.own { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, #FF7A6B 50%, transparent); }
+.dp-holc small { color: var(--ag-faint, var(--lab)); }
+.dp-holc button { width: 20px; height: 20px; border-radius: 50% !important; color: var(--ag-faint) !important; padding: 0 !important; font-size: 14px !important; background: transparent !important; }
+.dp-holadd { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-family: var(--font-ui); font-size: calc(13px * var(--dpz, 1)); color: var(--ag-mute, var(--lab)); }
+.dp-holadd .dp-in { background: var(--ag-tile, var(--card)); border-radius: 10px; padding: 6px 10px; color: var(--ag-ink, var(--pen)); border: 0; min-width: 0; }
+.dp-holadd #plHolName { flex: 1 1 220px; }
+.ag-hol { color: #FF9F87; font-weight: 700; }
+.ag-hol::before { content: '● '; font-size: .7em; vertical-align: middle; }
