@@ -5374,3 +5374,6 @@ html:has(body.app-myday), body.app-myday { overflow-x: clip; }
 .ag .ag-quote.ag-hq .ag-qk { display: none; }
 .ag .ag-quote.ag-hq small { margin-top: 4px; font-size: calc(10.5px * var(--dpz, 1)); letter-spacing: .1em; text-transform: uppercase; color: var(--ag-faint); font-weight: 700; }
 @media (max-width: 760px) { .ag .ag-quote.ag-hq { text-align: left; max-width: none; padding: 0; } }
+/* the ritual checklist in its own tile, under the quote (David, Dec 5) */
+.ag-cktile { background: var(--ag-tile); border-radius: 20px; padding: 14px 18px; margin: 0 0 22px; }
+.ag-cktile .ag-cks { margin: 0; gap: 7px; }
