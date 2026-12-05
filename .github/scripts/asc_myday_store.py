@@ -150,7 +150,7 @@ def listing():
         if ar:
             a = {}
             for k, v in ar["attributes"].items():  # nothing objectionable: every frequency NONE, every yes/no false
-                if k in ("ageRatingOverride", "ageRatingOverrideV2", "koreaAgeRatingOverride", "kidsAgeBand", "developerAgeRatingInfoUrl"):
+                if k in ("ageRatingOverride", "ageRatingOverrideV2", "koreaAgeRatingOverride", "kidsAgeBand", "developerAgeRatingInfoUrl") or "grac" in k.lower() or "korea" in k.lower():
                     continue
                 if isinstance(v, bool) or k in BOOLS or k.startswith("is"):
                     a[k] = False
