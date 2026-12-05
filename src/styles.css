@@ -5390,3 +5390,29 @@ html:has(body.app-myday), body.app-myday { overflow-x: clip; }
 #plEvPanel .ev-foot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 16px; }
 #plEvPanel .ev-ask { flex-basis: 100%; margin: 0 0 4px; font-weight: 600; }
 .ag-ev:not(.dragging) { cursor: pointer; }
+
+/* My Day's first-run setup (Dec 5) */
+#mdSetupPanel .sheet { max-width: 520px; }
+.mds h2 { margin: 2px 0 8px; }
+.mds-k { margin: 0; font: 700 11.5px var(--font-ui); letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+.mds .mds-goal { display: block; width: 100%; margin: 8px 0; font-size: 15px; }
+.mds-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 4px; }
+.mds-chip { border: 1px solid var(--line) !important; border-radius: 99px !important; padding: 7px 12px !important; font: 600 13.5px var(--font-ui) !important; background: none !important; color: var(--text) !important; }
+.mds-chip.on { background: var(--accent-soft) !important; border-color: var(--accent) !important; }
+.mds-hrs { display: flex; align-items: center; gap: 10px; margin: 10px 0 14px; }
+.mds-hrs .n-field { width: auto; }
+.mds .c-net { margin-top: 6px; }
+
+/* search past days (Dec 5) */
+.ag .ag-find svg { display: block; margin: auto; }
+#plFindPanel .n-field { width: 100%; font-size: 15px; margin: 10px 0 6px; }
+#plFindPanel .pf-out { max-height: min(60vh, 520px); overflow: auto; margin: 0 -4px; }
+#plFindPanel .pf-day { display: flex; flex-direction: column; gap: 3px; width: 100%; text-align: left; padding: 10px 8px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--text); font: inherit; cursor: pointer; border-radius: 8px; }
+#plFindPanel .pf-day:hover, #plFindPanel .pf-day:focus-visible { background: var(--hover, rgba(127,127,127,.1)); }
+#plFindPanel .pf-day b { font-size: 13px; }
+#plFindPanel .pf-day span { font-size: 14px; line-height: 1.35; }
+#plFindPanel .pf-day small { font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 700; margin-right: 4px; }
+#plFindPanel mark { background: color-mix(in srgb, var(--accent, #e8a33d) 35%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
+/* carry over unfinished Big 3 (Dec 5) */
+.ag .ag-carry-b3 { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0 0 14px; padding: 10px 14px; border-radius: 14px; background: var(--ag-tile); font-size: calc(14px * var(--dpz, 1)); color: var(--ag-ink, var(--text)); }
+.ag .ag-carry-b3 > span { flex: 1 1 auto; }

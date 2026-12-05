@@ -1498,15 +1498,24 @@ fn notify(title: String, body: String, id: String) {
     let _ = (title, body, id);
 }
 
+/// My Day's daily nudge: a notification every day at `hour`:`minute` (on), or none (off). `id` is md-plan or md-win.
+#[tauri::command]
+fn nudge_set(id: String, title: String, body: String, hour: i64, minute: i64, on: bool) {
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    alerts::daily(&id, &title, &body, hour, minute, on);
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+    let _ = (id, title, body, hour, minute, on);
+}
+
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 mod alerts {
     use block2::{DynBlock, RcBlock};
     use objc2::rc::Retained;
     use objc2::runtime::{Bool, NSObject, NSObjectProtocol, ProtocolObject};
     use objc2::{define_class, msg_send, AnyThread};
-    use objc2_foundation::{NSError, NSString};
+    use objc2_foundation::{NSArray, NSDateComponents, NSError, NSString};
     use objc2_user_notifications::{
-        UNAuthorizationOptions, UNMutableNotificationContent, UNNotification, UNNotificationPresentationOptions, UNNotificationRequest,
+        UNAuthorizationOptions, UNCalendarNotificationTrigger, UNMutableNotificationContent, UNNotification, UNNotificationPresentationOptions, UNNotificationRequest,
         UNNotificationResponse, UNNotificationSound, UNUserNotificationCenter, UNUserNotificationCenterDelegate,
     };
     use std::sync::{Mutex, OnceLock};
@@ -1517,7 +1526,8 @@ mod alerts {
     static APP: OnceLock<AppHandle> = OnceLock::new();
 
     fn thread_for(id: &str) -> &'static str {
-        if id.starts_with("you-") || id.starts_with("msg-") { "replies" }
+        if id.starts_with("md-") { "my-day" }
+        else if id.starts_with("you-") || id.starts_with("msg-") { "replies" }
         else if id.starts_with("mail-") { "email" }
         else if id.starts_with("friend-") { "close-friends" }
         else { "keyword-alerts" }
@@ -1567,6 +1577,33 @@ mod alerts {
     /// The tapped alert once; the page also hears about taps as they happen ("alert-tapped")
     pub fn take() -> Option<String> {
         TAPPED.lock().ok().and_then(|mut t| t.take())
+    }
+
+    /// A notification every day at the same time (replacing any with this id), or take it away.
+    pub fn daily(id: &str, title: &str, body: &str, hour: i64, minute: i64, on: bool) {
+        let center = UNUserNotificationCenter::currentNotificationCenter();
+        center.removePendingNotificationRequestsWithIdentifiers(&NSArray::from_retained_slice(&[NSString::from_str(id)]));
+        if !on {
+            return;
+        }
+        let (t, b, i) = (title.to_string(), body.to_string(), id.to_string());
+        let done = RcBlock::new(move |granted: Bool, _err: *mut NSError| {
+            if !granted.as_bool() {
+                return;
+            }
+            let content = UNMutableNotificationContent::new();
+            content.setTitle(&NSString::from_str(&t));
+            content.setBody(&NSString::from_str(&b));
+            content.setThreadIdentifier(&NSString::from_str(thread_for(&i)));
+            content.setSound(Some(&UNNotificationSound::defaultSound()));
+            let when = NSDateComponents::new();
+            when.setHour(hour as _);
+            when.setMinute(minute as _);
+            let trigger = UNCalendarNotificationTrigger::triggerWithDateMatchingComponents_repeats(&when, true);
+            let req = UNNotificationRequest::requestWithIdentifier_content_trigger(&NSString::from_str(&i), &content, Some(&trigger));
+            UNUserNotificationCenter::currentNotificationCenter().addNotificationRequest_withCompletionHandler(&req, None);
+        });
+        center.requestAuthorizationWithOptions_completionHandler(UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound, &done);
     }
 
     pub fn send(title: &str, body: &str, id: &str) {
@@ -4076,6 +4113,7 @@ pub fn run() {
             event_add,
             event_move,
             event_delete,
+            nudge_set,
             event_edit,
             reminder_due,
             reminder_rename,

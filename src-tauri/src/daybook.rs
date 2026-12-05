@@ -56,7 +56,7 @@ mod apple {
     use objc2::runtime::Bool;
     use objc2::{sel, ClassType};
     use objc2_event_kit::{EKAlarm, EKAuthorizationStatus, EKCalendar, EKCalendarType, EKEntityType, EKEvent, EKEventStore, EKRecurrenceDayOfWeek, EKRecurrenceFrequency, EKRecurrenceRule, EKReminder, EKSpan, EKWeekday};
-    use objc2::AllocAnyThread;
+    use objc2::AnyThread;
     use objc2_foundation::{NSArray, NSCalendar, NSCalendarUnit, NSDate, NSError, NSString};
     use std::sync::mpsc;
     use std::time::Duration;
