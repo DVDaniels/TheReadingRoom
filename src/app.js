@@ -13089,7 +13089,7 @@
     const all = plProjs(), sort = S.prefs.projSort ?? 'due', open = all.filter(x => (Number(x.pct) || 0) < 100), done = all.filter(x => (Number(x.pct) || 0) >= 100);
     const by = sort === 'due' ? (a, b) => (a.due || '9999') < (b.due || '9999') ? -1 : (a.due || '9999') > (b.due || '9999') ? 1 : 0 : sort === 'pct' ? (a, b) => (Number(b.pct) || 0) - (Number(a.pct) || 0) : () => 0;
     const list = [...open].sort(by), today = dayKey(), wk = dayKey(addDays(new Date(), 7)), late = open.filter(x => x.due && x.due < today).length, soon = open.filter(x => x.due && x.due >= today && x.due <= wk).length;
-    return `<div class="ag ag-projs"><header class="ag-head"><div><h2 class="ag-date">Projects${open.length ? ` <em>${open.length}</em>` : ''}</h2>
+    return `<div class="ag ag-projs"><header class="ag-head"><div><h2 class="ag-date">Projects</h2>
         <p class="ag-sub">${open.length ? `${open.length} going${soon ? ` · ${soon} due this week` : ''}${late ? ` · ${late} late` : ''}${done.length ? ` · ${done.length} done` : ''}. ` : ''}What you’re working on, when it’s due, and how far along it is. Slide the bar as you go.</p></div></header>
       ${all.length > 1 ? `<div class="ag-seg ag-gview" role="group" aria-label="Sort projects">${[['due', 'By due date'], ['pct', 'By progress'], ['', 'As added']].map(([k, l]) => `<button type="button" class="${sort === k ? 'on' : ''}" data-pl="pjsort" data-v="${k}" aria-pressed="${sort === k}">${l}</button>`).join('')}</div>` : ''}
       <div class="ag-plist">${list.map((x, i) => plProjRow(x, i)).join('')}${all.length < 40 ? `<button type="button" class="ag-grow add" data-pl="pjadd"><span>+</span>Add a project</button>` : ''}</div>
