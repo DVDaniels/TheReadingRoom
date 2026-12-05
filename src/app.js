@@ -12832,7 +12832,7 @@
     store.set('dpZoom', String(DP_ZOOM[i])); mdRender();
     status(DP_ZOOM[i] === 1 ? 'Planner text at the usual size.' : `Planner text at ${Math.round(DP_ZOOM[i] * 100)}%.`);
   }
-  const PL_TABS = [['day', 'Daily page'], ['week', 'Weekly preview'], ['rituals', 'Rituals'], ['year', 'Year'], ['goals', 'Goals']];
+  const PL_TABS = [['day', 'Daily page'], ['week', 'Weekly preview'], ['rituals', 'Rituals'], ['year', 'Year'], ['goals', 'Goals'], ['projects', 'Projects']];
   const plTab = () => { if (!DP.tab) DP.tab = PL_TABS.some(([k]) => k === store.get('plTab')) ? store.get('plTab') : 'day'; return DP.tab; };
   const plDate = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return addDays(d, DP.off); };
   const PL_HL = ['#2E9E6F', '#C98A1B', '#3E78C9', '#C0504D', '#8A5CC2'];
@@ -13049,6 +13049,52 @@
       <div class="ag-gmeta"><label class="ag-box"><span class="ag-q">Season</span><input class="dp-in" type="text" maxlength="40" data-gl="season" value="${esc(c.season || '')}" placeholder="This season, or Q1, or 2027"></label>
         <label class="ag-box ag-gwhy"><span class="ag-q">Why it matters</span>${plArea('data-gl="why" maxlength="300"', c.why, 'One line you want to read every day', 'Why it matters')}</label></div></div>`;
   }
+  // ---- Project tracker (David's paper planner, Dec 5): each project has a name, a due date and how far along it is
+  // (0–100%, ticks at each quarter), and can belong to one of the year's goals. prefs.projects [{ id, n, due, pct, goal, at }]
+  const plProjs = () => (S.prefs.projects ||= []);
+  const plDue = due => { if (!due) return ''; const d = new Date(due + 'T12:00'), t = new Date(); t.setHours(12, 0, 0, 0); const n = Math.round((d - t) / DAY);
+    const s = d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(d.getFullYear() !== t.getFullYear() ? { year: 'numeric' } : {}) });
+    return n < 0 ? `<b class="late">${esc(s)} · ${-n} ${n === -1 ? 'day' : 'days'} late</b>` : n === 0 ? '<b class="soon">Due today</b>' : n <= 7 ? `<b class="soon">${esc(s)} · in ${n} ${n === 1 ? 'day' : 'days'}</b>` : `Due ${esc(s)}`; };
+  function plProjRow(x, i, compact) {
+    const p = Math.max(0, Math.min(100, Number(x.pct) || 0)), done = p >= 100, goals = cmp().goals;
+    return `<div class="ag-prow${done ? ' done' : ''}${compact ? ' compact' : ''}" data-pid="${esc(x.id)}" style="--v:${p}%">
+      <div class="ag-ptop">${compact ? `<span class="ag-pname">${esc(x.n || 'Untitled project')}</span>` : plArea(`data-pj="n" maxlength="120"`, x.n, i === 0 ? 'Launch the new site' : 'A project', 'Project name')}
+        <input class="dp-in ag-pdate" type="date" data-pj="due" value="${esc(x.due || '')}" aria-label="Due date" title="Due date">${compact ? '' : `<button type="button" class="ag-rx" data-pl="pjdel" data-id="${esc(x.id)}" title="Remove" aria-label="Remove ${esc(x.n || 'project')}">×</button>`}</div>
+      <div class="ag-pbar"><span class="ag-pticks" aria-hidden="true"><i></i><i></i><i></i></span><input type="range" class="ag-prange" min="0" max="100" step="5" value="${p}" data-pj="pct" aria-label="How far along: ${p}%"><span class="ag-ppct">${p}%</span></div>
+      <div class="ag-pmeta">${x.due ? `<span class="ag-pduetx">${plDue(x.due)}</span>` : ''}${compact ? '' : `<select class="ag-pgoal" data-pj="goal" aria-label="Goal it serves"><option value="">No goal</option>${goals.map(y => `<option value="${esc(y.id)}"${y.id === x.goal ? ' selected' : ''}>🎯 ${esc(y.title || 'Untitled goal')}</option>`).join('')}</select>`}</div></div>`;
+  }
+  function plProjHtml() {
+    const all = plProjs(), sort = S.prefs.projSort ?? 'due', open = all.filter(x => (Number(x.pct) || 0) < 100), done = all.filter(x => (Number(x.pct) || 0) >= 100);
+    const by = sort === 'due' ? (a, b) => (a.due || '9999') < (b.due || '9999') ? -1 : (a.due || '9999') > (b.due || '9999') ? 1 : 0 : sort === 'pct' ? (a, b) => (Number(b.pct) || 0) - (Number(a.pct) || 0) : () => 0;
+    const list = [...open].sort(by), today = dayKey(), wk = dayKey(addDays(new Date(), 7)), late = open.filter(x => x.due && x.due < today).length, soon = open.filter(x => x.due && x.due >= today && x.due <= wk).length;
+    return `<div class="ag ag-projs"><header class="ag-head"><div><h2 class="ag-date">Projects${open.length ? ` <em>${open.length}</em>` : ''}</h2>
+        <p class="ag-sub">${open.length ? `${open.length} going${soon ? ` · ${soon} due this week` : ''}${late ? ` · ${late} late` : ''}${done.length ? ` · ${done.length} done` : ''}. ` : ''}What you’re working on, when it’s due, and how far along it is. Slide the bar as you go.</p></div></header>
+      ${all.length > 1 ? `<div class="ag-seg ag-gview" role="group" aria-label="Sort projects">${[['due', 'By due date'], ['pct', 'By progress'], ['', 'As added']].map(([k, l]) => `<button type="button" class="${sort === k ? 'on' : ''}" data-pl="pjsort" data-v="${k}" aria-pressed="${sort === k}">${l}</button>`).join('')}</div>` : ''}
+      <div class="ag-plist">${list.map((x, i) => plProjRow(x, i)).join('')}${all.length < 40 ? `<button type="button" class="ag-grow add" data-pl="pjadd"><span>+</span>Add a project</button>` : ''}</div>
+      ${done.length ? `<details class="ag-pdone"${DP.pjDone ? ' open' : ''}><summary data-pl="pjdone">Done<em>${done.length}</em></summary><div class="ag-plist">${done.map((x, i) => plProjRow(x, i)).join('')}</div></details>` : ''}
+      <p class="ag-hint" style="margin-left:0">Link a project to one of your goals and it shows on that goal’s page too.</p></div>`;
+  }
+  // a goal's projects, on its page
+  function plProjFor(gid) {
+    const mine = plProjs().filter(x => x.goal === gid);
+    return `<section class="ag-box ag-dsec"><span class="ag-q">Projects<em>${mine.length ? `${mine.filter(x => (Number(x.pct) || 0) >= 100).length} of ${mine.length} done` : 'the bigger pieces of work toward it'}</em></span>
+      ${mine.length ? `<div class="ag-plist">${mine.map((x, i) => plProjRow(x, i, true)).join('')}</div>` : ''}<p class="ag-hint" style="margin:6px 0 0"><button type="button" class="b-link" data-pl="pjaddg" data-g="${esc(gid)}">+ Add a project for this goal</button>${plProjs().length ? ' · <button type="button" class="b-link" data-pl="tab" data-tab="projects">All projects</button>' : ''}</p></section>`;
+  }
+  document.addEventListener('input', e => {
+    const el = e.target.closest?.('[data-pj]'); if (!el) return; const x = plProjs().find(y => y.id === el.closest('[data-pid]')?.dataset.pid); if (!x) return;
+    const f = el.dataset.pj;
+    if (f === 'n') { x.n = el.value; plGrow(el); }
+    if (f === 'pct') { x.pct = Number(el.value); const r = el.closest('.ag-prow'); r.style.setProperty('--v', x.pct + '%'); r.querySelector('.ag-ppct').textContent = x.pct + '%'; el.setAttribute('aria-label', `How far along: ${x.pct}%`); }
+    mdSaveSoon();
+  });
+  document.addEventListener('change', e => {
+    const el = e.target.closest?.('[data-pj]'); if (!el) return; const x = plProjs().find(y => y.id === el.closest('[data-pid]')?.dataset.pid); if (!x) return;
+    const f = el.dataset.pj;
+    if (f === 'due') x.due = el.value || '';
+    if (f === 'goal') x.goal = el.value || '';
+    if (f === 'pct' && x.pct >= 100) status(`“${x.n || 'Project'}” is done. 🎉`);
+    savePrefs(); if (f !== 'n') mdRender();
+  });
   function plGoalDetail(g, i) {
     const p = goalProgress(g), habit = g.kind === 'habit', mot = g.mot || [], steps = g.steps || [];
     const now = new Date(), q0 = Math.floor(now.getMonth() / 3) * 3;
@@ -13073,6 +13119,7 @@
       <section class="ag-box ag-dsec"><span class="ag-q">Next steps<em>the first few projects or tasks</em></span>
         <ol class="ag-dlist steps">${steps.map((x, n) => `<li class="${x.done ? 'done' : ''}"><button type="button" class="ag-rnum${x.done ? ' on' : ''}" data-pl="gstep" data-n="${n}" aria-pressed="${!!x.done}" aria-label="${x.done ? 'Not done yet' : 'Done'}">${x.done ? '✓' : n + 1}</button><textarea class="dp-in dp-grow" rows="1" maxlength="200" data-gl="step" data-n="${n}" aria-label="Step ${n + 1}">${esc(x.t)}</textarea><span></span><button type="button" class="ag-rx" data-pl="gstepdel" data-n="${n}" aria-label="Remove">×</button></li>`).join('')}</ol>
         ${steps.length < 8 ? `<input class="dp-in ag-radd" type="text" maxlength="200" data-dp-in="gstep" placeholder="+ A next step" aria-label="Add a next step">` : ''}</section></div>
+      ${plProjFor(g.id)}
       <section class="ag-box ag-dsec"><span class="ag-q">Celebration<em>how you’ll celebrate when you get there</em></span>${plArea(`data-gl="cel" maxlength="200"`, g.cel, 'Dinner out, a new book, a day off', 'Celebration')}</section>
       ${habit ? `<section class="ag-box ag-dsec"><span class="ag-q">Streak<em>tick each day you did it, this quarter · ${plStreak(g.id)} in a row</em></span><div class="ag-streak">${grid}</div></section>`
         : `<section class="ag-box ag-dsec"><span class="ag-q">Progress<em>${esc(p.text || '0%')}</em></span>
@@ -13432,7 +13479,7 @@
   function plannerHtml() {
     const t = plTab();
     setTimeout(plGrowAll, 0);
-    const body = t === 'time' ? plTimeHtml() : t === 'week' ? plWeekHtml() : t === 'year' ? (DP.qtr ? plQuarterHtml() : plYearHtml()) : t === 'goals' ? plGoalsHtml() : t === 'rituals' ? plRitHtml() : plDayHtml();
+    const body = t === 'time' ? plTimeHtml() : t === 'week' ? plWeekHtml() : t === 'year' ? (DP.qtr ? plQuarterHtml() : plYearHtml()) : t === 'goals' ? plGoalsHtml() : t === 'projects' ? plProjHtml() : t === 'rituals' ? plRitHtml() : plDayHtml();
     return `<section class="myday dp dp-${t}${plZoom() >= 1.3 ? ' dp-big' : ''}${plZoom() >= 1.5 ? ' dp-huge' : ''}" aria-label="My Day" style="--dpz:${plZoom()}">${plTabsHtml()}${MD.auto ? `<p class="md-auto dp-auto" role="note">It’s before ${esc(mdHourName(mdUntil()))}, so The Reading Room opened on My Day. <button type="button" class="b-link" data-md="settings">Change this</button> <button type="button" class="b-link" data-md="autook" aria-label="Hide this note">OK</button></p>` : ''}${body}</section>`;
   }
 
@@ -13464,6 +13511,10 @@
     if (k === 'gyoff') { DP.gyoff = n === 0 ? 0 : (DP.gyoff || 0) + n; DP.goal = null; mdRender(); return; }
     if (k === 'gcarry') { plCarryGoals(Number(b.dataset.y)); return; }
     if (k === 'gadd') { const g = plGL(); if (g.length >= 10) { status('Ten goals at most.', true); return; } g.push({ id: Math.random().toString(36).slice(2, 9), acct: '', title: '', kind: '' }); savePrefs(); mdRender(); setTimeout(() => [...document.querySelectorAll('[data-gl="title"]')].pop()?.focus(), 0); return; }
+    if (k === 'pjadd' || k === 'pjaddg') { const l = plProjs(); if (l.length >= 40) { status('Forty projects at most.', true); return; } const x = { id: Math.random().toString(36).slice(2, 9), n: '', due: '', pct: 0, goal: b.dataset.g || '', at: dayKey() }; l.push(x); if (k === 'pjaddg') { DP.tab = 'projects'; DP.goal = null; store.set('plTab', 'projects'); } S.prefs.projSort = ''; savePrefs(); mdRender(); setTimeout(() => document.querySelector(`[data-pid="${x.id}"] [data-pj="n"]`)?.focus(), 0); return; }
+    if (k === 'pjdel') { S.prefs.projects = plProjs().filter(x => x.id !== b.dataset.id); savePrefs(); mdRender(); return; }
+    if (k === 'pjsort') { S.prefs.projSort = b.dataset.v; savePrefs(); mdRender(); return; }
+    if (k === 'pjdone') { e.preventDefault(); DP.pjDone = !DP.pjDone; mdRender(); return; }
     if (k === 'gview') { (S.prefs.compass ||= {}).gView = b.dataset.v; savePrefs(); mdRender(); return; }
     if (k === 'gdel') { const c = (S.prefs.compass ||= {}), gl = plGL(), y = plGY(); if (b.dataset.id === 'reading') { if (y === plCurY()) c.noReading = true; (c.noReadingY ||= {})[y] = true; } const i = gl.findIndex(x => x.id === b.dataset.id); if (i >= 0) gl.splice(i, 1); DP.goal = null; savePrefs(); mdRender(); return; }
     if (k === 'yoff') { DP.year = n ? (DP.year || new Date().getFullYear()) + n : new Date().getFullYear(); DP.sel = null; mdRender(); return; }
@@ -13510,6 +13561,7 @@
     if (k === 'plus15') { const s = Number(b.dataset.s), en = Number(b.dataset.e); try { await invoke('event_move', { id: b.dataset.id, was: s, start: s, end: en + 900 }); status('15 more minutes, in Calendar too.'); plRefresh(); } catch (err) { status(msg(err), true); } return; }
     if (k === 'woff') { DP.woff = n === 0 ? 0 : (DP.woff || 0) + n; mdRender(); return; }
     if (k === 'sweepgo' || k === 'ovgo') { const w = plWk().w, pv = (w.pv ||= {}), o = k === 'ovgo' ? (pv.ov ||= {}) : (pv.sw ||= {}), key = b.dataset.k; o[key] = true; savePrefs();
+      if (k === 'ovgo' && key === 'proj') { DP.tab = 'projects'; store.set('plTab', 'projects'); mdRender(); $('main').scrollTo?.({ top: 0 }); return; }
       if (k === 'ovgo') { mdRender(); const a = document.querySelector('.dp-ahead'); if (a) { a.scrollIntoView({ behavior: 'smooth', block: 'start' }); a.classList.remove('flash'); void a.offsetWidth; a.classList.add('flash'); } return; }
       if (key === 'goals') { DP.tab = 'goals'; DP.goal = null; store.set('plTab', 'goals'); DP.wkSw = null; mdRender(); $('main').scrollTo?.({ top: 0 }); return; }
       if (key === 'inbox') { DP.tab = 'day'; DP.off = 0; store.set('plTab', 'day'); DP.wkSw = null; mdRender(); setTimeout(() => document.querySelector('.dp-other')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60); return; }
