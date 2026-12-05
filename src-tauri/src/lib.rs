@@ -449,6 +449,10 @@ mod ios_badge {
             apply(n);
             return;
         }
+        if n <= 0 {
+            apply(0); // clearing the number never asks for permission
+            return;
+        }
         if ASKED.swap(true, Ordering::SeqCst) {
             return; // the question is still open (or the answer was no)
         }

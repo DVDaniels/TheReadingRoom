@@ -5309,3 +5309,71 @@ html:has(body.app-myday), body.app-myday { overflow-x: clip; }
 .myday .md-guide .g-up { font-family: var(--font-ui); font-size: 12px !important; font-weight: 500; color: var(--muted); }
 .myday .md-guide .g-how > div:not(.g-arrow) { background: var(--accent-soft); }
 .myday .md-guide b, .myday .md-guide strong { font-weight: 650; }
+
+/* ---- Goals → projects → steps → Big 3 (Dec 5): steps inside a project, ★ to today's Big 3, and the "how a goal breaks down" strip */
+.ag-psteps { border-top: 1px solid color-mix(in srgb, var(--ag-ink) 8%, transparent); padding-top: 8px; display: flex; flex-direction: column; gap: 4px; }
+.ag-psl { font: 700 calc(13px * var(--dpz, 1)) var(--font-ui); color: var(--ag-gold); }
+.ag-psl em { font-style: normal; font-weight: 500; color: var(--ag-faint); margin-left: 8px; }
+.ag-psteps .ag-dlist .dp-in { font-size: calc(14.5px * var(--dpz, 1)); background: transparent; border: 0; resize: none; padding: 2px 0; line-height: 1.35; }
+.ag-psteps .ag-rnum { width: calc(24px * var(--dpz, 1)); height: calc(24px * var(--dpz, 1)); font-size: calc(11.5px * var(--dpz, 1)) !important; }
+.ag-psteps .ag-radd { margin-top: 2px; padding: 5px 6px !important; font-size: calc(13.5px * var(--dpz, 1)); font-family: var(--font-ui); background: transparent; color: var(--ag-ink); }
+.ag-dlist.steps.wide li { grid-template-columns: calc(28px * var(--dpz, 1)) minmax(0, 1fr) 24px 24px 24px; }
+.ag-dlist li:hover .ag-star, .ag-star:focus-visible { opacity: .9; }
+.ag-rx.ag-star.on, .ag-prow .ag-rx.ag-star.on { opacity: 1; color: var(--ag-gold) !important; }
+.ag-prange:disabled { opacity: .9; }
+.ag-prange:disabled::-webkit-slider-thumb { display: none; }
+.ag-prange:disabled::-moz-range-thumb { display: none; }
+.ag-b3from { display: block; margin-top: 2px; font-size: .72em; font-weight: 600; color: var(--ag-faint); }
+.ag-how { background: var(--ag-tile); border-radius: 16px; padding: 14px 16px 10px; margin: 0 0 16px; }
+.ag-how ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; counter-reset: how; }
+.ag-how li { position: relative; background: var(--ag-tile2); border-radius: 12px; padding: 10px 12px 10px 40px; display: flex; flex-direction: column; gap: 2px; counter-increment: how; }
+.ag-how li::before { content: counter(how); position: absolute; left: 10px; top: 10px; width: 22px; height: 22px; border-radius: 50%; background: var(--ag-gold); color: #15131A; font: 800 12px/22px var(--font-ui); text-align: center; }
+.ag-how li:not(:last-child)::after { content: '›'; position: absolute; right: -8px; top: 50%; transform: translateY(-50%); color: var(--ag-faint); font: 700 16px var(--font-ui); z-index: 1; }
+.ag-how b { font: 750 calc(14.5px * var(--dpz, 1)) var(--font-ui); color: var(--ag-ink); }
+.ag-how span { font: 500 calc(12.5px * var(--dpz, 1)) var(--font-ui); color: var(--ag-mute); line-height: 1.35; }
+.ag-how p { margin: 10px 0 0; font: 500 calc(12.5px * var(--dpz, 1)) var(--font-ui); color: var(--ag-faint); }
+.ag-how .b-link { font-size: inherit; }
+@media (max-width: 700px) { .ag-how ol { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ag-how li:nth-child(2)::after { display: none; } }
+.md-guide h3 { font-size: 16px; margin: 18px 0 8px; }
+.g-tree { background: var(--accent-soft); border-radius: 14px; padding: 12px 16px; margin: 0 0 8px; }
+.g-tree p { margin: 3px 0; font-size: 15px; }
+.g-tree span { color: var(--muted); font-size: 13px; margin-left: 6px; }
+.g-tree .g-t2 { padding-left: 22px; margin-top: 8px; }
+.g-tree .g-t3 { padding-left: 46px; color: var(--muted); }
+.g-tree .g-t3 span { color: var(--accent); font-weight: 600; }
+@media (max-width: 760px) { .g-how4 { flex-direction: column; } .g-how4 .g-arrow { display: none; } }
+
+/* the handle on an event's bottom edge: drag to change when it ends (David, Dec 5) */
+.ag-evh { position: absolute; left: 0; right: 0; bottom: 0; height: 12px; cursor: ns-resize; touch-action: none; }
+.ag-evh::after { content: ''; position: absolute; left: 50%; bottom: 4px; width: 28px; height: 4px; margin-left: -14px; border-radius: 2px; background: currentColor; opacity: 0; transition: opacity .15s; }
+.ag-ev:hover .ag-evh::after, .ag-ev.sizing .ag-evh::after { opacity: .35; }
+@media (hover: none) { .ag-evh { height: 18px; } .ag-evh::after { opacity: .25; } }
+.ag-ev.sizing { cursor: ns-resize; }
+
+/* Rituals and habits as small checkboxes above the schedule, like the paper page (David, Dec 5) */
+.ag-cks { list-style: none; margin: 0 0 14px; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.ag-cks li { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ag-ckb { flex: none; width: calc(18px * var(--dpz, 1)); height: calc(18px * var(--dpz, 1)); border-radius: 50% !important; border: 1.5px solid color-mix(in srgb, var(--ag-ink) 40%, transparent) !important; background: transparent !important; padding: 0 !important; display: grid !important; place-items: center; font: 800 calc(11px * var(--dpz, 1)) var(--font-ui) !important; color: #15131A !important; cursor: pointer; }
+.ag-ckb.sq { border-radius: 4px !important; }
+.ag-ckb:hover { border-color: #8FE3B0 !important; }
+.ag-cks li.on .ag-ckb { background: #8FE3B0 !important; border-color: #8FE3B0 !important; }
+.ag-ckl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; background: none !important; border: 0 !important; padding: 0 !important; font: 700 calc(11.5px * var(--dpz, 1)) var(--font-ui) !important; letter-spacing: .06em; text-transform: uppercase; color: var(--ag-mute) !important; cursor: pointer; }
+
+.ag-ckl em { font-style: normal; font-weight: 600; color: var(--ag-faint); margin-left: 6px; letter-spacing: 0; }
+.ag-cks li.on .ag-ckl { color: var(--ag-faint) !important; text-decoration: line-through; }
+
+/* Quote of the day up top, beside the date (David, Dec 5) */
+.ag .ag-quote.ag-hq { flex: 1 1 260px; max-width: 520px; margin: 6px 0 0 auto; padding: 12px 16px; font-size: calc(15px * var(--dpz, 1)); line-height: 1.4; }
+.ag .ag-quote.ag-hq .ag-qk { font-size: calc(11px * var(--dpz, 1)); margin-bottom: 4px; }
+.ag .ag-quote.ag-hq small { margin-top: 6px; font-size: calc(12px * var(--dpz, 1)); }
+.ag-head:has(.ag-hq) { flex-wrap: wrap; align-items: flex-start; }
+@media (max-width: 760px) { .ag .ag-quote.ag-hq { order: 3; flex-basis: 100%; max-width: none; margin: 4px 0 0; } }
+@media (max-width: 760px) { .ag-head:has(.ag-hq) > div:first-child { flex: 1 1 0; min-width: 0; } .ag-head:has(.ag-hq) > .ag-nav { order: 2; } }
+/* quieter, like the paper page: plain italic, right-aligned, no box or label, the name in small capitals */
+.ag .ag-quote.ag-hq { background: none; padding: 4px 0 0; text-align: right; font-size: calc(14px * var(--dpz, 1)); color: var(--ag-mute); max-width: 380px; }
+.ag .ag-quote.ag-hq .ag-qk { display: none; }
+.ag .ag-quote.ag-hq small { margin-top: 4px; font-size: calc(10.5px * var(--dpz, 1)); letter-spacing: .1em; text-transform: uppercase; color: var(--ag-faint); font-weight: 700; }
+@media (max-width: 760px) { .ag .ag-quote.ag-hq { text-align: left; max-width: none; padding: 0; } }
+/* the ritual checklist in its own tile, under the quote (David, Dec 5) */
+.ag-cktile { background: var(--ag-tile); border-radius: 20px; padding: 14px 18px; margin: 0 0 22px; }
+.ag-cktile .ag-cks { margin: 0; gap: 7px; }

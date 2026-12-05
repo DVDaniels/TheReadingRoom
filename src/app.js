@@ -460,7 +460,7 @@
   let loadedOnce = false;
   function renderRail() {
     // The Dock icon shows the same number as Today
-    const todayN = unreadIn('today');
+    const todayN = MYDAY_APP ? 0 : unreadIn('today'); // My Day by The Reading Room: no number on the icon (it showed the reader's unread count)
     if (todayN !== lastBadge) { lastBadge = todayN; invoke('set_badge', { n: todayN }).catch(() => {}); }
     // Read · Explore · Library, each under a heading that folds it away. A folded heading shows the
     // group's total, and the view you're on stays visible even when its group is folded (Mac, iPad: the sidebar
@@ -13210,7 +13210,8 @@
     };
     const won = goals.filter(g => g.won).length;
     return `<div class="ag ag-goals"><header class="ag-head"><div><h2 class="ag-date">Goals <em>${yr}</em></h2>
-        <p class="ag-sub">${goals.length ? `${won} of ${goals.length} reached · ` : ''}A few goals for the year: what, by when, and the quarter it’s due. Open one to plan it out.</p></div><div class="ag-yarrows"><button type="button" class="dp-arr" data-pl="gyoff" data-n="-1" aria-label="Year before">‹</button><button type="button" class="dp-arr" data-pl="gyoff" data-n="1" aria-label="Year after">›</button>${DP.gyoff ? '<button type="button" class="dp-today" data-pl="gyoff" data-n="0">This year</button>' : ''}</div></header>
+        <p class="ag-sub">${goals.length ? `${won} of ${goals.length} reached · ` : ''}A few goals for the year: what, by when, and the quarter it’s due. Open one to break it into projects and steps.</p></div><div class="ag-yarrows"><button type="button" class="dp-arr" data-pl="gyoff" data-n="-1" aria-label="Year before">‹</button><button type="button" class="dp-arr" data-pl="gyoff" data-n="1" aria-label="Year after">›</button>${DP.gyoff ? '<button type="button" class="dp-today" data-pl="gyoff" data-n="0">This year</button>' : ''}</div></header>
+      ${plHowHtml()}
       ${prevOpen && yr >= plCurY() ? `<p class="ag-hint ag-carry" style="margin-left:0">${yr > plCurY() ? `Setting up ${yr}. ` : ''}<button type="button" class="b-link" data-pl="gcarry" data-y="${yr}">Bring over unfinished goals from ${yr - 1}</button></p>` : ''}
       ${goals.length > 1 ? `<div class="ag-seg ag-gview" role="group" aria-label="Show goals"><button type="button" class="${c.gView === 'q' ? '' : 'on'}" data-pl="gview" data-v="" aria-pressed="${c.gView !== 'q'}">In order</button><button type="button" class="${c.gView === 'q' ? 'on' : ''}" data-pl="gview" data-v="q" aria-pressed="${c.gView === 'q'}">By quarter</button></div>` : ''}
       <div class="ag-glist">${c.gView === 'q' ? [1, 2, 3, 4, 0].map(q => { const mine = goals.filter(g => (Number(g.q) || 0) === q); if (!q && !mine.length) return ''; return `<section class="ag-gqsec" data-gq="${q}"><h3 class="ag-gqh">${q ? `Q${q}<em>${['Jan – Mar', 'Apr – Jun', 'Jul – Sep', 'Oct – Dec'][q - 1]}</em>` : 'No quarter yet'}<span>${mine.length || ''}</span></h3>${mine.map(g => row(g, goals.indexOf(g))).join('') || '<p class="ag-gqempty">Drag a goal here</p>'}</section>`; }).join('') : goals.map(row).join('')}${goals.length < 10 ? `<button type="button" class="ag-grow add" data-pl="gadd"><span>+</span>Add a goal</button>` : ''}</div>
@@ -13223,24 +13224,63 @@
   const plDue = due => { if (!due) return ''; const d = new Date(due + 'T12:00'), t = new Date(); t.setHours(12, 0, 0, 0); const n = Math.round((d - t) / DAY);
     const s = d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(d.getFullYear() !== t.getFullYear() ? { year: 'numeric' } : {}) });
     return n < 0 ? `<b class="late">${esc(s)} · ${-n} ${n === -1 ? 'day' : 'days'} late</b>` : n === 0 ? '<b class="soon">Due today</b>' : n <= 7 ? `<b class="soon">${esc(s)} · in ${n} ${n === 1 ? 'day' : 'days'}</b>` : `Due ${esc(s)}`; };
+  // Steps inside a project (David, Dec 5: "teach people how goals are broken down into projects and tasks"): each is
+  // an action you can do in a day; ★ puts it in today's Big 3, and ticking it there ticks it here. x.steps [{ id, t, done }]
+  const plRid = () => Math.random().toString(36).slice(2, 9);
+  const plB3Has = sid => (plDay(dayKey()).b3 || []).some(y => y && y.ps === sid);
+  function plStepsHtml(x) {
+    const st = x.steps || [], sd = st.filter(s => s.done).length;
+    return `<div class="ag-psteps"><span class="ag-psl">Steps<em>${st.length ? `${sd} of ${st.length} done` : 'break it into actions you can do in a day'}</em></span>
+      ${st.length ? `<ol class="ag-dlist steps">${st.map((s, n) => { const on = plB3Has(s.id); return `<li class="${s.done ? 'done' : ''}"><button type="button" class="ag-rnum${s.done ? ' on' : ''}" data-pl="pstep" data-n="${n}" aria-pressed="${!!s.done}" aria-label="${s.done ? 'Not done yet' : 'Done'}: ${esc(s.t)}">${s.done ? '✓' : n + 1}</button><textarea class="dp-in dp-grow" rows="1" maxlength="200" data-pj="step" data-n="${n}" aria-label="Step ${n + 1}">${esc(s.t)}</textarea>${s.done ? '<span></span>' : `<button type="button" class="ag-rx ag-star${on ? ' on' : ''}" data-pl="pstepb3" data-n="${n}" aria-pressed="${on}" title="${on ? 'In today’s Big 3' : 'Make it one of today’s Big 3'}" aria-label="${on ? 'In today’s Big 3' : 'Make it one of today’s Big 3'}: ${esc(s.t)}">★</button>`}<button type="button" class="ag-rx" data-pl="pstepdel" data-n="${n}" aria-label="Remove step ${n + 1}">×</button></li>`; }).join('')}</ol>` : ''}
+      ${st.length < 20 ? `<input class="dp-in ag-radd" type="text" maxlength="200" data-dp-in="pstep" placeholder="${st.length ? '+ Another step' : '+ The first step'}" aria-label="Add a step to ${esc(x.n || 'this project')}">` : ''}</div>`;
+  }
+  // the bar follows the steps once a project has them
+  const plStepPct = x => { const st = x.steps || []; if (st.length) x.pct = Math.round(st.filter(s => s.done).length / st.length * 20) * 5; };
+  // find a step by id, in a project or a goal's next steps
+  function plStepById(sid) {
+    for (const x of plProjs()) { const s = (x.steps || []).find(y => y.id === sid); if (s) return { s, x }; }
+    for (const g of plGL()) { const s = (g.steps || []).find(y => y.id === sid); if (s) return { s, g }; }
+    return null;
+  }
+  function plStepToB3(s, from) {
+    const arr = plDay(dayKey()).b3;
+    if (arr.some(y => y && y.ps === s.id)) { status('It’s already in today’s Big 3.'); return; }
+    const i = [0, 1, 2].find(j => !arr[j]);
+    if (i == null) { status('Today’s Big 3 is full. Take one out first.', true); return; }
+    arr[i] = { id: '', t: s.t, ps: s.id, from }; savePrefs(); mdRender(); status('Added to today’s Big 3.');
+  }
   function plProjRow(x, i, compact) {
-    const p = Math.max(0, Math.min(100, Number(x.pct) || 0)), done = p >= 100, goals = cmp().goals;
+    plStepPct(x);
+    const p = Math.max(0, Math.min(100, Number(x.pct) || 0)), done = p >= 100, goals = cmp().goals, hasSt = !!(x.steps || []).length;
     return `<div class="ag-prow${done ? ' done' : ''}${compact ? ' compact' : ''}" data-pid="${esc(x.id)}" style="--v:${p}%">
       <div class="ag-ptop">${compact ? `<span class="ag-pname">${esc(x.n || 'Untitled project')}</span>` : plArea(`data-pj="n" maxlength="120"`, x.n, i === 0 ? 'Launch the new site' : 'A project', 'Project name')}
         <input class="dp-in ag-pdate" type="date" data-pj="due" value="${esc(x.due || '')}" aria-label="Due date" title="Due date">${compact ? '' : `<button type="button" class="ag-rx" data-pl="pjdel" data-id="${esc(x.id)}" title="Remove" aria-label="Remove ${esc(x.n || 'project')}">×</button>`}</div>
-      <div class="ag-pbar"><span class="ag-pticks" aria-hidden="true"><i></i><i></i><i></i></span><input type="range" class="ag-prange" min="0" max="100" step="5" value="${p}" data-pj="pct" aria-label="How far along: ${p}%"><span class="ag-ppct">${p}%</span></div>
-      <div class="ag-pmeta">${x.due ? `<span class="ag-pduetx">${plDue(x.due)}</span>` : ''}${compact ? '' : `<select class="ag-pgoal" data-pj="goal" aria-label="Goal it serves"><option value="">No goal</option>${goals.map(y => `<option value="${esc(y.id)}"${y.id === x.goal ? ' selected' : ''}>🎯 ${esc(y.title || 'Untitled goal')}</option>`).join('')}</select>`}</div></div>`;
+      <div class="ag-pbar"><span class="ag-pticks" aria-hidden="true"><i></i><i></i><i></i></span><input type="range" class="ag-prange" min="0" max="100" step="5" value="${p}" data-pj="pct" aria-label="How far along: ${p}%"${hasSt ? ' disabled title="Fills in as you tick off steps"' : ''}><span class="ag-ppct">${p}%</span></div>
+      <div class="ag-pmeta">${x.due ? `<span class="ag-pduetx">${plDue(x.due)}</span>` : ''}${compact ? '' : `<select class="ag-pgoal" data-pj="goal" aria-label="Goal it serves"><option value="">No goal</option>${goals.map(y => `<option value="${esc(y.id)}"${y.id === x.goal ? ' selected' : ''}>🎯 ${esc(y.title || 'Untitled goal')}</option>`).join('')}</select>`}</div>
+      ${plStepsHtml(x)}</div>`;
   }
   function plProjHtml() {
+    plProjs().forEach(plStepPct);
     const all = plProjs(), sort = S.prefs.projSort ?? 'due', open = all.filter(x => (Number(x.pct) || 0) < 100), done = all.filter(x => (Number(x.pct) || 0) >= 100);
     const by = sort === 'due' ? (a, b) => (a.due || '9999') < (b.due || '9999') ? -1 : (a.due || '9999') > (b.due || '9999') ? 1 : 0 : sort === 'pct' ? (a, b) => (Number(b.pct) || 0) - (Number(a.pct) || 0) : () => 0;
     const list = [...open].sort(by), today = dayKey(), wk = dayKey(addDays(new Date(), 7)), late = open.filter(x => x.due && x.due < today).length, soon = open.filter(x => x.due && x.due >= today && x.due <= wk).length;
     return `<div class="ag ag-projs"><header class="ag-head"><div><h2 class="ag-date">Projects</h2>
-        <p class="ag-sub">${open.length ? `${open.length} going${soon ? ` · ${soon} due this week` : ''}${late ? ` · ${late} late` : ''}${done.length ? ` · ${done.length} done` : ''}. ` : ''}What you’re working on, when it’s due, and how far along it is. Slide the bar as you go.</p></div></header>
+        <p class="ag-sub">${open.length ? `${open.length} going${soon ? ` · ${soon} due this week` : ''}${late ? ` · ${late} late` : ''}${done.length ? ` · ${done.length} done` : ''}. ` : ''}What you’re working on, when it’s due, and the steps it takes. Each project serves a goal; each step is something you can do in a day.</p></div></header>
+      ${plHowHtml()}
       ${all.length > 1 ? `<div class="ag-seg ag-gview" role="group" aria-label="Sort projects">${[['due', 'By due date'], ['pct', 'By progress'], ['', 'As added']].map(([k, l]) => `<button type="button" class="${sort === k ? 'on' : ''}" data-pl="pjsort" data-v="${k}" aria-pressed="${sort === k}">${l}</button>`).join('')}</div>` : ''}
       <div class="ag-plist">${list.map((x, i) => plProjRow(x, i)).join('')}${all.length < 40 ? `<button type="button" class="ag-grow add" data-pl="pjadd"><span>+</span>Add a project</button>` : ''}</div>
       ${done.length ? `<details class="ag-pdone"${DP.pjDone ? ' open' : ''}><summary data-pl="pjdone">Done<em>${done.length}</em></summary><div class="ag-plist">${done.map((x, i) => plProjRow(x, i)).join('')}</div></details>` : ''}
-      <p class="ag-hint" style="margin-left:0">Link a project to one of your goals and it shows on that goal’s page too.</p></div>`;
+      <p class="ag-hint" style="margin-left:0">Link a project to one of your goals and it shows on that goal’s page too. Tick off its steps and the bar fills in.</p></div>`;
+  }
+  // How a goal breaks down: a strip on Goals and Projects until it's hidden (prefs.planHow = 'off')
+  function plHowHtml() {
+    if (S.prefs.planHow === 'off') return '';
+    return `<div class="ag-how" role="note"><ol>
+        <li><b>Goal</b><span>What will be true, and by when</span></li>
+        <li><b>Projects</b><span>The bigger pieces of work it takes</span></li>
+        <li><b>Steps</b><span>Actions you can finish in a day</span></li>
+        <li><b>Big 3</b><span>Tap ★ on a step to do it today</span></li></ol>
+      <p><button type="button" class="b-link" data-mdguide-go="guide" data-mdguide-at="breakdown">See an example</button> · <button type="button" class="b-link" data-pl="howoff">Got it, hide this</button></p></div>`;
   }
   // a goal's projects, on its page
   function plProjFor(gid) {
@@ -13252,6 +13292,7 @@
     const el = e.target.closest?.('[data-pj]'); if (!el) return; const x = plProjs().find(y => y.id === el.closest('[data-pid]')?.dataset.pid); if (!x) return;
     const f = el.dataset.pj;
     if (f === 'n') { x.n = el.value; plGrow(el); }
+    if (f === 'step') { const s = x.steps?.[Number(el.dataset.n)]; if (s) { s.t = el.value; plGrow(el); for (const y of plDay(dayKey()).b3 || []) if (y && y.ps === s.id) y.t = el.value; } }
     if (f === 'pct') { x.pct = Number(el.value); const r = el.closest('.ag-prow'); r.style.setProperty('--v', x.pct + '%'); r.querySelector('.ag-ppct').textContent = x.pct + '%'; el.setAttribute('aria-label', `How far along: ${x.pct}%`); }
     mdSaveSoon();
   });
@@ -13261,7 +13302,7 @@
     if (f === 'due') x.due = el.value || '';
     if (f === 'goal') x.goal = el.value || '';
     if (f === 'pct' && x.pct >= 100) status(`“${x.n || 'Project'}” is done. 🎉`);
-    savePrefs(); if (f !== 'n') mdRender();
+    savePrefs(); if (f !== 'n' && f !== 'step') mdRender();
   });
   function plGoalDetail(g, i) {
     const p = goalProgress(g), habit = g.kind === 'habit', mot = g.mot || [], steps = g.steps || [];
@@ -13284,8 +13325,8 @@
       <section class="ag-box ag-dsec"><span class="ag-q">Why it matters<em>write your reasons, then put the strongest first</em></span>
         <ol class="ag-dlist">${mot.map((t, n) => `<li><span class="n">${n + 1}</span><textarea class="dp-in dp-grow" rows="1" maxlength="200" data-gl="mot" data-n="${n}" aria-label="Reason ${n + 1}">${esc(t)}</textarea>${n ? `<button type="button" class="ag-rx" data-pl="gmotup" data-n="${n}" title="Move up" aria-label="Move up">↑</button>` : '<span></span>'}<button type="button" class="ag-rx" data-pl="gmotdel" data-n="${n}" aria-label="Remove">×</button></li>`).join('')}</ol>
         ${mot.length < 6 ? `<input class="dp-in ag-radd" type="text" maxlength="200" data-dp-in="gmot" placeholder="+ A reason this goal matters" aria-label="Add a reason">` : ''}</section>
-      <section class="ag-box ag-dsec"><span class="ag-q">Next steps<em>the first few projects or tasks</em></span>
-        <ol class="ag-dlist steps">${steps.map((x, n) => `<li class="${x.done ? 'done' : ''}"><button type="button" class="ag-rnum${x.done ? ' on' : ''}" data-pl="gstep" data-n="${n}" aria-pressed="${!!x.done}" aria-label="${x.done ? 'Not done yet' : 'Done'}">${x.done ? '✓' : n + 1}</button><textarea class="dp-in dp-grow" rows="1" maxlength="200" data-gl="step" data-n="${n}" aria-label="Step ${n + 1}">${esc(x.t)}</textarea><span></span><button type="button" class="ag-rx" data-pl="gstepdel" data-n="${n}" aria-label="Remove">×</button></li>`).join('')}</ol>
+      <section class="ag-box ag-dsec"><span class="ag-q">Next steps<em>small first actions · ★ does one today · ⤴ turns a big one into a project</em></span>
+        <ol class="ag-dlist steps wide">${steps.map((x, n) => { const on = !!x.id && plB3Has(x.id); return `<li class="${x.done ? 'done' : ''}"><button type="button" class="ag-rnum${x.done ? ' on' : ''}" data-pl="gstep" data-n="${n}" aria-pressed="${!!x.done}" aria-label="${x.done ? 'Not done yet' : 'Done'}">${x.done ? '✓' : n + 1}</button><textarea class="dp-in dp-grow" rows="1" maxlength="200" data-gl="step" data-n="${n}" aria-label="Step ${n + 1}">${esc(x.t)}</textarea>${x.done ? '<span></span><span></span>' : `<button type="button" class="ag-rx ag-star${on ? ' on' : ''}" data-pl="gstepb3" data-n="${n}" aria-pressed="${on}" title="${on ? 'In today’s Big 3' : 'Make it one of today’s Big 3'}" aria-label="${on ? 'In today’s Big 3' : 'Make it one of today’s Big 3'}">★</button><button type="button" class="ag-rx" data-pl="gstepproj" data-n="${n}" title="Turn it into a project for this goal" aria-label="Turn it into a project">⤴</button>`}<button type="button" class="ag-rx" data-pl="gstepdel" data-n="${n}" aria-label="Remove">×</button></li>`; }).join('')}</ol>
         ${steps.length < 8 ? `<input class="dp-in ag-radd" type="text" maxlength="200" data-dp-in="gstep" placeholder="+ A next step" aria-label="Add a next step">` : ''}</section></div>
       ${plProjFor(g.id)}
       <section class="ag-box ag-dsec"><span class="ag-q">Celebration<em>how you’ll celebrate when you get there</em></span>${plArea(`data-gl="cel" maxlength="200"`, g.cel, 'Dinner out, a new book, a day off', 'Celebration')}</section>
@@ -13377,7 +13418,15 @@
     // rituals live on their own Rituals tab now (David, Dec 4); the Daily page keeps a one-line count of each
     const ritSum = PL_RITS.filter(([key]) => c.rituals[key].length || plReadRit() === key).map(([key, r, icon, name]) => { const rd = plReadRit() === key, L = c.rituals[key].length + (rd ? 1 : 0), n = c.rituals[key].filter((_, i) => d[r]?.[i]).length + (rd && plReadDone(k, d) ? 1 : 0); return `<button type="button" class="ag-rsum${n === L ? ' on' : ''}" data-pl="tab" data-tab="rituals"><span>${icon} ${name.replace(/^Workday s/, 'S')}</span><em>${n === L ? '✓' : `${n}/${L}`}</em></button>`; }).join('');
     void ritTile;
-    const ritHtml = ritSum || habTile ? `<div class="ag-rits">${ritSum ? `<section class="ag-rt ag-rt-sum"><h3 class="ag-rh"><span>Rituals</span><button class="b-link" type="button" data-pl="tab" data-tab="rituals">Open</button></h3><div class="ag-rsums">${ritSum}</div></section>` : ''}${habTile}</div>` : '';
+    void ritSum; void habTile;
+    // Rituals and habits as small checkboxes above the schedule, like the paper planner (David, Dec 5: "not so
+    // prominent ... only small checkboxes"). Ticking a ritual ticks all its steps; its name opens the Rituals page.
+    const ritBox = PL_RITS.filter(([key]) => c.rituals[key].length || plReadRit() === key).map(([key, r, , name]) => {
+      const rd = plReadRit() === key, L = c.rituals[key].length + (rd ? 1 : 0), n = c.rituals[key].filter((_, i) => d[r]?.[i]).length + (rd && plReadDone(k, d) ? 1 : 0), on = n === L;
+      return `<li class="${on ? 'on' : ''}"><button type="button" class="ag-ckb" data-pl="ritall" data-r="${r}" data-key="${key}" data-k="${k}" aria-pressed="${on}" aria-label="${on ? 'Not done yet' : 'Done'}: ${esc(name)} ritual">${on ? '✓' : ''}</button><button type="button" class="ag-ckl" data-pl="tab" data-tab="rituals" title="Open your ${esc(name.toLowerCase())} ritual">${esc(name)} ritual${!on && n ? `<em>${n}/${L}</em>` : ''}</button></li>`; }).join('');
+    const habBox = c.goals.filter(g => g.kind === 'habit').map(g => { const on = !!d.h?.[g.id];
+      return `<li class="${on ? 'on' : ''}"><button type="button" class="ag-ckb sq" data-pl="hab" data-id="${esc(g.id)}" data-k="${k}" aria-pressed="${on}" aria-label="${on ? 'Not done yet' : 'Done'}: ${esc(g.title)}">${on ? '✓' : ''}</button><button type="button" class="ag-ckl" data-pl="gopento" data-id="${esc(g.id)}" title="Open this habit’s goal">${esc(g.title || 'Habit')}</button></li>`; }).join('');
+    const ritHtml = ritBox || habBox ? `<section class="ag-cktile"><ul class="ag-cks" aria-label="Rituals and habits">${ritBox}${habBox}</ul></section>` : '';
     const hls = plHl(date);
     // the schedule: 6 am to 9 pm, each event and timed reminder on its hour
     const evs = (data?.events || []).filter(e => !e.all_day), allDay = (data?.events || []).filter(e => e.all_day), timedR = tasks.filter(plTimed);
@@ -13403,13 +13452,13 @@
     let rowsH = '';
     for (let h = H0; h < H1; h++) rowsH += `<div class="ag-hr${DP.addAt === h ? ' adding' : ''}" data-pl="addat" data-h="${h}" style="height:${HH}px" title="Click to add an event at ${h > 12 ? h - 12 : h || 12} ${h >= 12 ? 'pm' : 'am'}"><b>${hName(h)}</b>${DP.addAt === h ? `<input class="dp-in ag-new" type="text" maxlength="160" data-dp-in="ev" data-h="${h}" placeholder="New event at ${h > 12 ? h - 12 : h || 12}${h >= 12 ? ' pm' : ' am'}, then Return" aria-label="New event">` : ''}</div>`;
     const blkH = x => { const top = Math.max(0, yOf(x.s)), ht = Math.max(26, Math.min(yOf(x.e), (H1 - H0) * HH) - top - 4), short = ht < 46;
-      return `<div class="ag-ev ${x.kind}${x.done ? ' done' : ''}${short ? ' short' : ''}" data-plb="${x.kind}" data-id="${esc(x.id)}" data-s="${x.s}" data-e="${x.e}" style="top:${top + 2}px;height:${ht}px;left:calc(${(x.lane / x.lanes) * 100}% + 2px);width:calc(${100 / x.lanes}% - 6px);${x.kind === 'ev' ? `--c:${agCol(x.cal)}` : ''}" title="${esc(x.t)}, ${esc(hm(x.s))}${x.kind === 'ev' ? '–' + esc(hm(x.e)) : ''}"><b>${esc(x.t)}</b><small${short ? ' hidden' : ''}>${esc(hm(x.s))}${x.kind === 'ev' ? ' – ' + esc(hm(x.e)) : ' · reminder'}</small></div>`; };
+      return `<div class="ag-ev ${x.kind}${x.done ? ' done' : ''}${short ? ' short' : ''}" data-plb="${x.kind}" data-id="${esc(x.id)}" data-s="${x.s}" data-e="${x.e}" style="top:${top + 2}px;height:${ht}px;left:calc(${(x.lane / x.lanes) * 100}% + 2px);width:calc(${100 / x.lanes}% - 6px);${x.kind === 'ev' ? `--c:${agCol(x.cal)}` : ''}" title="${esc(x.t)}, ${esc(hm(x.s))}${x.kind === 'ev' ? '–' + esc(hm(x.e)) : ''}"><b>${esc(x.t)}</b><small${short ? ' hidden' : ''}>${esc(hm(x.s))}${x.kind === 'ev' ? ' – ' + esc(hm(x.e)) : ' · reminder'}</small>${x.kind === 'ev' ? '<span class="ag-evh" data-plh title="Drag to make it longer or shorter" aria-hidden="true"></span>' : ''}</div>`; };
     const nowS = Date.now() / 1000, nowY = isToday && hOf(nowS) > H0 && hOf(nowS) < H1 ? `<div class="ag-now" style="top:${yOf(nowS)}px"></div>` : '';
     const hLab = h => h === 0 || h === 24 ? 'Midnight' : h === 12 ? 'Noon' : h > 12 ? `${h - 12} PM` : `${h} AM`;
     const hSel = (k, v, lo, hi) => `<select class="ag-hsel" data-plhrs="${k}" aria-label="Schedule ${k === '0' ? 'starts' : 'ends'} at">${Array.from({ length: hi - lo + 1 }, (_, i) => lo + i).map(h => `<option value="${h}"${h === v ? ' selected' : ''}>${hLab(h)}</option>`).join('')}</select>`;
-    const sched = `<section class="ag-sched" aria-label="Schedule">${isToday ? plNowCard(blocks) : ''}${quote}<h3 class="ag-lab">Schedule<em class="ag-hrs">${hSel('0', sHrs[0], 0, 12)}<span>to</span>${hSel('1', sHrs[1], 13, 24)}</em>${dayPrefs().cal ? '' : ' <button class="b-link" type="button" data-dayedit>Show my calendar</button>'}</h3>
+    const sched = `<section class="ag-sched" aria-label="Schedule">${quote}<h3 class="ag-lab">Schedule<em class="ag-hrs">${hSel('0', sHrs[0], 0, 12)}<span>to</span>${hSel('1', sHrs[1], 13, 24)}</em>${dayPrefs().cal ? '' : ' <button class="b-link" type="button" data-dayedit>Show my calendar</button>'}</h3>
       <div class="ag-tl" id="plGrid" data-a="${dayA}" data-h0="${H0}" data-hh="${HH}" style="height:${(H1 - H0) * HH}px">${rowsH}<div class="ag-lanes">${blocks.map(blkH).join('')}${DP.newEv ? `<div class="ag-ev new" style="top:${yOf(DP.newEv.s) + 2}px;height:${Math.max(30, yOf(DP.newEv.e) - yOf(DP.newEv.s) - 4)}px;left:2px;width:calc(100% - 6px)"><input class="dp-in" type="text" maxlength="160" data-dp-in="newev" placeholder="New event, ${esc(hm(DP.newEv.s))}–${esc(hm(DP.newEv.e))}" aria-label="New event"></div>` : ''}</div>${nowY}</div>
-      <p class="ag-hint">${IOS ? 'Hold and drag to move' : 'Drag to move'} · drag across empty time or click an hour to add${dayPrefs().cal ? '' : ' (needs Calendar)'} · drag a task from Everything else onto a time${dayOn() ? ' · changes are saved in Calendar and Reminders' : ''}</p></section>`;
+      <p class="ag-hint">${IOS ? 'Hold and drag to move' : 'Drag to move'} · drag an event’s bottom edge to change when it ends · drag across empty time or click an hour to add${dayPrefs().cal ? '' : ' (needs Calendar)'} · drag a task from Everything else onto a time${dayOn() ? ' · changes are saved in Calendar and Reminders' : ''}</p></section>`;
     // Big 3: three compact rows, a number in its color and the task on one line (David, Dec 5: "dial down the color")
     const B3C = ['#FFC24B', '#8FE3B0', '#9CC3FF'];
     const card = (x, i) => {
@@ -13418,7 +13467,7 @@
       const r = x.id && byId.get(x.id), done = x.done || fin.has(x.id), title = r?.title || x.t;
       const top = `<span class="ag-n">${num}</span><button type="button" class="ag-x" data-pl="b3off" data-n="${i}" title="Take it out of the Big 3" aria-label="Take ${esc(title)} out of the Big 3">×</button>`;
       const body = DP.edB3 === i ? plArea(`data-dp-in="b3edit" data-n="${i}" maxlength="300"`, title, 'The task', 'Edit this Big 3')
-        : `<button type="button" class="ag-t dp-edit" data-pl="b3ed" data-n="${i}" title="Click to change it">${esc(title)}</button>`;
+        : `<button type="button" class="ag-t dp-edit" data-pl="b3ed" data-n="${i}" title="Click to change it">${esc(title)}${x.ps ? (() => { const f = plStepById(x.ps), src = f?.x ? f.x.n : f?.g ? f.g.title : ''; const gl = f?.x?.goal && plGL().find(y => y.id === f.x.goal); return src ? `<small class="ag-b3from">${f.x ? '▸' : '🎯'} ${esc(src)}${gl ? ` · 🎯 ${esc(gl.title || 'Goal')}` : ''}</small>` : ''; })() : ''}</button>`;
       return `<div class="ag-card${done ? ' done' : ''}${DP.edB3 === i ? ' editing' : ''}" style="--c:${B3C[i]}">${top}${body}<button type="button" class="ag-ck" data-pl="b3done" data-n="${i}" aria-pressed="${done}" aria-label="${done ? 'Not done yet' : 'Done'}: ${esc(title)}" title="${done ? 'Not done yet' : 'Done!'}">${done ? '✓' : ''}</button></div>`;
     };
     const nB3 = b3.filter(x => x && (x.done || fin.has(x.id))).length, setB3 = b3.filter(Boolean).length;
@@ -13670,6 +13719,9 @@
     try { await invoke('reminder_done', { id, done }); plRefresh(); }
     catch (err) { d.fin = done ? d.fin.filter(x => x.id !== id) : d.fin; status(msg(err), true); mdRender(); }
   }
+  // a Big 3 that came from a step ticks the step, and the other way round
+  function plStepDone(sid, done) { const f = plStepById(sid); if (!f) return; f.s.done = done; if (f.x) { plStepPct(f.x); if (f.x.pct >= 100) status(`“${f.x.n || 'Project'}” is done. 🎉`); } }
+  function plB3Sync(sid, done) { for (const y of plDay(dayKey()).b3 || []) if (y && y.ps === sid) y.done = done; }
   const plTitle = id => plTasks(plData()).find(r => r.id === id)?.title || (plDay().lt || []).find(x => x.id === id)?.t || plDay().b3.find(x => x?.id === id)?.t || '';
   document.addEventListener('click', async e => {
     const b = e.target.closest('[data-pl]'); if (!b || !b.closest('.dp')) return;
@@ -13678,7 +13730,7 @@
     if (k === 'off') { DP.off = n === 0 ? 0 : DP.off + n; DP.addAt = null; DP.newEv = null; mdRender(); return; }
     if (k === 'zoom') { plSetZoom(n); return; }
     if (k === 'yr') { DP.year += n; DP.sel = null; mdRender(); return; }
-    if (k === 'b3done') { const x = d().b3[n]; if (!x) return; if (x.id) plSetDone(x.id, !(x.done || d().fin.some(f => f.id === x.id)), x.t); else { x.done = !x.done; savePrefs(); mdRender(); } return; }
+    if (k === 'b3done') { const x = d().b3[n]; if (!x) return; if (x.id) plSetDone(x.id, !(x.done || d().fin.some(f => f.id === x.id)), x.t); else { x.done = !x.done; if (x.ps) plStepDone(x.ps, x.done); savePrefs(); mdRender(); } return; }
     if (k === 'b3ed') { DP.edB3 = n; mdRender(); setTimeout(() => { const el = document.querySelector('[data-dp-in="b3edit"]'); if (el) { plGrow(el); el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }, 0); return; }
     if (k === 'ritread') { const day = mdDay(b.dataset.k); if (dayMins(b.dataset.k) >= plReadMins()) { status('Done: you read your minutes in the app.'); return; } day.rR = !day.rR; savePrefs(); mdRender(); return; }
     if (k === 'ritreadmv') { (S.prefs.compass ||= {}).readRit = b.dataset.to; savePrefs(); mdRender(); if (b.dataset.to === 'off') status('Reading is off your rituals. You can add it back at the top of this page.'); return; }
@@ -13707,9 +13759,24 @@
       if (k === 'gtype' && g) { if (b.dataset.t === 'h') { g.kind = 'habit'; if (!g.target || g.target > 7) g.target = 5; } else if (g.kind === 'habit') { g.kind = ''; g.target = ''; } savePrefs(); mdRender(); return; }
       if (k === 'gmotup' && g?.mot) { const m = g.mot; [m[n - 1], m[n]] = [m[n], m[n - 1]]; savePrefs(); mdRender(); return; }
       if (k === 'gmotdel' && g?.mot) { g.mot.splice(n, 1); savePrefs(); mdRender(); return; }
-      if (k === 'gstep' && g?.steps?.[n]) { g.steps[n].done = !g.steps[n].done; savePrefs(); mdRender(); return; }
+      if (k === 'gstep' && g?.steps?.[n]) { const s = g.steps[n]; s.done = !s.done; if (s.id) plB3Sync(s.id, s.done); savePrefs(); mdRender(); return; }
+      if (k === 'gstepb3' && g?.steps?.[n]) { const s = g.steps[n]; s.id ||= plRid(); plStepToB3(s, 'g:' + g.id); return; }
+      if (k === 'gstepproj' && g?.steps?.[n]) {
+        const l = plProjs(); if (l.length >= 40) { status('Forty projects at most.', true); return; }
+        const s = g.steps.splice(n, 1)[0]; l.push({ id: plRid(), n: s.t, due: '', pct: 0, goal: g.id, at: dayKey(), steps: [] });
+        savePrefs(); mdRender(); status('Now a project for this goal. Add its steps below.'); return;
+      }
       if (k === 'gstepdel' && g?.steps) { g.steps.splice(n, 1); savePrefs(); mdRender(); return; }
     }
+    {
+      const x = plProjs().find(y => y.id === b.closest('[data-pid]')?.dataset.pid), st = x?.steps;
+      if (k === 'pstep' && st?.[n]) { const s = st[n]; s.done = !s.done; plStepPct(x); plB3Sync(s.id, s.done); savePrefs(); mdRender(); if (x.pct >= 100) status(`“${x.n || 'Project'}” is done. 🎉`); return; }
+      if (k === 'pstepdel' && st?.[n]) { st.splice(n, 1); plStepPct(x); savePrefs(); mdRender(); return; }
+      if (k === 'pstepb3' && st?.[n]) { plStepToB3(st[n], x.id); return; }
+    }
+    if (k === 'howoff') { S.prefs.planHow = 'off'; savePrefs(); mdRender(); status('Hidden. It’s in How to use My Day any time.'); return; }
+    if (k === 'gopento') { DP.tab = 'goals'; store.set('plTab', 'goals'); DP.goal = b.dataset.id; mdRender(); $('listView')?.scrollTo({ top: 0 }); return; }
+    if (k === 'ritall') { const day = mdDay(b.dataset.k), list = (S.prefs.compass?.rituals?.[b.dataset.key]) || [], arr = (day[b.dataset.r] ||= []); const all = list.every((_, i) => arr[i]); list.forEach((_, i) => { arr[i] = !all; }); savePrefs(); mdRender(); return; }
     if (k === 'b3off') { d().b3[n] = null; savePrefs(); mdRender(); return; }
     if (k === 'tob3') { const arr = d().b3, i = [0, 1, 2].find(j => !arr[j]); if (i == null) return; arr[i] = { id: b.dataset.id, t: plTitle(b.dataset.id) }; savePrefs(); mdRender(); return; }
     if (k === 'done') { plSetDone(b.dataset.id, true, plTitle(b.dataset.id)); return; }
@@ -13797,6 +13864,11 @@
       if (kind === 'gmot') (g.mot ||= []).push(t); else (g.steps ||= []).push({ t, done: false });
       savePrefs(); mdRender(); setTimeout(() => document.querySelector(`[data-dp-in="${kind}"]`)?.focus(), 0); return;
     }
+    if (kind === 'pstep') {
+      const x = plProjs().find(y => y.id === el.closest('[data-pid]')?.dataset.pid); if (!x) { el.disabled = false; return; }
+      (x.steps ||= []).push({ id: plRid(), t, done: false }); plStepPct(x); savePrefs(); mdRender();
+      setTimeout(() => document.querySelector(`[data-pid="${x.id}"] [data-dp-in="pstep"]`)?.focus(), 0); return;
+    }
     if (kind === 'stkadd') {
       const st = (S.prefs.streaks ||= []); if (st.length >= 8) { status('Eight at most.', true); el.disabled = false; return; }
       st.push({ id: 's' + Math.random().toString(36).slice(2, 8), t }); savePrefs(); mdRender(); setTimeout(() => document.querySelector('[data-dp-in="stkadd"]')?.focus(), 0); return;
@@ -13813,6 +13885,7 @@
           const old = x.t; x.t = t;
           if (plLocal(x.id)) { const lt = (d.lt || []).find(y => y.id === x.id); if (lt) lt.t = t; }
           else if (x.id) { try { await invoke('reminder_rename', { id: x.id, title: t }); const r = plTasks(plData()).find(y => y.id === x.id); if (r) r.title = t; } catch (err) { x.t = old; throw err; } }
+          if (x.ps) { const f = plStepById(x.ps); if (f) f.s.t = t; }
           status(x.id && !plLocal(x.id) ? 'Changed in Reminders too.' : 'Changed.');
         }
       } else if (kind === 'b3' || kind === 'task') {
@@ -13856,7 +13929,7 @@
     const blk = e.target.closest('.dp-blk[data-plb], .ag-ev[data-plb]'), un = e.target.closest('[data-plu]'), inGrid = e.target.closest('#plGrid');
     if (e.target.closest('input, button')) return;
     if (!blk && !un && !inGrid) return;
-    DP.drag = { x0: e.clientX, y0: e.clientY, blk, un, inGrid: !blk && !un && inGrid, moved: false, pid: e.pointerId, t0: Date.now() };
+    DP.drag = { x0: e.clientX, y0: e.clientY, blk, un, inGrid: !blk && !un && inGrid, moved: false, pid: e.pointerId, t0: Date.now(), size: !!(blk && e.target.closest('[data-plh]')) };
     if (blk || un) e.preventDefault();
   });
   document.addEventListener('pointermove', e => {
@@ -13868,7 +13941,13 @@
     // on a phone, a quick swipe scrolls; holding first (300 ms) drags
     if (!g.moved && e.pointerType === 'touch' && Date.now() - g.t0 < 300) { DP.drag = null; return; }
     g.moved = true;
-    if (g.blk) {
+    if (g.blk && g.size) {
+      // the handle on an event's bottom edge: drag to change when it ends (15 minutes at least)
+      const s = Number(g.blk.dataset.s), en = Number(g.blk.dataset.e), ne = Math.max(s + 900, plSnap(en + ((e.clientY - g.y0) / HH) * 3600));
+      g.to = { s, e: ne }; g.blk.classList.add('dragging', 'sizing');
+      g.blk.style.height = `${Math.max(26, ((ne - s) / 3600) * HH - 4)}px`;
+      const sm = g.blk.querySelector('small'); if (sm) { sm.hidden = false; sm.textContent = `${hm(s)} – ${hm(ne)}`; }
+    } else if (g.blk) {
       const s = Number(g.blk.dataset.s), en = Number(g.blk.dataset.e), ns = plSnap(s + ((e.clientY - g.y0) / HH) * 3600);
       g.to = { s: ns, e: ns + (en - s) }; g.blk.classList.add('dragging');
       g.blk.style.top = `${((ns - a) / 3600 - H0) * HH + 2}px`;
@@ -13896,7 +13975,7 @@
         const id = g.blk.dataset.id, s = Number(g.blk.dataset.s), en = Number(g.blk.dataset.e);
         if (g.blk.dataset.plb === 'ev') await invoke('event_move', { id, was: s, start: g.to.s, end: g.to.e });
         else await invoke('reminder_due', { id, due: g.to.s, timed: true });
-        status(`Moved to ${hm(g.to.s)}${g.blk.dataset.plb === 'ev' ? ' in Calendar' : ' in Reminders'}.`);
+        status(g.size ? `Now ends at ${hm(g.to.e)} in Calendar.` : `Moved to ${hm(g.to.s)}${g.blk.dataset.plb === 'ev' ? ' in Calendar' : ' in Reminders'}.`);
         void en;
       } else if (g.un) {
         await invoke('reminder_due', { id: g.un.dataset.plu, due: g.to.s, timed: true });
@@ -14531,6 +14610,7 @@
     if ($('settingsPanel')) $('settingsPanel').hidden = true;
     if (S.view !== 'myday') selectView('myday'); else mdRender();
     $('listView')?.scrollTo({ top: 0 });
+    const at = b.dataset.mdguideAt; if (at) setTimeout(() => document.getElementById('mdg-' + at)?.scrollIntoView({ block: 'start' }), 60);
   });
   // My Day by The Reading Room: the planner's pages in the sidebar (wide windows; iPhone keeps the tabs on top)
   const MD_NAV_ICONS = {
@@ -14582,8 +14662,38 @@
           <li>Next year, unfinished goals can carry over, and last year’s stay there to look back on.</li>
         </ul></section>
 
-      <section class="g-sec"><h2>Turn goals into projects</h2>
-        <p>A goal like “Redo the back garden” is really a project. In ${go('projects', 'Projects')}, give it a due date, link it to its goal, and slide the bar as it moves along. Sort by due date to see what’s next, or by progress to see what’s stuck.</p></section>
+      <section class="g-sec" id="mdg-breakdown"><h2>From a goal to today</h2>
+        <p>A goal is too big to do in a day, so My Day helps you break it down until the next action is small enough to do this afternoon. There are four levels:</p>
+        <div class="g-how g-how4" aria-hidden="true">
+          <div><span class="g-dot">1</span><strong>Goal</strong><span>what will be true, and by when</span></div>
+          <div class="g-arrow">→</div>
+          <div><span class="g-dot">2</span><strong>Projects</strong><span>the bigger pieces of work it takes</span></div>
+          <div class="g-arrow">→</div>
+          <div><span class="g-dot">3</span><strong>Steps</strong><span>actions you can finish in a day</span></div>
+          <div class="g-arrow">→</div>
+          <div><span class="g-dot">4</span><strong>Big 3</strong><span>the steps you do today</span></div>
+        </div>
+        <h3>An example</h3>
+        <div class="g-tree">
+          <p class="g-t1">🎯 <b>Run a half marathon by October</b> <span>a goal, under Health, due Q3</span></p>
+          <p class="g-t2">▸ <b>Training plan</b> <span>a project, due Oct 4</span></p>
+          <p class="g-t3">○ Buy proper running shoes</p>
+          <p class="g-t3">○ Run 3 miles, three times this week</p>
+          <p class="g-t3">○ Long run, 8 miles <span>★ in Saturday’s Big 3</span></p>
+          <p class="g-t2">▸ <b>Race day</b> <span>a project, due Oct 18</span></p>
+          <p class="g-t3">○ Sign up for the race</p>
+          <p class="g-t3">○ Book the hotel</p>
+        </div>
+        <h3>How to do it</h3>
+        <ol class="g-steps">
+          <li><b>Write the goal.</b> In ${go('goals', 'Goals')}, add it and open it with ›. Make it specific, with a date: “Run a half marathon by October”, not “Get fit”.</li>
+          <li><b>Ask what it takes.</b> List the first few things under <b>Next steps</b>. When one turns out to be bigger than a day, tap ⤴ and it becomes a project for this goal.</li>
+          <li><b>Break each project into steps.</b> In ${go('projects', 'Projects')}, give it a due date and add its steps. A good step starts with a verb and takes an hour or two: “Call the race office”, not “Race stuff”.</li>
+          <li><b>Pick today’s steps.</b> Tap ★ on a step and it becomes one of today’s Big 3 on ${go('day', 'the Daily page')}, with its project beside it.</li>
+          <li><b>Tick it off anywhere.</b> Done on the Daily page ticks the step in its project, and the project’s bar fills in as its steps get done. When every project is done, mark the goal reached and enjoy your celebration.</li>
+        </ol>
+        <p>Not every goal needs projects. A habit (“Sunday dinners with the family”) is ticked off each time, and a small goal may only need a few next steps. Use the levels you need.</p>
+        <p>Each week, the Weekly preview is a good time to look at your projects and pick the steps for the week ahead. Sort projects by due date to see what’s next, or by progress to see what’s stuck.</p></section>
 
       <section class="g-sec"><h2>Plan each week</h2>
         <p>Once a week (Sunday evening works well), open ${go('week', 'Weekly preview')}:</p>
