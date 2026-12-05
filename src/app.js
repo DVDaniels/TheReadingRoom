@@ -6898,6 +6898,20 @@
       return `<button class="linkish n-url" data-talk="open" data-url="${esc(raw)}">${esc(shown.length > 42 ? shown.slice(0, 40) + '…' : shown)}</button>`;
     });
   }
+  // ---- The post a note quotes (Bluesky quote posts, Mastodon quotes), in a box under the note with its own link card,
+  // so the note isn't left without its context (David, Dec 5). A link to a post you already have opens it here.
+  function quoteHtml(q) {
+    if (!q || !q.author) return '';
+    const a = q.author, it = q.link && S.items.find(i => i.link && normU(i.link) === normU(q.link));
+    const face = isWeb(a.avatar) ? `<img class="nq-av" src="${esc(a.avatar)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span class="nq-av fav" style="background:hsl(${hueFor(a.handle || '')} 45% 42%)">${esc((a.name || '?')[0])}</span>`;
+    const pic = !q.link && isWeb(q.image) ? `<img class="nq-pic" src="${esc(q.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '';
+    const card = q.link ? `<button class="nq-card" ${it ? `data-open="${esc(it.id)}"` : `data-talk="open" data-url="${esc(q.link)}"`}>${isWeb(q.image) ? `<img class="nq-thumb" src="${esc(q.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}<span>
+        <b>${esc(q.link_title || hostOfU(q.link))}</b>${q.link_description ? `<span class="nq-desc">${esc(clipT(q.link_description, 220))}</span>` : ''}<small>${esc(hostOfU(q.link))}${it ? ' · in your feeds' : ''}</small></span></button>` : '';
+    return `<div class="nb-quote">
+      <button class="nq-who" data-talk="open" data-url="${esc(q.url)}" title="Open on ${NET[q.network] || 'the web'}">${face}<b>${esc(a.name || a.handle)}</b><span>${esc(a.handle)}</span>${q.created_at ? `<time>${esc(fmtWhen(q.created_at))}</time>` : ''}</button>
+      ${q.text ? `<p class="nq-text">${linkText(q.text)}</p>` : ''}${pic}${card}
+    </div>`;
+  }
   function noteHtml(n, opts = {}) {
     const a = n.author; opts.mine = opts.mine || isMe(a);
     return `<div class="n-note${opts.reply ? ' n-reply' : ''}" style="--d:${Math.min(n.depth || 0, 6)}">
@@ -6905,6 +6919,7 @@
       <div class="n-main">
         <div class="n-who"><b>${esc(a.name)}</b> <span>${esc(a.handle)}</span> <span class="n-net">${ICON_NET[n.network]}</span> <time>${esc(fmtWhen(n.created_at))}</time></div>
         <div class="n-text">${linkText(n.text)}</div>
+        ${quoteHtml(n.quote)}
         ${opts.actions === false ? '' : `<div class="n-acts">
           <button class="linkish" data-talk="reply" data-net="${n.network}" data-id="${esc(n.id)}" data-cid="${esc(n.cid)}" data-root="${esc(n.root_id || opts.rootId || '')}" data-rootcid="${esc(n.root_cid || opts.rootCid || '')}" data-handle="${esc(a.handle)}">Reply</button>
           <button class="linkish" data-talk="open" data-url="${esc(n.url)}">Open on ${NET[n.network]}</button>
@@ -7253,6 +7268,7 @@
         ${pic ? `<div class="nb-split">${pic}<div class="nb-words">` : ''}
         <p class="nb-text">${linkText(n.text)}</p>
         ${card}
+        ${quoteHtml(n.quote)}
         <div class="nb-acts">
           <button class="linkish" data-talk="reply" data-net="${n.network}" data-id="${esc(n.id)}" data-cid="${esc(n.cid)}" data-root="${esc(n.root_id || '')}" data-rootcid="${esc(n.root_cid || '')}" data-handle="${esc(n.author.handle)}">Reply</button>
           ${noteLikeBtn(n)}
