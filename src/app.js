@@ -15,6 +15,10 @@
     document.title = 'My Day';
     const exp = document.querySelector('#settingsPanel .set-group:has(#expList) h3'); if (exp) exp.textContent = 'Your planner';
     const syncNote = document.getElementById('syncBtn')?.nextElementSibling; if (syncNote) syncNote.textContent = 'Your planner pages, goals, rituals and projects through iCloud Drive';
+    // no Journal or markets in the planner app
+    const look = document.querySelector('#settingsPanel .set-theme > span'); if (look) look.textContent = 'System follows your device’s light or dark setting. Each device keeps its own.';
+    const day = document.getElementById('dayBtn'); if (day) { day.textContent = 'Calendar and reminders'; day.nextElementSibling.textContent = 'Events and reminders on your planner, and which reminders list your tasks go into'; }
+    const mh = document.getElementById('mydayBtn'); if (mh) mh.nextElementSibling.textContent = 'Your goals, rituals, calendar and reminders';
   }
   // Ask for the stories saved on this device first thing, before the many other launch requests (accounts, mail,
   // weather…), so they're first in line and show at once. load() picks this up the first time.
@@ -12574,21 +12578,21 @@
 
   function openDaySettings() {
     const p = dayPrefs(), o = doPrefs();
-    const el = sheet('dayPanel', `<h2>Calendar, reminders and journal pages</h2>
+    const el = sheet('dayPanel', `<h2>${MYDAY_APP ? 'Calendar and reminders' : 'Calendar, reminders and journal pages'}</h2>
       <p>My Day can show your events and the reminders due today, read from Calendar and Reminders on each of your devices. They never leave the device. Each device asks your OK once.</p>
       <label class="c-net"><input type="checkbox" id="dayCal"${p.cal ? ' checked' : ''}>Today’s events from Calendar</label>
       <label class="c-net"><input type="checkbox" id="dayRem"${p.rem ? ' checked' : ''}>Reminders due today and overdue (tick them off right on My Day)</label>
       <label class="c-net"><input type="checkbox" id="dayUnd"${p.undated !== false ? ' checked' : ''}>Also reminders with no date (the newest five)</label>
       <label class="do-q" for="dayList">Reminders list <span class="hint">My Day shows this list, and tasks you put down go into it. “The Reading Room” is a list just for the app, made in Reminders the first time you add a task.</span></label>
       <select id="dayList" class="n-field"><option value="">The Reading Room (its own list)</option>${remList() !== RR_LIST && remList() !== '*' ? `<option value="${esc(remList())}" selected>${esc(remList())}</option>` : ''}<option value="*"${remList() === '*' ? ' selected' : ''}>All my lists (new tasks go to the default list)</option></select>
-      <h3 class="mk-h">Journal pages</h3>
+      ${MYDAY_APP ? '<div hidden>' : ''}<h3 class="mk-h">Journal pages</h3>
       <p class="note">The app can start journal entries for you: a page from My Day, and “Add to your Journal” in a story’s Share menu (with your highlights and notes). They go to your Journal under Write.</p>
       <p class="note" style="margin-bottom:4px">The morning page from My Day is about:</p>
       <div class="day-pick" role="radiogroup" aria-label="The morning page is about"><label><input type="radio" name="doPage" value="yesterday"${o.page !== 'today' ? ' checked' : ''}>Yesterday <small>for writing the next morning: your questions, with yesterday’s events and reading filled in</small></label><label><input type="radio" name="doPage" value="today"${o.page === 'today' ? ' checked' : ''}>Today <small>today’s weather, events, what’s due, markets and what you read yesterday</small></label></div>
       <p class="note">Yesterday’s page is dated yesterday in your Journal.</p>
       <label class="do-q" for="doQ">Your journal questions <span class="hint">(one per line; they head yesterday’s page and the evening page, and the app fills in what happened, what you read or heard, and what’s next)</span></label>
       <textarea id="doQ" rows="8">${esc(doQuestions().join('\n'))}</textarea>
-      <p class="note"><button class="b-link" type="button" id="doQReset">Use the starting questions</button></p>
+      <p class="note"><button class="b-link" type="button" id="doQReset">Use the starting questions</button></p>${MYDAY_APP ? '</div>' : ''}
       <p class="acct-note" id="dayNote" aria-live="polite"></p>
       <div class="row sheet-foot"><button class="btn primary" type="button" id="dayDone">Done</button></div>`, 'Calendar, reminders and journal pages');
     const save = () => {
@@ -13309,7 +13313,7 @@
         ${!other.length && rem && data ? '<p class="dp-empty">Nothing else due. Tasks you add here go to Reminders.</p>' : ''}${!rem ? `<p class="dp-empty">Tasks you add here stay in the app. <button class="b-link" type="button" data-dayedit>Use Reminders instead</button></p>` : ''}
         <p class="dp-legend"><span>✓ done</span><span>→ moved</span><span>↳ handed off</span><span>✕ dropped</span><span class="dp-hov">hover a task for these</span></p></section>
       <section class="ag-box ag-win"><h3 class="ag-q">What went right ${isToday ? 'today' : 'that day'}?</h3>${plArea('data-dp-txt="win" maxlength="2000"', d.win, isToday ? 'Write your win before bed…' : 'Your win', 'Daily win')}</section>
-      <section class="ag-box ag-notes"><h3 class="ag-q">Notes<em>${isToday ? 'they go on tonight’s journal page' : 'for this day'}</em></h3>
+      <section class="ag-box ag-notes"><h3 class="ag-q">Notes<em>${isToday && !MYDAY_APP ? 'they go on tonight’s journal page' : 'for this day'}</em></h3>
         <textarea class="dp-pad ag-pad" data-dp-txt="pad" aria-label="Notes" placeholder="Anything you want to keep from the day. It saves as you type.">${esc(d.pad || '')}</textarea>
         ${d.notes?.length ? `<ul class="dp-caught">${d.notes.map(x => `<li>${esc(x.t)}</li>`).join('')}</ul>` : ''}</section>
       ${jnHere() && isToday ? '<p class="ag-foot"><button type="button" class="b-link" data-pl="journal">Write tonight’s journal page →</button></p>' : ''}</div>`;
@@ -14392,12 +14396,38 @@
   // ---- render, without wiping what you're typing
   const mdTyping = () => { const a = document.activeElement; return !!a && $('list')?.contains(a) && (a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && !['checkbox', 'radio'].includes(a.type))); };
   function mdRender() { MD.force = true; renderList(); }
+  // My Day by The Reading Room: the planner's pages in the sidebar (wide windows; iPhone keeps the tabs on top)
+  const MD_NAV_ICONS = {
+    day: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+    week: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+    rituals: '<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/>',
+    year: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+    goals: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
+    projects: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  };
+  function mdAppNav() {
+    let nav = $('mdNav');
+    if (!nav) {
+      const brand = document.querySelector('.rail .brand'); if (!brand) return;
+      brand.querySelector('svg').outerHTML = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg>`;
+      brand.querySelector('.brand-text').innerHTML = 'My Day<span class="tagline">by The Reading Room</span>';
+      nav = document.createElement('nav'); nav.className = 'nav md-nav'; nav.id = 'mdNav'; nav.setAttribute('aria-label', 'Planner');
+      brand.after(nav);
+      const foot = document.createElement('div'); foot.className = 'md-foot'; foot.innerHTML = '<button class="linkish" type="button" data-mdapp="mdset">My Day settings</button><button class="linkish" type="button" data-mdapp="settings">Settings</button>';
+      nav.after(foot);
+      nav.addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (!b) return; DP.goal = null; DP.qtr = false; DP.qoff = 0; DP.tab = b.dataset.tab; store.set('plTab', DP.tab); DP.addAt = null; DP.newEv = null; mdRender(); $('listView').scrollTo({ top: 0 }); $('main').scrollTo({ top: 0 }); });
+      foot.addEventListener('click', e => { if (e.target.closest('[data-mdapp="mdset"]')) openMydaySettings(); });
+    }
+    const t = plTab();
+    nav.innerHTML = PL_TABS.map(([k, l]) => `<button type="button" data-tab="${k}"${k === t ? ' aria-current="true"' : ''}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MD_NAV_ICONS[k] || ''}</svg><span class="name">${l}</span></button>`).join('');
+  }
   function paintMyDay() {
     if (!MD.force && mdTyping()) return;
     MD.force = false;
     const y = $('main').scrollTop, ly = $('listView').scrollTop;
     $('list').innerHTML = mydayHtml();
     $('main').scrollTop = y; $('listView').scrollTop = ly;
+    if (MYDAY_APP) mdAppNav();
     if (MD.refocus) { const el = $(MD.refocus); MD.refocus = ''; if (el) { el.focus(); try { el.setSelectionRange(el.value.length, el.value.length); } catch {} } }
   }
 
@@ -14557,16 +14587,16 @@
     const u = mdUntil();
     const el = sheet('mydaySetPanel', `<h2>My Day settings</h2>
       <p>My Day is the page for your day: what’s coming up, your to-dos, goals and rituals.</p>
-      <h3 class="mk-h">Starting the day</h3>
+      <div${MYDAY_APP ? ' hidden' : ''}><h3 class="mk-h">Starting the day</h3>
       <label class="c-net"><input type="checkbox" id="mhMorning"${mdMorningStart() ? ' checked' : ''}>Open on My Day in the morning</label>
       <label class="mh-until">Until <select id="mhUntil" class="n-field"${mdMorningStart() ? '' : ' disabled'}>${[9, 10, 11, 12].map(h => `<option value="${h}"${h === u ? ' selected' : ''}>${mdHourName(h)}</option>`).join('')}</select></label>
-      <p class="note">Open the app before then and it starts on My Day. Later in the day it starts on Today, as usual.</p>
+      <p class="note">Open the app before then and it starts on My Day. Later in the day it starts on Today, as usual.</p></div>
       <h3 class="mk-h">What’s on My Day</h3>
       <ul class="set-list">
         <li><button class="set-item" type="button" data-mh="compass">Goals</button><span>Your goals for this season and why they matter</span></li>
         <li><button class="set-item" type="button" data-mh="rituals">Rituals</button><span>Morning, workday and evening rituals, with how long each takes</span></li>
-        <li><button class="set-item" type="button" data-mh="day">Calendar, reminders and journaling</button><span>Events and reminders from this device, which reminders list, your journal questions and pages</span></li>
-        <li><button class="set-item" type="button" data-mh="markets">Markets</button><span>The stocks and coins you follow, on Today (and on My Day if you turn it on)</span></li>
+        <li><button class="set-item" type="button" data-mh="day">${MYDAY_APP ? 'Calendar and reminders' : 'Calendar, reminders and journaling'}</button><span>${MYDAY_APP ? 'Events and reminders from this device, and which reminders list your tasks go into' : 'Events and reminders from this device, which reminders list, your journal questions and pages'}</span></li>
+        <li${MYDAY_APP ? ' hidden' : ''}><button class="set-item" type="button" data-mh="markets">Markets</button><span>The stocks and coins you follow, on Today (and on My Day if you turn it on)</span></li>
       </ul>
       <p class="note">Don’t need My Day? Turn it off in Settings › Show in the sidebar. Nothing is deleted. <button class="b-link" type="button" data-mh="settings">Open Settings</button></p>
       <div class="row sheet-foot"><button class="btn primary" type="button" id="mhDone">Done</button></div>`, 'My Day settings');
@@ -15435,7 +15465,7 @@
   const jnPrefs = () => (S.prefs.journal ||= {});
   function jnOn() { return !hiddenViews().has('journal'); }
   // Where the app's journal buttons go: here (the default once there's a journal), or Day One (Settings › Your day)
-  function jnHere() { return plusOk() && jnOn(); }
+  function jnHere() { return !MYDAY_APP && plusOk() && jnOn(); } // the planner app has no Journal
   function jnNavItem() { return { view: 'journal', label: 'Journal', count: '', icon: ICONS.journal }; }
 
   // ---- dates: kept as local time with its offset (2026-11-30T21:15:00-05:00)
