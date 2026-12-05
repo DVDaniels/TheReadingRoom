@@ -5185,3 +5185,4 @@ body.bc-dragging, body.bc-dragging * { user-select: none; -webkit-user-select: n
 .ag .ag-b3 { gap: 8px !important; }
 .ag .ag-card.empty .dp-in { font-size: calc(16px * var(--dpz, 1)) !important; font-weight: 600 !important; }
 .ag .ag-card:not(.empty) .ag-n { color: color-mix(in srgb, var(--c) 72%, var(--ag-ink)); }
+.ag .ag-card.empty textarea.dp-in { background: transparent !important; padding: 4px 0; resize: none; overflow: hidden; line-height: 1.3; }

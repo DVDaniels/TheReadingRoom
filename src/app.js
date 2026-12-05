@@ -13192,7 +13192,7 @@
     const B3C = ['#FFC24B', '#8FE3B0', '#9CC3FF'];
     const card = (x, i) => {
       const num = String(i + 1);
-      if (!x) return `<div class="ag-card empty"><span class="ag-n">${num}</span><input class="dp-in" type="text" maxlength="160" data-dp-in="b3" data-n="${i}" placeholder="${i === 0 ? '+ The one that matters most' : '+ Add one'}" aria-label="Big 3, number ${i + 1}"></div>`;
+      if (!x) return `<div class="ag-card empty"><span class="ag-n">${num}</span>${plArea(`data-dp-in="b3" data-n="${i}" maxlength="300"`, '', i === 0 ? '+ The one that matters most' : '+ Add one', `Big 3, number ${i + 1}`)}</div>`;
       const r = x.id && byId.get(x.id), done = x.done || fin.has(x.id), title = r?.title || x.t;
       const top = `<span class="ag-n">${num}</span><button type="button" class="ag-x" data-pl="b3off" data-n="${i}" title="Take it out of the Big 3" aria-label="Take ${esc(title)} out of the Big 3">×</button>`;
       const body = DP.edB3 === i ? plArea(`data-dp-in="b3edit" data-n="${i}" maxlength="300"`, title, 'The task', 'Edit this Big 3')
@@ -13609,6 +13609,7 @@
       if (kind === 'task') setTimeout(() => document.querySelector('[data-dp-in="task"]')?.focus(), 30);
     } catch (err) { el.disabled = false; status(msg(err), true); }
   });
+  document.addEventListener('input', e => { const el = e.target.closest?.('textarea[data-dp-in]'); if (el && el.classList.contains('dp-grow')) plGrow(el); });
   document.addEventListener('input', e => {
     const el = e.target.closest?.('[data-dp-txt], [data-dp-wk]'); if (!el || !el.closest('.dp')) return;
     if (el.classList.contains('dp-grow') || el.classList.contains('dp-pad')) plGrow(el);
