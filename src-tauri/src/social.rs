@@ -39,17 +39,29 @@ pub(crate) fn client() -> &'static reqwest::Client {
 // device signs out too, rather than copying its old one back. If iCloud Keychain can't be read at all,
 // the device's own copy is used, so nothing ever signs you out by surprise.
 
+// My Day by The Reading Room keeps no sign-ins. On the Mac, the login keychain holds The Reading Room's under the
+// same service name, and reading those from another app makes macOS ask for the keychain password, over and over
+// (David, Dec 5). So the planner app never touches that keychain.
 pub(crate) fn local_get(key: &str) -> Option<String> {
+    if crate::sync::planner_only() {
+        return None;
+    }
     keyring::Entry::new(SERVICE, key).ok()?.get_password().ok()
 }
 
 pub(crate) fn local_set(key: &str, v: &str) -> Result<(), String> {
+    if crate::sync::planner_only() {
+        return Err("My Day doesn't keep sign-ins.".into());
+    }
     keyring::Entry::new(SERVICE, key)
         .and_then(|e| e.set_password(v))
         .map_err(|e| e.to_string())
 }
 
 pub(crate) fn local_delete(key: &str) {
+    if crate::sync::planner_only() {
+        return;
+    }
     if let Ok(e) = keyring::Entry::new(SERVICE, key) {
         let _ = e.delete_credential();
     }

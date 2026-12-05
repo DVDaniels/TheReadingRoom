@@ -56,7 +56,7 @@ pub const PLANNER_KEYS: &[&str] = &[
 
 /// Set at start-up in My Day by The Reading Room: it sends and takes only the planner's part.
 pub static PLANNER_ONLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-fn planner_only() -> bool {
+pub(crate) fn planner_only() -> bool {
     PLANNER_ONLY.load(std::sync::atomic::Ordering::Relaxed)
 }
 
