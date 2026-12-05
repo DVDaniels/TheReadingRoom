@@ -7198,6 +7198,7 @@
           <div class="nb-by"><button class="nb-name" data-talk="nbwho" data-feed="${esc(f?.id || '')}">${nbName(i)}</button>${mine ? cueTag('you', 'You') : ''}<span>replied</span><time>${esc(fmtWhen(i.date))}</time></div>
           ${short ? '' : `<button class="nb-title sm" data-open="${esc(i.id)}">${esc(headline(i))}</button>`}
           ${t ? `<p class="nb-text">${esc(t)}</p>` : ''}
+          ${askHtml(i, 'reply', t)}
           ${likedByHtml(i)}
           ${reactionsHtml(i)}
           <div class="nb-acts"><button class="linkish" data-open="${esc(i.id)}">Read</button>${mine ? '' : `<button class="linkish" data-talk="nbrbox" data-id="${esc(i.id)}">${replyLbl(i.id)}</button>${likeBtn(i)}${repostBtn(i)}`}${commentsBtn(i)}</div>
@@ -7214,6 +7215,7 @@
         ${reply}
         ${short ? '' : `<button class="nb-title" data-open="${esc(i.id)}">${esc(headline(i))}</button>`}
         ${text ? `<p class="nb-text">${esc(text)}</p>` : ''}
+        ${askHtml(i, '', text)}
         ${topicsHtml(i)}
         ${sharesHtml(i, soc)}
         ${likedByHtml(i)}
@@ -7278,6 +7280,123 @@
   }
   // The top of the root post a reply chain goes back to (a reply to a reply goes back to the first post)
   function nbRoot(i, x) { let r = i, k = 0; while (x.replyTo.has(r.id) && k++ < 4) r = x.replyTo.get(r.id); return r; }
+  // ---- Questions waiting for an answer (David, Dec 5): posts where the writer asks their readers something.
+  // Blog posts: the Rust side finds the question near the end of the whole post (items.ask). Short posts on
+  // Mastodon and Bluesky: a sentence ending in "?" that speaks to the reader.
+  const NB_ASK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/><path d="M10 9a2 2 0 1 1 2.6 1.9c-.4.2-.6.5-.6.9"/><path d="M12 13.6v.1"/></svg>';
+  const NOTE_ASK = /\b(you|your|anyone|anybody|y['’]all|folks)\b[^.!?]*\?\s*$/i;
+  function noteAsk(n) {
+    const t = (n?.text || '').replace(/https?:\/\/\S+/g, '').trim();
+    const q = (t.match(/[^.!?\n]+\?["”’)]*\s*$/) || [''])[0].trim();
+    return q && NOTE_ASK.test(q) && !/\b(subscribe|newsletter|support me|buy me)\b/i.test(t) ? q : '';
+  }
+  const askOf = i => (i && !isOwn(i.feed_id) && (i.ask || '').trim()) || '';
+  // You've answered it from your site (your replies are remembered by the post they answer)
+  const answeredByMe = i => !!i?.link && myReplies().some(r => normU(r.to) === normU(i.link));
+  const entryAsk = e => e.s ? noteAsk(e.s.n) : e.t ? [e.t.root, ...e.t.replies].map(askOf).find(Boolean) || '' : askOf(e.i);
+  const entryAskOpen = e => !!entryAsk(e) && !(e.i && answeredByMe(e.i));
+  function askHtml(i, mode = '', shown = '') {
+    const q = askOf(i); if (!q) return '';
+    const mine = answeredByMe(i), inText = shown.includes(q.slice(0, 60)); // a short post shows the question already
+    return `<div class="nb-ask${mode === 'reply' || inText ? ' sm' : ''}">${NB_ASK}<span><span class="nb-ask-k">${mine ? 'You answered' : `${nbName(i)} asks${inText ? ' their readers' : ''}`}</span>${inText ? '' : `<q>${esc(q)}</q>`}</span>${mine ? '' : `<button class="linkish nb-ask-go" data-talk="nbrbox" data-id="${esc(i.id)}">Answer</button>`}</div>`;
+  }
+
+  // ---- Read next (David, Dec 5): at the end of a post from someone you read, the next post in its conversation
+  // as a big card, like Up next in Videos. First an answer to this post, then another answer to what it answers
+  // (or that post itself), then the newest unread post in your Neighborhood from someone else (close friends first).
+  function readNextOf(it) {
+    if (!it || isEmailItem(it) || !isWeb(it.link) || !(inScope(it, 'people') || isOwn(it.feed_id))) return null;
+    const x = nbIndex(), fresh = i => i && !i.read && i.id !== it.id && !isOwn(i.feed_id);
+    const byDate = (a, b) => a.date.localeCompare(b.date);
+    const ans = (x.answers.get(it.id) || []).filter(fresh).sort(byDate);
+    if (ans.length) return { i: ans[0], why: `${nbName(ans[0])} answered this`, talk: true };
+    const to = x.replyTo.get(it.id);
+    if (to) {
+      const sib = (x.answers.get(to.id) || []).filter(fresh).sort(byDate)[0];
+      if (sib) return { i: sib, why: `${nbName(sib)} also answered ${nbName(to)}`, talk: true };
+      if (fresh(to)) return { i: to, why: `What ${nbName(it)} was answering`, talk: true };
+    }
+    const who = nbWho(it)?.id, fids = friendIds();
+    const rest = nbUnread().filter(i => i.id !== it.id && nbWho(i)?.id !== who)
+      .sort((a, b) => (fids.has(nbWho(b)?.id) - fids.has(nbWho(a)?.id)) || b.date.localeCompare(a.date));
+    return rest[0] ? { i: rest[0], why: fids.has(nbWho(rest[0])?.id) ? 'Next from a close friend' : 'Next in your Neighborhood' } : null;
+  }
+  function paintReadNext() {
+    const el = $('rReadNext'); if (!el) return;
+    const it = item(S.readerId), n = readNextOf(it);
+    if (!n) { el.hidden = true; el.innerHTML = ''; return; }
+    const i = n.i, f = nbWho(i), sum = (i.summary || '').trim(), short = isShort(i);
+    const text = sum.length > 180 ? sum.slice(0, 170).replace(/\s+\S*$/, '') + '…' : sum;
+    const pic = isWeb(i.image) ? `<img class="rn-pic" src="${esc(i.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '';
+    el.hidden = false;
+    el.innerHTML = `<p class="rn-k">${n.talk ? NB_TALK : ''}<span>Read next · ${n.why}</span></p>
+      <button class="rn-card${pic ? ' has-pic' : ''}" data-open="${esc(i.id)}">${pic}<span class="rn-words">
+        <span class="rn-by">${nbFace(f, 'nb-av sm')}<b>${nbName(i)}</b><time>${esc(fmtWhen(i.date))}</time></span>
+        ${short ? '' : `<span class="rn-title">${esc(headline(i))}</span>`}${text ? `<span class="rn-text">${esc(text)}</span>` : ''}
+        <span class="rn-go">Read it →</span></span></button>`;
+  }
+
+  // ---- /now pages (David, Dec 5): about once a day the app looks at the /now page (nownownow.com) of each person
+  // you read; when one changes, "Sarah updated her /now page" shows under Since you were here, with what's new.
+  // Kept on this device by the site's host: { url, text, at (checked), none, changed, added: [lines] }.
+  const NOW = (() => { try { return JSON.parse(localStorage.getItem('nowPages') || '{}'); } catch { return {}; } })();
+  const saveNow = () => { try { localStorage.setItem('nowPages', JSON.stringify(NOW)); } catch {} };
+  const nowOn = () => S.prefs.nowPages !== false;
+  const nowKey = f => { const s = isWeb(f?.site) ? f.site : isWeb(f?.url) ? f.url : ''; return s ? bareHost(hostOfU(s)) : ''; };
+  let nowBusy = false;
+  async function checkNowPages() {
+    if (nowBusy || !nowOn()) return;
+    const people = S.feeds.filter(f => kindOf(f) === 'person' && !isEmailFeed(f) && !isSocialFeed(f) && !isOwn(f.id) && !(f.url || '').startsWith('watch:'));
+    const seen = new Set(), due = [];
+    for (const f of people) {
+      const k = nowKey(f); if (!k || seen.has(k)) continue; seen.add(k);
+      const n = NOW[k], wait = n?.none ? 7 * DAY : 20 * 3600e3;
+      if (!n || Date.now() - (n.at || 0) > wait) due.push({ f, k });
+    }
+    if (!due.length) return;
+    nowBusy = true; let news = false;
+    const one = async ({ f, k }) => {
+      const site = new URL(isWeb(f.site) ? f.site : f.url).origin + '/';
+      let p = null;
+      try { p = await invoke('now_page', { site }); } catch { return; }
+      const was = NOW[k];
+      if (!p) { NOW[k] = { ...(was || {}), at: Date.now(), none: !was?.text }; return; }
+      const lines = p.text.split('\n'), old = new Set((was?.text || '').split('\n'));
+      const added = lines.filter(l => !old.has(l) && l.length > 2);
+      const changed = was?.text && was.text !== p.text;
+      NOW[k] = { url: p.url, text: p.text, at: Date.now(), changed: changed ? Date.now() : was?.changed || 0, added: changed ? added.slice(0, 6) : was?.added || [] };
+      if (changed) news = true;
+    };
+    try {
+      for (let k = 0; k < Math.min(due.length, 60); k += 4) { await Promise.all(due.slice(k, k + 4).map(one)); saveNow(); }
+    } finally { nowBusy = false; }
+    if (news && S.view === 'talk') renderList();
+  }
+  // People whose /now page changed since a moment (for Since you were here)
+  function nowChanges(since) {
+    if (!nowOn()) return [];
+    const out = [], had = new Set();
+    for (const f of S.feeds) {
+      const k = nowKey(f), n = NOW[k];
+      if (!n?.changed || n.changed <= since || had.has(k) || kindOf(f) !== 'person' || isOwn(f.id)) continue;
+      had.add(k); out.push({ f: feedById(personId(f.id)) || f, k, n });
+    }
+    return out.sort((a, b) => b.n.changed - a.n.changed);
+  }
+  function openNowPage(k) {
+    const n = NOW[k]; if (!n?.text) return;
+    const f = S.feeds.find(x => nowKey(x) === k && kindOf(x) === 'person'), name = f?.title || k;
+    const added = new Set(n.added || []);
+    const el = sheet('nowSheet', `<h2>${esc(name)}’s /now page</h2>
+      <p class="now-when">${n.changed ? `Changed ${esc(fmtWhen(new Date(n.changed).toISOString()))}` : 'No changes yet'} · <button class="linkish" data-talk="open" data-url="${esc(n.url)}">${esc(n.url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''))}</button></p>
+      ${added.size ? `<h3 class="now-h">New on the page</h3><ul class="now-new">${[...added].map(l => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}
+      <details class="now-all"${added.size ? '' : ' open'}><summary>The whole page</summary><div class="now-text">${n.text.split('\n').map(l => `<p${added.has(l) ? ' class="new"' : ''}>${esc(l)}</p>`).join('')}</div></details>
+      <p class="menu-note">A /now page says what someone is focused on these days. The Reading Room looks at the /now pages of the people you read about once a day, from this device. <button class="linkish" data-talk="nowoff">${nowOn() ? 'Stop checking' : 'Check them again'}</button></p>
+      <div class="row sheet-foot">${f ? `<button class="btn" data-talk="nbwho" data-feed="${esc((feedById(personId(f.id)) || f).id)}">${esc(name)}’s posts</button>` : ''}<button class="btn primary" type="button" id="nowDone">Done</button></div>`, `${name}’s /now page`);
+    el.querySelector('#nowDone').onclick = () => { el.hidden = true; };
+    el.querySelectorAll('[data-talk]').forEach(b => b.addEventListener('click', () => { el.hidden = true; }));
+  }
+
   // ---- Close friends: a few people pinned to the top of the Neighborhood, with an alert when they post.
   // Kept by their blog's feed address (synced; feed ids differ between devices).
   const friendKey = f => (feedById(personId(f.id)) || f).url;
@@ -7823,6 +7942,7 @@
     const itemsOf = e => e.t ? [e.t.root, ...e.t.replies] : e.i ? [e.i] : [];
     if (topic) list = list.filter(e => itemsOf(e).some(i => hasTopic(i, topic)));
     if (SOC.nbOnly === 'talk') list = list.filter(talky);
+    if (SOC.nbOnly === 'asks') list = list.filter(entryAskOpen);
     if (SOC.nbOnly === 'short') list = list.filter(e => e.s || (e.i && isShort(e.i)));
     const picOf = e => (e.s ? e.s.n.image : e.i ? e.i.image : e.t ? e.t.root.image : '') || '';
     if (SOC.nbOnly === 'photos') list = list.filter(e => isWeb(picOf(e)));
@@ -7850,7 +7970,9 @@
       `<button class="nb-face${unread ? ' new' : ''}" data-talk="nbwho" data-feed="${esc(f.id)}" aria-pressed="${who?.id === f.id}" title="${esc(f.title)}${unread ? ' · something new you haven’t read' : ' · all read'}">${nbFace(f, 'nb-fav')}<b>${esc(f.title)}</b></button>`).join('')}</nav>
       <p class="nb-faces-key"><i aria-hidden="true"></i>Posted in the last three days · a green ring means something new you haven’t read</p>` : '';
     const talks = all.filter(talky).filter(e => itemsOf(e).some(i => !i.read && !isOwn(i.feed_id))).length; // unread ones only
-    const chips = `<div class="nb-seg" role="group" aria-label="Show">${[['', 'Everything'], ['talk', `Conversations${talks ? ` · ${talks}` : ''}`], ['short', 'Notes'], ['photos', 'Photos'], ['long', 'Long reads'], ['each', 'One from each'], ['topics', 'Topics']].map(([k, l]) => `<button data-talk="nbonly" data-k="${k}" aria-pressed="${(SOC.nbOnly || '') === k}">${l}</button>`).join('')}</div>`
+    const asks = all.filter(e => entryAskOpen(e) && Date.now() - Date.parse(e.date) < 7 * DAY).length; // asked this week, not answered yet
+    checkNowPages();
+    const chips = `<div class="nb-seg" role="group" aria-label="Show">${[['', 'Everything'], ['talk', `Conversations${talks ? ` · ${talks}` : ''}`], ['asks', `Questions${asks ? ` · ${asks}` : ''}`], ['short', 'Notes'], ['photos', 'Photos'], ['long', 'Long reads'], ['each', 'One from each'], ['topics', 'Topics']].map(([k, l]) => `<button data-talk="nbonly" data-k="${k}" aria-pressed="${(SOC.nbOnly || '') === k}">${l}</button>`).join('')}</div>`
       + (groupsOf().length ? `<span class="nb-break"></span><div class="nb-seg nb-groups" role="group" aria-label="Groups"><button data-talk="nbgroup" data-g="" aria-pressed="${!grp}">All people</button>${groupsOf().map(g => `<button data-talk="nbgroup" data-g="${esc(g.id)}" aria-pressed="${grp?.id === g.id}">${esc(g.name)}</button>`).join('')}</div>` : '');
     // Everything unread in this view (close friends at the top included), for Mark all as read up top and at the end
     let unreadHere = [...pinned, ...list].flatMap(itemsOf).filter(i => !i.read && !isOwn(i.feed_id));
@@ -7898,7 +8020,7 @@
     });
     const readAll = unreadHere.length > 1 ? `<button class="btn nb-readall" data-talk="nbreadall">Mark all ${unreadHere.length} as read</button>` : '';
     const end = readAll + (shown.length < list.length ? `<button class="btn nb-more" data-talk="nbmore">Show more</button>`
-      : `<p class="nb-end">${list.length ? 'You’re caught up.' : SOC.nbOnly === 'talk' ? 'No conversations between blogs in the last two weeks yet.' : SOC.nbOnly === 'photos' ? 'No pictures in the last two weeks.' : 'Nothing here in the last two weeks.'}<small>${list.length ? `That’s everything ${who ? `from ${esc(who.title)} ` : ''}from the last two weeks.` : 'When one writer you read links to another’s post or blog, it shows up here.'}</small></p>`);
+      : `<p class="nb-end">${list.length ? 'You’re caught up.' : SOC.nbOnly === 'talk' ? 'No conversations between blogs in the last two weeks yet.' : SOC.nbOnly === 'asks' ? 'No open questions right now.' : SOC.nbOnly === 'photos' ? 'No pictures in the last two weeks.' : 'Nothing here in the last two weeks.'}<small>${list.length ? `That’s everything ${who ? `from ${esc(who.title)} ` : ''}from the last two weeks.` : SOC.nbOnly === 'asks' ? 'When someone you read asks their readers something, like “What are you reading this winter?”, it shows up here.' : 'When one writer you read links to another’s post or blog, it shows up here.'}</small></p>`);
     return intro + nbBringHtml() + opener + bars + nbHintHtml() + friendsHtml + body + end;
   }
   // ---- Reactions from other sites: likes, replies and reposts a post has received through webmention.io
@@ -8210,16 +8332,18 @@
       else if (m) events.push(`<button class="nb-ev" data-open="${esc(i.id)}"><b>${nbName(i)}</b> mentioned <b>${nbFeedName(m.f)}</b></button>`);
     }
     const yours = (SOC.conv?.posts || []).reduce((s, p) => s + (p.replies || 0), 0);
+    const nows = nowChanges(cut).slice(0, 3).map(({ f, k, n: c }) => `<button class="nb-ev now" data-talk="nowpage" data-k="${esc(k)}">${nbFace(f, 'nb-av sm')}<span><b>${esc(f.title)}</b> updated their /now page${c.added?.[0] ? `: <i>${esc(clipT(c.added[0], 70))}</i>` : ''}</span></button>`);
     const head = n ? `${n} new ${n === 1 ? 'post' : 'posts'} from ${ppl.size} ${ppl.size === 1 ? 'person' : 'people'}` : 'Nothing new yet';
     // One line when there's nothing new, or when you've folded it away
-    const small = (!n && !events.length) || store.get('nbMin') === '1';
+    const small = (!n && !events.length && !nows.length) || store.get('nbMin') === '1';
     const k = `<div class="nb-open-top"><span class="nb-open-k">${first ? 'This week' : 'Since you were here'}</span>${chips}
-      ${n || events.length ? `<button class="nb-min" data-talk="nbmin" title="${small ? 'Show more' : 'Fold away'}" aria-label="${small ? 'Show more' : 'Fold away'}">${small ? '+' : '–'}</button>` : ''}</div>`;
+      ${n || events.length || nows.length ? `<button class="nb-min" data-talk="nbmin" title="${small ? 'Show more' : 'Fold away'}" aria-label="${small ? 'Show more' : 'Fold away'}">${small ? '+' : '–'}</button>` : ''}</div>`;
     if (small) return `<section class="nb-open small">${k}<div class="nb-open-h sm"><span>${head}${events.length ? ` · ${events.length} conversation${events.length === 1 ? '' : 's'}` : ''}</span>${readTop}</div>${store.get('nbMin') === '1' ? '' : facesHtml}</section>`;
     return `<section class="nb-open">${k}
       <div class="nb-open-h"><span>${head}${!n && !first ? '. Here’s the last two weeks.' : ''}</span>${readTop}</div>
       ${facesHtml}
       ${events.length ? `<div class="nb-evs">${events.slice(0, 3).join('')}${events.length > 3 ? `<button class="nb-ev more" data-talk="nbonly" data-k="talk">${events.length - 3} more conversations</button>` : ''}</div>` : ''}
+      ${nows.length ? `<div class="nb-evs nb-nows">${nows.join('')}</div>` : ''}
       ${yours ? `<button class="nb-ev mine" data-talk="tab" data-tab="posts">Your posts have ${yours} ${yours === 1 ? 'reply' : 'replies'} on Mastodon and Bluesky</button>` : ''}
     </section>`;
   }
@@ -10203,6 +10327,8 @@
     if (k === 'pickmine') { openPickMine(); return; }
     if (k === 'ppmore') { SOC.personShown = (SOC.personShown || 15) + 15; renderList(); return; }
     if (k === 'nbonly') { SOC.nbOnly = b.dataset.k; SOC.nbShown = 30; renderList(); return; }
+    if (k === 'nowpage') { openNowPage(b.dataset.k); return; }
+    if (k === 'nowoff') { S.prefs.nowPages = !nowOn(); savePrefs(); status(nowOn() ? 'The app will look at /now pages again, about once a day.' : 'The app no longer looks at /now pages.'); if (nowOn()) checkNowPages(); renderList(); return; }
     if (k === 'nbwelcomed') { store.set('nbWelcomed', '1'); renderList(); return; }
     if (k === 'nbhinted') { store.set('nbHinted', '1'); renderList(); return; }
     if (k === 'nbdots') { SOC.moreOpen = b.dataset.id; renderList(); return; }
@@ -10527,6 +10653,7 @@
   function paintReaderTalk() {
     const el = $('rTalk'), it = item(S.readerId);
     if (!el) return;
+    paintReadNext();
     if (!it || isEmailItem(it) || !isWeb(it.link)) { el.hidden = true; el.innerHTML = ''; return; }
     const x = nbIndex(), soc = nbSocial(), ans = x.answers.get(it.id) || [], to = x.replyTo.get(it.id), m = !to && x.mentions.get(it.id);
     const parts = [];
