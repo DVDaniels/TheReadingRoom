@@ -3770,6 +3770,8 @@ pub fn run() {
         .plugin(tauri_plugin_iap::init())
         .plugin(tauri_plugin_icloud_folder::init())
         .setup(|app| {
+            // My Day by The Reading Room: set first, before anything can reach the Keychain or the sync folder
+            sync::PLANNER_ONLY.store(is_myday_app(app.handle()), std::sync::atomic::Ordering::Relaxed);
             // tell the window about a crash last time, once
             let crash = std::env::temp_dir().join("reading-room-last-crash.txt");
             if let Ok(t) = std::fs::read_to_string(&crash) {

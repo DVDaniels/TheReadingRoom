@@ -14,11 +14,13 @@
   if (MYDAY_APP) {
     document.title = 'My Day';
     const exp = document.querySelector('#settingsPanel .set-group:has(#expList) h3'); if (exp) exp.textContent = 'Your planner';
+    // one Settings in the planner app: the planner's own settings come first (David, Dec 5)
+    const plG = exp?.closest('.set-group'), firstG = document.querySelector('#settingsPanel .set-group'); if (plG && firstG && plG !== firstG) firstG.before(plG);
     const syncNote = document.getElementById('syncBtn')?.nextElementSibling; if (syncNote) syncNote.textContent = 'Your planner pages, goals, rituals and projects through iCloud Drive';
     // no Journal or markets in the planner app
     const look = document.querySelector('#settingsPanel .set-theme > span'); if (look) look.textContent = 'System follows your device’s light or dark setting. Each device keeps its own.';
     const day = document.getElementById('dayBtn'); if (day) { day.textContent = 'Calendar and reminders'; day.nextElementSibling.textContent = 'Events and reminders on your planner, and which reminders list your tasks go into'; }
-    const mh = document.getElementById('mydayBtn'); if (mh) mh.nextElementSibling.textContent = 'Your goals, rituals, calendar and reminders';
+    const mh = document.getElementById('mydayBtn'); if (mh) { mh.textContent = 'Planner'; mh.nextElementSibling.textContent = 'Your goals, rituals and what shows on your days'; }
   }
   // Ask for the stories saved on this device first thing, before the many other launch requests (accounts, mail,
   // weather…), so they're first in line and show at once. load() picks this up the first time.
@@ -12116,7 +12118,7 @@
   function renderSyncButton() {
     if (!sync) return;
     $('syncDot').className = 'dot' + (sync.error ? ' err' : sync.on ? ' on' : '');
-    $('syncLabel').textContent = !sync.on ? (IOS ? 'Sync with your Macs: off' : 'Sync between Macs: off')
+    $('syncLabel').textContent = !sync.on ? (MYDAY_APP ? 'Sync with iCloud Drive: off' : IOS ? 'Sync with your Macs: off' : 'Sync between Macs: off')
       : sync.error ? 'Sync needs attention'
       : sync.lastSync ? `Synced ${agoWords(sync.lastSync)}` : 'Syncing…';
   }
@@ -14537,7 +14539,7 @@
       brand.querySelector('.brand-text').innerHTML = 'My Day<span class="tagline">by The Reading Room</span>';
       nav = document.createElement('nav'); nav.className = 'nav md-nav'; nav.id = 'mdNav'; nav.setAttribute('aria-label', 'Planner');
       brand.after(nav);
-      const foot = document.createElement('div'); foot.className = 'md-foot'; foot.innerHTML = '<button class="linkish" type="button" data-mdapp="mdset">My Day settings</button><button class="linkish" type="button" data-mdapp="settings">Settings</button>';
+      const foot = document.createElement('div'); foot.className = 'md-foot'; foot.innerHTML = '<button class="linkish" type="button" data-mdapp="settings">Settings</button>'; // one Settings: My Day settings is its first item (David, Dec 5)
       nav.after(foot);
       nav.addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (!b) return; DP.goal = null; DP.qtr = false; DP.qoff = 0; DP.tab = b.dataset.tab; store.set('plTab', DP.tab); DP.addAt = null; DP.newEv = null; mdRender(); $('listView').scrollTo({ top: 0 }); $('main').scrollTo({ top: 0 }); });
       foot.addEventListener('click', e => { if (e.target.closest('[data-mdapp="mdset"]')) openMydaySettings(); });
