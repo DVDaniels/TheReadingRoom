@@ -141,8 +141,8 @@ def prepare(platform, version_string, build_no):
         "promotionalText": text(version_string, "promo.txt"),
         "keywords": text(version_string, "keywords.txt"),
         # the app's own website
-        "supportUrl": "https://readingroomapp.com/support/",
-        "marketingUrl": "https://readingroomapp.com/",
+        "supportUrl": "https://readingroomapp.com/myday/#help" if MYDAY else "https://readingroomapp.com/support/",
+        "marketingUrl": "https://readingroomapp.com/myday/" if MYDAY else "https://readingroomapp.com/",
     }
     attrs = {k: v_ for k, v_ in attrs.items() if v_}
     locs = call("GET", f"/appStoreVersions/{v['id']}/appStoreVersionLocalizations")["data"]
