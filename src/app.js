@@ -13188,13 +13188,13 @@
     const sched = `<section class="ag-sched" aria-label="Schedule">${isToday ? plNowCard(blocks) : ''}${quote}<h3 class="ag-lab">Schedule<em class="ag-hrs">${hSel('0', sHrs[0], 0, 12)}<span>to</span>${hSel('1', sHrs[1], 13, 24)}</em>${dayPrefs().cal ? '' : ' <button class="b-link" type="button" data-dayedit>Show my calendar</button>'}</h3>
       <div class="ag-tl" id="plGrid" data-a="${dayA}" data-h0="${H0}" data-hh="${HH}" style="height:${(H1 - H0) * HH}px">${rowsH}<div class="ag-lanes">${blocks.map(blkH).join('')}${DP.newEv ? `<div class="ag-ev new" style="top:${yOf(DP.newEv.s) + 2}px;height:${Math.max(30, yOf(DP.newEv.e) - yOf(DP.newEv.s) - 4)}px;left:2px;width:calc(100% - 6px)"><input class="dp-in" type="text" maxlength="160" data-dp-in="newev" placeholder="New event, ${esc(hm(DP.newEv.s))}–${esc(hm(DP.newEv.e))}" aria-label="New event"></div>` : ''}</div>${nowY}</div>
       <p class="ag-hint">${IOS ? 'Hold and drag to move' : 'Drag to move'} · drag across empty time or click an hour to add${dayPrefs().cal ? '' : ' (needs Calendar)'} · drag a task from Everything else onto a time${dayOn() ? ' · changes are saved in Calendar and Reminders' : ''}</p></section>`;
-    // Big 3 as three color cards
+    // Big 3: three compact rows, a number in its color and the task on one line (David, Dec 5: "dial down the color")
     const B3C = ['#FFC24B', '#8FE3B0', '#9CC3FF'];
     const card = (x, i) => {
-      const num = String(i + 1).padStart(2, '0');
-      if (!x) return `<div class="ag-card empty"><span class="ag-n">${num}</span><input class="dp-in" type="text" maxlength="160" data-dp-in="b3" data-n="${i}" placeholder="${i === 0 ? '+ The one that matters most' : '+ Add one'}" aria-label="Big 3, number ${i + 1}"></div>`;
+      const num = String(i + 1);
+      if (!x) return `<div class="ag-card empty"><span class="ag-n">${num}</span>${plArea(`data-dp-in="b3" data-n="${i}" maxlength="300"`, '', i === 0 ? '+ The one that matters most' : '+ Add one', `Big 3, number ${i + 1}`)}</div>`;
       const r = x.id && byId.get(x.id), done = x.done || fin.has(x.id), title = r?.title || x.t;
-      const top = `<span class="ag-n">${num}${done ? ' · done' : ''}</span><button type="button" class="ag-x" data-pl="b3off" data-n="${i}" title="Take it out of the Big 3" aria-label="Take ${esc(title)} out of the Big 3">×</button>`;
+      const top = `<span class="ag-n">${num}</span><button type="button" class="ag-x" data-pl="b3off" data-n="${i}" title="Take it out of the Big 3" aria-label="Take ${esc(title)} out of the Big 3">×</button>`;
       const body = DP.edB3 === i ? plArea(`data-dp-in="b3edit" data-n="${i}" maxlength="300"`, title, 'The task', 'Edit this Big 3')
         : `<button type="button" class="ag-t dp-edit" data-pl="b3ed" data-n="${i}" title="Click to change it">${esc(title)}</button>`;
       return `<div class="ag-card${done ? ' done' : ''}${DP.edB3 === i ? ' editing' : ''}" style="--c:${B3C[i]}">${top}${body}<button type="button" class="ag-ck" data-pl="b3done" data-n="${i}" aria-pressed="${done}" aria-label="${done ? 'Not done yet' : 'Done'}: ${esc(title)}" title="${done ? 'Not done yet' : 'Done!'}">${done ? '✓' : ''}</button></div>`;
@@ -13609,6 +13609,7 @@
       if (kind === 'task') setTimeout(() => document.querySelector('[data-dp-in="task"]')?.focus(), 30);
     } catch (err) { el.disabled = false; status(msg(err), true); }
   });
+  document.addEventListener('input', e => { const el = e.target.closest?.('textarea[data-dp-in]'); if (el && el.classList.contains('dp-grow')) plGrow(el); });
   document.addEventListener('input', e => {
     const el = e.target.closest?.('[data-dp-txt], [data-dp-wk]'); if (!el || !el.closest('.dp')) return;
     if (el.classList.contains('dp-grow') || el.classList.contains('dp-pad')) plGrow(el);
