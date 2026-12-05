@@ -12852,6 +12852,8 @@
     store.set('dpZoom', String(DP_ZOOM[i])); mdRender();
     status(DP_ZOOM[i] === 1 ? 'Planner text at the usual size.' : `Planner text at ${Math.round(DP_ZOOM[i] * 100)}%.`);
   }
+  // on an iPhone the six tabs fit on one line with two shorter names (David, Dec 5)
+  const PL_SHORT = { day: 'Day', week: 'Week' };
   const PL_TABS = [['day', 'Daily page'], ['week', 'Weekly preview'], ['rituals', 'Rituals'], ['year', 'Year'], ['goals', 'Goals'], ['projects', 'Projects']];
   const plTab = () => { if (!DP.tab) DP.tab = PL_TABS.some(([k]) => k === store.get('plTab')) ? store.get('plTab') : 'day'; return DP.tab; };
   const plDate = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return addDays(d, DP.off); };
@@ -12914,7 +12916,7 @@
     const nav = t === 'day' || t === 'time'
       ? `<span class="dp-nav"><button type="button" class="dp-tl" data-pl="off" data-n="-1">‹ ${esc(addDays(d, -1).toLocaleDateString(undefined, { weekday: 'long' }))}</button>${DP.off ? '<button type="button" class="dp-tl on" data-pl="off" data-n="0">Today</button>' : '<span class="dp-tl on">Today</span>'}<button type="button" class="dp-tl" data-pl="off" data-n="1">${esc(addDays(d, 1).toLocaleDateString(undefined, { weekday: 'long' }))} ›</button></span>`
       : t === 'year' ? `<span class="dp-nav"><button type="button" class="dp-tl" data-pl="yr" data-n="-1">‹ ${DP.year - 1}</button><button type="button" class="dp-tl" data-pl="yr" data-n="1">${DP.year + 1} ›</button></span>` : '';
-    return `<div class="dp-tabs" role="tablist" aria-label="My Day">${PL_TABS.map(([k, l]) => `<button type="button" role="tab" class="dp-tab${k === t ? ' on' : ''}" aria-selected="${k === t}" data-pl="tab" data-tab="${k}">${l}</button>`).join('')}${nav}
+    return `<div class="dp-tabs" role="tablist" aria-label="My Day">${PL_TABS.map(([k, l]) => `<button type="button" role="tab" class="dp-tab${k === t ? ' on' : ''}" aria-selected="${k === t}" data-pl="tab" data-tab="${k}">${PL_SHORT[k] ? `<span class="dp-tl-lg">${l}</span><span class="dp-tl-sm">${PL_SHORT[k]}</span>` : l}</button>`).join('')}${nav}
       <span class="dp-size" role="group" aria-label="Text size"><button type="button" class="s" data-pl="zoom" data-n="-1" title="Smaller text (⌘−)" aria-label="Smaller text"${plZoom() <= DP_ZOOM[0] ? ' disabled' : ''}>A</button><button type="button" class="l" data-pl="zoom" data-n="1" title="Bigger text (⌘+)" aria-label="Bigger text"${plZoom() >= DP_ZOOM[DP_ZOOM.length - 1] ? ' disabled' : ''}>A</button></span>
       <button type="button" class="dp-tl dp-set" data-md="settings" title="My Day settings">${ICONS.gear || ''}<span>Settings</span></button></div>`;
   }

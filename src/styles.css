@@ -5242,4 +5242,6 @@ body.bc-dragging, body.bc-dragging * { user-select: none; -webkit-user-select: n
 /* "Rituals" and "Today" had no place to break, so on an iPhone the heading ran under the day arrows */
 .dp.myday.dp-rituals .dp-dayname { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .22em; }
 .dp.myday.dp-rituals .dp-dayname span { margin-left: 0 !important; }
-
+/* My Day tabs: Day and Week on an iPhone-sized window, so all six fit on one line (David, Dec 5) */
+.dp-tab .dp-tl-sm { display: none; }
+@media (max-width: 520px) { .dp-tab .dp-tl-lg { display: none; } .dp-tab .dp-tl-sm { display: inline; } .dp-tabs { column-gap: 11px; } }
