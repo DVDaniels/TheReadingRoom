@@ -6081,7 +6081,7 @@
   const openOut = url => invoke('open_external', { url }).catch(e => status(msg(e), true));
   const deviceName = () => APP.platform === 'ios' ? (/iPad/.test(navigator.userAgent) || navigator.maxTouchPoints > 1 && !phoneSize.matches ? 'iPad' : 'iPhone') : APP.platform === 'macos' ? 'Mac' : 'computer';
   $('feedbackBtn').onclick = () => {
-    const body = `**What happened, or what would you like?**\n\n\n**Steps to see it (if it's a problem)**\n\n\n---\nThe Reading Room ${APP.version || ''} on ${deviceName()}`;
+    const body = `**What happened, or what would you like?**\n\n\n**Steps to see it (if it's a problem)**\n\n\n---\n${MYDAY_APP ? 'My Day' : 'The Reading Room'} ${APP.version || ''} on ${deviceName()}`;
     openOut('https://github.com/DVDaniels/TheReadingRoom/issues/new?body=' + encodeURIComponent(body));
   };
   $('rateBtn').onclick = () => openOut('https://apps.apple.com/app/id6828213191?action=write-review');
@@ -13403,7 +13403,7 @@
     const row = r => {
       const m = fin.has(r.id) ? 'done' : d.mk[r.id] || '', due = r.due != null && r.due * 1000 < date.getTime() ? 'from ' + new Date(r.due * 1000).toLocaleDateString(undefined, { weekday: 'short' }) : plTimed(r) ? hm(r.due) : '';
       const acts = r.gone ? '' : `<span class="dp-acts">${b3.filter(Boolean).length < 3 ? `<button type="button" data-pl="tob3" data-id="${esc(r.id)}" title="Make it one of the Big 3">★</button>` : ''}<button type="button" data-pl="mark" data-m="moved" data-id="${esc(r.id)}" title="Move to tomorrow">→</button><button type="button" data-pl="mark" data-m="handed" data-id="${esc(r.id)}" title="Handed off to someone">↳</button><button type="button" data-pl="mark" data-m="dropped" data-id="${esc(r.id)}" title="Drop it (marks it done in Reminders)">✕</button></span>`;
-      return plLine(`<button type="button" class="dp-mk" data-pl="${m && m !== 'done' ? 'unmark' : 'done'}" data-id="${esc(r.id)}" aria-label="${m ? 'Undo' : 'Done'}: ${esc(r.title)}" title="${m === 'moved' ? 'Moved to tomorrow' : m === 'handed' ? 'Handed off' : m === 'dropped' ? 'Dropped' : m === 'done' ? 'Done' : 'Tick it off'}">${plMark[m] || '·'}</button><span class="dp-t"${!m && !r.gone && !plTimed(r) && rem && !String(r.id).startsWith('l:') ? ` data-plu="${esc(r.id)}" title="Drag onto the schedule to give it a time"` : ''}>${esc(r.title || 'Reminder')}</span>${due ? `<small>${esc(due)}</small>` : ''}${acts}`, m ? 'done m-' + m : '');
+      return plLine(`<button type="button" class="dp-mk" data-pl="${m && m !== 'done' ? 'unmark' : 'done'}" data-id="${esc(r.id)}" aria-label="${m ? 'Undo' : 'Done'}: ${esc(r.title)}" title="${m === 'moved' ? 'Moved to tomorrow' : m === 'handed' ? 'Handed off' : m === 'dropped' ? 'Dropped' : m === 'done' ? 'Done' : 'Tick it off'}">${plMark[m] || '·'}</button><span class="dp-t" tabindex="0"${!m && !r.gone && !plTimed(r) && rem && !String(r.id).startsWith('l:') ? ` data-plu="${esc(r.id)}" title="Drag onto the schedule to give it a time"` : ''}>${esc(r.title || 'Reminder')}</span>${due ? `<small>${esc(due)}</small>` : ''}${acts}`, m ? 'done m-' + m : '');
     };
     const rits = [...c.rituals.m.map((t, i) => ['rm', i, t]), ...c.rituals.e.map((t, i) => ['re', i, t])];
     const habs = c.goals.filter(g => g.kind === 'habit').map(g => { const on = !!d.h?.[g.id]; return `<button type="button" class="dp-ri hab${on ? ' on' : ''}" data-pl="hab" data-id="${esc(g.id)}" data-k="${k}" aria-pressed="${on}" title="Habit: ${esc(g.title)}"><i class="dp-o sq" aria-hidden="true">${on ? '✓' : ''}</i>${esc(g.title)}</button>`; }).join('');
@@ -14457,7 +14457,7 @@
     const c = cmp(), perDay = wk.days.map(d => {
       const x = mdPeek(dayKey(d));
       const rits = c.rituals.m.length + c.rituals.e.length;
-      if (rits && d <= new Date()) { rt += rits; r += (x?.rm || []).filter(Boolean).length + (x?.re || []).filter(Boolean).length; }
+      if (rits && d <= new Date()) { rt += rits; r += Object.values(x?.rm || {}).filter(Boolean).length + Object.values(x?.re || {}).filter(Boolean).length; }
       return { d };
     });
     return { perDay, r, rt };
@@ -14755,9 +14755,13 @@
   }
   function paintMyDay() {
     if (!MD.force && mdTyping()) return;
+    // replacing the page blurs the field you were in, and its blur handler can ask for another paint: do that one after
+    if (MD.painting) { MD.again = true; return; }
     MD.force = false;
     const y = $('main').scrollTop, ly = $('listView').scrollTop;
-    $('list').innerHTML = mydayHtml();
+    MD.painting = true;
+    try { $('list').innerHTML = mydayHtml(); } finally { MD.painting = false; }
+    if (MD.again) { MD.again = false; MD.force = true; queueMicrotask(paintMyDay); }
     $('main').scrollTop = y; $('listView').scrollTop = ly;
     if (MYDAY_APP) mdAppNav();
     if (DP.tab === 'guide') buildGuideToc();

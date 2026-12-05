@@ -5377,3 +5377,9 @@ html:has(body.app-myday), body.app-myday { overflow-x: clip; }
 /* the ritual checklist in its own tile, under the quote (David, Dec 5) */
 .ag-cktile { background: var(--ag-tile); border-radius: 20px; padding: 14px 18px; margin: 0 0 22px; }
 .ag-cktile .ag-cks { margin: 0; gap: 7px; }
+/* iPhone: a task's ★ → ↳ ✕ show when you tap the task, so its name gets the whole line (test pass, Dec 5) */
+@media (hover: none) and (max-width: 560px) {
+  .dp .dp-other .dp-acts { display: none; }
+  .dp .dp-other .dp-line:focus-within .dp-acts { display: flex; }
+  .dp .dp-other .dp-t:focus { outline: none; }
+}
