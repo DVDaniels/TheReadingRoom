@@ -5591,7 +5591,7 @@
     return Promise.reject(new Error('Posting to your site is part of The Reading Room Plus.'));
   }
   async function plusRefresh() {
-    if (!plusLive()) return;
+    if (!plusLive() || MYDAY_APP) return;
     try {
       const st = await tauriInvoke('plugin:iap|get_product_status', { payload: { productId: PLUS_ID, productType: 'subs' } });
       PLUS.owned = !!st?.isOwned && (st.purchaseState == null || st.purchaseState === 0);
@@ -5682,6 +5682,130 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden && (S.view === 'write' || S.view === 'site')) wrLoad(); });
   document.addEventListener('click', e => { if (e.target.closest('[data-plus]')) openPlus(); });
   setTimeout(() => { paintPlusRow(); plusRefresh(); }, 1500);
+
+  // ------------------------------------------------------------ My Day app: 14-day trial, then a one-time unlock
+  // Only in the planner app (inside The Reading Room the planner is free). Apple's way for a paid-once app with a trial
+  // (guideline 3.1.1): a free "14-day Trial" non-consumable starts the clock, the "Unlock" non-consumable opens it
+  // for good. Both are tied to the Apple Account, so the trial can't restart by reinstalling and the unlock follows
+  // the person to every device. Nothing is locked until the App Store has both products and has answered about them.
+  const MDB_TRIAL = 'com.daviddaniels.myday.trial', MDB_UNLOCK = 'com.daviddaniels.myday.unlock', MDB_DAYS = 14;
+  const MDB = { unlocked: false, trialAt: 0, known: false, products: null, busy: false };
+  try { const c = JSON.parse(store.get('mdBuy') || 'null'); if (c) Object.assign(MDB, { unlocked: !!c.unlocked, trialAt: c.trialAt || 0, known: !!c.known }); } catch {}
+  const mdbTrialEnd = () => MDB.trialAt ? MDB.trialAt + MDB_DAYS * 864e5 : 0;
+  const mdbDaysLeft = () => Math.max(0, Math.ceil((mdbTrialEnd() - Date.now()) / 864e5));
+  // 'unlocked' | 'trial' | 'new' (trial not started) | 'ended'
+  function mdbState() {
+    if (!MYDAY_APP || MDB.unlocked) return 'unlocked';
+    if (!MDB.trialAt) return 'new';
+    return Date.now() < mdbTrialEnd() ? 'trial' : 'ended';
+  }
+  const mdbLocked = () => MYDAY_APP && MDB.known && (mdbState() === 'new' || mdbState() === 'ended');
+  async function mdbProducts() {
+    if (MDB.products) return MDB.products;
+    const r = await tauriInvoke('plugin:iap|get_products', { payload: { productIds: [MDB_TRIAL, MDB_UNLOCK], productType: 'inapp' } });
+    const by = Object.fromEntries((r?.products || []).map(p => [p.productId, p]));
+    if (by[MDB_UNLOCK]) MDB.products = by;
+    return by;
+  }
+  async function mdbStatus(id) {
+    const st = await tauriInvoke('plugin:iap|get_product_status', { payload: { productId: id, productType: 'inapp' } });
+    return st?.isOwned && (st.purchaseState == null || st.purchaseState === 0) ? (st.purchaseTime || Date.now()) : 0;
+  }
+  async function mdbRefresh() {
+    if (!MYDAY_APP) return;
+    try {
+      const by = await mdbProducts();
+      const [u, t] = await Promise.all([mdbStatus(MDB_UNLOCK), mdbStatus(MDB_TRIAL)]);
+      MDB.unlocked = !!u; MDB.trialAt = t || 0;
+      MDB.known = !!(by[MDB_UNLOCK] && by[MDB_TRIAL]); // only lock once both products exist in the App Store
+      store.set('mdBuy', JSON.stringify({ unlocked: MDB.unlocked, trialAt: MDB.trialAt, known: MDB.known, at: Date.now() }));
+    } catch { /* offline or no StoreKit: keep what we knew */ }
+    paintMdbRow();
+    if (mdbLocked()) openMdBuy(); else if ($('mdBuyPanel') && !$('mdBuyPanel').hidden && mdbState() === 'unlocked') mdbPaint();
+  }
+  function paintMdbRow() {
+    const row = $('mdBuyRow'); if (!row) return;
+    row.hidden = !MYDAY_APP || !MDB.known;
+    const st = mdbState(), d = mdbDaysLeft();
+    $('mdBuyNote').textContent = st === 'unlocked' ? 'Unlocked. Thank you for buying My Day.'
+      : st === 'trial' ? `Free trial: ${d} day${d === 1 ? '' : 's'} left` : st === 'ended' ? 'Your free trial is over' : 'Start your free 14 days or unlock';
+  }
+  function mdbPaint() {
+    const el = $('mdBuyPanel'); if (!el) return;
+    const st = mdbState(), d = mdbDaysLeft();
+    const head = st === 'unlocked' ? '<h2>My Day is unlocked</h2><p>Thank you for buying My Day. It’s yours on every iPhone, iPad and Mac signed in to your Apple Account.</p>'
+      : st === 'ended' ? '<h2>Your free 14 days are over</h2><p>Thank you for trying My Day. Unlock it once to keep planning. Everything you wrote is still here.</p>'
+      : st === 'trial' ? `<h2>Unlock My Day</h2><p>Your free trial has ${d} day${d === 1 ? '' : 's'} left. Unlock it now and it stays yours.</p>`
+      : '<h2>Welcome to My Day</h2><p>Plan each day with your Big 3, rituals, goals and projects, next to your calendar and reminders.</p>';
+    const done = st === 'unlocked' || st === 'trial' || !mdbLocked();
+    el.querySelector('.sheet').innerHTML = `${head}
+      <div id="mdbBuy" class="plus-buy">${st === 'unlocked' ? '<p class="plus-price"><b>Unlocked</b></p>' : '<p class="note">Getting the price from the App Store…</p>'}</div>
+      <p class="acct-note" id="mdbMsg" aria-live="polite"></p>
+      ${st === 'unlocked' ? '' : `<p class="note plus-fine">The unlock is a single purchase, not a subscription. ${st === 'new' ? 'The 14-day trial is free and never turns into a charge: when it ends, you choose whether to unlock. ' : ''}Payment goes through your Apple Account.
+        <button class="linkish" type="button" data-mkurl="https://www.apple.com/legal/internet-services/itunes/dev/stdeula/">Terms of Use</button> · <button class="linkish" type="button" data-mkurl="https://readingroomapp.com/privacy/">Privacy</button></p>`}
+      <div class="row sheet-foot">${st === 'unlocked' ? '' : '<button class="btn" type="button" id="mdbRestore">Restore purchases</button>'}${done ? '<button class="btn primary" type="button" id="mdbDone">Done</button>' : ''}</div>`;
+    if (st === 'unlocked') return;
+    mdbProducts().then(by => {
+      const box = $('mdbBuy'); if (!box) return;
+      const u = by[MDB_UNLOCK], t = by[MDB_TRIAL];
+      if (!u) { box.innerHTML = '<p class="note">The App Store isn’t answering right now. Try again in a little while.</p>'; return; }
+      const price = esc(u.formattedPrice || '');
+      box.innerHTML = st === 'new' && t
+        ? `<p class="plus-price">Free for 14 days, then <b>${price}</b> once to keep it</p>
+           <button class="btn primary plus-go" type="button" id="mdbTrial">Start your free 14 days</button>
+           <p><button class="b-link" type="button" id="mdbUnlock">Or unlock now for ${price}</button></p>`
+        : `<p class="plus-price"><b>${price}</b>, once</p><button class="btn primary plus-go" type="button" id="mdbUnlock">Unlock My Day for ${price}</button>`;
+    }).catch(() => { const box = $('mdbBuy'); if (box) box.innerHTML = '<p class="note">The App Store isn’t answering right now. Try again in a little while.</p>'; });
+  }
+  function openMdBuy() {
+    if (!MYDAY_APP) return;
+    let el = $('mdBuyPanel');
+    if (!el) { // its own overlay: while the app is locked, tapping outside doesn't close it
+      el = document.createElement('div'); el.className = 'overlay'; el.id = 'mdBuyPanel';
+      el.innerHTML = '<div class="sheet" role="dialog" aria-modal="true" aria-label="My Day"></div>';
+      el.addEventListener('mousedown', e => { if (e.target === el && !mdbLocked()) el.hidden = true; });
+      el.addEventListener('click', mdbClick);
+      document.body.appendChild(el);
+    }
+    el.hidden = false; mdbPaint();
+  }
+  async function mdbBuy(id) {
+    const say = (t, err) => { const m = $('mdbMsg'); if (m) { m.textContent = t; m.classList.toggle('err', !!err); } };
+    MDB.busy = true; say('Opening the App Store…');
+    try {
+      const r = await tauriInvoke('plugin:iap|purchase', { payload: { productId: id, productType: 'inapp' } });
+      if (r?.purchaseState === 2) { say('Waiting for approval. My Day opens once it’s approved.'); return; }
+      await mdbRefresh();
+      const st = mdbState();
+      if (st === 'unlocked' || st === 'trial') { $('mdBuyPanel').hidden = true; status(st === 'unlocked' ? 'My Day is unlocked. Thank you.' : `Your free ${MDB_DAYS} days have started.`); }
+      else say('');
+    } catch (err) { say(/cancel/i.test(msg(err)) ? '' : msg(err), !/cancel/i.test(msg(err))); }
+    finally { MDB.busy = false; }
+  }
+  async function mdbClick(e) {
+    const id = e.target.id;
+    if (id === 'mdbDone') { $('mdBuyPanel').hidden = true; return; }
+    if (MDB.busy) return;
+    if (id === 'mdbTrial') return mdbBuy(MDB_TRIAL);
+    if (id === 'mdbUnlock') return mdbBuy(MDB_UNLOCK);
+    if (id === 'mdbRestore') {
+      MDB.busy = true; const m = $('mdbMsg'); if (m) m.textContent = 'Checking with the App Store…';
+      try { await tauriInvoke('plugin:iap|restore_purchases', { payload: { productType: 'inapp' } }); } catch {}
+      MDB.busy = false; await mdbRefresh();
+      const st = mdbState(); if (st === 'unlocked' || st === 'trial') { $('mdBuyPanel').hidden = true; status(st === 'unlocked' ? 'My Day is unlocked.' : 'Your trial is back.'); }
+      else if ($('mdbMsg')) $('mdbMsg').textContent = 'No My Day purchase found for this Apple Account.';
+    }
+  }
+  if (MYDAY_APP) {
+    $('mdBuyBtn')?.addEventListener('click', () => { $('settingsPanel').hidden = true; openMdBuy(); });
+    // while locked, the planner behind the sheet can be seen but not used
+    const guard = e => { if (mdbLocked() && !e.target.closest('#mdBuyPanel, #settingsPanel, [data-mkurl]')) { e.preventDefault(); e.stopPropagation(); openMdBuy(); } };
+    document.addEventListener('click', guard, true); document.addEventListener('keydown', e => { if (mdbLocked() && !e.target.closest?.('#mdBuyPanel')) guard(e); }, true);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) mdbRefresh(); });
+    paintMdbRow();
+    setTimeout(mdbRefresh, 600);
+    setInterval(() => { paintMdbRow(); if (mdbLocked() && $('mdBuyPanel')?.hidden !== false) openMdBuy(); }, 60000);
+  }
 
   // ------------------------------------------------------------ Mastodon and Bluesky: share with a note, and talk
   // Accounts belong to the person: they sign in to their own server, and the sign-in stays in this device's Keychain.

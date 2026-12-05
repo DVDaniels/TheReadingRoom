@@ -2585,6 +2585,11 @@ body.rail-slim .nav .md-bday { position: absolute; bottom: 1px; right: 0; margin
 #plusPanel .plus-price { margin: 0 0 10px; font-size: 15px; }
 #plusPanel .plus-go { min-width: 220px; }
 #plusPanel .plus-fine { font-size: 11.5px; line-height: 1.45; }
+#mdBuyPanel .plus-buy { margin: 14px 0 4px; padding: 14px; border: 1px solid var(--accent); border-radius: 12px; background: var(--accent-soft); text-align: center; }
+#mdBuyPanel .plus-price { margin: 0 0 10px; font-size: 15px; }
+#mdBuyPanel .plus-go { min-width: 220px; }
+#mdBuyPanel .plus-buy .b-link { margin-top: 8px; }
+#mdBuyPanel .plus-fine { font-size: 11.5px; line-height: 1.45; }
 /* ---- Writing: the Plus tab (David, Nov 22). Uses My Day's width and panels (.brief.myday.writing). */
 .wr-plus { margin-left: 6px; padding: 1px 6px; border-radius: 6px; font-size: 10px; font-weight: 700; letter-spacing: .03em; color: var(--accent); background: var(--accent-soft); }
 .nav .wr-navhead { display: block; padding: 8px 10px 2px 38px; font-size: 10.5px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
@@ -5282,3 +5287,12 @@ body.app-myday .md-nav button[aria-current="true"] svg { color: var(--accent); }
   body.app-myday .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
   body.app-myday .rail { display: none !important; }
 }
+#mdBuyPanel #mdbMsg:empty { display: none; }
+/* Schedule heading on a phone: the hours and "Show my calendar" wrap instead of running off the screen (Dec 5) */
+.ag-sched .ag-lab { flex-wrap: wrap; row-gap: 6px; }
+@media (max-width: 520px) {
+  .ag-sched .ag-lab .ag-hrs { margin-left: 0; }
+  .ag-sched .ag-lab > .b-link { flex-basis: 100%; text-align: left; }
+}
+/* Nothing in the planner app can push the page sideways */
+html:has(body.app-myday), body.app-myday { overflow-x: clip; }
