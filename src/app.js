@@ -20,6 +20,7 @@
     // no Journal or markets in the planner app
     const look = document.querySelector('#settingsPanel .set-theme > span'); if (look) look.textContent = 'System follows your device’s light or dark setting. Each device keeps its own.';
     const day = document.getElementById('dayBtn'); if (day) { day.textContent = 'Calendar and reminders'; day.nextElementSibling.textContent = 'Events and reminders on your planner, and which reminders list your tasks go into'; }
+    const gr = document.getElementById('mdGuideRow'); if (gr) gr.hidden = false;
     const mh = document.getElementById('mydayBtn'); if (mh) { mh.textContent = 'Planner'; mh.nextElementSibling.textContent = 'Your goals, rituals and what shows on your days'; }
   }
   // Ask for the stories saved on this device first thing, before the many other launch requests (accounts, mail,
@@ -13653,7 +13654,7 @@
   function plannerHtml() {
     const t = plTab();
     setTimeout(plGrowAll, 0);
-    const body = t === 'time' ? plTimeHtml() : t === 'week' ? plWeekHtml() : t === 'year' ? (DP.qtr ? plQuarterHtml() : plYearHtml()) : t === 'goals' ? plGoalsHtml() : t === 'projects' ? plProjHtml() : t === 'rituals' ? plRitHtml() : plDayHtml();
+    const body = t === 'guide' ? mdGuideHtml() : t === 'time' ? plTimeHtml() : t === 'week' ? plWeekHtml() : t === 'year' ? (DP.qtr ? plQuarterHtml() : plYearHtml()) : t === 'goals' ? plGoalsHtml() : t === 'projects' ? plProjHtml() : t === 'rituals' ? plRitHtml() : plDayHtml();
     return `<section class="myday dp dp-${t}${plZoom() >= 1.3 ? ' dp-big' : ''}${plZoom() >= 1.5 ? ' dp-huge' : ''}" aria-label="My Day" style="--dpz:${plZoom()}">${plTabsHtml()}${MD.auto ? `<p class="md-auto dp-auto" role="note">It’s before ${esc(mdHourName(mdUntil()))}, so The Reading Room opened on My Day. <button type="button" class="b-link" data-md="settings">Change this</button> <button type="button" class="b-link" data-md="autook" aria-label="Hide this note">OK</button></p>` : ''}${body}</section>`;
   }
 
@@ -14522,6 +14523,15 @@
   // ---- render, without wiping what you're typing
   const mdTyping = () => { const a = document.activeElement; return !!a && $('list')?.contains(a) && (a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && !['checkbox', 'radio'].includes(a.type))); };
   function mdRender() { MD.force = true; renderList(); }
+  // How to use My Day, and its links to each page
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-mdguide-go]'); if (!b) return;
+    e.preventDefault();
+    DP.goal = null; DP.qtr = false; DP.tab = b.dataset.mdguideGo; if (DP.tab !== 'guide') store.set('plTab', DP.tab);
+    if ($('settingsPanel')) $('settingsPanel').hidden = true;
+    if (S.view !== 'myday') selectView('myday'); else mdRender();
+    $('listView')?.scrollTo({ top: 0 });
+  });
   // My Day by The Reading Room: the planner's pages in the sidebar (wide windows; iPhone keeps the tabs on top)
   const MD_NAV_ICONS = {
     day: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
@@ -14531,6 +14541,91 @@
     goals: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
     projects: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
   };
+
+  // ---- How to use My Day: the planner app's own guide, a page like The Reading Room's (David, Dec 5: "It is a
+  // life planner and you can plan out the entire year"). Opened from the sidebar, Settings, or the first-run sheet.
+  function mdGuideHtml() {
+    const go = (tab, label) => `<button type="button" class="b-link" data-mdguide-go="${tab}">${label}</button>`;
+    const keys = IOS ? '' : `<section class="g-sec"><h2>Handy keys on the Mac</h2>
+      <dl class="g-keys"><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>The day before and the day after, on the Daily page</dd>
+      <dt><kbd>←</kbd> <kbd>→</kbd> on Year</dt><dd>The year before and the year after</dd><dt><kbd>⌘,</kbd></dt><dd>Sync</dd></dl></section>`;
+    return `<article class="guide md-guide">
+      <p class="g-kicker">How to use My Day</p>
+      <h2 class="g-hero">A planner for your whole life: from the year ahead down to the next hour.</h2>
+      <p class="g-lede">My Day works from big to small. You decide what the year is for, turn that into goals and projects, then give each week and each day a few things that move them forward. Ten minutes a day is enough.</p>
+      <nav class="g-toc" id="gToc" aria-label="On this page"></nav>
+
+      <section class="g-sec"><h2>How it fits together</h2>
+        <div class="g-how" aria-hidden="true">
+          <div><span class="g-dot">1</span><strong>Your year</strong><span>holidays, trips, busy stretches, four quarters</span></div>
+          <div class="g-arrow">→</div>
+          <div><span class="g-dot">2</span><strong>Goals and projects</strong><span>what you want this year, and the work that gets you there</span></div>
+          <div class="g-arrow">→</div>
+          <div><span class="g-dot">3</span><strong>Your week and your day</strong><span>a Big 3, a schedule and a few rituals</span></div>
+        </div>
+        <p>Each page in the sidebar${IOS ? ' (the tabs at the top on iPhone)' : ''} is one of those levels. Start at the top once, then live mostly on the Daily page.</p></section>
+
+      <section class="g-sec"><h2>Plan out your year</h2>
+        <p>Open ${go('year', 'Year')}. Every month is on one page, so you can see the whole year at once.</p>
+        <ul class="g-list">
+          <li><b>Mark the time that’s already spoken for.</b> Click a day to open it, or to start marking a stretch of days: a trip, a launch, exams, a busy season. Give it a color and a name.</li>
+          <li><b>Holidays are filled in for you.</b> Turn them off, or add your own, from the Holidays line.</li>
+          <li><b>Look back each quarter.</b> When a quarter ends, the Quarterly review asks what went well, what didn’t, and which goals to carry into the next three months.</li>
+        </ul></section>
+
+      <section class="g-sec"><h2>Set goals for the parts of your life</h2>
+        <p>Open ${go('goals', 'Goals')} and add a few goals for the year, each under a part of your life: health, family, work, money, creative, faith, whatever matters to you.</p>
+        <ul class="g-list">
+          <li><b>Three kinds of goal.</b> A finish line (run a half marathon), a count (read 24 books, with +1 as you go) or a habit you keep up (Sunday dinners, ticked off each time).</li>
+          <li><b>Plan by quarter.</b> Mark the quarter each goal is due, then switch to <b>By quarter</b> to see what this quarter is about.</li>
+          <li><b>Write why it matters.</b> One line you’ll want to read again on a hard day.</li>
+          <li>Next year, unfinished goals can carry over, and last year’s stay there to look back on.</li>
+        </ul></section>
+
+      <section class="g-sec"><h2>Turn goals into projects</h2>
+        <p>A goal like “Redo the back garden” is really a project. In ${go('projects', 'Projects')}, give it a due date, link it to its goal, and slide the bar as it moves along. Sort by due date to see what’s next, or by progress to see what’s stuck.</p></section>
+
+      <section class="g-sec"><h2>Plan each week</h2>
+        <p>Once a week (Sunday evening works well), open ${go('week', 'Weekly preview')}:</p>
+        <ol class="g-steps">
+          <li><b>Look back.</b> Write the week’s wins. Your daily wins are gathered here for you.</li>
+          <li><b>Sweep.</b> Glance at your goals, projects and the tasks you moved or handed off.</li>
+          <li><b>Look ahead.</b> Check next week’s events, then pick next week’s Big 3: the three things that would make it a good week.</li>
+          <li><b>Keep streaks.</b> Habits from your goals get a row of days to tick.</li>
+        </ol></section>
+
+      <section class="g-sec"><h2>Plan each day</h2>
+        <p>The ${go('day', 'Daily page')} is where you’ll spend most of your time. In the morning:</p>
+        <ol class="g-steps">
+          <li><b>Pick your Big 3.</b> The three things that matter most today. If nothing else gets done, these do.</li>
+          <li><b>Look at your schedule.</b> Your calendar fills in the hours. Drag a task onto a time to block it out, or drag across empty time to add an event.</li>
+          <li><b>Everything else</b> is your list of smaller tasks. Move one to tomorrow (→), hand it off (↳) or drop it (✕).</li>
+        </ol>
+        <p>In the evening, write <b>what went right today</b> and any notes. Use the arrows${IOS ? ' or swipe' : ' or ← and →'} to look at another day; every page you write on is kept.</p></section>
+
+      <section class="g-sec"><h2>Rituals</h2>
+        <p>${go('rituals', 'Rituals')} are the small routines that hold a day together: a morning routine, a workday startup, a workday shutdown and an evening routine. Add a few steps to each, with minutes if you like, and tick them off each day. The Daily page shows how far along each one is.</p></section>
+
+      <section class="g-sec"><h2>Your calendar and reminders</h2>
+        <p>My Day shows the events and reminders already on your ${IOS ? 'iPhone or iPad' : 'Mac'}. Turn them on in <b>Settings › Calendar and reminders</b>. Changes you make here (moving an event, ticking off a task) are saved in Calendar and Reminders too. Rather not use them? Tasks can stay in the app.</p></section>
+
+      <section class="g-sec"><h2>On all your devices</h2>
+        <p>Turn on <b>Settings › Sync</b> and pick a folder in iCloud Drive. Your plans follow you between your Mac, iPhone and iPad. If you also use The Reading Room, pick the same folder there (iCloud Drive › The Reading Room) and both apps share one planner.</p></section>
+
+      <section class="g-sec"><h2>A simple rhythm</h2>
+        <dl class="g-defs">
+          <dt>Every morning</dt><dd>Five minutes: rituals, Big 3, a look at the schedule.</dd>
+          <dt>Every evening</dt><dd>Today’s win, a note, and a glance at tomorrow.</dd>
+          <dt>Every week</dt><dd>The Weekly preview: wins, a sweep, next week’s Big 3.</dd>
+          <dt>Every quarter</dt><dd>The Quarterly review, and which goals come next.</dd>
+          <dt>Once a year</dt><dd>Mark the year ahead and set new goals.</dd>
+        </dl></section>
+      ${keys}
+      <section class="g-sec"><h2>Your plans are private</h2>
+        <p>No account, no ads, no tracking. Everything stays on your devices and in your own iCloud Drive if you turn on sync. Nothing is sent to us.</p>
+        <p>${go('day', 'Go to today')}</p></section>
+    </article>`;
+  }
   function mdAppNav() {
     let nav = $('mdNav');
     if (!nav) {
@@ -14539,7 +14634,7 @@
       brand.querySelector('.brand-text').innerHTML = 'My Day<span class="tagline">by The Reading Room</span>';
       nav = document.createElement('nav'); nav.className = 'nav md-nav'; nav.id = 'mdNav'; nav.setAttribute('aria-label', 'Planner');
       brand.after(nav);
-      const foot = document.createElement('div'); foot.className = 'md-foot'; foot.innerHTML = '<button class="linkish" type="button" data-mdapp="settings">Settings</button>'; // one Settings: My Day settings is its first item (David, Dec 5)
+      const foot = document.createElement('div'); foot.className = 'md-foot'; foot.innerHTML = '<button class="linkish" type="button" data-mdguide-go="guide">How to use My Day</button><button class="linkish" type="button" data-mdapp="settings">Settings</button>'; // one Settings: My Day settings is its first item (David, Dec 5)
       nav.after(foot);
       nav.addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (!b) return; DP.goal = null; DP.qtr = false; DP.qoff = 0; DP.tab = b.dataset.tab; store.set('plTab', DP.tab); DP.addAt = null; DP.newEv = null; mdRender(); $('listView').scrollTo({ top: 0 }); $('main').scrollTo({ top: 0 }); });
       foot.addEventListener('click', e => { if (e.target.closest('[data-mdapp="mdset"]')) openMydaySettings(); });
@@ -14554,6 +14649,7 @@
     $('list').innerHTML = mydayHtml();
     $('main').scrollTop = y; $('listView').scrollTop = ly;
     if (MYDAY_APP) mdAppNav();
+    if (DP.tab === 'guide') buildGuideToc();
     if (MD.refocus) { const el = $(MD.refocus); MD.refocus = ''; if (el) { el.focus(); try { el.setSelectionRange(el.value.length, el.value.length); } catch {} } }
   }
 

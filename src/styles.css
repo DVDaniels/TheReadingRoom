@@ -5296,3 +5296,10 @@ body.app-myday .md-nav button[aria-current="true"] svg { color: var(--accent); }
 }
 /* Nothing in the planner app can push the page sideways */
 html:has(body.app-myday), body.app-myday { overflow-x: clip; }
+/* How to use My Day: the guide's own type inside the planner page */
+.myday .md-guide { margin: 8px auto 0; }
+.myday .md-guide .g-hero { font-family: var(--font-read); font-weight: 600; font-size: clamp(26px, 3vw, 34px); letter-spacing: var(--tight); }
+.myday .md-guide .g-sec h2 { font-family: var(--font-read); font-weight: 600; font-size: 23px; line-height: 1.25; letter-spacing: var(--tight-sm); }
+.myday .md-guide .g-up { font-family: var(--font-ui); font-size: 12px !important; font-weight: 500; color: var(--muted); }
+.myday .md-guide .g-how > div:not(.g-arrow) { background: var(--accent-soft); }
+.myday .md-guide b, .myday .md-guide strong { font-weight: 650; }
