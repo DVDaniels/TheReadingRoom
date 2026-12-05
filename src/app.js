@@ -10656,8 +10656,10 @@
     const it = item(S.readerId); if (!it) return closeReader();
     const f = feedById(it.feed_id);
     $('rBackLabel').textContent = viewName(); $('rBack').title = `Back to ${viewName()} (Esc)`;
-    $('rSave').textContent = isPhone() || (isEmailItem(it) && innerWidth <= 1400) ? (it.saved ? 'Saved ✓' : 'Save') : (it.saved ? 'Saved ✓' : 'Read later');
-    $('rOriginal').textContent = isPhone() ? 'Web' : 'View original';
+    // a narrow reading column (Mac, three columns at about 1280 wide) gets the short labels too, so View original
+    // doesn't run off the window (test pass, Dec 5): both are in the button and the reader's width picks one (styles.css)
+    $('rSave').innerHTML = it.saved ? 'Saved ✓' : isPhone() || (isEmailItem(it) && innerWidth <= 1400) ? 'Save' : '<span class="w-lg">Read later</span><span class="w-sm">Save</span>';
+    $('rOriginal').innerHTML = isPhone() ? 'Web' : '<span class="w-lg">View original</span><span class="w-sm">Web</span>';
     const em = isEmailItem(it);
     $('rReply').textContent = em || isPhone() ? 'Reply' : 'Write back';
     $('rOriginal').hidden = em; $('rShare').hidden = em; // an email has no web page
@@ -12716,7 +12718,9 @@
       // old paper planners on a shelf (David, Dec 4)
       const cut = dayKey(new Date(Date.now() - 21 * DAY));
       const kept = x => !!(x.pad?.trim() || x.win?.trim() || x.b3?.some(Boolean) || x.lt?.length || x.fin?.length || x.notes?.length || x.cm?.trim() || Object.values(x.h || {}).some(Boolean));
-      for (const d of Object.keys(all)) if (d < cut && !kept(all[d])) delete all[d];
+      // (never the day being opened: opening a day more than three weeks back used to delete it on the spot, and
+      // the page stopped drawing; test pass, Dec 5)
+      for (const d of Object.keys(all)) if (d < cut && d !== k && !kept(all[d])) delete all[d];
     }
     const d = all[k];
     d.big3 ||= []; d.rm ||= []; d.re ||= []; d.rs ||= []; d.rd ||= []; d.notes ||= []; d.cap ||= {}; d.h ||= {};
@@ -12744,7 +12748,7 @@
       const keys = Object.keys(all).sort();
       // weeks you wrote in are kept for good; empty ones beyond the last eight go
       const wrote = w => !!(w.done || w.published || Object.values(w.pv || {}).some(v => Array.isArray(v) ? v.some(x => String(x || '').trim()) : v && typeof v === 'object' && Object.keys(v).length));
-      for (const k of keys.slice(0, -8)) if (!wrote(all[k])) delete all[k];
+      for (const k of keys.slice(0, -8)) if (k !== key && !wrote(all[k])) delete all[k]; // never the week being opened
     }
     const w = all[key]; w.steps ||= {}; w.reads ||= null; w.share ||= { wins: true, made: true, read: true, next: false };
     return w;
@@ -12863,6 +12867,8 @@
     store.set('dpZoom', String(DP_ZOOM[i])); mdRender();
     status(DP_ZOOM[i] === 1 ? 'Planner text at the usual size.' : `Planner text at ${Math.round(DP_ZOOM[i] * 100)}%.`);
   }
+  // on an iPhone the six tabs fit on one line with two shorter names (David, Dec 5)
+  const PL_SHORT = { day: 'Day', week: 'Week' };
   const PL_TABS = [['day', 'Daily page'], ['week', 'Weekly preview'], ['rituals', 'Rituals'], ['year', 'Year'], ['goals', 'Goals'], ['projects', 'Projects']];
   const plTab = () => { if (!DP.tab) DP.tab = PL_TABS.some(([k]) => k === store.get('plTab')) ? store.get('plTab') : 'day'; return DP.tab; };
   const plDate = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return addDays(d, DP.off); };
@@ -12925,7 +12931,7 @@
     const nav = t === 'day' || t === 'time'
       ? `<span class="dp-nav"><button type="button" class="dp-tl" data-pl="off" data-n="-1">‹ ${esc(addDays(d, -1).toLocaleDateString(undefined, { weekday: 'long' }))}</button>${DP.off ? '<button type="button" class="dp-tl on" data-pl="off" data-n="0">Today</button>' : '<span class="dp-tl on">Today</span>'}<button type="button" class="dp-tl" data-pl="off" data-n="1">${esc(addDays(d, 1).toLocaleDateString(undefined, { weekday: 'long' }))} ›</button></span>`
       : t === 'year' ? `<span class="dp-nav"><button type="button" class="dp-tl" data-pl="yr" data-n="-1">‹ ${DP.year - 1}</button><button type="button" class="dp-tl" data-pl="yr" data-n="1">${DP.year + 1} ›</button></span>` : '';
-    return `<div class="dp-tabs" role="tablist" aria-label="My Day">${PL_TABS.map(([k, l]) => `<button type="button" role="tab" class="dp-tab${k === t ? ' on' : ''}" aria-selected="${k === t}" data-pl="tab" data-tab="${k}">${l}</button>`).join('')}${nav}
+    return `<div class="dp-tabs" role="tablist" aria-label="My Day">${PL_TABS.map(([k, l]) => `<button type="button" role="tab" class="dp-tab${k === t ? ' on' : ''}" aria-selected="${k === t}" data-pl="tab" data-tab="${k}">${PL_SHORT[k] ? `<span class="dp-tl-lg">${l}</span><span class="dp-tl-sm">${PL_SHORT[k]}</span>` : l}</button>`).join('')}${nav}
       <span class="dp-size" role="group" aria-label="Text size"><button type="button" class="s" data-pl="zoom" data-n="-1" title="Smaller text (⌘−)" aria-label="Smaller text"${plZoom() <= DP_ZOOM[0] ? ' disabled' : ''}>A</button><button type="button" class="l" data-pl="zoom" data-n="1" title="Bigger text (⌘+)" aria-label="Bigger text"${plZoom() >= DP_ZOOM[DP_ZOOM.length - 1] ? ' disabled' : ''}>A</button></span>
       <button type="button" class="dp-tl dp-set" data-md="settings" title="My Day settings">${ICONS.gear || ''}<span>Settings</span></button></div>`;
   }
@@ -13098,7 +13104,7 @@
     const all = plProjs(), sort = S.prefs.projSort ?? 'due', open = all.filter(x => (Number(x.pct) || 0) < 100), done = all.filter(x => (Number(x.pct) || 0) >= 100);
     const by = sort === 'due' ? (a, b) => (a.due || '9999') < (b.due || '9999') ? -1 : (a.due || '9999') > (b.due || '9999') ? 1 : 0 : sort === 'pct' ? (a, b) => (Number(b.pct) || 0) - (Number(a.pct) || 0) : () => 0;
     const list = [...open].sort(by), today = dayKey(), wk = dayKey(addDays(new Date(), 7)), late = open.filter(x => x.due && x.due < today).length, soon = open.filter(x => x.due && x.due >= today && x.due <= wk).length;
-    return `<div class="ag ag-projs"><header class="ag-head"><div><h2 class="ag-date">Projects${open.length ? ` <em>${open.length}</em>` : ''}</h2>
+    return `<div class="ag ag-projs"><header class="ag-head"><div><h2 class="ag-date">Projects</h2>
         <p class="ag-sub">${open.length ? `${open.length} going${soon ? ` · ${soon} due this week` : ''}${late ? ` · ${late} late` : ''}${done.length ? ` · ${done.length} done` : ''}. ` : ''}What you’re working on, when it’s due, and how far along it is. Slide the bar as you go.</p></div></header>
       ${all.length > 1 ? `<div class="ag-seg ag-gview" role="group" aria-label="Sort projects">${[['due', 'By due date'], ['pct', 'By progress'], ['', 'As added']].map(([k, l]) => `<button type="button" class="${sort === k ? 'on' : ''}" data-pl="pjsort" data-v="${k}" aria-pressed="${sort === k}">${l}</button>`).join('')}</div>` : ''}
       <div class="ag-plist">${list.map((x, i) => plProjRow(x, i)).join('')}${all.length < 40 ? `<button type="button" class="ag-grow add" data-pl="pjadd"><span>+</span>Add a project</button>` : ''}</div>
@@ -13194,6 +13200,13 @@
     if (el.dataset.gl === 'kind' && g) { g.kind = el.value; if (g.kind === 'books' && !g.target) g.target = goalCfg().books || 12; if (g.kind === 'habit' && !g.target) g.target = 5; }
     if (el.dataset.gl === 'title' && g && !g.title.trim()) { /* keep empty goals until removed */ }
     savePrefs(); if (['kind', 'target', 'done', 'pct'].includes(el.dataset.gl)) mdRender();
+  });
+  // A goal's or a project's name is one line: Return finishes it. (Test pass, Dec 5: Return added a hidden blank
+  // line, and the name looked like it had vanished.)
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
+    const el = e.target.closest?.('textarea[data-gl="title"], textarea[data-pj="n"]'); if (!el) return;
+    e.preventDefault(); el.blur();
   });
   // event colors by calendar, the same on the Daily page and the Timeline
   const AG_C = ['#9CC3FF', '#C8A9FF', '#8FE3B0', '#FF9F87', '#FFD36E', '#7FE0E0', '#F7A8D8'];
@@ -13294,7 +13307,7 @@
         ${other.map(row).join('')}
         <div class="dp-line ag-add"><span class="dp-mk" aria-hidden="true">+</span><input class="dp-in" type="text" maxlength="200" data-dp-in="task" placeholder="Add a task" aria-label="Add a task (press Return to add it)"></div>
         ${!other.length && rem && data ? '<p class="dp-empty">Nothing else due. Tasks you add here go to Reminders.</p>' : ''}${!rem ? `<p class="dp-empty">Tasks you add here stay in the app. <button class="b-link" type="button" data-dayedit>Use Reminders instead</button></p>` : ''}
-        <p class="dp-legend"><span>✓ done</span><span>→ moved</span><span>↳ handed off</span><span>✕ dropped</span><span>hover a task for these</span></p></section>
+        <p class="dp-legend"><span>✓ done</span><span>→ moved</span><span>↳ handed off</span><span>✕ dropped</span><span class="dp-hov">hover a task for these</span></p></section>
       <section class="ag-box ag-win"><h3 class="ag-q">What went right ${isToday ? 'today' : 'that day'}?</h3>${plArea('data-dp-txt="win" maxlength="2000"', d.win, isToday ? 'Write your win before bed…' : 'Your win', 'Daily win')}</section>
       <section class="ag-box ag-notes"><h3 class="ag-q">Notes<em>${isToday ? 'they go on tonight’s journal page' : 'for this day'}</em></h3>
         <textarea class="dp-pad ag-pad" data-dp-txt="pad" aria-label="Notes" placeholder="Anything you want to keep from the day. It saves as you type.">${esc(d.pad || '')}</textarea>
