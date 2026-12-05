@@ -460,7 +460,7 @@
   let loadedOnce = false;
   function renderRail() {
     // The Dock icon shows the same number as Today
-    const todayN = unreadIn('today');
+    const todayN = MYDAY_APP ? 0 : unreadIn('today'); // My Day by The Reading Room: no number on the icon (it showed the reader's unread count)
     if (todayN !== lastBadge) { lastBadge = todayN; invoke('set_badge', { n: todayN }).catch(() => {}); }
     // Read · Explore · Library, each under a heading that folds it away. A folded heading shows the
     // group's total, and the view you're on stays visible even when its group is folded (Mac, iPad: the sidebar
