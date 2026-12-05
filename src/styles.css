@@ -5358,7 +5358,7 @@ html:has(body.app-myday), body.app-myday { overflow-x: clip; }
 .ag-ckb:hover { border-color: #8FE3B0 !important; }
 .ag-cks li.on .ag-ckb { background: #8FE3B0 !important; border-color: #8FE3B0 !important; }
 .ag-ckl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; background: none !important; border: 0 !important; padding: 0 !important; font: 700 calc(11.5px * var(--dpz, 1)) var(--font-ui) !important; letter-spacing: .06em; text-transform: uppercase; color: var(--ag-mute) !important; cursor: pointer; }
-span.ag-ckl { cursor: default; }
+
 .ag-ckl em { font-style: normal; font-weight: 600; color: var(--ag-faint); margin-left: 6px; letter-spacing: 0; }
 .ag-cks li.on .ag-ckl { color: var(--ag-faint) !important; text-decoration: line-through; }
 

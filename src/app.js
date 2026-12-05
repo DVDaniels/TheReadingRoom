@@ -13425,7 +13425,7 @@
       const rd = plReadRit() === key, L = c.rituals[key].length + (rd ? 1 : 0), n = c.rituals[key].filter((_, i) => d[r]?.[i]).length + (rd && plReadDone(k, d) ? 1 : 0), on = n === L;
       return `<li class="${on ? 'on' : ''}"><button type="button" class="ag-ckb" data-pl="ritall" data-r="${r}" data-key="${key}" data-k="${k}" aria-pressed="${on}" aria-label="${on ? 'Not done yet' : 'Done'}: ${esc(name)} ritual">${on ? '✓' : ''}</button><button type="button" class="ag-ckl" data-pl="tab" data-tab="rituals" title="Open your ${esc(name.toLowerCase())} ritual">${esc(name)} ritual${!on && n ? `<em>${n}/${L}</em>` : ''}</button></li>`; }).join('');
     const habBox = c.goals.filter(g => g.kind === 'habit').map(g => { const on = !!d.h?.[g.id];
-      return `<li class="${on ? 'on' : ''}"><button type="button" class="ag-ckb sq" data-pl="hab" data-id="${esc(g.id)}" data-k="${k}" aria-pressed="${on}" aria-label="${on ? 'Not done yet' : 'Done'}: ${esc(g.title)}">${on ? '✓' : ''}</button><span class="ag-ckl" title="A habit from your goals">${esc(g.title || 'Habit')}</span></li>`; }).join('');
+      return `<li class="${on ? 'on' : ''}"><button type="button" class="ag-ckb sq" data-pl="hab" data-id="${esc(g.id)}" data-k="${k}" aria-pressed="${on}" aria-label="${on ? 'Not done yet' : 'Done'}: ${esc(g.title)}">${on ? '✓' : ''}</button><button type="button" class="ag-ckl" data-pl="gopento" data-id="${esc(g.id)}" title="Open this habit’s goal">${esc(g.title || 'Habit')}</button></li>`; }).join('');
     const ritHtml = ritBox || habBox ? `<ul class="ag-cks" aria-label="Rituals and habits">${ritBox}${habBox}</ul>` : '';
     const hls = plHl(date);
     // the schedule: 6 am to 9 pm, each event and timed reminder on its hour
@@ -13774,6 +13774,7 @@
       if (k === 'pstepb3' && st?.[n]) { plStepToB3(st[n], x.id); return; }
     }
     if (k === 'howoff') { S.prefs.planHow = 'off'; savePrefs(); mdRender(); status('Hidden. It’s in How to use My Day any time.'); return; }
+    if (k === 'gopento') { DP.tab = 'goals'; store.set('plTab', 'goals'); DP.goal = b.dataset.id; mdRender(); $('listView')?.scrollTo({ top: 0 }); return; }
     if (k === 'ritall') { const day = mdDay(b.dataset.k), list = (S.prefs.compass?.rituals?.[b.dataset.key]) || [], arr = (day[b.dataset.r] ||= []); const all = list.every((_, i) => arr[i]); list.forEach((_, i) => { arr[i] = !all; }); savePrefs(); mdRender(); return; }
     if (k === 'b3off') { d().b3[n] = null; savePrefs(); mdRender(); return; }
     if (k === 'tob3') { const arr = d().b3, i = [0, 1, 2].find(j => !arr[j]); if (i == null) return; arr[i] = { id: b.dataset.id, t: plTitle(b.dataset.id) }; savePrefs(); mdRender(); return; }
