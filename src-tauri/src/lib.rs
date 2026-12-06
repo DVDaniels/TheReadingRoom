@@ -30,6 +30,7 @@ mod deviceauth;
 mod journal;
 mod mybooks;
 mod speech;
+mod spell;
 
 use futures::stream::{self, StreamExt};
 use rusqlite::Connection;
@@ -3846,6 +3847,7 @@ pub fn run() {
             format!("{} {} at {} (version {})", now_iso_utc(), what, place, env!("CARGO_PKG_VERSION")));
         eprintln!("panic: {what} at {place}");
     }));
+    spell::spell_while_typing();
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -4078,6 +4080,8 @@ pub fn run() {
             social::site_post_get,
             social::site_post,
             social::site_upload_picture,
+            spell::spell_check,
+            spell::spell_learn,
             social::site_post_publish,
             social::site_post_trash,
             social::site_preview,
