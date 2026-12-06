@@ -4793,7 +4793,8 @@
     ['h1', 'Heading', 'H'], ['h2', 'Small heading', 'h'], ['b', 'Bold (⌘B)', '<b>B</b>'], ['i', 'Italic (⌘I)', '<i>I</i>'], ['clear', 'Clear formatting', WR_SVG('<path d="M5 6h12M11 6l-3 12M15 14l5 5M20 14l-5 5"/>')], '|',
     ['ul', 'List', '•'], ['ol', 'Numbered list', '1.'], ['q', 'Quote', '❝'], '|',
     ['link', 'Link (⌘K)', '🔗'], ['pic', 'Picture', '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m4 18 5-5 4 4 3-3 4 4"/></svg>'], ['embed', 'Embed a video, Bluesky post or Flickr photo', WR_SVG('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/>')], '|',
-    ['hr', 'Divider', WR_SVG('<path d="M4 12h16"/>')], ['more', 'Read more break', WR_SVG('<path d="M4 9h16M4 15h3M10.5 15h3M17 15h3"/>')]];
+    ['hr', 'Divider', WR_SVG('<path d="M4 12h16"/>')], ['more', 'Read more break', WR_SVG('<path d="M4 9h16M4 15h3M10.5 15h3M17 15h3"/>')],
+    '|', ['spell', 'Check spelling', WR_SVG('<path d="M3 16l3.5-9 3.5 9M4.3 13h4.4"/><path d="M13 13.5l3 3 5.5-6.5"/>')]];
 
   async function wrLoad(force) {
     if (!wrSite() || WR.busy || (!force && WR.at && Date.now() - WR.at < 60e3)) return;
@@ -4895,6 +4896,7 @@
     if (el) { el.focus({ preventScroll: true }); if (sel != null) try { el.setSelectionRange(sel, sel); } catch {} if (at != null) wrCaretSet(el, at); }
     { const tb = document.querySelector('.writing .wr-tools'); wrToolEnds(tb); if (tb?.offsetHeight) document.documentElement.style.setProperty('--wrtools-h', tb.offsetHeight + 'px'); }
     // a picture whose description was being asked for keeps its row open (the page is redrawn now and then)
+    if (WR.spell) wrSpellPaint();
     if (WR.picAsk) { const f = [...($('wrText')?.querySelectorAll('.wr-pic-line') || [])].find(x => x.dataset.md.endsWith(`](${WR.picAsk})`)); if (f) wrPicAsk(f, id !== 'wrPicAlt'); else WR.picAsk = null; }
   }
   // where the caret is in the editor, as a count of characters, so a repaint puts it back in the same place
@@ -4989,6 +4991,7 @@
       <div class="wr-linkrow" id="wrEmbedRow" hidden><input class="n-field" id="wrEmbedQ" type="url" placeholder="Paste a YouTube, Vimeo, Spotify, Bluesky or Flickr link, then Return" autocomplete="off"></div>
       <div class="wr-linkrow" id="wrLinkRow" hidden><input class="n-field" id="wrLinkQ" type="url" placeholder="Paste a web address, then Return" autocomplete="off"></div>
       <div class="wr-linkrow wr-altrow" id="wrPicRow" hidden><input class="n-field" id="wrPicAlt" maxlength="500" placeholder="Describe the picture for people who can’t see it, then Return" autocomplete="off"><button class="b-link" type="button" data-wrpic="remove">Remove picture</button></div>
+      <div class="wr-linkrow wr-spell" id="wrSpellRow" hidden aria-live="polite"></div>
       <input id="wrPicFile" type="file" accept="image/*" hidden>
       <div class="wr-body wr-rich${(d.text || '').trim() ? '' : ' jn-blank'}${kind === 'note' ? ' short' : ''}" id="wrText" contenteditable="true" role="textbox" aria-multiline="true" spellcheck="true" data-ph="${kind === 'note' ? 'What’s on your mind?' : kind === 'weeknotes' ? 'What happened this week?' : 'Start writing…'}" aria-label="What you’re writing">${jnMd(d.text || '', true)}</div>
       <p class="wr-help">${esc(help)}</p>
@@ -5578,9 +5581,10 @@
   // the editor's buttons, and ⌘B, ⌘I and ⌘K (handled here so the app's menus can't take them)
   document.addEventListener('click', e => { const b = e.target.closest?.('[data-wrfmt]'); if (b) { const k = b.dataset.wrfmt; if (k === 'pic') wrPicPick(); else if (WR_OWN.has(k)) wrTool(k); else jnFormat(k, false, 'wrText'); } });
   // Undo, Redo, Clear formatting, Divider, Read more and Embed (David, Dec 6)
-  const WR_OWN = new Set(['undo', 'redo', 'clear', 'hr', 'more', 'embed']);
+  const WR_OWN = new Set(['undo', 'redo', 'clear', 'hr', 'more', 'embed', 'spell']);
   let wrEmbedRange = null;
   function wrTool(k) {
+    if (k === 'spell') { wrSpell(); return; }
     const t = $('wrText'); if (!t) return;
     t.focus(); const s = getSelection();
     if (!t.contains(s.anchorNode)) jnCaretEnd(t);
@@ -5697,6 +5701,84 @@
     if (e.key === 'Enter') { e.preventDefault(); wrPicDone(true); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); wrPicDone(false); }
   }, true);
   document.addEventListener('mousedown', e => { if (e.target.closest?.('[data-wrpic]')) e.preventDefault(); });
+  // Check spelling (David, Dec 6): every misspelled word in the title and post, using the Mac's or iPhone's own
+  // spell checker (so words you've taught it count), with suggestions to fix it everywhere, Ignore or Add to dictionary
+  const wrSpellIgnored = () => { try { return new Set(JSON.parse(localStorage.getItem('wrSpellIgnore') || '[]')); } catch { return new Set(); } };
+  // the words as you see them: no pictures, embeds or Read more cards, and web addresses left out
+  function wrSpellText() {
+    const t = $('wrText'); if (!t) return '';
+    const c = t.cloneNode(true); c.querySelectorAll('[contenteditable="false"], [data-md]').forEach(x => x.remove());
+    const lines = []; const walk = el => { for (const n of el.childNodes) { if (n.nodeType === 1 && /^(UL|OL|BLOCKQUOTE|DIV)$/.test(n.tagName) && n.querySelector('li, p, div')) walk(n); else lines.push(n.textContent); } };
+    walk(c);
+    return lines.join('\n').replace(/\b(?:https?:\/\/|www\.)\S+/gi, ' ').replace(/\S+@\S+\.\S+/g, ' ');
+  }
+  async function wrSpell() {
+    const row = $('wrSpellRow'); if (!row) return;
+    if (!row.hidden && WR.spell) { wrSpellClose(); return; }
+    row.hidden = false; row.innerHTML = '<div class="wr-spell-head"><span>Checking spelling…</span></div>';
+    const title = ($('wrTitle')?.value || '').replace(/^\s*#{1,6}\s+/, '');
+    let misses;
+    try { misses = await invoke('spell_check', { text: title + '\n' + wrSpellText() }); }
+    catch (e) { WR.spell = null; row.innerHTML = `<div class="wr-spell-head"><span>${esc(String(e?.message || e))}</span><button type="button" class="b-link" data-wrspell="close">Done</button></div>`; return; }
+    const ign = wrSpellIgnored(), seen = new Map();
+    for (const m of misses || []) {
+      if (!m.word || ign.has(m.word.toLowerCase()) || /^\d|^[@#]/.test(m.word)) continue;
+      const x = seen.get(m.word) || { word: m.word, n: 0, guesses: m.guesses || [] }; x.n++; seen.set(m.word, x);
+    }
+    WR.spell = [...seen.values()]; wrSpellPaint();
+  }
+  function wrSpellClose() { WR.spell = null; const row = $('wrSpellRow'); if (row) { row.hidden = true; row.innerHTML = ''; } }
+  function wrSpellPaint() {
+    const row = $('wrSpellRow'), L = WR.spell; if (!row || !L) return;
+    row.hidden = false;
+    const done = '<button type="button" class="b-link" data-wrspell="close">Done</button>';
+    if (!L.length) { row.innerHTML = `<div class="wr-spell-head"><span class="wr-spell-ok">No spelling mistakes found.</span>${done}</div>`; return; }
+    row.innerHTML = `<div class="wr-spell-head"><span>${L.length === 1 ? '1 word' : L.length + ' words'} to check</span>${done}</div>
+      <ul class="wr-spell-list">${L.map((m, i) => `<li>
+        <button type="button" class="wr-spell-word" data-wrspell="find" data-i="${i}" title="Show it in the post">${esc(m.word)}</button>${m.n > 1 ? `<span class="wr-spell-n">×${m.n}</span>` : ''}
+        <span class="wr-spell-fix">${m.guesses.length ? m.guesses.slice(0, 3).map(g => `<button type="button" class="wr-spell-guess" data-wrspell="fix" data-i="${i}" data-g="${esc(g)}">${esc(g)}</button>`).join('') : '<span class="wr-spell-none">No suggestions</span>'}</span>
+        <span class="wr-spell-acts"><button type="button" class="b-link" data-wrspell="ignore" data-i="${i}">Ignore</button><button type="button" class="b-link" data-wrspell="learn" data-i="${i}">Add to dictionary</button></span>
+      </li>`).join('')}</ul>`;
+  }
+  // the word on its own (not inside a longer word), in the editable text only
+  const wrSpellRe = w => new RegExp(`(^|[^\\p{L}\\p{N}'’])(${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})(?=$|[^\\p{L}\\p{N}'’])`, 'gu');
+  function wrSpellNodes() {
+    const t = $('wrText'); if (!t) return [];
+    const out = [], tw = document.createTreeWalker(t, NodeFilter.SHOW_TEXT, { acceptNode: n => n.parentElement?.closest('[contenteditable="false"]') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
+    for (let n; (n = tw.nextNode());) out.push(n);
+    return out;
+  }
+  function wrSpellFind(word) {
+    const re = wrSpellRe(word);
+    for (const n of wrSpellNodes()) {
+      re.lastIndex = 0; const m = re.exec(n.nodeValue); if (!m) continue;
+      const at = m.index + m[1].length, r = document.createRange(); r.setStart(n, at); r.setEnd(n, at + word.length);
+      const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+      n.parentElement.scrollIntoView({ block: 'center', behavior: 'smooth' }); return true;
+    }
+    const ti = $('wrTitle'); const m = ti && wrSpellRe(word).exec(ti.value);
+    if (m) { ti.focus(); const at = m.index + m[1].length; ti.setSelectionRange(at, at + word.length); ti.scrollIntoView({ block: 'center', behavior: 'smooth' }); return true; }
+    return false;
+  }
+  function wrSpellFix(word, to) {
+    let hit = false;
+    for (const n of wrSpellNodes()) { const v = n.nodeValue.replace(wrSpellRe(word), (_, a) => a + to); if (v !== n.nodeValue) { n.nodeValue = v; hit = true; } }
+    if (hit) $('wrText').dispatchEvent(new InputEvent('input', { bubbles: true }));
+    const ti = $('wrTitle');
+    if (ti) { const v = ti.value.replace(wrSpellRe(word), (_, a) => a + to); if (v !== ti.value) { ti.value = v; ti.dispatchEvent(new InputEvent('input', { bubbles: true })); } }
+  }
+  document.addEventListener('mousedown', e => { if (e.target.closest?.('[data-wrspell]')) e.preventDefault(); });
+  document.addEventListener('click', async e => {
+    const b = e.target.closest?.('[data-wrspell]'); if (!b) return;
+    const k = b.dataset.wrspell, m = WR.spell?.[+b.dataset.i];
+    if (k === 'close') { wrSpellClose(); return; }
+    if (!m) return;
+    const drop = () => { WR.spell = WR.spell.filter(x => x !== m); wrSpellPaint(); };
+    if (k === 'find') wrSpellFind(m.word);
+    else if (k === 'fix') { wrSpellFix(m.word, b.dataset.g); drop(); }
+    else if (k === 'ignore') { const ign = wrSpellIgnored(); ign.add(m.word.toLowerCase()); localStorage.setItem('wrSpellIgnore', JSON.stringify([...ign].slice(-500))); drop(); }
+    else if (k === 'learn') { try { await invoke('spell_learn', { word: m.word }); } catch {} drop(); }
+  });
   // the description is kept as it's typed; the row goes when you're back in the words
   document.addEventListener('input', e => { if (e.target.id === 'wrPicAlt' && wrPicFig) wrPicAlt(wrPicFig, e.target.value); });
   document.addEventListener('mousedown', e => { if (wrPicFig && e.target.closest?.('#wrText') && !e.target.closest('.wr-pic-line')) { $('wrPicRow').hidden = true; wrPicFig.classList.remove('on'); wrPicFig = null; WR.picAsk = null; } });

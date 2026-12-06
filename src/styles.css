@@ -5585,3 +5585,18 @@ body.wr-focus .writing .wr-linkrow { top: calc(18px + var(--wrtools-h, 36px)); }
 .brief.writing .wr-rich .wr-embed small { color: color-mix(in srgb, var(--nb-ink, var(--ink)) 55%, transparent); font-size: 12px; }
 .brief.writing .wr-rich .wr-more { display: flex; align-items: center; gap: 12px; height: 34px; margin: 0 0 34px; color: var(--accent); font: 600 11px var(--font-ui); letter-spacing: .14em; text-transform: uppercase; }
 .brief.writing .wr-rich .wr-more::before, .brief.writing .wr-rich .wr-more::after { content: ""; flex: 1; border-top: 2px dashed color-mix(in srgb, var(--accent) 45%, transparent); }
+
+/* Check spelling: the list sits under the toolbar like the other rows, and scrolls when it's long */
+.writing .wr-spell { padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--nb-ink, var(--ink)) 12%, transparent); max-height: min(46vh, 360px); overflow-y: auto; font: 14px var(--font-ui); }
+.writing .wr-spell-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-weight: 600; color: var(--nb-ink, var(--ink)); }
+.writing .wr-spell-ok { color: var(--accent); }
+.writing .wr-spell-list { list-style: none; margin: 6px 0 0; padding: 0; }
+.writing .wr-spell-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 7px 0; border-top: 1px solid color-mix(in srgb, var(--nb-ink, var(--ink)) 8%, transparent); }
+.writing .wr-spell-word { border: 0; background: none; padding: 0; font: 600 15px var(--font-read); color: var(--nb-ink, var(--ink)); text-decoration: underline wavy #d0453a; text-underline-offset: 3px; cursor: pointer; }
+.writing .wr-spell-n { font-size: 12px; color: var(--muted); }
+.writing .wr-spell-fix { display: flex; flex-wrap: wrap; gap: 6px; }
+.writing .wr-spell-guess { border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); background: color-mix(in srgb, var(--accent) 8%, transparent); color: var(--accent); border-radius: 999px; padding: 3px 10px; font: 500 13px var(--font-ui); cursor: pointer; }
+.writing .wr-spell-guess:hover { background: var(--accent); color: #fff; }
+.writing .wr-spell-none { font-size: 13px; color: var(--muted); }
+.writing .wr-spell-acts { display: flex; gap: 12px; margin-left: auto; font-size: 13px; }
+@media (max-width: 760px) { .writing .wr-spell-acts { margin-left: 0; width: 100%; } }
