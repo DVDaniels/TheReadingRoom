@@ -13129,6 +13129,7 @@
       : t === 'year' ? `<span class="dp-nav"><button type="button" class="dp-tl" data-pl="yr" data-n="-1">‹ ${DP.year - 1}</button><button type="button" class="dp-tl" data-pl="yr" data-n="1">${DP.year + 1} ›</button></span>` : '';
     return `<div class="dp-tabs" role="tablist" aria-label="My Day">${PL_TABS.map(([k, l]) => `<button type="button" role="tab" class="dp-tab${k === t ? ' on' : ''}" aria-selected="${k === t}" data-pl="tab" data-tab="${k}">${PL_SHORT[k] ? `<span class="dp-tl-lg">${l}</span><span class="dp-tl-sm">${PL_SHORT[k]}</span>` : l}</button>`).join('')}${nav}
       <span class="dp-size" role="group" aria-label="Text size"><button type="button" class="s" data-pl="zoom" data-n="-1" title="Smaller text (⌘−)" aria-label="Smaller text"${plZoom() <= DP_ZOOM[0] ? ' disabled' : ''}>A</button><button type="button" class="l" data-pl="zoom" data-n="1" title="Bigger text (⌘+)" aria-label="Bigger text"${plZoom() >= DP_ZOOM[DP_ZOOM.length - 1] ? ' disabled' : ''}>A</button></span>
+      ${t === 'day' ? '<button type="button" class="dp-tl dp-print" data-pl="print" title="Print this day (⌘P)" aria-label="Print this day"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/></svg></button>' : ''}
       ${t === 'day' ? '<button type="button" class="dp-tl dp-find" data-pl="find" title="Search past days" aria-label="Search past days"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg></button>' : ''}
       <button type="button" class="dp-tl dp-set" data-md="settings" title="My Day settings">${ICONS.gear || ''}<span>Settings</span></button></div>`;
   }
@@ -13552,6 +13553,53 @@
   // event colors by calendar, the same on the Daily page and the Timeline
   const AG_C = ['#9CC3FF', '#C8A9FF', '#8FE3B0', '#FF9F87', '#FFD36E', '#7FE0E0', '#F7A8D8'];
   const agCol = cal => { let n = 0; for (const ch of String(cal || '')) n = (n * 31 + ch.charCodeAt(0)) >>> 0; return AG_C[n % AG_C.length]; };
+  // ---- The Daily page on paper (David, Dec 5): black on white, one page. Only shown when printing (⌘P, or Print
+  // in the page's ••• menu). Big 3, rituals with their steps, Everything else and notes on the left; the schedule,
+  // hour by hour, on the right; the quote across the top.
+  function plPrintHtml(date, data, d, tasks, b3) {
+    const c = cmp(), fin = new Set((d.fin || []).map(x => x.id)), byId = new Map(tasks.map(r => [r.id, r]));
+    const box = on => `<i class="pp-box${on ? ' on' : ''}">${on ? '✓' : ''}</i>`;
+    const b3h = [0, 1, 2].map(i => { const x = b3[i], r = x?.id && byId.get(x.id), t = r?.title || x?.t || ''; return `<li>${box(!!x && (x.done || fin.has(x.id)))}<span class="pp-n">${i + 1}</span><span class="pp-t">${esc(t)}</span></li>`; }).join('');
+    const b3ids = new Set(b3.filter(Boolean).map(x => x.id).filter(Boolean));
+    const other = [...tasks, ...(d.lt || []).map(x => ({ id: x.id, title: x.t }))].filter(r => !b3ids.has(r.id)).slice(0, 14);
+    const todo = other.map(r => `<li>${box(fin.has(r.id) || d.mk?.[r.id] === 'done')}<span class="pp-t">${esc(r.title)}${plTimed(r) ? ` <small>${hm(r.due)}</small>` : ''}</span></li>`).join('')
+      + Array.from({ length: Math.max(2, 8 - other.length) }, () => `<li>${box(false)}<span class="pp-t"></span></li>`).join('');
+    const rits = PL_RITS.filter(([key]) => c.rituals[key].length).map(([key, r, , name]) => `<div class="pp-rit"><b>${esc(name)}</b><ul>${c.rituals[key].map((t, i) => `<li>${box(!!d[r]?.[i])}<span>${esc(t)}</span></li>`).join('')}</ul></div>`).join('');
+    const habs = c.goals.filter(g => g.kind === 'habit').map(g => `<li>${box(!!d.h?.[g.id])}<span>${esc(g.title)}</span></li>`).join('');
+    const [H0, H1] = plHours(), from = date.getTime() / 1000, to = from + 86400;
+    const evs = (dayPrefs().cal ? (data?.events || []) : []).filter(e => e.end > from && e.start < to);
+    const allDay = evs.filter(e => e.all_day).map(e => esc(e.title)).join(' · ');
+    const hours = Array.from({ length: H1 - H0 }, (_, j) => {
+      const h = H0 + j, t0 = from + h * 3600, t1 = t0 + 3600;
+      const here = evs.filter(e => !e.all_day && e.start >= t0 && e.start < t1).map(e => `<span class="pp-ev">${esc(hm(e.start))}–${esc(hm(e.end))} ${esc(e.title)}</span>`).join('');
+      const tk = tasks.filter(r => plTimed(r) && r.due >= t0 && r.due < t1).map(r => `<span class="pp-ev tk">${box(fin.has(r.id))} ${esc(r.title)}</span>`).join('');
+      return `<div class="pp-h"><span class="pp-hl">${h === 12 ? 'Noon' : h > 12 ? h - 12 : h}</span><div>${here}${tk}</div></div>`;
+    }).join('');
+    const q = plQuote(date).replace(/<span class="ag-qk">[^<]*<\/span>/, '');
+    const pad = (d.pad || '').trim();
+    return `<div class="ag-print" aria-hidden="true">
+      <header class="pp-head"><h1>${esc(date.toLocaleDateString(undefined, { weekday: 'long' }))} <em>${esc(date.toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' }))}</em></h1>${q ? `<div class="pp-q">${q}</div>` : ''}</header>
+      <div class="pp-cols"><div class="pp-l">
+        <h2>Big 3</h2><ol class="pp-b3">${b3h}</ol>
+        ${rits || habs ? `<h2>Rituals</h2><div class="pp-rits">${rits}${habs ? `<div class="pp-rit"><b>Habits</b><ul>${habs}</ul></div>` : ''}</div>` : ''}
+        <h2>Everything else</h2><ul class="pp-list">${todo}</ul>
+        <h2>Notes</h2><div class="pp-notes">${pad ? `<p>${esc(pad).replace(/\n/g, '<br>')}</p>` : ''}</div>
+        <h2>Today’s win</h2><div class="pp-win">${esc((d.win || '').trim())}</div>
+      </div><div class="pp-r"><h2>Schedule</h2>${allDay ? `<p class="pp-all">All day: ${allDay}</p>` : ''}<div class="pp-sched">${hours}</div></div></div>
+      <footer class="pp-foot">${MYDAY_APP ? 'My Day' : 'My Day · The Reading Room'}</footer></div>`;
+  }
+  // Print: on a Mac, the window's print sheet (only the paper page shows); on iPhone and iPad, the system print sheet
+  async function plPrint() {
+    if (S.view !== 'myday' || plTab() !== 'day') { DP.tab = 'day'; store.set('plTab', 'day'); if (S.view !== 'myday') selectView('myday'); else { MD.force = true; mdRender(); } }
+    await new Promise(r => setTimeout(r, 60));
+    // a copy of the paper page goes straight under <body>, so nothing else takes up pages
+    const src = document.querySelector('.dp-day .ag-print, .ag-print:not(#plPrintSheet *)'); if (!src) return;
+    document.getElementById('plPrintSheet')?.remove();
+    const sheet = document.createElement('div'); sheet.id = 'plPrintSheet'; sheet.innerHTML = src.outerHTML; document.body.appendChild(sheet);
+    await new Promise(r => setTimeout(r, 30));
+    try { await invoke('print_page'); } catch { try { window.print(); } catch {} }
+  }
+  window.addEventListener('afterprint', () => document.getElementById('plPrintSheet')?.remove());
   function plDayHtml() {
     const date = plDate(), k = dayKey(date), data = plData(), d = plDay(k), isToday = DP.off === 0, c = cmp();
     const tasks = plTasks(data), byId = new Map(tasks.map(r => [r.id, r]));
@@ -13666,7 +13714,7 @@
         ${d.notes?.length ? `<ul class="dp-caught">${d.notes.map(x => `<li>${esc(x.t)}</li>`).join('')}</ul>` : ''}</section>
       ${jnHere() && isToday ? '<p class="ag-foot"><button type="button" class="b-link" data-pl="journal">Write tonight’s journal page →</button></p>' : ''}</div>`;
     const p = mkPicks(), mk = isToday && mkMyDay() ? `<div class="dp-extra">${p.stocks.length ? mkQuadHtml('stock') : ''}${p.coins.length ? mkQuadHtml('coin') : ''}</div>` : '';
-    return `<div class="ag">${head}<div class="ag-cols">${main}${sched}</div>${mk}</div>`;
+    return `<div class="ag">${head}<div class="ag-cols">${main}${sched}</div>${mk}</div>${plPrintHtml(date, data, d, tasks, b3)}`;
   }
 
   // ---- the Timeline (drag to move, drag across empty time to add) and what's on now
@@ -13911,6 +13959,7 @@
     const b = e.target.closest('[data-pl]'); if (!b || !b.closest('.dp')) return;
     const k = b.dataset.pl, n = Number(b.dataset.n), d = () => plDay();
     if (k === 'find') { plFind(); return; }
+    if (k === 'print') { plPrint(); return; }
     if (k === 'tab') { DP.goal = null; DP.qtr = false; DP.qoff = 0; DP.tab = b.dataset.tab; store.set('plTab', DP.tab); DP.addAt = null; DP.newEv = null; mdRender(); $('listView').scrollTo({ top: 0 }); $('main').scrollTo({ top: 0 }); return; }
     if (k === 'off') { DP.off = n === 0 ? 0 : DP.off + n; DP.addAt = null; DP.newEv = null; mdRender(); return; }
     if (k === 'zoom') { plSetZoom(n); return; }
@@ -14274,6 +14323,11 @@
     const t0 = new Date(); t0.setHours(0, 0, 0, 0);
     DP.off = Math.round((new Date(inp.value + 'T00:00') - t0) / DAY); DP.addAt = null; DP.newEv = null; MD.force = true; mdRender();
   });
+  // ⌘P on the Daily page prints it
+  document.addEventListener('keydown', e => {
+    if (S.view !== 'myday' || MD.mode === 'week' || S.readerId || plTab() !== 'day' || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'p' || e.shiftKey || e.altKey) return;
+    e.preventDefault(); e.stopImmediatePropagation(); plPrint();
+  }, true);
   // ⌘F on the Daily page searches past days
   document.addEventListener('keydown', e => {
     if (S.view !== 'myday' || MD.mode === 'week' || S.readerId || plTab() !== 'day' || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'f' || e.shiftKey || e.altKey) return;
@@ -15980,7 +16034,7 @@
   document.addEventListener('click', e => {
     const o = e.target.closest('[data-ed-open]'); if (o) { openReader(o.dataset.edOpen); return; }
     const b = e.target.closest('[data-ed]'); if (!b) return;
-    if (b.dataset.ed === 'print') invoke('print_page').catch(() => window.print());
+    if (b.dataset.ed === 'print') document.getElementById('plPrintSheet')?.remove(), invoke('print_page').catch(() => window.print());
     if (b.dataset.ed === 'read') { const ids = editionWindow().list.filter(i => !i.read).map(i => i.id); if (ids.length) { mark(ids, { read: true }); status(`Marked ${ids.length} ${ids.length === 1 ? 'story' : 'stories'} read.`); } }
     if (b.dataset.ed === 'book') selectView('books');
     if (b.dataset.ed === 'jobs') selectView('jobs');

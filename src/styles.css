@@ -5472,3 +5472,42 @@ html:has(body.app-myday), body.app-myday { overflow-x: clip; }
 .ag-gdue input { width: auto; background: var(--ag-tile2) !important; border: 0; border-radius: 99px; padding: 4px 10px; color: var(--ag-ink); }
 .ag-gleft { font-weight: 700; font-size: calc(13px * var(--dpz, 1)); color: var(--ag-accent, var(--accent)); margin-left: 8px; }
 .ag-gtag.due { background: transparent; border: 1px solid var(--ag-line, var(--line)); }
+
+/* ---- printing the Daily page (Dec 5): only the paper page shows, black on white, one page */
+.dp-tabs .dp-print { display: inline-flex; align-items: center; padding: 4px 6px !important; }
+.ag-print { display: none; }
+@media print {
+  @page { size: letter; margin: 0.45in; }
+  html:has(#plPrintSheet), body:has(> #plPrintSheet) { background: #fff !important; height: auto !important; overflow: visible !important; }
+  body:has(> #plPrintSheet) > :not(#plPrintSheet) { display: none !important; }
+  #plPrintSheet .ag-print { display: block; color: #000; background: #fff;
+    font: 10.5pt/1.35 -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .ag-print h1 { margin: 0; font-size: 22pt; font-weight: 800; letter-spacing: -.01em; }
+  .ag-print h1 em { font-style: normal; font-weight: 400; color: #444; }
+  .ag-print .pp-head { border-bottom: 2pt solid #000; padding-bottom: 6pt; margin-bottom: 10pt; }
+  .ag-print .pp-q blockquote { margin: 5pt 0 0; padding: 0; background: none; border: 0; font: italic 10pt/1.35 Georgia, serif; color: #222; }
+  .ag-print .pp-q small { display: inline; margin-left: 6pt; font: 8.5pt -apple-system, Helvetica, sans-serif; color: #555; }
+  .ag-print h2 { margin: 10pt 0 4pt; font-size: 8.5pt; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; border-bottom: .75pt solid #000; padding-bottom: 2pt; }
+  .ag-print .pp-cols { display: grid; grid-template-columns: 1.15fr 1fr; gap: 18pt; }
+  .ag-print ul, .ag-print ol { list-style: none; margin: 0; padding: 0; }
+  .ag-print li { display: flex; align-items: baseline; gap: 6pt; min-height: 16pt; border-bottom: .5pt solid #bbb; padding: 2pt 0; }
+  .ag-print .pp-box { flex: none; display: inline-grid; place-items: center; width: 9pt; height: 9pt; border: .9pt solid #000; border-radius: 1.5pt; font: 700 7pt/1 sans-serif; font-style: normal; position: relative; top: 1pt; }
+  .ag-print .pp-b3 li { min-height: 22pt; font-size: 11.5pt; font-weight: 600; }
+  .ag-print .pp-n { font-weight: 800; width: 10pt; }
+  .ag-print .pp-t { flex: 1; }
+  .ag-print .pp-t small { color: #555; font-weight: 400; }
+  .ag-print .pp-rits { display: grid; grid-template-columns: 1fr 1fr; gap: 4pt 12pt; }
+  .ag-print .pp-rit b { display: block; font-size: 9pt; margin-bottom: 1pt; }
+  .ag-print .pp-rit li { min-height: 0; border: 0; padding: 0.5pt 0; font-size: 9pt; }
+  .ag-print .pp-notes { min-height: 70pt; background: repeating-linear-gradient(#fff 0 calc(16pt - 1px), #bbb calc(16pt - 1px) 16pt); font-size: 10pt; line-height: 16pt; }
+  .ag-print .pp-notes p { margin: 0; }
+  .ag-print .pp-win { min-height: 32pt; background: repeating-linear-gradient(#fff 0 calc(16pt - 1px), #bbb calc(16pt - 1px) 16pt); line-height: 16pt; }
+  .ag-print .pp-all { margin: 0 0 4pt; font-size: 9pt; font-weight: 600; }
+  .ag-print .pp-h { display: grid; grid-template-columns: 26pt 1fr; min-height: 25pt; border-top: .5pt solid #bbb; }
+  .ag-print .pp-h:last-child { border-bottom: .5pt solid #bbb; }
+  .ag-print .pp-hl { font-size: 8.5pt; font-weight: 700; color: #333; padding-top: 2pt; }
+  .ag-print .pp-h > div { display: flex; flex-direction: column; gap: 1pt; padding: 2pt 0; }
+  .ag-print .pp-ev { font-size: 9pt; font-weight: 600; border-left: 2pt solid #000; padding-left: 4pt; }
+  .ag-print .pp-ev.tk { border-left: 0; padding-left: 0; font-weight: 400; display: flex; gap: 4pt; align-items: baseline; }
+  .ag-print .pp-foot { margin-top: 8pt; font-size: 7.5pt; color: #777; text-align: right; }
+}

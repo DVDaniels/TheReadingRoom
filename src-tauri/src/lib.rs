@@ -1637,11 +1637,36 @@ fn print_page(app: AppHandle) -> Result<(), String> {
         let w = app.get_webview_window("main").ok_or("The window went missing.")?;
         w.print().map_err(|e| format!("Couldn't print ({e})."))
     }
-    // iPhone and iPad: the page's own print (the app falls back to it)
-    #[cfg(mobile)]
+    // iPhone and iPad: WKWebView ignores window.print(), so hand the page (in its print
+    // layout) to the system print sheet, which also offers Save to Files and Share.
+    #[cfg(target_os = "ios")]
+    {
+        let w = app.get_webview_window("main").ok_or("The window went missing.")?;
+        w.with_webview(|wv| unsafe {
+            use objc2::msg_send;
+            use objc2::runtime::{AnyClass, AnyObject};
+            use objc2_foundation::NSString;
+            let web = wv.inner() as *mut AnyObject;
+            let (Some(ctl_cls), Some(info_cls)) = (AnyClass::get(c"UIPrintInteractionController"), AnyClass::get(c"UIPrintInfo")) else { return };
+            if web.is_null() { return; }
+            let fmt: *mut AnyObject = msg_send![web, viewPrintFormatter];
+            let ctl: *mut AnyObject = msg_send![ctl_cls, sharedPrintController];
+            let info: *mut AnyObject = msg_send![info_cls, printInfo];
+            if fmt.is_null() || ctl.is_null() || info.is_null() { return; }
+            let job = NSString::from_str("My Day");
+            let _: () = msg_send![info, setJobName: &*job];
+            let _: () = msg_send![info, setOutputType: 0isize]; // general: text and graphics
+            let _: () = msg_send![ctl, setPrintInfo: info];
+            let _: () = msg_send![ctl, setPrintFormatter: fmt];
+            let done: Option<&block2::Block<dyn Fn(*mut AnyObject, objc2::runtime::Bool, *mut AnyObject)>> = None;
+            let _: bool = msg_send![ctl, presentAnimated: true, completionHandler: done];
+        })
+        .map_err(|e| format!("Couldn't print ({e})."))
+    }
+    #[cfg(all(mobile, not(target_os = "ios")))]
     {
         let _ = app;
-        Err("Printing goes through the page on iPhone and iPad.".into())
+        Err("Printing goes through the page here.".into())
     }
 }
 
