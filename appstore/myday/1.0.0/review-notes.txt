@@ -7,7 +7,10 @@ PURCHASES (both non-consumable in-app purchases, per guideline 3.1.1)
 
 PERMISSIONS (each asked only when the user turns it on)
 - Calendar and Reminders (EventKit): shows the day's events and reminders on the Daily page; read and changed on the device only.
+- Notifications: optional daily reminders to plan the day and write the evening's win (Settings), scheduled on the device.
 - iCloud Drive: optional sync between the user's own devices (Settings > Sync).
 Nothing is sent to the developer. The app has no ads and no tracking.
+
+Printing: the printer button on the Day tab (Cmd-P on Mac) prints the day on one page.
 
 Mac: Window > My Day (Cmd-1) or the Dock icon brings the main window back.

@@ -449,6 +449,10 @@ mod ios_badge {
             apply(n);
             return;
         }
+        if n <= 0 {
+            apply(0); // clearing the number never asks for permission
+            return;
+        }
         if ASKED.swap(true, Ordering::SeqCst) {
             return; // the question is still open (or the answer was no)
         }
@@ -1494,15 +1498,24 @@ fn notify(title: String, body: String, id: String) {
     let _ = (title, body, id);
 }
 
+/// My Day's daily nudge: a notification every day at `hour`:`minute` (on), or none (off). `id` is md-plan or md-win.
+#[tauri::command]
+fn nudge_set(id: String, title: String, body: String, hour: i64, minute: i64, on: bool) {
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    alerts::daily(&id, &title, &body, hour, minute, on);
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+    let _ = (id, title, body, hour, minute, on);
+}
+
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 mod alerts {
     use block2::{DynBlock, RcBlock};
     use objc2::rc::Retained;
     use objc2::runtime::{Bool, NSObject, NSObjectProtocol, ProtocolObject};
     use objc2::{define_class, msg_send, AnyThread};
-    use objc2_foundation::{NSError, NSString};
+    use objc2_foundation::{NSArray, NSDateComponents, NSError, NSString};
     use objc2_user_notifications::{
-        UNAuthorizationOptions, UNMutableNotificationContent, UNNotification, UNNotificationPresentationOptions, UNNotificationRequest,
+        UNAuthorizationOptions, UNCalendarNotificationTrigger, UNMutableNotificationContent, UNNotification, UNNotificationPresentationOptions, UNNotificationRequest,
         UNNotificationResponse, UNNotificationSound, UNUserNotificationCenter, UNUserNotificationCenterDelegate,
     };
     use std::sync::{Mutex, OnceLock};
@@ -1513,7 +1526,8 @@ mod alerts {
     static APP: OnceLock<AppHandle> = OnceLock::new();
 
     fn thread_for(id: &str) -> &'static str {
-        if id.starts_with("you-") || id.starts_with("msg-") { "replies" }
+        if id.starts_with("md-") { "my-day" }
+        else if id.starts_with("you-") || id.starts_with("msg-") { "replies" }
         else if id.starts_with("mail-") { "email" }
         else if id.starts_with("friend-") { "close-friends" }
         else { "keyword-alerts" }
@@ -1565,6 +1579,33 @@ mod alerts {
         TAPPED.lock().ok().and_then(|mut t| t.take())
     }
 
+    /// A notification every day at the same time (replacing any with this id), or take it away.
+    pub fn daily(id: &str, title: &str, body: &str, hour: i64, minute: i64, on: bool) {
+        let center = UNUserNotificationCenter::currentNotificationCenter();
+        center.removePendingNotificationRequestsWithIdentifiers(&NSArray::from_retained_slice(&[NSString::from_str(id)]));
+        if !on {
+            return;
+        }
+        let (t, b, i) = (title.to_string(), body.to_string(), id.to_string());
+        let done = RcBlock::new(move |granted: Bool, _err: *mut NSError| {
+            if !granted.as_bool() {
+                return;
+            }
+            let content = UNMutableNotificationContent::new();
+            content.setTitle(&NSString::from_str(&t));
+            content.setBody(&NSString::from_str(&b));
+            content.setThreadIdentifier(&NSString::from_str(thread_for(&i)));
+            content.setSound(Some(&UNNotificationSound::defaultSound()));
+            let when = NSDateComponents::new();
+            when.setHour(hour as _);
+            when.setMinute(minute as _);
+            let trigger = UNCalendarNotificationTrigger::triggerWithDateMatchingComponents_repeats(&when, true);
+            let req = UNNotificationRequest::requestWithIdentifier_content_trigger(&NSString::from_str(&i), &content, Some(&trigger));
+            UNUserNotificationCenter::currentNotificationCenter().addNotificationRequest_withCompletionHandler(&req, None);
+        });
+        center.requestAuthorizationWithOptions_completionHandler(UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound, &done);
+    }
+
     pub fn send(title: &str, body: &str, id: &str) {
         let (t, b, i) = (title.to_string(), body.to_string(), id.to_string());
         let center = UNUserNotificationCenter::currentNotificationCenter();
@@ -1596,11 +1637,36 @@ fn print_page(app: AppHandle) -> Result<(), String> {
         let w = app.get_webview_window("main").ok_or("The window went missing.")?;
         w.print().map_err(|e| format!("Couldn't print ({e})."))
     }
-    // iPhone and iPad: the page's own print (the app falls back to it)
-    #[cfg(mobile)]
+    // iPhone and iPad: WKWebView ignores window.print(), so hand the page (in its print
+    // layout) to the system print sheet, which also offers Save to Files and Share.
+    #[cfg(target_os = "ios")]
+    {
+        let w = app.get_webview_window("main").ok_or("The window went missing.")?;
+        w.with_webview(|wv| unsafe {
+            use objc2::msg_send;
+            use objc2::runtime::{AnyClass, AnyObject};
+            use objc2_foundation::NSString;
+            let web = wv.inner() as *mut AnyObject;
+            let (Some(ctl_cls), Some(info_cls)) = (AnyClass::get(c"UIPrintInteractionController"), AnyClass::get(c"UIPrintInfo")) else { return };
+            if web.is_null() { return; }
+            let fmt: *mut AnyObject = msg_send![web, viewPrintFormatter];
+            let ctl: *mut AnyObject = msg_send![ctl_cls, sharedPrintController];
+            let info: *mut AnyObject = msg_send![info_cls, printInfo];
+            if fmt.is_null() || ctl.is_null() || info.is_null() { return; }
+            let job = NSString::from_str("My Day");
+            let _: () = msg_send![info, setJobName: &*job];
+            let _: () = msg_send![info, setOutputType: 0isize]; // general: text and graphics
+            let _: () = msg_send![ctl, setPrintInfo: info];
+            let _: () = msg_send![ctl, setPrintFormatter: fmt];
+            let done: Option<&block2::Block<dyn Fn(*mut AnyObject, objc2::runtime::Bool, *mut AnyObject)>> = None;
+            let _: bool = msg_send![ctl, presentAnimated: true, completionHandler: done];
+        })
+        .map_err(|e| format!("Couldn't print ({e})."))
+    }
+    #[cfg(all(mobile, not(target_os = "ios")))]
     {
         let _ = app;
-        Err("Printing goes through the page on iPhone and iPad.".into())
+        Err("Printing goes through the page here.".into())
     }
 }
 
@@ -2849,6 +2915,22 @@ async fn event_move(id: String, was: f64, start: f64, end: f64) -> Result<(), St
         .map_err(|_| "Couldn't reach Calendar.".to_string())?
 }
 
+/// Delete an event from Calendar (the event card on My Day). `future`: a repeating event's this-and-all-after.
+#[tauri::command]
+async fn event_delete(id: String, was: f64, future: bool) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || daybook::delete_event(&id, was, future))
+        .await
+        .map_err(|_| "Couldn't reach Calendar.".to_string())?
+}
+
+/// Rename an event and set how it repeats (the event card on My Day).
+#[tauri::command]
+async fn event_edit(id: String, was: f64, title: String, repeat: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || daybook::edit_event(&id, was, &title, &repeat))
+        .await
+        .map_err(|_| "Couldn't reach Calendar.".to_string())?
+}
+
 /// Give a reminder a new due date, or none (My Day: Timeline, "Tomorrow"). `timed` keeps the time of day.
 #[tauri::command]
 async fn reminder_due(id: String, due: Option<f64>, timed: Option<bool>) -> Result<(), String> {
@@ -4056,6 +4138,9 @@ pub fn run() {
             reminder_add,
             event_add,
             event_move,
+            event_delete,
+            nudge_set,
+            event_edit,
             reminder_due,
             reminder_rename,
             email_from,
