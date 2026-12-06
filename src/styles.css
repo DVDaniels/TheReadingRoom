@@ -5511,3 +5511,35 @@ html:has(body.app-myday), body.app-myday { overflow-x: clip; }
   .ag-print .pp-ev.tk { border-left: 0; padding-left: 0; font-weight: 400; display: flex; gap: 4pt; align-items: baseline; }
   .ag-print .pp-foot { margin-top: 8pt; font-size: 7.5pt; color: #777; text-align: right; }
 }
+
+/* ---- Writing as you'll see it (David, Dec 6: "can it be in wysiwyg mode?"): the editor shows headings, lists, bold,
+   quotes and links as they'll look on your site. Everything sits on the notebook's 34px rules. */
+.writing .wr-tools { display: flex; flex-wrap: wrap; gap: 2px; margin: 10px 0 0; padding: 3px; border-radius: 10px; background: color-mix(in srgb, var(--nb-ink, var(--ink)) 5%, transparent); width: max-content; max-width: 100%; box-sizing: border-box; }
+.writing .wr-tools button { min-width: 34px; height: 30px; padding: 0 8px; border: 0; border-radius: 7px; background: none; color: color-mix(in srgb, var(--nb-ink, var(--ink)) 70%, transparent); font: 500 14px var(--font-ui); cursor: pointer; }
+.writing .wr-tools button:hover { background: var(--surface); color: var(--accent); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.writing .wr-tools button[data-wrfmt="h1"] { font: 700 15px var(--font-read); }
+.writing .wr-tools button[data-wrfmt="h2"] { font: 700 12.5px var(--font-read); }
+.writing .wr-linkrow { margin: 8px 0 0; }
+.writing .wr-linkrow .n-field { width: 100%; margin: 0; box-sizing: border-box; }
+.brief.writing .wr-rich { position: relative; min-height: 238px; cursor: text; outline: none; overflow-wrap: anywhere; white-space: normal; }
+.brief.writing .wr-rich.short { min-height: 136px; }
+.brief.writing .wr-rich.jn-blank::before { content: attr(data-ph); position: absolute; left: 0; top: 7px; color: color-mix(in srgb, var(--nb-ink, var(--ink)) 40%, transparent); pointer-events: none; }
+.brief.writing .wr-rich > * { margin: 0 0 34px; }
+.brief.writing .wr-rich > :last-child { margin-bottom: 0; }
+.brief.writing .wr-rich p { margin-top: 0; }
+.brief.writing .wr-rich h2, .brief.writing .wr-rich h3, .brief.writing .wr-rich h4 { margin: 0 0 0; line-height: 34px; font-family: var(--font-read); color: var(--nb-ink, var(--ink)); letter-spacing: -.005em; }
+.brief.writing .wr-rich h2 { font-size: 26px; font-weight: 700; }
+.brief.writing .wr-rich h3 { font-size: 21px; font-weight: 700; }
+.brief.writing .wr-rich h4 { font-size: 19px; font-weight: 700; font-style: italic; }
+.brief.writing .wr-rich :is(h2, h3, h4) + * { margin-top: 0; }
+.brief.writing .wr-rich ul, .brief.writing .wr-rich ol { padding-left: 1.4em; }
+.brief.writing .wr-rich li { margin: 0; }
+.brief.writing .wr-rich li::marker { color: var(--accent); }
+.brief.writing .wr-rich blockquote { padding: 0 0 0 16px; border-left: 3px solid color-mix(in srgb, var(--accent) 55%, transparent); font-style: italic; color: color-mix(in srgb, var(--nb-ink, var(--ink)) 82%, transparent); }
+.brief.writing .wr-rich hr { height: 0; border: 0; border-top: 2px solid color-mix(in srgb, var(--nb-ink, var(--ink)) 25%, transparent); margin: 16px 25% 50px; }
+.brief.writing .wr-rich a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; cursor: text; }
+.brief.writing .wr-rich code { font: .88em ui-monospace, SFMono-Regular, Menlo, monospace; padding: 1px 4px; border-radius: 4px; background: color-mix(in srgb, var(--nb-ink, var(--ink)) 7%, transparent); }
+.brief.writing .wr-rich .wr-pic-line { margin: 0 0 34px; height: 204px; }
+.brief.writing .wr-rich .wr-pic-line img { height: 100%; max-width: 100%; object-fit: cover; border-radius: 8px; display: block; }
+html.ios .brief.writing .wr-rich h2 { font-size: 24px; }
+html.ios .brief.writing .wr-rich h3 { font-size: 20px; }

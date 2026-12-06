@@ -4787,6 +4787,8 @@
     return n && c.includes(n) ? 'note' : w && c.includes(w) ? 'weeknotes' : 'post';
   }
   const WR_KIND = { note: 'Note', post: 'Post', weeknotes: 'Weeknotes' };
+  // the Writing editor's buttons (David, Dec 6: WYSIWYG): what you see is what goes on your site
+  const WR_TOOLS = [['h1', 'Heading', 'H'], ['h2', 'Small heading', 'h'], ['b', 'Bold (⌘B)', '<b>B</b>'], ['i', 'Italic (⌘I)', '<i>I</i>'], ['ul', 'List', '•'], ['ol', 'Numbered list', '1.'], ['q', 'Quote', '❝'], ['link', 'Link (⌘K)', '🔗']];
 
   async function wrLoad(force) {
     if (!wrSite() || WR.busy || (!force && WR.at && Date.now() - WR.at < 60e3)) return;
@@ -4871,6 +4873,7 @@
   // The page grows with what you write (no box to scroll inside)
   function wrGrow(t) {
     if (!t || t.offsetParent === null) return;
+    if (t.isContentEditable) { t.classList.toggle('jn-blank', !t.textContent.trim() && !t.querySelector('li, hr, img')); return; } // it grows by itself
     const m = $('main'), y = m?.scrollTop, ly = $('listView')?.scrollTop;
     t.style.height = 'auto'; t.style.height = (t.scrollHeight + 2) + 'px';
     if (m) m.scrollTop = y; if ($('listView')) $('listView').scrollTop = ly;
@@ -4878,12 +4881,24 @@
   function wrPaint() {
     const a = document.activeElement, id = a && a.id && a.closest?.('#list') ? a.id : '';
     const sel = id && typeof a.selectionStart === 'number' ? a.selectionStart : null;
+    const at = id && a.isContentEditable ? wrCaretGet(a) : null;
     const y = $('main').scrollTop, ly = $('listView').scrollTop;
     $('list').innerHTML = writingHtml();
     wrGrow($('wrText'));
     $('main').scrollTop = y; $('listView').scrollTop = ly;
     const el = id && $(id);
-    if (el) { el.focus(); if (sel != null) try { el.setSelectionRange(sel, sel); } catch {} }
+    if (el) { el.focus({ preventScroll: true }); if (sel != null) try { el.setSelectionRange(sel, sel); } catch {} if (at != null) wrCaretSet(el, at); }
+  }
+  // where the caret is in the editor, as a count of characters, so a repaint puts it back in the same place
+  function wrCaretGet(t) {
+    const s = getSelection(); if (!s.rangeCount || !t.contains(s.anchorNode)) return null;
+    const r = document.createRange(); r.selectNodeContents(t); r.setEnd(s.anchorNode, s.anchorOffset);
+    return r.toString().length;
+  }
+  function wrCaretSet(t, n) {
+    const w = document.createTreeWalker(t, NodeFilter.SHOW_TEXT); let x;
+    while ((x = w.nextNode())) { if (n <= x.length) { const r = document.createRange(); r.setStart(x, n); r.collapse(true); const s = getSelection(); s.removeAllRanges(); s.addRange(r); return; } n -= x.length; }
+    jnCaretEnd(t);
   }
   // More than one WordPress site (David, Nov 30): pick which one Writing works with, right in the header. Switching
   // reloads drafts, posts, categories, comments and your blog's numbers for that site.
@@ -4953,7 +4968,7 @@
     const picked = new Set((store.get('wrNets') ?? 'bluesky,mastodon').split(',').filter(Boolean));
     const cats = (WR.cats || []).filter(c => !['notes', 'weeknotes'].includes(c.slug));
     const pt = postToChoice() ? (d.editId && postTo() === 'tumblr' ? 'both' : postTo()) : 'site';
-    const help = pt === 'tumblr' && kind !== 'post' ? (kind === 'note' ? 'A note goes on your Tumblr, tagged “notes”. A title is optional.' : 'Your Weeknotes go on your Tumblr, tagged “weeknotes”.') : kind === 'post' ? 'Leave a blank line between paragraphs. A line starting with ## is a heading, with > a quote. [Words](https://…) makes a link; a video’s address on its own line becomes a player.'
+    const help = pt === 'tumblr' && kind !== 'post' ? (kind === 'note' ? 'A note goes on your Tumblr, tagged “notes”. A title is optional.' : 'Your Weeknotes go on your Tumblr, tagged “weeknotes”.') : kind === 'post' ? 'It goes on your site the way it looks here. Use the buttons (or ⌘B, ⌘I) for headings, bold, lists, quotes and links; Markdown you paste or type (## , - , **bold**) turns into the real thing. A video’s address on its own line becomes a player.'
       : kind === 'note' ? (onTumblr() ? 'A note goes on your Tumblr, tagged “notes”. A title is optional.' : !onWp() ? 'A note goes on your site as a short post. A title is optional.' : 'A note goes on your Notes page and in its feed. Without a title, its first words are used.')
       : 'Step 3 of 3: add a few words under What happened (and a line under any post if you like), then Publish, or Save as a draft to finish later. Your Weeknotes go in the Weeknotes category, with the photo as the featured image.';
     const pic = WR.photo || WR.photoUrl;
@@ -4962,7 +4977,9 @@
         <button class="wr-focusbtn" type="button" data-wr="focus" aria-pressed="${!!WR.focus}" title="${WR.focus ? 'Show the rest of Writing (Esc)' : 'Hide everything but the page'}">${WR.focus ? 'Done' : 'Focus'}</button>
         <div class="wr-kinds" role="group" aria-label="What you’re writing">${Object.entries(WR_KIND).map(([k, l]) => `<button type="button" data-wr="kind" data-k="${k}" aria-pressed="${k === kind}"${d.editId ? ` title="Make this draft a ${l}"` : ''}>${l}</button>`).join('')}</div></div>
       <input class="wr-title" id="wrTitle" type="text" maxlength="200" autocomplete="off" value="${esc(d.title || '')}" placeholder="${kind === 'note' ? 'Title (optional)' : 'Title'}" aria-label="Title">
-      <textarea class="wr-body" id="wrText" rows="${kind === 'note' ? 4 : 9}" placeholder="${kind === 'note' ? 'What’s on your mind?' : kind === 'weeknotes' ? 'What happened this week?' : 'Start writing…'}" aria-label="What you’re writing">${esc(d.text || '')}</textarea>
+      <div class="wr-tools" role="toolbar" aria-label="Formatting">${WR_TOOLS.map(([k, l, g]) => `<button type="button" data-wrfmt="${k}" title="${l}" aria-label="${l}">${g}</button>`).join('')}</div>
+      <div class="wr-linkrow" id="wrLinkRow" hidden><input class="n-field" id="wrLinkQ" type="url" placeholder="Paste a web address, then Return" autocomplete="off"></div>
+      <div class="wr-body wr-rich${(d.text || '').trim() ? '' : ' jn-blank'}${kind === 'note' ? ' short' : ''}" id="wrText" contenteditable="true" role="textbox" aria-multiline="true" spellcheck="true" data-ph="${kind === 'note' ? 'What’s on your mind?' : kind === 'weeknotes' ? 'What happened this week?' : 'Start writing…'}" aria-label="What you’re writing">${jnMd(d.text || '', true)}</div>
       <p class="wr-help">${esc(help)}</p>
       ${pic ? `<div class="wr-pic"><img src="${esc(pic)}" alt=""><div><input class="n-field" id="wrAlt" maxlength="1000" value="${esc(WR.alt)}" placeholder="Describe the photo for people who can’t see it"${WR.photo ? '' : ' disabled'}>
         <button class="b-link" type="button" data-wr="photox">${WR.photo ? 'Remove photo' : `Change the picture in ${siteApp()}`}</button></div></div>` : ''}
@@ -4977,8 +4994,14 @@
         <button class="btn" type="button" data-wr="draft"${WR.posting ? ' disabled' : ''}>${d.editId ? 'Save the draft' : pt === 'tumblr' ? 'Save as a draft on Tumblr' : 'Save as a draft on your site'}</button>
         <button class="btn primary" type="button" data-wr="post"${WR.posting ? ' disabled' : ''}>${kind === 'post' ? 'Post now' : kind === 'weeknotes' ? 'Publish' : 'Post'}</button></div></section>`;
   }
+  // Markdown as plain words (for counting, and for the copies on Bluesky and Mastodon)
+  function mdPlain(t) {
+    return String(t || '').replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/^\s*(#{1,6}\s+)+/gm, '').replace(/^\s*>\s?/gm, '')
+      .replace(/^\s*[-*+]\s+/gm, '• ').replace(/\*\*([^*\n]+)\*\*/g, '$1').replace(/__([^_\n]+)__/g, '$1').replace(/(^|[^*\w])\*([^*\s][^*\n]*?)\*/g, '$1$2').replace(/~~([^~\n]+)~~/g, '$1').replace(/`([^`\n]+)`/g, '$1').replace(/^\s*([-*_]\s*){3,}$/gm, '');
+  }
   // "312 words · 2 min read" by the buttons (about 230 words a minute)
   function wrCount(text) {
+    text = mdPlain(text);
     const n = ((text || '').match(/[\p{L}\p{N}’'-]+/gu) || []).length;
     return n ? `${n.toLocaleString()} word${n === 1 ? '' : 's'} · ${Math.max(1, Math.round(n / 230))} min read` : '';
   }
@@ -4986,7 +5009,7 @@
   function wrSetFocus(on) {
     WR.focus = !!on; document.body.classList.toggle('wr-focus', WR.focus);
     if (S.view === 'write') wrPaint();
-    if (WR.focus) setTimeout(() => { const t = $('wrText'); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }, 0);
+    if (WR.focus) setTimeout(() => { const t = $('wrText'); if (t) { t.focus(); jnCaretEnd(t); } }, 0);
   }
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && WR.focus && !document.querySelector('.overlay:not([hidden])')) { e.preventDefault(); wrSetFocus(false); } });
   function wrIdeasHtml() {
@@ -5378,7 +5401,7 @@
     finally { WR.posting = false; wrPaint(); }
   }
   async function wrPost(draft) {
-    const d = wrDraftGet(), kind = wrKind(), words = (d.text || '').trim(), title = (d.title || '').trim();
+    const d = wrDraftGet(), kind = wrKind(), words = (d.text || '').trim(), title = (d.title || '').trim().replace(/^#{1,6}\s+/, '');
     if (!words && !WR.photo && !title) { wrSay('Write something first.', true); wrPaint(); return; }
     if (kind !== 'note' && !title && !draft) { wrSay('Give it a title first.', true); wrPaint(); $('wrTitle')?.focus(); return; }
     if (!draft && kind !== 'note' && !confirm(`Publish “${title}” on your site now? Everyone who follows your blog will see it.`)) return;
@@ -5396,7 +5419,7 @@
         const picks = [...document.querySelectorAll('[data-wrnet]:checked')].map(x => x.dataset.wrnet).filter(n => SOC.accounts[n]);
         let shared = [];
         if (picks.length && r?.url) {
-          const copy = kind === 'note' ? (title && words ? `${title}\n\n${words}` : words || title) : title;
+          const copy = kind === 'note' ? (title && words ? `${title}\n\n${mdPlain(words)}` : mdPlain(words) || title) : title;
           const res = await invoke('social_share_note', { networks: picks, text: copy, link: r.url, title: title || 'A note on Tumblr', photo: WR.photo, alt: WR.alt.trim(), video: '', videoTitle: '', about: '', aboutTitle: '', aboutSite: '', aboutImage: '' }).catch(() => []);
           shared = (res || []).filter(x => !x.error).map(x => NET[x.network]);
         }
@@ -5431,7 +5454,7 @@
       let shared = [], bad = [];
       if (picks.length && r?.url) {
         wrSay('Posted on your site. Sharing the copies…'); wrPaint();
-        const copy = kind === 'note' ? (title && words ? `${title}\n\n${words}` : words || title) : title;
+        const copy = kind === 'note' ? (title && words ? `${title}\n\n${mdPlain(words)}` : mdPlain(words) || title) : title;
         const res = await invoke('social_share_note', { networks: picks, text: copy, link: r.url, title: title || `A note on ${wrSite().name || 'my site'}`, photo: WR.photo, alt: WR.alt.trim(), video: '', videoTitle: '', about: '', aboutTitle: '', aboutSite: '', aboutImage: '' })
           .catch(err => [{ network: '', error: msg(err) }]); // the post is already up: copies that fail are just noted
         shared = (res || []).filter(x => !x.error).map(x => NET[x.network]); bad = (res || []).filter(x => x.error);
@@ -5539,6 +5562,47 @@
       go(); return;
     }
   });
+  // the editor's buttons, and ⌘B, ⌘I and ⌘K (handled here so the app's menus can't take them)
+  document.addEventListener('click', e => { const b = e.target.closest?.('[data-wrfmt]'); if (b) jnFormat(b.dataset.wrfmt, false, 'wrText'); });
+  document.addEventListener('keydown', e => {
+    const k = e.key.toLowerCase(), f = { k: 'link', b: 'b', i: 'i' }[k];
+    if (e.target.id === 'wrText' && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && f) { e.preventDefault(); jnFormat(f, false, 'wrText'); }
+  });
+  // Pasting (David, Dec 6: his weekly notes, written in Markdown, went on his site as "## " and "**"): Markdown comes
+  // in formatted; a page or document copied with its formatting keeps its headings, lists, bold, italic and links but
+  // not its fonts or colours; a "# Title" at the top goes in the title when that's empty.
+  document.addEventListener('paste', e => {
+    const t = e.target.closest?.('#wrText'); if (!t) return;
+    e.preventDefault();
+    let txt = (e.clipboardData?.getData('text/plain') || '').replace(/\r\n?/g, '\n');
+    const html = e.clipboardData?.getData('text/html') || '';
+    const looksMd = /^\s*(#{1,6}\s|[-*+]\s|>\s?|\d+[.)]\s)/m.test(txt) || /\*\*[^*\n]+\*\*|\[[^\]\n]+\]\(https?:\/\//.test(txt);
+    let md = '';
+    if (html && !looksMd) {
+      const box = document.createElement('div');
+      box.innerHTML = html.replace(/<!--[\s\S]*?-->/g, '').replace(/<(script|style|meta|title|head)[\s\S]*?(<\/\1>|$)/gi, '');
+      box.querySelectorAll('img, svg, video, iframe, button, input, select, textarea, form, nav').forEach(x => x.remove());
+      box.querySelectorAll('span[style*="font-weight"]').forEach(x => { if (/font-weight:\s*(bold|[6-9]00)/i.test(x.getAttribute('style'))) { const b = document.createElement('b'); b.append(...x.childNodes); x.replaceWith(b); } });
+      box.querySelectorAll('h1, h5, h6').forEach(h => { const n = document.createElement(h.tagName === 'H1' ? 'h2' : 'h4'); n.append(...h.childNodes); h.replaceWith(n); });
+      md = jnToMd(box, true);
+    }
+    if (!md.trim()) md = txt;
+    if (!md.trim()) return;
+    // a "# Title" first line: the post's title, when there isn't one yet
+    const d = wrDraftGet(), first = md.match(/^\s*#\s+([^\n]+)\n?/);
+    if (first && !(d.title || '').trim() && !t.textContent.trim()) {
+      md = md.slice(first[0].length); d.title = first[1].trim(); wrDraftSet(d); const ti = $('wrTitle'); if (ti) ti.value = d.title;
+    }
+    if (!/\n/.test(md.trim()) && !/^\s*(#{1,6}\s|[-*+]\s|>|\d+[.)]\s)/.test(md) && !/\*\*|\[[^\]]+\]\(|`|~~/.test(md)) document.execCommand('insertText', false, md);
+    else document.execCommand('insertHTML', false, jnMd(md.trim(), true));
+    t.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste' }));
+  });
+  // a title pasted with "# " in front
+  document.addEventListener('paste', e => {
+    const t = e.target; if (t.id !== 'wrTitle') return;
+    const txt = (e.clipboardData?.getData('text/plain') || '').split('\n').map(l => l.trim()).find(Boolean) || ''; if (!/^#{1,6}\s/.test(txt)) return;
+    e.preventDefault(); document.execCommand('insertText', false, txt.replace(/^#{1,6}\s+/, ''));
+  });
   document.addEventListener('submit', e => {
     const f = e.target.closest('[data-wr-form="idea"]'); if (!f) return;
     e.preventDefault();
@@ -5548,11 +5612,17 @@
   });
   document.addEventListener('input', e => {
     const t = e.target; if (!t.closest?.('.writing')) return;
-    if (t.id === 'wrText' && /\n[ \t]*\n[ \t]*\n/.test(t.value)) { // a third Enter, or pasted text with gaps: one blank line, like the site
-      const v = wrTidy(t.value), at = wrTidy(t.value.slice(0, t.selectionStart)).length;
-      if (v !== t.value) { t.value = v; try { t.setSelectionRange(Math.min(at, v.length), Math.min(at, v.length)); } catch {} }
+    // the editor: what you see is kept as Markdown, which is what Post sends (typing "## " or "- " at the start of a
+    // line makes the heading or list)
+    if (t.id === 'wrText') {
+      if (e.inputType === 'insertText' && e.data === ' ' && jnShortcut(t)) return; // (it comes back here)
+      jnTidy(t);
+      const d = wrDraftGet(); d.kind = wrKind(); d.text = jnToMd(t, true); wrDraftSet(d);
+      const c = $('wrCount'); if (c) c.textContent = wrCount(d.text); wrGrow(t); return;
     }
-    if (t.id === 'wrTitle' || t.id === 'wrText') { const d = wrDraftGet(); d.kind = wrKind(); d[t.id === 'wrTitle' ? 'title' : 'text'] = t.value; wrDraftSet(d); const c = $('wrCount'); if (c) c.textContent = wrCount(d.text); if (t.id === 'wrText') wrGrow(t); }
+    // a title pasted or typed from Markdown loses its "# " (David, Dec 6: "# The Reading Room, week of…" went on the site)
+    if (t.id === 'wrTitle' && /^\s*#{1,6}\s/.test(t.value)) { const at = t.selectionStart, cut = t.value.length, v = t.value.replace(/^\s*#{1,6}\s+/, ''); t.value = v; const n = Math.max(0, at - (cut - v.length)); try { t.setSelectionRange(n, n); } catch {} }
+    if (t.id === 'wrTitle') { const d = wrDraftGet(); d.kind = wrKind(); d.title = t.value; wrDraftSet(d); }
     if (t.id === 'wrAlt') WR.alt = t.value;
   });
   document.addEventListener('change', async e => {
@@ -16207,23 +16277,38 @@
       // a bare address, or one in square brackets as Day One leaves some, is a link too (David, Dec 2)
       .replace(/(<a [^>]*>.*?<\/a>)|\[?\b(https?:\/\/[^\s<\]]+[^\s<\].,;:!?)'"])\]?/g, (m, done, u) => done || `<a href="${u}" data-bare="1">${u.replace(/^https?:\/\/(www\.)?/, '').replace(/&amp;/g, '&').length > 60 ? esc(u.replace(/^https?:\/\/(www\.)?/, '').replace(/&amp;/g, '&').slice(0, 58)) + '…' : u.replace(/^https?:\/\/(www\.)?/, '')}</a>`);
   }
-  function jnMd(text) {
-    const out = []; let list = null, para = [];
+  // wr: the Writing tab's editor (David, Dec 6: "can it be in wysiwyg mode?"), whose Markdown is what goes to your site:
+  // "#" and "##" are the section heading (h2, as on the site), "###" a smaller one; quote lines one under another are
+  // one quote; `![words](address)` on its own line is the picture; a gap of two blank lines or more is kept as an
+  // empty line to write in (Weeknotes' room under each heading). Lists go on over a blank line between items.
+  function jnMd(text, wr) {
+    const out = []; let list = null, para = [], quote = [], blanks = 0;
     const endPara = () => { if (para.length) { out.push(`<p>${para.map(jnInline).join('<br>')}</p>`); para = []; } };
     const endList = () => { if (list) { out.push(`</${list}>`); list = null; } };
-    for (const raw of String(text || '').split('\n')) {
-      const l = raw.replace(/\s+$/, '');
+    const endQuote = () => { if (quote.length) { out.push(`<blockquote>${quote.map(jnInline).join('<br>')}</blockquote>`); quote = []; } };
+    const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
+    for (let i = 0; i < lines.length; i++) {
+      const l = lines[i].replace(/\s+$/, '');
       let m;
-      if (!l.trim()) { endPara(); endList(); continue; }
-      if ((m = l.match(/^\\?(#{1,6})\s+(.*)$/))) { endPara(); endList(); const n = Math.min(4, m[1].length + 1); out.push(`<h${n}>${jnInline(m[2].replace(/^(\\?#+\s*)+/, ''))}</h${n}>`); continue; }
-      if (/^(-{3,}|\*{3,})$/.test(l.trim())) { endPara(); endList(); out.push('<hr>'); continue; }
+      if (!l.trim()) {
+        blanks++; endPara(); endQuote();
+        if (wr && list) { const nx = lines.slice(i + 1).find(x => x.trim()) || ''; if ((list === 'ul' && /^\s*[-*+]\s+/.test(nx)) || (list === 'ol' && /^\s*\d+[.)]\s+/.test(nx))) continue; }
+        endList(); continue;
+      }
+      if (wr && blanks >= 3 && out.length) out.push('<p><br></p>');
+      blanks = 0;
+      if (wr && (m = l.trim().match(/^!\[([^\]\n]*)\]\((https?:\/\/[^\s<>"()]+)\)$/))) { endPara(); endList(); endQuote(); out.push(`<figure class="wr-pic-line" contenteditable="false" data-md="${esc(l.trim())}"><img src="${esc(m[2])}" alt="${esc(m[1])}"></figure>`); continue; }
+      if ((m = l.match(/^\\?(#{1,6})\s+(.*)$/))) { endPara(); endList(); endQuote(); const n = wr ? Math.min(4, Math.max(2, m[1].length)) : Math.min(4, m[1].length + 1); out.push(`<h${n}>${jnInline(m[2].replace(/^(\\?#+\s*)+/, '').replace(/\s+#+$/, ''))}</h${n}>`); continue; }
+      if (/^(-{3,}|\*{3,})$/.test(l.trim())) { endPara(); endList(); endQuote(); out.push('<hr>'); continue; }
+      if (wr && (m = l.match(/^\s*>\s?(.*)$/))) { endPara(); endList(); quote.push(m[1]); continue; }
+      endQuote();
       if ((m = l.match(/^>\s?(.*)$/))) { endPara(); endList(); out.push(`<blockquote>${jnInline(m[1])}</blockquote>`); continue; }
       if ((m = l.match(/^\s*[-*+]\s+\[([ xX])\]\s+(.*)$/))) { endPara(); if (list !== 'ul') { endList(); out.push('<ul class="jn-check">'); list = 'ul'; } out.push(`<li class="${m[1] === ' ' ? '' : 'done'}">${jnInline(m[2])}</li>`); continue; }
       if ((m = l.match(/^\s*[-*+]\s+(.*)$/))) { endPara(); if (list !== 'ul') { endList(); out.push('<ul>'); list = 'ul'; } out.push(`<li>${jnInline(m[1])}</li>`); continue; }
       if ((m = l.match(/^\s*\d+[.)]\s+(.*)$/))) { endPara(); if (list !== 'ol') { endList(); out.push('<ol>'); list = 'ol'; } out.push(`<li>${jnInline(m[1])}</li>`); continue; }
       endList(); para.push(l);
     }
-    endPara(); endList();
+    endPara(); endList(); endQuote();
     return out.join('');
   }
   const jnPlain = t => String(t || '').replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/^\s*[-*+]\s+\[[ xX]\]\s+/gm, '').replace(/^\s*(\\?#{1,6}\s+)+/gm, '').replace(/^\s*(>|[-*+]|\d+[.)])\s+/gm, '').replace(/[*_`~]/g, '');
@@ -16854,7 +16939,7 @@
     const r = document.createRange(); r.selectNodeContents(t); r.collapse(false);
     const s = getSelection(); s.removeAllRanges(); s.addRange(r);
   }
-  function jnToMd(root) {
+  function jnToMd(root, wr) {
     const inl = n => {
       if (n.nodeType === 3) return n.nodeValue.replace(/\u00a0/g, ' ');
       if (n.nodeType !== 1) return '';
@@ -16876,7 +16961,8 @@
       for (const n of el.childNodes) {
         const tag = n.nodeType === 1 ? n.tagName : '';
         let m;
-        if ((m = tag.match(/^H(\d)$/))) { flush(); const t = clean(inl({ nodeType: 1, tagName: 'SPAN', classList: { contains: () => false }, childNodes: n.childNodes })).replace(/\n/g, ' ').trim(); if (t) out.push('#'.repeat(Math.max(1, +m[1] - 1)) + ' ' + t); }
+        if (n.nodeType === 1 && n.dataset.md) { flush(); out.push(n.dataset.md); }
+        else if ((m = tag.match(/^H(\d)$/))) { flush(); const t = clean(inl({ nodeType: 1, tagName: 'SPAN', classList: { contains: () => false }, childNodes: n.childNodes })).replace(/\n/g, ' ').trim(); if (t) out.push('#'.repeat(wr ? Math.max(2, +m[1]) : Math.max(1, +m[1] - 1)) + ' ' + t); }
         else if (tag === 'UL' || tag === 'OL') {
           flush(); const check = n.classList.contains('jn-check'); let i = 0;
           const lines = [...n.querySelectorAll('li')].map(li => {
@@ -16888,12 +16974,17 @@
         }
         else if (tag === 'BLOCKQUOTE') { flush(); const t = clean([...n.childNodes].map(inl).join('')); if (t.trim()) out.push(t.split('\n').filter(l => l.trim()).map(l => '> ' + l).join('\n')); }
         else if (tag === 'HR') { flush(); out.push('---'); }
-        else if (tag === 'P' || tag === 'DIV') { flush(); const sub = n.querySelector('ul, ol, h1, h2, h3, h4, blockquote, p, div, hr'); if (sub) out.push(...blocks(n)); else { const t = clean([...n.childNodes].map(inl).join('')); if (t.trim()) out.push(t); } }
+        else if (tag === 'P' || tag === 'DIV') { flush(); const sub = n.querySelector('ul, ol, h1, h2, h3, h4, blockquote, p, div, hr, [data-md]'); if (sub) out.push(...blocks(n)); else { const t = clean([...n.childNodes].map(inl).join('')); if (t.trim()) out.push(t); else if (wr && el === root) out.push(''); } }
         else run += inl(n);
       }
       flush(); return out;
     };
-    return blocks(root).join('\n\n');
+    if (!wr) return blocks(root).join('\n\n');
+    // Writing keeps one empty line between blocks as room to write in (wrMd shows it again); none at the ends
+    const b = blocks(root).filter((x, i, a) => x || (i > 0 && a[i - 1] !== ''));
+    while (b.length && !b[0]) b.shift();
+    while (b.length && !b[b.length - 1]) b.pop();
+    return b.join('\n\n');
   }
   // the block the caret is in (a direct child of the editor, or a list item)
   function jnBlockAt(t) {
@@ -16935,13 +17026,14 @@
     const blk = jnBlockAt(t); if (!blk) return false;
     const r0 = document.createRange(); r0.selectNodeContents(blk); r0.setEnd(node, s.anchorOffset);
     const lead = r0.toString().replace(/\u00a0/g, ' ');
-    const kinds = { '# ': 'h1', '## ': 'h2', '### ': 'h3', '- ': 'ul', '* ': 'ul', '> ': 'q', '[] ': 'todo', '[ ] ': 'todo', '- [ ] ': 'todo', '1. ': 'ol' };
+    const kinds = t.id === 'wrText' ? { '# ': 'h1', '## ': 'h1', '### ': 'h2', '- ': 'ul', '* ': 'ul', '> ': 'q', '1. ': 'ol' }
+      : { '# ': 'h1', '## ': 'h2', '### ': 'h3', '- ': 'ul', '* ': 'ul', '> ': 'q', '[] ': 'todo', '[ ] ': 'todo', '- [ ] ': 'todo', '1. ': 'ol' };
     const k = kinds[lead]; if (!k || before !== lead) return false;
     const rest = node.nodeValue.slice(s.anchorOffset), r = document.createRange();
     if (rest || node.nextSibling) { node.nodeValue = rest; r.setStart(node, 0); }
     else { const br = document.createElement('br'); node.replaceWith(br); r.setStartBefore(br); }
     r.collapse(true); s.removeAllRanges(); s.addRange(r);
-    setTimeout(() => jnFormat(k, true), 0); // (not from inside the input event)
+    setTimeout(() => jnFormat(k, true, t.id), 0); // (not from inside the input event)
     return true;
   }
   function jnGrow(t) { if (t) t.classList.toggle('jn-blank', !t.textContent.trim() && !t.querySelector('li, hr')); }
@@ -17446,9 +17538,11 @@
   });
   // the formatting buttons work like a word processor's: bold or italic what's selected, or turn the line into a
   // heading, list, checklist or quote (pressing it again turns it back)
-  let jnLinkRange = null;
-  function jnFormat(k, quiet) {
-    const t = $('jnText'); if (!t) return;
+  // (the Writing tab's editor uses them too: id 'wrText', where h1 is its heading and h2 its smaller heading)
+  let jnLinkRange = null, jnLinkEd = 'jnText';
+  function jnFormat(k, quiet, id = 'jnText') {
+    const t = $(id); if (!t) return;
+    const wr = id === 'wrText';
     if (!t.contains(getSelection().anchorNode)) jnCaretEnd(t);
     document.execCommand('defaultParagraphSeparator', false, 'p');
     const blk = jnBlockAt(t), inTag = tag => { let n = getSelection().anchorNode; while (n && n !== t) { if (n.nodeType === 1 && n.tagName === tag) return n; n = n.parentNode; } return null; };
@@ -17474,8 +17568,8 @@
       else jnMakeList(t, 'UL', true);
     }
     else if (k === 'link') {
-      const s = getSelection(); jnLinkRange = s.rangeCount ? s.getRangeAt(0).cloneRange() : null;
-      const row = $('jnLinkRow'), q = $('jnLinkQ'); if (!row || !q) return;
+      const s = getSelection(); jnLinkRange = s.rangeCount ? s.getRangeAt(0).cloneRange() : null; jnLinkEd = id;
+      const row = $(wr ? 'wrLinkRow' : 'jnLinkRow'), q = $(wr ? 'wrLinkQ' : 'jnLinkQ'); if (!row || !q) return;
       const picked = s.toString().trim(); q.value = /^https?:\/\/\S+$/.test(picked) ? picked : '';
       row.hidden = false; q.focus(); return;
     }
@@ -17546,8 +17640,8 @@
     r.collapse(el.contains(an)); s.removeAllRanges(); s.addRange(r);
   }
   function jnLinkApply() {
-    const q = $('jnLinkQ'), t = $('jnText'); let u = (q?.value || '').trim();
-    $('jnLinkRow').hidden = true; if (!t) return;
+    const wr = jnLinkEd === 'wrText', q = $(wr ? 'wrLinkQ' : 'jnLinkQ'), t = $(jnLinkEd); let u = (q?.value || '').trim();
+    $(wr ? 'wrLinkRow' : 'jnLinkRow').hidden = true; if (!t) return;
     t.focus(); const s = getSelection();
     if (jnLinkRange) { s.removeAllRanges(); s.addRange(jnLinkRange); }
     if (u) {
@@ -17559,13 +17653,13 @@
     jnLinkRange = null;
   }
   // pressing a formatting button doesn't take the caret out of the entry (it used to land at the end in Safari)
-  document.addEventListener('mousedown', ev => { if (ev.target.closest?.('[data-jnfmt]')) ev.preventDefault(); });
+  document.addEventListener('mousedown', ev => { if (ev.target.closest?.('[data-jnfmt], [data-wrfmt]')) ev.preventDefault(); });
   document.addEventListener('keydown', ev => {
-    if (ev.target.id === 'jnLinkQ') { if (ev.key === 'Enter') { ev.preventDefault(); jnLinkApply(); } else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); $('jnLinkRow').hidden = true; jnLinkRange = null; $('jnText')?.focus(); } }
+    if (ev.target.id === 'jnLinkQ' || ev.target.id === 'wrLinkQ') { const wr = ev.target.id === 'wrLinkQ'; if (ev.key === 'Enter') { ev.preventDefault(); jnLinkApply(); } else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); $(wr ? 'wrLinkRow' : 'jnLinkRow').hidden = true; jnLinkRange = null; $(wr ? 'wrText' : 'jnText')?.focus(); } }
   }, true);
   // Return at the end of a heading or a quote (or in an empty one) goes on with a plain paragraph
   document.addEventListener('keydown', ev => {
-    if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing || ev.target.id !== 'jnText') return;
+    if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing || (ev.target.id !== 'jnText' && ev.target.id !== 'wrText')) return;
     const t = ev.target, b = jnBlockAt(t), s = getSelection();
     if (!b || b.nodeType !== 1 || !/^(H\d|BLOCKQUOTE)$/.test(b.tagName) || !s.isCollapsed) return;
     // at the very start of a heading (a template's question, say): a blank line above it to write in (David, Dec 3:
