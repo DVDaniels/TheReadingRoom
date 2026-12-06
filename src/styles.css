@@ -5543,3 +5543,12 @@ html:has(body.app-myday), body.app-myday { overflow-x: clip; }
 .brief.writing .wr-rich .wr-pic-line img { height: 100%; max-width: 100%; object-fit: cover; border-radius: 8px; display: block; }
 html.ios .brief.writing .wr-rich h2 { font-size: 24px; }
 html.ios .brief.writing .wr-rich h3 { font-size: 20px; }
+
+/* the formatting buttons float with you (David, Dec 6: "When I write and get down in the text I have to scroll to
+   the top of the screen and pick an option from the toolbar"): they stick to the top of the window while the page
+   scrolls under them, on paper so the words don't show through */
+.writing .wr-tools { position: sticky; top: calc(var(--listtop-h, 0px) + 8px); z-index: 5; background: color-mix(in srgb, var(--nb-ink, var(--ink)) 6%, var(--nb-paper, var(--surface)));
+  box-shadow: 0 0 0 6px var(--nb-paper, var(--surface)), 0 8px 14px -8px rgba(60,50,20,.25); }
+body.wr-focus .writing .wr-tools { top: 12px; }
+/* (the page keeps its rounded corners with clip, which, unlike hidden, lets the toolbar stick) */
+.brief.writing { overflow: clip; }
