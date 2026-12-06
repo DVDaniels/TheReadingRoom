@@ -13105,6 +13105,8 @@
   const plNote = (obj, k, attr, ph, label) => { const a = (obj[k] ||= []); if (a.length > 1) { obj[k] = [a.map(x => (x || '').trim()).filter(Boolean).join('\n')]; } return plLine(plArea(`${attr}="${k}" data-n="0" maxlength="4000"`, obj[k][0], ph, label || ph), 'dp-note'); };
   function plGrow(el) { if (!el) return; el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; }
   const plGrowAll = () => document.querySelectorAll('.dp .dp-grow, .dp .dp-pad').forEach(plGrow);
+  addEventListener('resize', () => { clearTimeout(MD.growT); MD.growT = setTimeout(plGrowAll, 120); });
+  document.fonts?.ready?.then(() => plGrowAll());
   const plHl = d => { const k = dayKey(d); return (S.prefs.hls || []).filter(h => k >= h.a && k <= h.b); };
   // The day's name and date, with ‹ › to the day before and after, the date opening a date picker, and Today
   // (David, Dec 4: "Can I click on the dates to get to the next day?")
@@ -13237,7 +13239,7 @@
       return `<section class="ag-rcard ag-rt-${key}"><header><h3>${icon} ${name}</h3><em>${L ? `${n} of ${L} done${n && n === L ? ' ✓' : ''}` : esc(sub)}</em></header>
         ${L ? `<div class="ag-rtab"><span class="h">#</span><span class="h">Activity</span><span class="h r">Min</span><span></span>
         ${list.map((t, i) => { const on = !!d[r]?.[i]; return `<button type="button" class="ag-rnum${on ? ' on' : ''}" data-md="rit" data-r="${r}" data-n="${i}" data-k="${k}" aria-pressed="${on}" title="${on ? 'Not done yet' : 'Done'}" aria-label="${on ? 'Not done yet' : 'Done'}: ${esc(t)}">${on ? '✓' : i + 1}</button><input class="ag-rtx${on ? ' on' : ''}" type="text" maxlength="60" value="${esc(t)}" data-rt="t" data-r="${key}" data-n="${i}" aria-label="${name}, activity ${i + 1}"><input class="ag-rmin" type="number" min="0" max="240" step="1" inputmode="numeric" value="${mm[t] || ''}" placeholder="–" data-rt="min" data-r="${key}" data-n="${i}" aria-label="Minutes for ${esc(t)}"><button type="button" class="ag-rx" data-pl="ritdel" data-r="${key}" data-n="${i}" title="Take it off" aria-label="Take ${esc(t)} off">×</button>`; }).join('')}${readRow}</div>` : ''}
-        ${list.length < 12 ? `<input class="dp-in ag-radd" type="text" maxlength="60" data-dp-in="ritadd" data-r="${key}" placeholder="+ Add an activity" aria-label="Add to your ${name.toLowerCase()} ritual">` : ''}
+        ${list.length < 12 ? `<input class="dp-in ag-radd" type="text" maxlength="60" data-dp-in="ritadd" enterkeyhint="done" data-r="${key}" placeholder="+ Add an activity" aria-label="Add to your ${name.toLowerCase()} ritual">` : ''}
         <footer><span>Total time</span><b>${tot ? plDur(tot) : '–'}</b></footer></section>`;
     };
     const cards = PL_RITS.map(card).join('');
@@ -13292,7 +13294,7 @@
     const st = x.steps || [], sd = st.filter(s => s.done).length;
     return `<div class="ag-psteps"><span class="ag-psl">Steps<em>${st.length ? `${sd} of ${st.length} done` : 'break it into actions you can do in a day'}</em></span>
       ${st.length ? `<ol class="ag-dlist steps">${st.map((s, n) => { const on = plB3Has(s.id); return `<li class="${s.done ? 'done' : ''}"><button type="button" class="ag-rnum${s.done ? ' on' : ''}" data-pl="pstep" data-n="${n}" aria-pressed="${!!s.done}" aria-label="${s.done ? 'Not done yet' : 'Done'}: ${esc(s.t)}">${s.done ? '✓' : n + 1}</button><textarea class="dp-in dp-grow" rows="1" maxlength="200" data-pj="step" data-n="${n}" aria-label="Step ${n + 1}">${esc(s.t)}</textarea>${s.done ? '<span></span>' : `<button type="button" class="ag-rx ag-star${on ? ' on' : ''}" data-pl="pstepb3" data-n="${n}" aria-pressed="${on}" title="${on ? 'In today’s Big 3' : 'Make it one of today’s Big 3'}" aria-label="${on ? 'In today’s Big 3' : 'Make it one of today’s Big 3'}: ${esc(s.t)}">★</button>`}<button type="button" class="ag-rx" data-pl="pstepdel" data-n="${n}" aria-label="Remove step ${n + 1}">×</button></li>`; }).join('')}</ol>` : ''}
-      ${st.length < 20 ? `<input class="dp-in ag-radd" type="text" maxlength="200" data-dp-in="pstep" placeholder="${st.length ? '+ Another step' : '+ The first step'}" aria-label="Add a step to ${esc(x.n || 'this project')}">` : ''}</div>`;
+      ${st.length < 20 ? `<input class="dp-in ag-radd" type="text" maxlength="200" data-dp-in="pstep" enterkeyhint="done" placeholder="${st.length ? '+ Another step' : '+ The first step'}" aria-label="Add a step to ${esc(x.n || 'this project')}">` : ''}</div>`;
   }
   // the bar follows the steps once a project has them
   const plStepPct = x => { const st = x.steps || []; if (st.length) x.pct = Math.round(st.filter(s => s.done).length / st.length * 20) * 5; };
@@ -13384,10 +13386,10 @@
       <div class="ag-dcols">
       <section class="ag-box ag-dsec"><span class="ag-q">Why it matters<em>write your reasons, then put the strongest first</em></span>
         <ol class="ag-dlist">${mot.map((t, n) => `<li><span class="n">${n + 1}</span><textarea class="dp-in dp-grow" rows="1" maxlength="200" data-gl="mot" data-n="${n}" aria-label="Reason ${n + 1}">${esc(t)}</textarea>${n ? `<button type="button" class="ag-rx" data-pl="gmotup" data-n="${n}" title="Move up" aria-label="Move up">↑</button>` : '<span></span>'}<button type="button" class="ag-rx" data-pl="gmotdel" data-n="${n}" aria-label="Remove">×</button></li>`).join('')}</ol>
-        ${mot.length < 6 ? `<input class="dp-in ag-radd" type="text" maxlength="200" data-dp-in="gmot" placeholder="+ A reason this goal matters" aria-label="Add a reason">` : ''}</section>
+        ${mot.length < 6 ? `<input class="dp-in ag-radd" type="text" maxlength="200" data-dp-in="gmot" enterkeyhint="done" placeholder="+ A reason this goal matters" aria-label="Add a reason">` : ''}</section>
       <section class="ag-box ag-dsec"><span class="ag-q">Next steps<em>small first actions · ★ does one today · ⤴ turns a big one into a project</em></span>
         <ol class="ag-dlist steps wide">${steps.map((x, n) => { const on = !!x.id && plB3Has(x.id); return `<li class="${x.done ? 'done' : ''}"><button type="button" class="ag-rnum${x.done ? ' on' : ''}" data-pl="gstep" data-n="${n}" aria-pressed="${!!x.done}" aria-label="${x.done ? 'Not done yet' : 'Done'}">${x.done ? '✓' : n + 1}</button><textarea class="dp-in dp-grow" rows="1" maxlength="200" data-gl="step" data-n="${n}" aria-label="Step ${n + 1}">${esc(x.t)}</textarea>${x.done ? '<span></span><span></span>' : `<button type="button" class="ag-rx ag-star${on ? ' on' : ''}" data-pl="gstepb3" data-n="${n}" aria-pressed="${on}" title="${on ? 'In today’s Big 3' : 'Make it one of today’s Big 3'}" aria-label="${on ? 'In today’s Big 3' : 'Make it one of today’s Big 3'}">★</button><button type="button" class="ag-rx" data-pl="gstepproj" data-n="${n}" title="Turn it into a project for this goal" aria-label="Turn it into a project">⤴</button>`}<button type="button" class="ag-rx" data-pl="gstepdel" data-n="${n}" aria-label="Remove">×</button></li>`; }).join('')}</ol>
-        ${steps.length < 8 ? `<input class="dp-in ag-radd" type="text" maxlength="200" data-dp-in="gstep" placeholder="+ A next step" aria-label="Add a next step">` : ''}</section></div>
+        ${steps.length < 8 ? `<input class="dp-in ag-radd" type="text" maxlength="200" data-dp-in="gstep" enterkeyhint="done" placeholder="+ A next step" aria-label="Add a next step">` : ''}</section></div>
       ${plProjFor(g.id)}
       <section class="ag-box ag-dsec"><span class="ag-q">Celebration<em>how you’ll celebrate when you get there</em></span>${plArea(`data-gl="cel" maxlength="200"`, g.cel, 'Dinner out, a new book, a day off', 'Celebration')}</section>
       ${habit ? `<section class="ag-box ag-dsec"><span class="ag-q">Streak<em>tick each day you did it, this quarter · ${plStreak(g.id)} in a row</em></span><div class="ag-streak">${grid}</div></section>`
@@ -13449,9 +13451,9 @@
     const b3 = [0, 1, 2].map(i => d.b3[i] || null), b3ids = new Set(b3.filter(Boolean).map(x => x.id).filter(Boolean));
     const fin = new Set(d.fin.map(x => x.id));
     const tick = (x, i) => {
-      if (!x) return `<span class="dp-c" aria-hidden="true"></span>${plLine(`<input class="dp-in" type="text" maxlength="160" data-dp-in="b3" data-n="${i}" placeholder="${i === 0 ? `The one that matters most ${DP.off ? 'that day' : 'today'}` : 'Another of the three'}" aria-label="Big 3, number ${i + 1}">`)}`;
+      if (!x) return `<span class="dp-c" aria-hidden="true"></span>${plLine(`<input class="dp-in" type="text" maxlength="160" data-dp-in="b3" enterkeyhint="done" data-n="${i}" placeholder="${i === 0 ? `The one that matters most ${DP.off ? 'that day' : 'today'}` : 'Another of the three'}" aria-label="Big 3, number ${i + 1}">`)}`;
       const r = x.id && byId.get(x.id), done = x.done || fin.has(x.id), title = r?.title || x.t;
-      if (DP.edB3 === i) return `<span class="dp-c${done ? ' done' : ''}" aria-hidden="true">${done ? '✓' : ''}</span>${plLine(plArea(`data-dp-in="b3edit" data-n="${i}" maxlength="300"`, title, 'The task', 'Edit this Big 3'), 'editing')}`;
+      if (DP.edB3 === i) return `<span class="dp-c${done ? ' done' : ''}" aria-hidden="true">${done ? '✓' : ''}</span>${plLine(plArea(`data-dp-in="b3edit" enterkeyhint="done" data-n="${i}" maxlength="300"`, title, 'The task', 'Edit this Big 3'), 'editing')}`;
       return `<button type="button" class="dp-c${done ? ' done' : ''}" data-pl="b3done" data-n="${i}" aria-pressed="${done}" aria-label="${done ? 'Not done yet' : 'Done'}: ${esc(title)}">${done ? '✓' : ''}</button>${plLine(`<button type="button" class="dp-t dp-edit" data-pl="b3ed" data-n="${i}" title="Click to change it">${esc(title)}</button>${r?.list && remList() === '*' ? `<small>${esc(r.list)}</small>` : ''}<button type="button" class="dp-x" data-pl="b3off" data-n="${i}" title="Take it out of the Big 3" aria-label="Take ${esc(title)} out of the Big 3">×</button>`, done ? 'done' : '')}`;
     };
     const local = (d.lt || []).map(x => ({ id: x.id, title: x.t, local: true }));
@@ -13472,7 +13474,7 @@
       const list = c.rituals[key], n = list.filter((_, i) => d[r]?.[i]).length;
       return `<section class="ag-rt ag-rt-${key}"><h3 class="ag-rh"><span>${icon} ${name}</span>${list.length ? `<em>${n} of ${list.length}${n && n === list.length ? ' ✓' : ''}</em>` : ''}</h3>
         ${list.map((t, i) => { const on = !!d[r]?.[i]; return `<div class="ag-ri${on ? ' on' : ''}"><button type="button" class="ag-rb" data-md="rit" data-r="${r}" data-n="${i}" data-k="${k}" aria-pressed="${on}"><i aria-hidden="true">${on ? '✓' : ''}</i><span>${esc(t)}</span></button><button type="button" class="ag-rx" data-pl="ritdel" data-r="${key}" data-n="${i}" title="Take it off your ${name.toLowerCase()} ritual" aria-label="Take ${esc(t)} off">×</button></div>`; }).join('')}
-        ${list.length < 8 ? `<input class="dp-in ag-radd" type="text" maxlength="60" data-dp-in="ritadd" data-r="${key}" placeholder="+ Add to your ${name.toLowerCase()}" aria-label="Add to your ${name.toLowerCase()} ritual">` : ''}</section>`;
+        ${list.length < 8 ? `<input class="dp-in ag-radd" type="text" maxlength="60" data-dp-in="ritadd" enterkeyhint="done" data-r="${key}" placeholder="+ Add to your ${name.toLowerCase()}" aria-label="Add to your ${name.toLowerCase()} ritual">` : ''}</section>`;
     };
     const habTile = habs ? `<section class="ag-rt ag-rt-h"><h3 class="ag-rh"><span>✦ Habits</span><button class="b-link" type="button" data-pl="tab" data-tab="goals">Goals</button></h3><div class="ag-habs">${habs}</div></section>` : '';
     // rituals live on their own Rituals tab now (David, Dec 4); the Daily page keeps a one-line count of each
@@ -13496,7 +13498,7 @@
       const items = [...evs.filter(e => inH(e.start)).map(e => `<span class="dp-sv ev">${esc(e.title || 'Event')}${new Date(e.start * 1000).getMinutes() ? `<small>${esc(hm(e.start))}</small>` : ''}</span>`),
         ...timedR.filter(r => inH(r.due)).map(r => `<span class="dp-sv rm${fin.has(r.id) ? ' done' : ''}">${esc(r.title)}${new Date(r.due * 1000).getMinutes() ? `<small>${esc(hm(r.due))}</small>` : ''}</span>`)];
       const adding = DP.addAt === h;
-      hrs.push(`<div class="dp-h${isToday && now.getHours() === h ? ' now' : ''}" data-pl="addat" data-h="${h}" title="Click to add an event at ${h > 12 ? h - 12 : h} ${h >= 12 ? 'pm' : 'am'}"><b>${h > 12 ? h - 12 : h}${h === 6 ? '<small>am</small>' : h === 12 ? '<small>pm</small>' : ''}</b><span>${items.join('')}${adding ? `<input class="dp-in" type="text" maxlength="160" data-dp-in="ev" data-h="${h}" placeholder="New event at ${h > 12 ? h - 12 : h}${h >= 12 ? ' pm' : ' am'}" aria-label="New event">` : ''}</span></div>`);
+      hrs.push(`<div class="dp-h${isToday && now.getHours() === h ? ' now' : ''}" data-pl="addat" data-h="${h}" title="Click to add an event at ${h > 12 ? h - 12 : h} ${h >= 12 ? 'pm' : 'am'}"><b>${h > 12 ? h - 12 : h}${h === 6 ? '<small>am</small>' : h === 12 ? '<small>pm</small>' : ''}</b><span>${items.join('')}${adding ? `<input class="dp-in" type="text" maxlength="160" data-dp-in="ev" enterkeyhint="done" data-h="${h}" placeholder="New event at ${h > 12 ? h - 12 : h}${h >= 12 ? ' pm' : ' am'}" aria-label="New event">` : ''}</span></div>`);
     }
     // the quote of the day: a different one every day, from a short shelf of quotes plus lines you highlighted
     const quote = plQuote(date);
@@ -13510,23 +13512,23 @@
     const hName = h => h === 0 || h === 24 ? '12 am' : h === 12 ? 'Noon' : h > 12 ? `${h - 12}` : `${h}`;
     const yOf = t => (hOf(t) - H0) * HH;
     let rowsH = '';
-    for (let h = H0; h < H1; h++) rowsH += `<div class="ag-hr${DP.addAt === h ? ' adding' : ''}" data-pl="addat" data-h="${h}" style="height:${HH}px" title="Click to add an event at ${h > 12 ? h - 12 : h || 12} ${h >= 12 ? 'pm' : 'am'}"><b>${hName(h)}</b>${DP.addAt === h ? `<input class="dp-in ag-new" type="text" maxlength="160" data-dp-in="ev" data-h="${h}" placeholder="New event at ${h > 12 ? h - 12 : h || 12}${h >= 12 ? ' pm' : ' am'}, then Return" aria-label="New event">` : ''}</div>`;
+    for (let h = H0; h < H1; h++) rowsH += `<div class="ag-hr${DP.addAt === h ? ' adding' : ''}" data-pl="addat" data-h="${h}" style="height:${HH}px" title="Click to add an event at ${h > 12 ? h - 12 : h || 12} ${h >= 12 ? 'pm' : 'am'}"><b>${hName(h)}</b>${DP.addAt === h ? `<input class="dp-in ag-new" type="text" maxlength="160" data-dp-in="ev" enterkeyhint="done" data-h="${h}" placeholder="New event at ${h > 12 ? h - 12 : h || 12}${h >= 12 ? ' pm' : ' am'}, then Return" aria-label="New event">` : ''}</div>`;
     const blkH = x => { const top = Math.max(0, yOf(x.s)), ht = Math.max(26, Math.min(yOf(x.e), (H1 - H0) * HH) - top - 4), short = ht < 46;
       return `<div class="ag-ev ${x.kind}${x.done ? ' done' : ''}${short ? ' short' : ''}" data-plb="${x.kind}" data-id="${esc(x.id)}" data-s="${x.s}" data-e="${x.e}"${x.kind === 'ev' ? ` data-t="${esc(x.t)}" data-cal="${esc(x.cal || '')}"${x.rep ? ' data-rep="1"' : ''}` : ''} style="top:${top + 2}px;height:${ht}px;left:calc(${(x.lane / x.lanes) * 100}% + 2px);width:calc(${100 / x.lanes}% - 6px);${x.kind === 'ev' ? `--c:${agCol(x.cal)}` : ''}" title="${esc(x.t)}, ${esc(hm(x.s))}${x.kind === 'ev' ? '–' + esc(hm(x.e)) : ''}"><b>${esc(x.t)}</b><small${short ? ' hidden' : ''}>${esc(hm(x.s))}${x.kind === 'ev' ? ' – ' + esc(hm(x.e)) : ' · reminder'}</small>${x.kind === 'ev' ? '<span class="ag-evh" data-plh title="Drag to make it longer or shorter" aria-hidden="true"></span>' : ''}</div>`; };
     const nowS = Date.now() / 1000, nowY = isToday && hOf(nowS) > H0 && hOf(nowS) < H1 ? `<div class="ag-now" style="top:${yOf(nowS)}px"></div>` : '';
     const hLab = h => h === 0 || h === 24 ? 'Midnight' : h === 12 ? 'Noon' : h > 12 ? `${h - 12} PM` : `${h} AM`;
     const hSel = (k, v, lo, hi) => `<select class="ag-hsel" data-plhrs="${k}" aria-label="Schedule ${k === '0' ? 'starts' : 'ends'} at">${Array.from({ length: hi - lo + 1 }, (_, i) => lo + i).map(h => `<option value="${h}"${h === v ? ' selected' : ''}>${hLab(h)}</option>`).join('')}</select>`;
     const sched = `<section class="ag-sched" aria-label="Schedule">${quote}<h3 class="ag-lab">Schedule<em class="ag-hrs">${hSel('0', sHrs[0], 0, 12)}<span>to</span>${hSel('1', sHrs[1], 13, 24)}</em>${dayPrefs().cal ? '' : ' <button class="b-link" type="button" data-dayedit>Show my calendar</button>'}</h3>
-      <div class="ag-tl" id="plGrid" data-a="${dayA}" data-h0="${H0}" data-hh="${HH}" style="height:${(H1 - H0) * HH}px">${rowsH}<div class="ag-lanes">${blocks.map(blkH).join('')}${DP.newEv ? `<div class="ag-ev new" style="top:${yOf(DP.newEv.s) + 2}px;height:${Math.max(30, yOf(DP.newEv.e) - yOf(DP.newEv.s) - 4)}px;left:2px;width:calc(100% - 6px)"><input class="dp-in" type="text" maxlength="160" data-dp-in="newev" placeholder="New event, ${esc(hm(DP.newEv.s))}–${esc(hm(DP.newEv.e))}" aria-label="New event"></div>` : ''}</div>${nowY}</div>
+      <div class="ag-tl" id="plGrid" data-a="${dayA}" data-h0="${H0}" data-hh="${HH}" style="height:${(H1 - H0) * HH}px">${rowsH}<div class="ag-lanes">${blocks.map(blkH).join('')}${DP.newEv ? `<div class="ag-ev new" style="top:${yOf(DP.newEv.s) + 2}px;height:${Math.max(30, yOf(DP.newEv.e) - yOf(DP.newEv.s) - 4)}px;left:2px;width:calc(100% - 6px)"><input class="dp-in" type="text" maxlength="160" data-dp-in="newev" enterkeyhint="done" placeholder="New event, ${esc(hm(DP.newEv.s))}–${esc(hm(DP.newEv.e))}" aria-label="New event"></div>` : ''}</div>${nowY}</div>
       <p class="ag-hint">${IOS ? 'Hold and drag to move' : 'Drag to move'} · drag an event’s bottom edge to change when it ends · drag across empty time or click an hour to add${dayPrefs().cal ? '' : ' (needs Calendar)'} · drag a task from Everything else onto a time${dayOn() ? ' · changes are saved in Calendar and Reminders' : ''}</p></section>`;
     // Big 3: three compact rows, a number in its color and the task on one line (David, Dec 5: "dial down the color")
     const B3C = ['#FFC24B', '#8FE3B0', '#9CC3FF'];
     const card = (x, i) => {
       const num = String(i + 1);
-      if (!x) return `<div class="ag-card empty"><span class="ag-n">${num}</span>${plArea(`data-dp-in="b3" data-n="${i}" maxlength="300"`, '', i === 0 ? '+ The one that matters most' : '+ Add one', `Big 3, number ${i + 1}`)}</div>`;
+      if (!x) return `<div class="ag-card empty"><span class="ag-n">${num}</span>${plArea(`data-dp-in="b3" enterkeyhint="done" data-n="${i}" maxlength="300"`, '', i === 0 ? '+ The one that matters most' : '+ Add one', `Big 3, number ${i + 1}`)}</div>`;
       const r = x.id && byId.get(x.id), done = x.done || fin.has(x.id), title = r?.title || x.t;
       const top = `<span class="ag-n">${num}</span><button type="button" class="ag-x" data-pl="b3off" data-n="${i}" title="Take it out of the Big 3" aria-label="Take ${esc(title)} out of the Big 3">×</button>`;
-      const body = DP.edB3 === i ? plArea(`data-dp-in="b3edit" data-n="${i}" maxlength="300"`, title, 'The task', 'Edit this Big 3')
+      const body = DP.edB3 === i ? plArea(`data-dp-in="b3edit" enterkeyhint="done" data-n="${i}" maxlength="300"`, title, 'The task', 'Edit this Big 3')
         : `<button type="button" class="ag-t dp-edit" data-pl="b3ed" data-n="${i}" title="Click to change it">${esc(title)}${x.ps ? (() => { const f = plStepById(x.ps), src = f?.x ? f.x.n : f?.g ? f.g.title : ''; const gl = f?.x?.goal && plGL().find(y => y.id === f.x.goal); return src ? `<small class="ag-b3from">${f.x ? '▸' : '🎯'} ${esc(src)}${gl ? ` · 🎯 ${esc(gl.title || 'Goal')}` : ''}</small>` : ''; })() : ''}</button>`;
       return `<div class="ag-card${done ? ' done' : ''}${DP.edB3 === i ? ' editing' : ''}" style="--c:${B3C[i]}">${top}${body}<button type="button" class="ag-ck" data-pl="b3done" data-n="${i}" aria-pressed="${done}" aria-label="${done ? 'Not done yet' : 'Done'}: ${esc(title)}" title="${done ? 'Not done yet' : 'Done!'}">${done ? '✓' : ''}</button></div>`;
     };
@@ -13548,7 +13550,7 @@
       ${ritHtml}
       <section class="ag-sec dp-other"><h3 class="ag-lab">Everything else<em>${rem ? (remList() === '*' ? 'from Reminders' : `from “${esc(remList())}”`) : 'kept in the app'}</em></h3>
         ${other.map(row).join('')}
-        <div class="dp-line ag-add"><span class="dp-mk" aria-hidden="true">+</span><input class="dp-in" type="text" maxlength="200" data-dp-in="task" placeholder="Add a task" aria-label="Add a task (press Return to add it)"></div>
+        <div class="dp-line ag-add"><span class="dp-mk" aria-hidden="true">+</span><input class="dp-in" type="text" maxlength="200" data-dp-in="task" enterkeyhint="done" placeholder="Add a task" aria-label="Add a task (press Return to add it)"></div>
         ${!other.length && rem && data ? '<p class="dp-empty">Nothing else due. Tasks you add here go to Reminders.</p>' : ''}${!rem ? `<p class="dp-empty">Tasks you add here stay in the app. <button class="b-link" type="button" data-dayedit>Use Reminders instead</button></p>` : ''}
         <p class="dp-legend"><span>✓ done</span><span>→ moved</span><span>↳ handed off</span><span>✕ dropped</span><span class="dp-hov">hover a task for these</span></p></section>
       <section class="ag-box ag-win"><h3 class="ag-q">What went right ${isToday ? 'today' : 'that day'}?</h3>${plArea('data-dp-txt="win" maxlength="2000"', d.win, isToday ? 'Write your win before bed…' : 'Your win', 'Daily win')}</section>
@@ -13603,7 +13605,7 @@
     const left = `<div class="dp-page dp-left"><div class="dp-top">${plDayHead(date)}</div>
       ${plSetup(data)}
       <p class="dp-lab dp-ad">All day<em>${[...hls.map(h => esc(h.n)), ...allDay.map(e => esc(e.title || 'Event'))].join(' · ') || 'nothing'}</em><em class="dp-hint">${IOS ? 'Hold and drag to move' : 'Drag to move · drag across empty time to add'}</em></p>
-      <div class="dp-grid" id="plGrid" data-a="${a}" style="height:${(PL_H1 - PL_H0) * HH}px">${hrs}<div class="dp-lanes">${blocks.map(blk).join('')}${DP.newEv ? `<div class="dp-blk new" style="top:${y(DP.newEv.s)}px;height:${Math.max(26, y(DP.newEv.e) - y(DP.newEv.s))}px;left:2px;width:calc(100% - 6px)"><input class="dp-in" type="text" maxlength="160" data-dp-in="newev" placeholder="New event, ${esc(hm(DP.newEv.s))}–${esc(hm(DP.newEv.e))}" aria-label="New event"></div>` : ''}</div>${nowLine}</div>
+      <div class="dp-grid" id="plGrid" data-a="${a}" style="height:${(PL_H1 - PL_H0) * HH}px">${hrs}<div class="dp-lanes">${blocks.map(blk).join('')}${DP.newEv ? `<div class="dp-blk new" style="top:${y(DP.newEv.s)}px;height:${Math.max(26, y(DP.newEv.e) - y(DP.newEv.s))}px;left:2px;width:calc(100% - 6px)"><input class="dp-in" type="text" maxlength="160" data-dp-in="newev" enterkeyhint="done" placeholder="New event, ${esc(hm(DP.newEv.s))}–${esc(hm(DP.newEv.e))}" aria-label="New event"></div>` : ''}</div>${nowLine}</div>
       <div class="dp-foot"><span></span>${dayOn() ? `<span class="dp-sync"><i></i>Moves are saved in Calendar and Reminders</span>` : ''}</div></div>`;
     // now: what's on (or next), how long is left
     const cur = isToday ? blocks.find(b => b.s <= nowS && b.e > nowS && !b.done) : null, next = isToday ? blocks.find(b => b.s > nowS && !b.done) : null;
@@ -13670,7 +13672,7 @@
         : `<p class="ag-hint" style="margin-left:0">Tap one to look it over; it ticks itself off.${marked.length ? ` ${marked.length} moved or handed off.` : ''}${pads ? ` Notes on ${pads} ${pads === 1 ? 'day' : 'days'}.` : ''}</p>`}</section>
       <section class="dp-sec"><h3 class="dp-lab">Streaks<em>habits you’re building, day by day</em></h3><div class="dp-hab dp-stk"><span></span>${days.map((d, i) => `<span class="d" title="${esc(d.toLocaleDateString(undefined, { weekday: 'long' }))}">${i + 1}</span>`).join('')}<span class="d">🔥</span>
         ${streaks.map(g => `<span class="nm">${esc(g.title)}${g.own ? `<button type="button" class="ag-rx" data-pl="stkdel" data-id="${esc(g.id)}" aria-label="Stop tracking ${esc(g.title)}">×</button>` : ''}</span>${days.map(d => { const on = plHabOn(g, dayKey(d)), fut = d > new Date(); return `<button type="button" class="x${on ? ' on' : ''}" data-pl="hab" data-id="${esc(g.id)}" data-k="${dayKey(d)}"${g.read ? ' data-read="1"' : ''} aria-pressed="${on}" aria-label="${esc(g.title)}, ${esc(d.toLocaleDateString(undefined, { weekday: 'long' }))}"${fut ? ' disabled' : ''}>${on ? '✓' : ''}</button>`; }).join('')}<span class="run" title="Days in a row">${plStreak(g.id, g.read) || ''}</span>`).join('')}</div>
-        ${streaks.length < 8 ? `<input class="dp-in ag-radd" type="text" maxlength="50" data-dp-in="stkadd" placeholder="+ Track a habit" aria-label="Track a habit">` : ''}</section>
+        ${streaks.length < 8 ? `<input class="dp-in ag-radd" type="text" maxlength="50" data-dp-in="stkadd" enterkeyhint="done" placeholder="+ Track a habit" aria-label="Track a habit">` : ''}</section>
       <section class="dp-sec"><h3 class="dp-lab">Recharge<em>3 ways to rest, move or connect next week</em></h3><div class="dp-boxes">${[0, 1, 2].map(i => `<div><b>${i + 1}</b><textarea class="dp-grow" rows="2" maxlength="300" data-dp-wk="rech" data-n="${i}" placeholder="${['Rest', 'Move', 'Connect'][i]}" aria-label="Recharge ${i + 1}">${esc(arr('rech', 3)[i] || '')}</textarea></div>`).join('')}</div></section>
       <section class="dp-sec"><h3 class="dp-lab">Next week at a glance<em>look over what’s coming, then note it on the days below</em></h3><div class="dp-chk">${ovList.map(([k, l]) => `<button type="button" class="dp-ri dp-go${ov[k] ? ' on' : ''}" data-pl="ovgo" data-k="${k}" title="Look over next week below" aria-label="${l}: look over next week below"><i class="dp-o" data-pl="ovw" data-k="${k}" title="${ov[k] ? 'Not done yet' : 'Done'}">${ov[k] ? '✓' : ''}</i>${l}<span class="dp-arrow" aria-hidden="true">›</span></button>`).join('')}</div></section>
       <section class="dp-sec"><h3 class="dp-lab">Big 3 for next week<em>what will make next week a good one</em></h3>${[0, 1, 2].map(i => `<div class="dp-b3row"><span class="dp-c" aria-hidden="true"></span>${field('next', i, i === 0 ? 'The most important thing next week' : '')}</div>`).join('')}</section>
@@ -13765,7 +13767,7 @@
 
   function plannerHtml() {
     const t = plTab();
-    setTimeout(plGrowAll, 0);
+    setTimeout(plGrowAll, 0); setTimeout(plGrowAll, 250); // again once fonts and widths settle (iPhone: a two-line goal name showed one line)
     const body = t === 'guide' ? mdGuideHtml() : t === 'time' ? plTimeHtml() : t === 'week' ? plWeekHtml() : t === 'year' ? (DP.qtr ? plQuarterHtml() : plYearHtml()) : t === 'goals' ? plGoalsHtml() : t === 'projects' ? plProjHtml() : t === 'rituals' ? plRitHtml() : plDayHtml();
     return `<section class="myday dp dp-${t}${plZoom() >= 1.3 ? ' dp-big' : ''}${plZoom() >= 1.5 ? ' dp-huge' : ''}" aria-label="My Day" style="--dpz:${plZoom()}">${plTabsHtml()}${MD.auto ? `<p class="md-auto dp-auto" role="note">It’s before ${esc(mdHourName(mdUntil()))}, so The Reading Room opened on My Day. <button type="button" class="b-link" data-md="settings">Change this</button> <button type="button" class="b-link" data-md="autook" aria-label="Hide this note">OK</button></p>` : ''}${body}</section>`;
   }
@@ -13911,7 +13913,16 @@
     } catch (err) { status(msg(err), true); }
   }
   // leaving a Big 3 line you were changing saves it, like pressing Return
-  document.addEventListener('focusout', e => { const el = e.target.closest?.('[data-dp-in="b3edit"]'); if (el && !el.disabled && DP.edB3 != null) el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+  // Leaving a box you typed in saves it, as Return does: the ✓ / Done above the iPhone keyboard, or a tap elsewhere
+  // (David, Dec 5: he pressed the keyboard's check mark to add an event and nothing happened). Escape still cancels.
+  document.addEventListener('focusout', e => {
+    const el = e.target.closest?.('[data-dp-in]'); if (!el || el.disabled) return;
+    if (!MD.painting) MD.keepIn = null; // you closed the keyboard: don't bring it back
+    if (el.dataset.dpIn === 'b3edit' ? DP.edB3 == null : !el.value.trim()) return;
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  });
+  // after a save, the cursor goes back to the box for the next one, but not when you just closed the keyboard
+  const plKeepTyping = () => !MD.viaBlur;
   document.addEventListener('change', e => { const el = e.target.closest?.('[data-hol="on"]'); if (!el) return; const c = plHolCfg(); S.prefs.holidays = { ...(S.prefs.holidays || {}), on: el.checked, hide: c.hide, own: c.own }; savePrefs(); mdRender(); });
   document.addEventListener('submit', e => {
     const f = e.target.closest('[data-dp-form="hol"]'); if (!f) return; e.preventDefault();
@@ -13935,26 +13946,27 @@
     if (e.key !== 'Enter' || e.isComposing) return;
     e.preventDefault();
     const t = el.value.trim(), kind = el.dataset.dpIn; if (!t) return;
+    MD.viaBlur = !e.isTrusted; // the save that leaving the box makes (see focusout below)
     const day = plDate(), d = plDay();
     el.disabled = true;
     if (kind === 'gmot' || kind === 'gstep') {
       const g = plGL().find(x => x.id === DP.goal); if (!g) { el.disabled = false; return; }
       if (kind === 'gmot') (g.mot ||= []).push(t); else (g.steps ||= []).push({ t, done: false });
-      savePrefs(); mdRender(); setTimeout(() => document.querySelector(`[data-dp-in="${kind}"]`)?.focus(), 0); return;
+      savePrefs(); mdRender(); setTimeout(() => plKeepTyping() && document.querySelector(`[data-dp-in="${kind}"]`)?.focus(), 0); return;
     }
     if (kind === 'pstep') {
       const x = plProjs().find(y => y.id === el.closest('[data-pid]')?.dataset.pid); if (!x) { el.disabled = false; return; }
       (x.steps ||= []).push({ id: plRid(), t, done: false }); plStepPct(x); savePrefs(); mdRender();
-      setTimeout(() => document.querySelector(`[data-pid="${x.id}"] [data-dp-in="pstep"]`)?.focus(), 0); return;
+      setTimeout(() => plKeepTyping() && document.querySelector(`[data-pid="${x.id}"] [data-dp-in="pstep"]`)?.focus(), 0); return;
     }
     if (kind === 'stkadd') {
       const st = (S.prefs.streaks ||= []); if (st.length >= 8) { status('Eight at most.', true); el.disabled = false; return; }
-      st.push({ id: 's' + Math.random().toString(36).slice(2, 8), t }); savePrefs(); mdRender(); setTimeout(() => document.querySelector('[data-dp-in="stkadd"]')?.focus(), 0); return;
+      st.push({ id: 's' + Math.random().toString(36).slice(2, 8), t }); savePrefs(); mdRender(); setTimeout(() => plKeepTyping() && document.querySelector('[data-dp-in="stkadd"]')?.focus(), 0); return;
     }
     if (kind === 'ritadd') {
       const c = (S.prefs.compass ||= {}), rr = (c.rituals ||= { m: [], e: [] }), arr = (rr[el.dataset.r] ||= []);
       if (arr.length >= 12) { status('Twelve at most. Take one off first.', true); el.disabled = false; return; }
-      arr.push(t); savePrefs(); mdRender(); setTimeout(() => document.querySelector(`[data-dp-in="ritadd"][data-r="${el.dataset.r}"]`)?.focus(), 0); return;
+      arr.push(t); savePrefs(); mdRender(); setTimeout(() => plKeepTyping() && document.querySelector(`[data-dp-in="ritadd"][data-r="${el.dataset.r}"]`)?.focus(), 0); return;
     }
     try {
       if (kind === 'b3edit') {
@@ -13984,7 +13996,7 @@
       savePrefs(); MD.refocus = ''; plRefresh();
       if (kind === 'task') MD.refocus = '';
       MD.force = true; el.blur(); mdRender();
-      if (kind === 'task') setTimeout(() => document.querySelector('[data-dp-in="task"]')?.focus(), 30);
+      if (kind === 'task' && plKeepTyping()) { MD.keepIn = { sel: '[data-dp-in="task"]', until: Date.now() + 4000 }; setTimeout(() => document.querySelector(MD.keepIn.sel)?.focus(), 30); }
     } catch (err) { el.disabled = false; status(msg(err), true); }
   });
   document.addEventListener('input', e => { const el = e.target.closest?.('textarea[data-dp-in]'); if (el && el.classList.contains('dp-grow')) plGrow(el); });
@@ -14919,6 +14931,8 @@
     $('main').scrollTop = y; $('listView').scrollTop = ly;
     if (MYDAY_APP) mdAppNav();
     if (DP.tab === 'guide') buildGuideToc();
+    // Return in Add a task keeps the keyboard up for the next one, even when Reminders answers and the page redraws
+    if (MD.keepIn && Date.now() < MD.keepIn.until && (!document.activeElement || document.activeElement === document.body)) document.querySelector(MD.keepIn.sel)?.focus();
     if (MD.refocus) { const el = $(MD.refocus); MD.refocus = ''; if (el) { el.focus(); try { el.setSelectionRange(el.value.length, el.value.length); } catch {} } }
   }
 

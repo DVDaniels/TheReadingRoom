@@ -5430,3 +5430,20 @@ html:has(body.app-myday), body.app-myday { overflow-x: clip; }
   .ag-head > .ag-nav { margin-left: auto; }
   .ag-head .ag-date em { white-space: nowrap; }
 }
+/* iPhone usability pass (iPhone 15, Dec 5) */
+@media (max-width: 560px) {
+  /* Projects: the name gets the whole line; the due date goes under it */
+  .ag-ptop { flex-wrap: wrap; row-gap: 6px; }
+  .ag-ptop textarea.dp-in, .ag-ptop .ag-pname { flex: 1 1 calc(100% - 40px); }
+  .ag-ptop .ag-rx { order: 1; }
+  .ag-ptop .ag-pdate { order: 2; }
+  /* Rituals: more room for the activity name */
+  .ag-rtab { grid-template-columns: calc(28px * var(--dpz, 1)) minmax(0, 1fr) calc(34px * var(--dpz, 1)) 16px; gap: 6px 6px; }
+  /* Year: the day numbers had run together; drop the week numbers on phones */
+  .dp-mg { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .dp-mg > span:first-child, .dp-mg .wk { display: none; }
+  .dp-mg .c { padding: 0 !important; min-width: 0; font-size: calc(11.5px * var(--dpz, 1)) !important; }
+}
+/* the drag handle on an event no longer sits on top of its time */
+@media (hover: none) { .ag-ev:not(.short) { padding-bottom: 14px; } }
+.ag-gmain > textarea.dp-in { flex: none; } /* a long goal name gets its second line (iPhone, Dec 5) */
