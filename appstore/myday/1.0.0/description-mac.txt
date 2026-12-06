@@ -4,10 +4,14 @@ Write your Big 3 at the top of the page, then plan the rest of the day around th
 
 THE DAILY PAGE
 • Your Big 3, ticked off as you go
-• Your schedule from Calendar, with a "now" card that shows what you're on and what's next
+• Your schedule from Calendar, hour by hour, with a quote to start the day
 • Tasks from Reminders, or kept in the app if you'd rather
 • Drag a task onto a time to block it out
 • A line for today's win and room for notes
+• Unfinished Big 3 carry over to the next day if you want them to
+• Print the day on one clean page, or save it as a PDF
+• Search every past day for something you wrote
+• Optional reminders to plan the morning and write the evening's win
 
 RITUALS
 Morning, workday startup, workday shutdown and evening routines, each a short numbered list you tick off every day.
@@ -16,10 +20,13 @@ WEEKLY PREVIEW
 Look back at the week's wins, then set next week's Big 3, with your goals, projects and streaks in view.
 
 GOALS
-Goals for the whole year, grouped by the parts of your life they belong to. Count progress, keep habits going, and plan which quarter each one is due.
+Goals for the whole year, grouped by the eight areas of your life they belong to. A step-by-step guide helps you write each one as a SMART goal: specific, measurable, with a due date and a reason. Count progress, keep habits going, and plan which quarter each one is due.
+
+FROM A GOAL TO TODAY
+Break a goal into projects, a project into steps, and star a step to put it in today's Big 3. Tick it off once and it's ticked everywhere.
 
 PROJECTS
-Each project gets a due date, a progress bar and the goal it serves.
+Each project gets a due date, steps, a progress bar and the goal it serves.
 
 YEAR
 Every month at a glance, with holidays, trips and busy stretches marked, and a quarterly review when each quarter ends.
