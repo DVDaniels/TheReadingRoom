@@ -12543,7 +12543,7 @@
   async function loadSync() { try { sync = await invoke('sync_status');
     const names = [sync.thisMac, ...(sync.peers || []).map(p => p.name)].join('|');
     const m = /(?:^|\|)([A-Z][\p{L}-]{1,20})[’']s\s/u.exec(names);
-    if (m && m[1] !== ownerName) { ownerName = m[1]; if (S.view === 'today') renderList(); } renderSyncButton(); renderSyncPanel(); if (MYDAY_APP && S.view === 'myday') mdRender(); } catch {} }
+    if (m && m[1] !== ownerName) { ownerName = m[1]; if (S.view === 'today') renderList(); } renderSyncButton(); renderSyncPanel(); if (MYDAY_APP && S.view === 'myday') mdRefresh(); } catch {} }
   async function syncAction(cmd, done) {
     try {
       const s = await invoke(cmd);
@@ -13387,11 +13387,11 @@
       const a = new Date(k + 'T00:00'), b = addDays(a, 1);
       const data = await invoke('day_today', { from: a.getTime() / 1000, to: b.getTime() / 1000, calendar: !!dayPrefs().cal, reminders: !!dayPrefs().rem, ask: false, done: a < new Date(), list: remList() });
       DP.cache[k] = { at: Date.now(), data };
-      if (S.view === 'myday') mdRender();
+      if (S.view === 'myday') mdRefresh();
     } catch { DP.cache[k] = { at: Date.now(), data: null }; }
     finally { DP.busy = ''; }
   }
-  const plRefresh = () => { DAYB.at = 0; DP.cache = {}; setTimeout(() => { loadDay(); if (S.view === 'myday') mdRender(); }, 250); };
+  const plRefresh = () => { DAYB.at = 0; DP.cache = {}; setTimeout(() => { loadDay(); if (S.view === 'myday') mdRefresh(); }, 250); };
   const plTimed = r => { if (r.due == null) return false; const d = new Date(r.due * 1000); return d.getHours() + d.getMinutes() > 0; };
   // A day's own notes in the app: the Big 3 (reminder ids and titles), marks, ticked-off tasks, the notes page, the win
   function plDay(k = dayKey(plDate())) { const d = mdDay(k); d.b3 ||= []; d.mk ||= {}; d.fin ||= []; return d; }
@@ -14160,7 +14160,7 @@
     const k = dayKey(mon), c = DP.ahead;
     if ((!c || c.k !== k || Date.now() - c.at > 5 * 60 * 1000) && DP.aheadBusy !== k) {
       DP.aheadBusy = k;
-      setTimeout(async () => { try { const data = await invoke('day_today', { from: mon.getTime() / 1000, to: addDays(mon, 7).getTime() / 1000, calendar: true, reminders: false, ask: false, done: false, list: null }); DP.ahead = { k, at: Date.now(), ev: data?.events || [] }; } catch { DP.ahead = { k, at: Date.now(), ev: [] }; } DP.aheadBusy = ''; if (S.view === 'myday' && plTab() === 'week') mdRender(); }, 0);
+      setTimeout(async () => { try { const data = await invoke('day_today', { from: mon.getTime() / 1000, to: addDays(mon, 7).getTime() / 1000, calendar: true, reminders: false, ask: false, done: false, list: null }); DP.ahead = { k, at: Date.now(), ev: data?.events || [] }; } catch { DP.ahead = { k, at: Date.now(), ev: [] }; } DP.aheadBusy = ''; if (S.view === 'myday' && plTab() === 'week') mdRefresh(); }, 0);
     }
     return c?.k === k ? c.ev : null;
   }
@@ -14686,7 +14686,7 @@
     try {
       const r = await invoke('day_today', { from: a.getTime() / 1000, to: b.getTime() / 1000, calendar: true, reminders: false, ask: false, done: false });
       MCAL.data = r; MCAL.key = key; MCAL.at = Date.now();
-      if (S.view === 'myday') mdRender();
+      if (S.view === 'myday') mdRefresh();
     } catch { /* keep the last month */ }
     finally { MCAL.busy = false; }
   }
@@ -15065,7 +15065,7 @@
     try {
       const r = await invoke('day_today', { from: a.getTime() / 1000, to: addDays(a, 1).getTime() / 1000, calendar: true, reminders: false, ask: false, done: false });
       MD.tmr = { day: dayKey(a), at: Date.now(), events: r?.events || [] };
-      if (S.view === 'myday') mdRender();
+      if (S.view === 'myday') mdRefresh();
     } catch { MD.tmr = { day: dayKey(a), at: Date.now(), events: [] }; }
     finally { MD.tmrBusy = false; }
   }
@@ -15237,6 +15237,10 @@
   // ---- render, without wiping what you're typing
   const mdTyping = () => { const a = document.activeElement; return !!a && $('list')?.contains(a) && (a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && !['checkbox', 'radio'].includes(a.type))); };
   function mdRender() { MD.force = true; renderList(); }
+  // a redraw nobody asked for (sync, calendar or reminders answering) waits while you're typing in a box, and happens
+  // when you leave it (David, Dec 6: the Weekly preview kept throwing him out of the Looking back lines mid-sentence,
+  // because every autosave starts a sync and every sync redrew the page)
+  function mdRefresh() { if (mdTyping()) { MD.stale = true; return; } mdRender(); }
   // How to use My Day, and its links to each page
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-mdguide-go]'); if (!b) return;
@@ -15393,14 +15397,32 @@
     const t = plTab();
     nav.innerHTML = PL_TABS.map(([k, l]) => `<button type="button" data-tab="${k}"${k === t ? ' aria-current="true"' : ''}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MD_NAV_ICONS[k] || ''}</svg><span class="name">${l}</span></button>`).join('');
   }
+  // the box you're typing in, told apart by what it's for (most have no id), so a redraw can put you back in it
+  function mdFocusKey() {
+    const a = document.activeElement;
+    if (!a || !$('list')?.contains(a) || !(a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && !['checkbox', 'radio', 'file', 'button', 'submit'].includes(a.type)))) return null;
+    const attrs = [...a.attributes].filter(x => x.name === 'id' || x.name.startsWith('data-'));
+    if (!attrs.length) return null;
+    const sel = a.tagName.toLowerCase() + attrs.map(x => `[${x.name}="${CSS.escape(x.value)}"]`).join('');
+    return { sel, v: a.value, st: a.selectionStart, en: a.selectionEnd };
+  }
+  function mdFocusBack(k) {
+    if (!k || (document.activeElement && document.activeElement !== document.body)) return;
+    const n = document.querySelector('#list ' + k.sel); if (!n || n.disabled) return;
+    if (n.value !== k.v) n.value = k.v;
+    n.focus({ preventScroll: true }); try { n.setSelectionRange(k.st, k.en); } catch {}
+    if (n.classList.contains('dp-grow')) plGrow(n);
+  }
   function paintMyDay() {
-    if (!MD.force && mdTyping()) return;
+    if (!MD.force && mdTyping()) { MD.stale = true; return; }
     // replacing the page blurs the field you were in, and its blur handler can ask for another paint: do that one after
     if (MD.painting) { MD.again = true; return; }
     MD.force = false;
     const y = $('main').scrollTop, ly = $('listView').scrollTop;
     MD.painting = true;
+    const fk = mdFocusKey();
     try { $('list').innerHTML = mydayHtml(); } finally { MD.painting = false; }
+    mdFocusBack(fk);
     if (MD.again) { MD.again = false; MD.force = true; queueMicrotask(paintMyDay); }
     $('main').scrollTop = y; $('listView').scrollTop = ly;
     if (MYDAY_APP) mdAppNav();
