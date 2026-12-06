@@ -13594,8 +13594,8 @@
       ${prevOpen && yr >= plCurY() ? `<p class="ag-hint ag-carry" style="margin-left:0">${yr > plCurY() ? `Setting up ${yr}. ` : ''}<button type="button" class="b-link" data-pl="gcarry" data-y="${yr}">Bring over unfinished goals from ${yr - 1}</button></p>` : ''}
       ${goals.length > 1 ? `<div class="ag-seg ag-gview" role="group" aria-label="Show goals"><button type="button" class="${c.gView === 'q' ? '' : 'on'}" data-pl="gview" data-v="" aria-pressed="${c.gView !== 'q'}">In order</button><button type="button" class="${c.gView === 'q' ? 'on' : ''}" data-pl="gview" data-v="q" aria-pressed="${c.gView === 'q'}">By quarter</button></div>` : ''}
       <div class="ag-glist">${c.gView === 'q' ? [1, 2, 3, 4, 0].map(q => { const mine = goals.filter(g => (Number(g.q) || 0) === q); if (!q && !mine.length) return ''; return `<section class="ag-gqsec" data-gq="${q}"><h3 class="ag-gqh">${q ? `Q${q}<em>${['Jan – Mar', 'Apr – Jun', 'Jul – Sep', 'Oct – Dec'][q - 1]}</em>` : 'No quarter yet'}<span>${mine.length || ''}</span></h3>${mine.map(g => row(g, goals.indexOf(g))).join('') || '<p class="ag-gqempty">Drag a goal here</p>'}</section>`; }).join('') : goals.map(row).join('')}${goals.length < 10 ? `<button type="button" class="ag-grow add" data-pl="gadd"><span>+</span>Add a goal</button>` : ''}</div>
-      <div class="ag-gmeta"><label class="ag-box"><span class="ag-q">Season</span><input class="dp-in" type="text" maxlength="40" data-gl="season" value="${esc(c.season || '')}" placeholder="This season, or Q1, or 2027"></label>
-        <label class="ag-box ag-gwhy"><span class="ag-q">Why it matters</span>${plArea('data-gl="why" maxlength="300"', c.why, 'One line you want to read every day', 'Why it matters')}</label></div></div>`;
+      <div class="ag-gmeta"><label class="ag-box"><span class="ag-q">Season</span>${plArea('data-gl="season" maxlength="200"', c.season, 'This season, or Q1, or 2027', 'Season')}</label>
+        <label class="ag-box ag-gwhy"><span class="ag-q">Why it matters</span>${plArea('data-gl="why" maxlength="4000"', c.why, 'One line you want to read every day', 'Why it matters')}</label></div></div>`;
   }
   // ---- Project tracker (David's paper planner, Dec 5): each project has a name, a due date and how far along it is
   // (0–100%, ticks at each quarter), and can belong to one of the year's goals. prefs.projects [{ id, n, due, pct, goal, at }]
@@ -13723,7 +13723,7 @@
         <p>Your Life Accounts. Most goals feed one; pick two if it truly fits both.</p>
         <div class="mds-chips">${GL_AREAS.map(([k, l]) => chip('area', k, l, st.areas.has(k))).join('')}</div>`,
       () => `<p class="mds-k">Step 5 of ${N} · Worth it, and a stretch</p><h2>Why does it matter to you?</h2>
-        <textarea class="n-field gg-in" data-gg="why" rows="2" maxlength="200" placeholder="To feel strong and have more energy for my family" aria-label="Why it matters">${esc(st.why)}</textarea>
+        <textarea class="n-field gg-in" data-gg="why" rows="2" maxlength="1000" placeholder="To feel strong and have more energy for my family" aria-label="Why it matters">${esc(st.why)}</textarea>
         <h3 class="mk-h">How does it feel?</h3>
         <div class="mds-chips">${chip('stretch', 'easy', 'Comfortable', st.stretch === 'easy')}${chip('stretch', 'stretch', 'A stretch', st.stretch === 'stretch')}${chip('stretch', 'much', 'Too much', st.stretch === 'much')}</div>
         <p class="note">${st.stretch === 'easy' ? 'Good goals sit just outside what feels easy. Could you raise the number or bring the date closer?' : st.stretch === 'much' ? 'Try a smaller target or a later date, so it stretches you without breaking.' : st.stretch === 'stretch' ? 'Just right: hard enough to grow, close enough to reach.' : 'The best goals are a little uncomfortable.'}</p>`,
@@ -13796,8 +13796,8 @@
           <label class="ag-gdue">Due date <input class="dp-in" type="date" data-gl="due" value="${esc(g.due || '')}"></label>${g.due ? `<span class="ag-gleft">${esc(glDue(g).left)}</span>` : ''}</div><div class="ag-gtype"><div class="ag-gq" role="group" aria-label="Quarter it’s due"><span>Quarter</span>${[1, 2, 3, 4].map(q => `<button type="button" class="${Number(g.q) === q ? 'on' : ''}" data-pl="gq" data-id="${esc(g.id)}" data-q="${q}" aria-pressed="${Number(g.q) === q}">Q${q}</button>`).join('')}</div></div></section>
       <div class="ag-dcols">
       <section class="ag-box ag-dsec"><span class="ag-q">Why it matters<em>write your reasons, then put the strongest first</em></span>
-        <ol class="ag-dlist">${mot.map((t, n) => `<li><span class="n">${n + 1}</span><textarea class="dp-in dp-grow" rows="1" maxlength="200" data-gl="mot" data-n="${n}" aria-label="Reason ${n + 1}">${esc(t)}</textarea>${n ? `<button type="button" class="ag-rx" data-pl="gmotup" data-n="${n}" title="Move up" aria-label="Move up">↑</button>` : '<span></span>'}<button type="button" class="ag-rx" data-pl="gmotdel" data-n="${n}" aria-label="Remove">×</button></li>`).join('')}</ol>
-        ${mot.length < 6 ? `<input class="dp-in ag-radd" type="text" maxlength="200" data-dp-in="gmot" enterkeyhint="done" placeholder="+ A reason this goal matters" aria-label="Add a reason">` : ''}</section>
+        <ol class="ag-dlist">${mot.map((t, n) => `<li><span class="n">${n + 1}</span><textarea class="dp-in dp-grow" rows="1" maxlength="1000" data-gl="mot" data-n="${n}" aria-label="Reason ${n + 1}">${esc(t)}</textarea>${n ? `<button type="button" class="ag-rx" data-pl="gmotup" data-n="${n}" title="Move up" aria-label="Move up">↑</button>` : '<span></span>'}<button type="button" class="ag-rx" data-pl="gmotdel" data-n="${n}" aria-label="Remove">×</button></li>`).join('')}</ol>
+        ${mot.length < 6 ? `<input class="dp-in ag-radd" type="text" maxlength="1000" data-dp-in="gmot" enterkeyhint="done" placeholder="+ A reason this goal matters" aria-label="Add a reason">` : ''}</section>
       <section class="ag-box ag-dsec"><span class="ag-q">Next steps<em>small first actions · ★ does one today · ⤴ turns a big one into a project</em></span>
         <ol class="ag-dlist steps wide">${steps.map((x, n) => { const on = !!x.id && plB3Has(x.id); return `<li class="${x.done ? 'done' : ''}"><button type="button" class="ag-rnum${x.done ? ' on' : ''}" data-pl="gstep" data-n="${n}" aria-pressed="${!!x.done}" aria-label="${x.done ? 'Not done yet' : 'Done'}">${x.done ? '✓' : n + 1}</button><textarea class="dp-in dp-grow" rows="1" maxlength="200" data-gl="step" data-n="${n}" aria-label="Step ${n + 1}">${esc(x.t)}</textarea>${x.done ? '<span></span><span></span>' : `<button type="button" class="ag-rx ag-star${on ? ' on' : ''}" data-pl="gstepb3" data-n="${n}" aria-pressed="${on}" title="${on ? 'In today’s Big 3' : 'Make it one of today’s Big 3'}" aria-label="${on ? 'In today’s Big 3' : 'Make it one of today’s Big 3'}">★</button><button type="button" class="ag-rx" data-pl="gstepproj" data-n="${n}" title="Turn it into a project for this goal" aria-label="Turn it into a project">⤴</button>`}<button type="button" class="ag-rx" data-pl="gstepdel" data-n="${n}" aria-label="Remove">×</button></li>`; }).join('')}</ol>
         ${steps.length < 8 ? `<input class="dp-in ag-radd" type="text" maxlength="200" data-dp-in="gstep" enterkeyhint="done" placeholder="+ A next step" aria-label="Add a next step">` : ''}</section></div>
@@ -13830,7 +13830,7 @@
   document.addEventListener('input', e => {
     const el = e.target.closest?.('[data-gl]'); if (!el || !el.closest('.ag-goals')) return;
     const c = (S.prefs.compass ||= {}), f = el.dataset.gl;
-    if (f === 'season' || f === 'why') { c[f] = el.value; mdSaveSoon(); if (f === 'why') plGrow(el); return; }
+    if (f === 'season' || f === 'why') { c[f] = el.value; mdSaveSoon(); plGrow(el); return; }
     const g = plGL().find(x => x.id === el.closest('[data-gid]')?.dataset.gid); if (!g) return;
     if (f === 'mot' || f === 'step') { const n = Number(el.dataset.n); if (f === 'mot') (g.mot ||= [])[n] = el.value; else if (g.steps?.[n]) g.steps[n].t = el.value; plGrow(el); mdSaveSoon(); return; }
     if (f === 'addn' || f === 'due') return; // added on change
@@ -15524,12 +15524,12 @@
     const el = sheet('compassPanel', `<h2>Goals and rituals</h2>
       <p>A few goals for this season, each under a part of your life, and why they matter. The Weekly Preview looks at them every week, and they end your journal page. They stay in the app and in your iCloud; nothing here goes on your site.</p>
       <datalist id="cmAccts">${MD_ACCTS.map(a => `<option value="${a}">`).join('')}</datalist>
-      <div class="row"><input class="n-field" id="cmSeason" type="text" maxlength="40" value="${esc(c.season)}" placeholder="This season (or Q4, or 2027)" style="flex:1"></div>
+      <div class="row"><input class="n-field" id="cmSeason" type="text" maxlength="200" value="${esc(c.season)}" placeholder="This season (or Q4, or 2027)" style="flex:1"></div>
       <h3 class="mk-h">Goals</h3>
       <div id="cmGoals"></div>
       <p><button class="btn" type="button" data-cm="add">Add a goal</button> <small class="note">Up to six. “Books finished this year” counts the books you finish in Books.</small></p>
       <h3 class="mk-h">Why it matters</h3>
-      <textarea id="cmWhy" rows="2" maxlength="300" placeholder="One line you want to read every day">${esc(c.why)}</textarea>
+      <textarea id="cmWhy" rows="3" maxlength="4000" placeholder="One line you want to read every day">${esc(c.why)}</textarea>
       <h3 class="mk-h">Rituals</h3>
       <p class="note">A few small things you do every morning and evening, one per line. You tick them off on My Day.</p>
       <div class="cm-rits"><label><span>Morning</span><textarea id="cmRm" rows="4" placeholder="10-minute routine&#10;Look at today’s calendar">${esc(c.rituals.m.join('\n'))}</textarea></label>
