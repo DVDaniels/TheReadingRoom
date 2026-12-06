@@ -249,20 +249,39 @@ fn tumblr_id(local: i64) -> Result<String, String> {
 
 // ------------------------------------------------------------------ your words as Tumblr blocks (NPF)
 
-/// "[words](https://…)" and bare addresses become links; offsets count characters, as Tumblr's blocks do.
+/// "[words](https://…)" and bare addresses become links, **bold** and *italic* their own formatting, `code` and
+/// ~~struck~~ words are kept as words; offsets count characters, as Tumblr's blocks do.
 fn text_block(p: &str, subtype: Option<&str>) -> Value {
     static MD: OnceLock<regex::Regex> = OnceLock::new();
-    let md = MD.get_or_init(|| regex::Regex::new(r#"\[([^\]\n]{1,80})\]\((https?://[^\s<>"()]+)\)|https?://[^\s<>"]+[^\s<>".,;:!?)\]]"#).unwrap());
+    let md = MD.get_or_init(|| regex::Regex::new(r#"\[([^\]\n]{1,300})\]\((https?://[^\s<>"()]+)\)|https?://[^\s<>"]+[^\s<>".,;:!?)\]]|\*\*([^*\s](?:[^*\n]*[^*\s])?)\*\*|\*([^*\s](?:[^*\n]*[^*\s])?)\*|~~([^~\n]+)~~|`([^`\n]+)`"#).unwrap());
     let mut text = String::new();
-    let mut links = Vec::new();
+    let mut marks = Vec::new();
     let mut last = 0;
     for c in md.captures_iter(p) {
         let m = c.get(0).unwrap();
         text.push_str(&p[last..m.start()]);
-        let (words, url) = match (c.get(1), c.get(2)) { (Some(w), Some(u)) => (w.as_str(), u.as_str()), _ => (m.as_str(), m.as_str()) };
         let start = text.chars().count();
+        let (words, mark) = if let (Some(w), Some(u)) = (c.get(1), c.get(2)) {
+            (w.as_str(), json!({ "type": "link", "url": u.as_str() }))
+        } else if let Some(b) = c.get(3) {
+            (b.as_str(), json!({ "type": "bold" }))
+        } else if let Some(i) = c.get(4) {
+            (i.as_str(), json!({ "type": "italic" }))
+        } else if let Some(x) = c.get(5) {
+            (x.as_str(), json!({ "type": "strikethrough" }))
+        } else if let Some(x) = c.get(6) {
+            (x.as_str(), Value::Null)
+        } else {
+            (m.as_str(), json!({ "type": "link", "url": m.as_str() }))
+        };
         text.push_str(words);
-        links.push(json!({ "start": start, "end": start + words.chars().count(), "type": "link", "url": url }));
+        if let Some(o) = mark.as_object() {
+            let mut f = json!({ "start": start, "end": start + words.chars().count() });
+            for (k, v) in o {
+                f[k] = v.clone();
+            }
+            marks.push(f);
+        }
         last = m.end();
     }
     text.push_str(&p[last..]);
@@ -270,34 +289,74 @@ fn text_block(p: &str, subtype: Option<&str>) -> Value {
     if let Some(s) = subtype {
         b["subtype"] = json!(s);
     }
-    if !links.is_empty() {
-        b["formatting"] = json!(links);
+    if !marks.is_empty() {
+        b["formatting"] = json!(marks);
     }
     b
 }
 
-/// A title (as a heading, since Tumblr text posts have none of their own), then the paragraphs: "## " headings,
-/// "> " quotes, words with links, and a line that's only a web address as a link card.
+/// A title (as a heading, since Tumblr text posts have none of their own), then the words as the Writing tab's
+/// editor saves them (Markdown): "#" headings, "-" and "1." list items, "> " quotes, words with links, bold and
+/// italic, and a paragraph that's only a web address as a link card.
 fn blocks(title: &str, text: &str) -> Vec<Value> {
+    static HEAD: OnceLock<regex::Regex> = OnceLock::new();
+    let head = HEAD.get_or_init(|| regex::Regex::new(r"^#{1,6}[ \t]+(.+?)(?:[ \t]+#+)?$").unwrap());
+    static ITEM: OnceLock<regex::Regex> = OnceLock::new();
+    let item = ITEM.get_or_init(|| regex::Regex::new(r"^[ \t]*(?:([-*+])|\d{1,3}[.)])[ \t]+(.*)$").unwrap());
+    static RULE: OnceLock<regex::Regex> = OnceLock::new();
+    let rule = RULE.get_or_init(|| regex::Regex::new(r"^(?:-[ \t]*){3,}$|^(?:\*[ \t]*){3,}$|^(?:_[ \t]*){3,}$").unwrap());
     let mut out = Vec::new();
     if !title.trim().is_empty() {
         out.push(json!({ "type": "text", "subtype": "heading1", "text": title.trim() }));
     }
-    for p in text.trim().split("\n\n").map(str::trim).filter(|p| !p.is_empty()) {
-        if let Some(h) = p.strip_prefix("## ").filter(|h| !h.contains('\n')) {
-            out.push(text_block(h.trim(), Some("heading2")));
-        } else if p.lines().all(|l| l.trim_start().starts_with('>')) {
-            let q: Vec<&str> = p.lines().map(|l| l.trim_start().trim_start_matches('>').trim_start()).collect();
-            out.push(text_block(&q.join("\n"), Some("quote")));
-        } else if let Some((alt, url)) = md_image(p) {
+    fn flush(out: &mut Vec<Value>, para: &mut Vec<&str>, quote: &mut Vec<&str>) {
+        if !quote.is_empty() {
+            out.push(text_block(&quote.join("\n"), Some("quote")));
+            quote.clear();
+        }
+        if para.is_empty() {
+            return;
+        }
+        let p = para.join("\n");
+        para.clear();
+        let p = p.trim();
+        if let Some((alt, url)) = md_image(p) {
             // `![words](address)`: a picture (Weeknotes' links); Tumblr fetches it from the address
             out.push(json!({ "type": "image", "media": [{ "url": url }], "alt_text": alt }));
         } else if p.starts_with("http") && !p.contains(char::is_whitespace) {
             out.push(json!({ "type": "link", "url": p }));
-        } else {
+        } else if !p.is_empty() {
             out.push(text_block(p, None));
         }
     }
+    let (mut para, mut quote): (Vec<&str>, Vec<&str>) = (Vec::new(), Vec::new());
+    for line in text.trim().lines() {
+        let t = line.trim();
+        if t.is_empty() {
+            flush(&mut out, &mut para, &mut quote);
+        } else if let Some(c) = head.captures(t) {
+            flush(&mut out, &mut para, &mut quote);
+            out.push(text_block(c[1].trim(), Some("heading2")));
+        } else if rule.is_match(t) {
+            flush(&mut out, &mut para, &mut quote);
+        } else if t.starts_with('>') {
+            if !para.is_empty() {
+                let q = std::mem::take(&mut quote);
+                flush(&mut out, &mut para, &mut Vec::new());
+                quote = q;
+            }
+            quote.push(t.trim_start_matches('>').trim_start());
+        } else if let Some(c) = item.captures(line) {
+            flush(&mut out, &mut para, &mut quote);
+            out.push(text_block(c[2].trim(), Some(if c.get(1).is_some() { "unordered-list-item" } else { "ordered-list-item" })));
+        } else {
+            if !quote.is_empty() {
+                flush(&mut out, &mut Vec::new(), &mut quote);
+            }
+            para.push(line);
+        }
+    }
+    flush(&mut out, &mut para, &mut quote);
     out
 }
 
@@ -313,12 +372,14 @@ fn words_of(content: &Value) -> (String, String, bool) {
     let mut title = String::new();
     let mut paras = Vec::new();
     let mut simple = true;
+    let mut list_run = false;
     for (i, b) in content.as_array().cloned().unwrap_or_default().iter().enumerate() {
+        let was_list = std::mem::replace(&mut list_run, false);
         match st(b, "type").as_str() {
             "text" => {
                 let mut t = st(b, "text");
                 // links back to [words](address), from the end so the offsets stay right
-                let mut f: Vec<Value> = b["formatting"].as_array().cloned().unwrap_or_default().into_iter().filter(|f| st(f, "type") == "link").collect();
+                let mut f: Vec<Value> = b["formatting"].as_array().cloned().unwrap_or_default().into_iter().filter(|f| matches!(st(f, "type").as_str(), "link" | "bold" | "italic" | "strikethrough")).collect();
                 f.sort_by_key(|f| std::cmp::Reverse(f["start"].as_u64().unwrap_or(0)));
                 for l in f {
                     let chars: Vec<char> = t.chars().collect();
@@ -326,14 +387,32 @@ fn words_of(content: &Value) -> (String, String, bool) {
                     if s < e && e <= chars.len() {
                         let words: String = chars[s..e].iter().collect();
                         let url = st(&l, "url");
-                        let rep = if words == url { url } else { format!("[{words}]({url})") };
+                        let rep = match st(&l, "type").as_str() {
+                            "bold" => format!("**{words}**"),
+                            "italic" => format!("*{words}*"),
+                            "strikethrough" => format!("~~{words}~~"),
+                            _ if words == url => url,
+                            _ => format!("[{words}]({url})"),
+                        };
                         t = format!("{}{}{}", chars[..s].iter().collect::<String>(), rep, chars[e..].iter().collect::<String>());
                     }
                 }
                 match st(b, "subtype").as_str() {
                     "heading1" if i == 0 && title.is_empty() => title = t,
                     "heading1" | "heading2" => paras.push(format!("## {t}")),
+                    "heading3" => paras.push(format!("### {t}")),
                     "quote" | "indented" => paras.push(t.lines().map(|l| format!("> {l}")).collect::<Vec<_>>().join("\n")),
+                    // list items one under another stay one list
+                    k @ ("unordered-list-item" | "ordered-list-item") => {
+                        let mark = if k == "ordered-list-item" { "1. " } else { "- " };
+                        let line = format!("{mark}{}", t.replace('\n', " "));
+                        match paras.last_mut() {
+                            Some(prev) if prev.starts_with(mark) && was_list => { prev.push('\n'); prev.push_str(&line) }
+                            _ => paras.push(line),
+                        }
+                        list_run = true;
+                        continue;
+                    }
                     _ => paras.push(t),
                 }
             }
@@ -769,6 +848,20 @@ mod tests {
         assert!(a[1].date.starts_with("2025-11-25"));
     }
 
+    #[test]
+    fn markdown_lists_and_bold_go_to_blocks_and_back() {
+        let b = blocks("", "## On the App Store\n- **1.4.1** is live\n- *My Day* next\n\n1. one\n2. two");
+        assert_eq!(st(&b[0], "subtype"), "heading2");
+        assert_eq!(st(&b[1], "subtype"), "unordered-list-item");
+        assert_eq!(st(&b[1], "text"), "1.4.1 is live");
+        assert_eq!(st(&b[1]["formatting"][0], "type"), "bold");
+        assert_eq!(b[1]["formatting"][0]["end"].as_u64(), Some(5));
+        assert_eq!(st(&b[2]["formatting"][0], "type"), "italic");
+        assert_eq!(st(&b[3], "subtype"), "ordered-list-item");
+        let (_, text, simple) = words_of(&json!(b));
+        assert!(simple);
+        assert_eq!(text, "## On the App Store\n\n- **1.4.1** is live\n- *My Day* next\n\n1. one\n1. two");
+    }
     #[test]
     fn words_go_to_blocks_and_back() {
         let text = "Hello [Ben](https://ben.example/) and https://a.example/x.\n\n## Part two\n\n> quoted\n> lines\n\nhttps://card.example/post";

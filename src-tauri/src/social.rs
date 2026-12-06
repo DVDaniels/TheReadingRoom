@@ -2620,79 +2620,203 @@ fn image_block(line: &str) -> Option<String> {
     Some(format!("<!-- wp:image -->\n<figure class=\"wp-block-image\"><img src=\"{src}\" alt=\"{alt}\"/></figure>\n<!-- /wp:image -->"))
 }
 
-/// A note's words as HTML paragraphs, with web addresses made into links.
-/// A YouTube (or Vimeo, Spotify…) address on a line of its own becomes the player, and `![words](address)` on a
-/// line of its own a picture.
+/// A note's or post's words as WordPress blocks. What you write is Markdown, as the Writing tab's editor saves it
+/// (David, Dec 6: pasted Markdown went on his site as "## " and "**", so the editor shows formatting and this
+/// understands all of it): `#`–`######` headings (a `#` in the words is a section heading, h2, since the post's
+/// title is the h1), `-`/`*`/`+` and `1.` lists, `>` quotes, `---` a rule, **bold**, *italic*, `code`, ~~struck~~,
+/// [words](https://…) links and bare addresses. Lines one under the other stay together (a line break); a blank
+/// line starts a new paragraph. A YouTube (or Vimeo, Spotify…) address on a line of its own becomes the player, and
+/// `![words](address)` on a line of its own a picture.
 fn note_html(text: &str) -> String {
     static URL: OnceLock<regex::Regex> = OnceLock::new();
     let re = URL.get_or_init(|| regex::Regex::new(r#"https?://[^\s<>"]+[^\s<>".,;:!?)\]]"#).unwrap());
-    text.trim()
-        .split("\n\n")
-        .filter(|p| !p.trim().is_empty())
-        .flat_map(|p| {
-            // "## Heading" on a line of its own (Weeknotes' sections)
-            let t = p.trim();
-            if let Some(h) = t.strip_prefix("## ").filter(|h| !h.contains('\n') && !h.trim().is_empty()) {
-                return vec![format!("<!-- wp:heading -->\n<h2 class=\"wp-block-heading\">{}</h2>\n<!-- /wp:heading -->", esc_html(h.trim()))];
+    static HEAD: OnceLock<regex::Regex> = OnceLock::new();
+    let head = HEAD.get_or_init(|| regex::Regex::new(r"^(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$").unwrap());
+    static ITEM: OnceLock<regex::Regex> = OnceLock::new();
+    let item = ITEM.get_or_init(|| regex::Regex::new(r"^[ \t]*(?:([-*+])|(\d{1,3})[.)])[ \t]+(.*)$").unwrap());
+    static RULE: OnceLock<regex::Regex> = OnceLock::new();
+    let rule = RULE.get_or_init(|| regex::Regex::new(r"^[ \t]*(?:-[ \t]*){3,}$|^[ \t]*(?:\*[ \t]*){3,}$|^[ \t]*(?:_[ \t]*){3,}$").unwrap());
+
+    let mut out: Vec<String> = Vec::new();
+    let mut words: Vec<&str> = Vec::new();
+    let mut quote: Vec<&str> = Vec::new();
+    // an open list: ordered or not, its items
+    let mut list: Option<(bool, Vec<String>)> = None;
+    fn flush_words(out: &mut Vec<String>, words: &mut Vec<&str>, re: &regex::Regex) {
+        if !words.is_empty() && !words.join("").trim().is_empty() {
+            out.push(para(&words.join("\n"), re));
+        }
+        words.clear();
+    }
+    fn flush_quote(out: &mut Vec<String>, quote: &mut Vec<&str>, re: &regex::Regex) {
+        if !quote.is_empty() && !quote.join("").trim().is_empty() {
+            let inner = para(&quote.join("\n"), re);
+            out.push(format!("<!-- wp:quote -->\n<blockquote class=\"wp-block-quote\">{inner}</blockquote>\n<!-- /wp:quote -->"));
+        }
+        quote.clear();
+    }
+    fn flush_list(out: &mut Vec<String>, list: &mut Option<(bool, Vec<String>)>) {
+        if let Some((ordered, items)) = list.take() {
+            let items: Vec<String> = items.iter().filter(|i| !i.trim().is_empty())
+                .map(|i| format!("<!-- wp:list-item -->\n<li>{i}</li>\n<!-- /wp:list-item -->")).collect();
+            if items.is_empty() {
+                return;
             }
-            // lines starting with ">" are a quote from the post you're answering
-            if p.lines().all(|l| l.trim_start().starts_with('>')) {
-                let q: Vec<&str> = p.lines().map(|l| l.trim_start().trim_start_matches('>').trim_start()).collect();
-                let inner = para(&q.join("\n"), re);
-                return vec![format!("<!-- wp:quote -->\n<blockquote class=\"wp-block-quote\">{inner}</blockquote>\n<!-- /wp:quote -->")];
+            let (tag, attrs) = if ordered { ("ol", " {\"ordered\":true}") } else { ("ul", "") };
+            out.push(format!("<!-- wp:list{attrs} -->\n<{tag} class=\"wp-block-list\">{}</{tag}>\n<!-- /wp:list -->", items.join("\n")));
+        }
+    }
+    let lines: Vec<&str> = text.trim().lines().collect();
+    let mut last_blank = false;
+    for (n, line) in lines.iter().enumerate() {
+        let t = line.trim();
+        if t.is_empty() {
+            // a blank line between two items of the same list keeps the list going
+            let next = lines[n + 1..].iter().find(|l| !l.trim().is_empty());
+            let goes_on = match (&list, next.and_then(|l| item.captures(l))) {
+                (Some((ordered, _)), Some(c)) => *ordered == c.get(2).is_some(),
+                _ => false,
+            };
+            flush_words(&mut out, &mut words, re);
+            flush_quote(&mut out, &mut quote, re);
+            if !goes_on {
+                flush_list(&mut out, &mut list);
             }
-            // a line that's only a playable address becomes a player; the lines around it stay words
-            let mut parts: Vec<String> = Vec::new();
-            let mut words: Vec<&str> = Vec::new();
-            for line in p.lines() {
-                match embed_block(line).filter(|_| !line.trim().contains(' ')).or_else(|| image_block(line)) {
-                    Some(block) => {
-                        if !words.is_empty() {
-                            parts.push(para(&words.join("\n"), re));
-                            words.clear();
-                        }
-                        parts.push(block);
-                    }
-                    None => words.push(line),
-                }
+            last_blank = true;
+            continue;
+        }
+        let was_blank = std::mem::replace(&mut last_blank, false);
+        if let Some(c) = head.captures(t) {
+            flush_words(&mut out, &mut words, re);
+            flush_quote(&mut out, &mut quote, re);
+            flush_list(&mut out, &mut list);
+            let level = c[1].len().max(2);
+            let h = inline(c[2].trim(), re);
+            if !h.trim().is_empty() {
+                out.push(if level == 2 {
+                    format!("<!-- wp:heading -->\n<h2 class=\"wp-block-heading\">{h}</h2>\n<!-- /wp:heading -->")
+                } else {
+                    format!("<!-- wp:heading {{\"level\":{level}}} -->\n<h{level} class=\"wp-block-heading\">{h}</h{level}>\n<!-- /wp:heading -->")
+                });
             }
-            if !words.is_empty() && !words.join("").trim().is_empty() {
-                parts.push(para(&words.join("\n"), re));
+            continue;
+        }
+        if rule.is_match(line) {
+            flush_words(&mut out, &mut words, re);
+            flush_quote(&mut out, &mut quote, re);
+            flush_list(&mut out, &mut list);
+            out.push("<!-- wp:separator -->\n<hr class=\"wp-block-separator has-alpha-channel-opacity\"/>\n<!-- /wp:separator -->".into());
+            continue;
+        }
+        // lines starting with ">" are a quote (from the post you're answering, say)
+        if t.starts_with('>') {
+            flush_words(&mut out, &mut words, re);
+            flush_list(&mut out, &mut list);
+            quote.push(t.trim_start_matches('>').trim_start());
+            continue;
+        }
+        if let Some(c) = item.captures(line) {
+            flush_words(&mut out, &mut words, re);
+            flush_quote(&mut out, &mut quote, re);
+            let ordered = c.get(2).is_some();
+            if list.as_ref().is_some_and(|(o, _)| *o != ordered) {
+                flush_list(&mut out, &mut list);
             }
-            parts
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
+            list.get_or_insert_with(|| (ordered, Vec::new())).1.push(inline(c[3].trim(), re));
+            continue;
+        }
+        // a line right under a list item goes on with that item
+        if let Some((_, items)) = list.as_mut().filter(|_| !was_blank) {
+            if let Some(last) = items.last_mut() {
+                last.push_str("<br>");
+                last.push_str(&inline(t, re));
+                continue;
+            }
+        }
+        flush_quote(&mut out, &mut quote, re);
+        flush_list(&mut out, &mut list);
+        // a line that's only a playable address becomes a player; the lines around it stay words
+        match embed_block(line).filter(|_| !t.contains(' ')).or_else(|| image_block(line)) {
+            Some(block) => {
+                flush_words(&mut out, &mut words, re);
+                out.push(block);
+            }
+            None => words.push(line),
+        }
+    }
+    flush_words(&mut out, &mut words, re);
+    flush_quote(&mut out, &mut quote, re);
+    flush_list(&mut out, &mut list);
+    out.join("\n")
 }
 
-fn para(p: &str, re: &regex::Regex) -> String {
-    // [words](https://…) is a link with its own words: how a reply mentions someone (their name, linking to
-    // their site, so the Webmention plugin tells them). Bare web addresses become links too.
+/// One line's (or paragraph's) words as HTML: links first ([words](https://…), how a reply mentions someone, their
+/// name linking to their site so the Webmention plugin tells them; and bare addresses), then **bold**, *italic*,
+/// `code` and ~~struck~~ in the words between them.
+fn inline(p: &str, re: &regex::Regex) -> String {
     static MD: OnceLock<regex::Regex> = OnceLock::new();
-    let md = MD.get_or_init(|| regex::Regex::new(r#"\[([^\]\n]{1,80})\]\((https?://[^\s<>"()]+)\)"#).unwrap());
-    let bare = |t: &str| -> String {
-        let mut out = String::new();
-        let mut last = 0;
-        for m in re.find_iter(t) {
-            out.push_str(&esc_html(&t[last..m.start()]));
-            let u = html_escape::encode_double_quoted_attribute(m.as_str());
-            out.push_str(&format!("<a href=\"{u}\">{}</a>", esc_html(m.as_str())));
-            last = m.end();
-        }
-        out.push_str(&esc_html(&t[last..]));
-        out
+    let md = MD.get_or_init(|| regex::Regex::new(r#"\[([^\]\n]{1,300})\]\((https?://[^\s<>"()]+)\)"#).unwrap());
+    // links are set aside while the words are formatted, so a * or _ in an address stays as it is
+    let mut links: Vec<String> = Vec::new();
+    let hold = |html: String, links: &mut Vec<String>| -> String {
+        links.push(html);
+        format!("\u{E000}{}\u{E001}", links.len() - 1)
     };
-    let mut out = String::new();
+    let mut held = String::new();
     let mut last = 0;
     for c in md.captures_iter(p) {
         let m = c.get(0).unwrap();
-        out.push_str(&bare(&p[last..m.start()]));
+        held.push_str(&p[last..m.start()]);
         let u = html_escape::encode_double_quoted_attribute(&c[2]);
-        out.push_str(&format!("<a class=\"u-mention\" href=\"{u}\">{}</a>", esc_html(&c[1])));
+        let words = emphasis(&esc_html(&c[1]));
+        held.push_str(&hold(format!("<a class=\"u-mention\" href=\"{u}\">{words}</a>"), &mut links));
         last = m.end();
     }
-    out.push_str(&bare(&p[last..]));
-    format!("<!-- wp:paragraph -->\n<p>{}</p>\n<!-- /wp:paragraph -->", out.trim().replace('\n', "<br>\n"))
+    held.push_str(&p[last..]);
+    let mut text = String::new();
+    let mut last = 0;
+    for m in re.find_iter(&held.clone()) {
+        text.push_str(&held[last..m.start()]);
+        let u = html_escape::encode_double_quoted_attribute(m.as_str());
+        text.push_str(&hold(format!("<a href=\"{u}\">{}</a>", esc_html(m.as_str())), &mut links));
+        last = m.end();
+    }
+    text.push_str(&held[last..]);
+    let html = emphasis(&esc_html(&text));
+    static HELD: OnceLock<regex::Regex> = OnceLock::new();
+    HELD.get_or_init(|| regex::Regex::new("\u{E000}(\\d+)\u{E001}").unwrap())
+        .replace_all(&html, |c: &regex::Captures| links.get(c[1].parse::<usize>().unwrap_or(usize::MAX)).cloned().unwrap_or_default())
+        .to_string()
+}
+
+/// **bold** (or __bold__), *italic* (or _italic_), `code` and ~~struck~~, in words already made safe for HTML.
+fn emphasis(t: &str) -> String {
+    static RES: OnceLock<Vec<(regex::Regex, &'static str)>> = OnceLock::new();
+    let res = RES.get_or_init(|| {
+        [
+            (r"`([^`\n]+)`", "<code>$1</code>"),
+            (r"\*\*([^*\s](?:[^*\n]*[^*\s])?)\*\*", "<strong>$1</strong>"),
+            (r"(^|[^\w])__([^_\s](?:[^_\n]*[^_\s])?)__([^\w]|$)", "$1<strong>$2</strong>$3"),
+            (r"(^|[^*\w])\*([^*\s](?:[^*\n]*[^*\s])?)\*", "$1<em>$2</em>"),
+            (r"(^|[^\w])_([^_\s](?:[^_\n]*[^_\s])?)_([^\w]|$)", "$1<em>$2</em>$3"),
+            (r"~~([^~\n]+)~~", "<s>$1</s>"),
+        ]
+        .into_iter()
+        .map(|(r, to)| (regex::Regex::new(r).unwrap(), to))
+        .collect()
+    });
+    let mut s = t.to_string();
+    for (re, to) in res {
+        // twice, for marks right next to each other ("_a_ _b_") that one pass leaves
+        for _ in 0..2 {
+            s = re.replace_all(&s, *to).to_string();
+        }
+    }
+    s
+}
+
+fn para(p: &str, re: &regex::Regex) -> String {
+    format!("<!-- wp:paragraph -->\n<p>{}</p>\n<!-- /wp:paragraph -->", inline(p.trim(), re).replace('\n', "<br>\n"))
 }
 
 /// The Notes category's id, made the first time.
@@ -2922,6 +3046,39 @@ pub async fn site_posts(status: Option<String>, categories: Option<Vec<i64>>, ex
     Ok(json!(v.as_array().map(|a| a.iter().map(writing_item).collect::<Vec<_>>()).unwrap_or_default()))
 }
 
+/// A post's formatting back to the Markdown the Writing tab's editor reads: bold, italic, code and struck words,
+/// lists (an item a line) and rules. Headings, quotes and links are done where this is called.
+fn md_marks(html: &str) -> String {
+    static RES: OnceLock<Vec<(regex::Regex, &'static str)>> = OnceLock::new();
+    let res = RES.get_or_init(|| {
+        [
+            (r"(?is)<(?:strong|b)(?:\s[^>]*)?>(.*?)</(?:strong|b)>", "**$1**"),
+            (r"(?is)<(?:em|i)(?:\s[^>]*)?>(.*?)</(?:em|i)>", "*$1*"),
+            (r"(?is)<code(?:\s[^>]*)?>(.*?)</code>", "`$1`"),
+            (r"(?is)<(?:s|del|strike)(?:\s[^>]*)?>(.*?)</(?:s|del|strike)>", "~~$1~~"),
+            (r"(?is)<hr[^>]*>", "<p>---</p>"),
+        ]
+        .into_iter()
+        .map(|(r, to)| (regex::Regex::new(r).unwrap(), to))
+        .collect()
+    });
+    let mut s = html.to_string();
+    for (re, to) in res {
+        s = re.replace_all(&s, *to).to_string();
+    }
+    static LIST: OnceLock<regex::Regex> = OnceLock::new();
+    let list = LIST.get_or_init(|| regex::Regex::new(r"(?is)<(ul|ol)(?:\s[^>]*)?>(.*?)</(?:ul|ol)>").unwrap());
+    static LI: OnceLock<regex::Regex> = OnceLock::new();
+    let li = LI.get_or_init(|| regex::Regex::new(r"(?is)<li(?:\s[^>]*)?>(.*?)</li>").unwrap());
+    list.replace_all(&s, |c: &regex::Captures| {
+        let ordered = c[1].eq_ignore_ascii_case("ol");
+        let items: Vec<String> = li.captures_iter(&c[2]).enumerate()
+            .map(|(i, l)| format!("{}{}", if ordered { format!("{}. ", i + 1) } else { "- ".into() }, html_text(&l[1]).replace('\n', " ").trim()))
+            .collect();
+        format!("<p>{}</p>", items.join("<br>"))
+    }).to_string()
+}
+
 /// A post to keep writing in the app: its words as plain paragraphs when the post is only words (paragraphs,
 /// headings, quotes, links). A post with pictures, galleries or other blocks says `simple: false`, and the app
 /// opens it in WordPress instead, so nothing in it gets lost.
@@ -2939,11 +3096,12 @@ pub async fn site_post_get(id: i64) -> Result<Value, String> {
     let raw = media_lines(&raw);
     static BLOCK: OnceLock<regex::Regex> = OnceLock::new();
     let re = BLOCK.get_or_init(|| regex::Regex::new(r"<!--\s*wp:([a-z0-9/-]+)").unwrap());
-    let simple = re.captures_iter(&raw).all(|c| matches!(&c[1], "paragraph" | "heading" | "quote"))
-        && !["<img", "<figure", "<iframe", "<video", "<table", "<ul", "<ol", "[gallery"].iter().any(|t| raw.contains(t));
-    // headings back to "## ", quotes back to "> ", paragraphs apart by a blank line
+    let simple = re.captures_iter(&raw).all(|c| matches!(&c[1], "paragraph" | "heading" | "quote" | "list" | "list-item" | "separator"))
+        && !["<img", "<figure", "<iframe", "<video", "<table", "[gallery"].iter().any(|t| raw.contains(t));
+    // headings back to "## ", quotes back to "> ", lists to "- " and "1. ", bold and italic to ** and *, paragraphs
+    // apart by a blank line: the Markdown the Writing tab's editor reads
     static H: OnceLock<regex::Regex> = OnceLock::new();
-    let h = H.get_or_init(|| regex::Regex::new(r"(?is)<h[1-6][^>]*>(.*?)</h[1-6]>").unwrap());
+    let h = H.get_or_init(|| regex::Regex::new(r"(?is)<h([1-6])[^>]*>(.*?)</h[1-6]>").unwrap());
     static Q: OnceLock<regex::Regex> = OnceLock::new();
     let q = Q.get_or_init(|| regex::Regex::new(r"(?is)<blockquote[^>]*>(.*?)</blockquote>").unwrap());
     static A: OnceLock<regex::Regex> = OnceLock::new();
@@ -2960,7 +3118,8 @@ pub async fn site_post_get(id: i64) -> Result<Value, String> {
             format!("{} ({})", &c[2], href)
         }
     }).to_string();
-    let t = h.replace_all(&t, |c: &regex::Captures| format!("<p>## {}</p>", html_text(&c[1]))).to_string();
+    let t = md_marks(&t);
+    let t = h.replace_all(&t, |c: &regex::Captures| format!("<p>{} {}</p>", "#".repeat(c[1].parse::<usize>().unwrap_or(2).max(2)), html_text(&c[2]).replace('\n', " "))).to_string();
     let t = q.replace_all(&t, |c: &regex::Captures| format!("<p>{}</p>", html_text(&c[1]).lines().map(|l| format!("> {l}")).collect::<Vec<_>>().join("\n"))).to_string();
     let text = html_text(&t);
     let mut item = writing_item(&p);
@@ -3517,6 +3676,31 @@ mod their_likes_tests {
         assert!(h.starts_with("<!-- wp:quote -->\n<blockquote class=\"wp-block-quote\"><!-- wp:paragraph -->\n<p>They said this.<br>\nAnd this.</p>"));
         assert!(h.contains("<p>My answer.</p>"));
         assert!(!super::note_html("a > b").contains("blockquote"));
+    }
+    #[test]
+    fn markdown_becomes_blocks() {
+        // David's weekly notes, pasted (Dec 6): a heading right above its list, bold, links
+        let h = super::note_html("## On the App Store\n- **1.4.1 approved** (iPhone 302). It carried\nmost of it.\n- *My Day* at [the site](https://readingroomapp.com/myday/).\n\n# Big\n\n### Smaller\n\n1. one\n2. two\n\n---\n\nA __strong__ word, `code`, ~~gone~~ and snake_case_name.");
+        assert!(h.starts_with("<!-- wp:heading -->\n<h2 class=\"wp-block-heading\">On the App Store</h2>"), "{h}");
+        assert!(h.contains("<!-- wp:list -->\n<ul class=\"wp-block-list\"><!-- wp:list-item -->\n<li><strong>1.4.1 approved</strong> (iPhone 302). It carried<br>most of it.</li>"), "{h}");
+        assert!(h.contains("<li><em>My Day</em> at <a class=\"u-mention\" href=\"https://readingroomapp.com/myday/\">the site</a>.</li>"), "{h}");
+        assert!(h.contains("<h2 class=\"wp-block-heading\">Big</h2>"), "{h}");
+        assert!(h.contains("<!-- wp:heading {\"level\":3} -->\n<h3 class=\"wp-block-heading\">Smaller</h3>"), "{h}");
+        assert!(h.contains("<!-- wp:list {\"ordered\":true} -->\n<ol class=\"wp-block-list\"><!-- wp:list-item -->\n<li>one</li>"), "{h}");
+        assert!(h.contains("<!-- wp:separator -->"), "{h}");
+        assert!(h.contains("<p>A <strong>strong</strong> word, <code>code</code>, <s>gone</s> and snake_case_name.</p>"), "{h}");
+        assert!(!h.contains("**") && !h.contains("## "), "{h}");
+        // a * or _ in an address stays in the address
+        let l = super::note_html("See https://example.com/a_b_c/*x* and [it](https://example.com/__y__).");
+        assert!(l.contains("href=\"https://example.com/a_b_c/*x*\""), "{l}");
+        assert!(l.contains("href=\"https://example.com/__y__\""), "{l}");
+        // a list with blank lines between its items is still one list
+        let loose = super::note_html("- a\n\n- b");
+        assert_eq!(loose.matches("<ul").count(), 1, "{loose}");
+        // and it all comes back as the same Markdown to keep writing
+        let back = super::md_marks(&h);
+        assert!(back.contains("<p>- **1.4.1 approved** (iPhone 302). It carried most of it.<br>- *My Day* at"), "{back}");
+        assert!(back.contains("<p>1. one<br>2. two</p>"), "{back}");
     }
     #[test]
     fn reads_likes_and_bookmarks() {
