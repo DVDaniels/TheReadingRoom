@@ -12810,7 +12810,7 @@
   // go into anything public.
   const MD = { auto: false, wkPhoto: null, mode: null, step: 0, cap: '', capTo: 'task', force: false, refocus: '', tmr: null, wkCal: null, saveT: 0 };
   function myDayOn() { return MYDAY_APP || !hiddenViews().has('myday'); }
-  const MD_ACCTS = ['Spiritual', 'Vocational', 'Intellectual', 'Physical', 'Social', 'Avocational', 'Financial'];
+  const MD_ACCTS = ['Spiritual', 'Vocational', 'Intellectual', 'Physical', 'Social', 'Avocational', 'Relational', 'Financial'];
   // the reading goal from Today is always goal 1 on the Goals page, kept in step with it (David, Dec 4): its target is
   // Today's books-a-year, its progress is books finished in Books. Remove it on the Goals page and it stays off.
   // ---- dragging goals: by the grip, to reorder; in By quarter, dropping in another quarter changes the goal's quarter.
@@ -12963,7 +12963,7 @@
     if (!g.kind && g.pct != null && g.pct !== '') { const v = Math.max(0, Math.min(100, Number(g.pct) || 0)); return { n: v, target: 100, text: `${v}%`, pct: v / 100 }; }
     if (g.kind === 'count' && Number(g.target) > 0) {
       const n = Number(g.done) || 0, target = Number(g.target);
-      return { n, target, text: `${n} of ${target}${g.unit ? ' ' + g.unit : ''}`, pct: Math.min(1, n / target) };
+      return { n, target, text: `${n.toLocaleString()} of ${target.toLocaleString()}${g.unit ? ' ' + g.unit : ''}`, pct: Math.min(1, n / target) };
     }
     return { n: null, target: null, text: g.status || '', pct: null };
   }
@@ -13249,8 +13249,11 @@
   }
   // Goals: a numbered list of the year's goals with a done check and the quarter each is due (Annual Goals in David's
   // paper planner), and a detail page behind each one (Dec 4)
-  const GL_AREAS = [['body', 'Body'], ['mind', 'Mind'], ['spirit', 'Spirit'], ['love', 'Love'], ['family', 'Family'], ['community', 'Community'], ['money', 'Money'], ['work', 'Work'], ['hobbies', 'Hobbies']];
-  const glAreas = g => (g.areas || []).map(a => GL_AREAS.find(x => x[0] === a)?.[1]).filter(Boolean).concat(!g.areas?.length && g.acct ? [g.acct] : []);
+  // the eight Life Accounts (David, Dec 5). The keys are the old ones, so goals already tagged keep their tag; 'love'
+  // (from before) reads as Relational too, and is no longer offered.
+  const GL_AREAS = [['spirit', 'Spiritual'], ['work', 'Vocational'], ['mind', 'Intellectual'], ['body', 'Physical'], ['community', 'Social'], ['hobbies', 'Avocational'], ['family', 'Relational'], ['money', 'Financial']];
+  const GL_AREA_OLD = { love: 'Relational' };
+  const glAreas = g => [...new Set((g.areas || []).map(a => GL_AREAS.find(x => x[0] === a)?.[1] || GL_AREA_OLD[a]).filter(Boolean))].concat(!g.areas?.length && g.acct ? [g.acct] : []);
   function plGoalsHtml() {
     const yr = plGY(); plReadGoal(yr);
     const c = S.prefs.compass || {}, goals = plGL(yr).slice(0, 10), today = mdPeek(dayKey()) || {}, cur = yr === plCurY(), have = new Set(plGL(yr).map(g => (g.title || '').trim().toLowerCase())), prevL = yr - 1 === plCurY() ? (c.goals || []) : (c.goalYears?.[yr - 1] || []), prevOpen = prevL.some(g => !g.won && g.id !== 'reading' && (g.title || '').trim() && !have.has(g.title.trim().toLowerCase()));
@@ -13266,7 +13269,7 @@
         <button type="button" class="ag-gwon" data-pl="gwon" data-id="${esc(g.id)}" aria-pressed="${!!g.won}" title="${g.won ? 'Not done yet' : 'Reached it!'}" aria-label="${g.won ? 'Not done yet' : 'Reached it'}: ${esc(g.title || 'goal')}">${g.won ? '✓' : ''}</button>
         <span class="ag-gnum">${String(i + 1).padStart(2, '0')}</span>
         <div class="ag-gmain">${plArea(`data-gl="title" maxlength="120"`, g.title, i === 0 ? 'Read 10 books by Dec 31' : 'A goal for this year', 'Goal')}
-          <div class="ag-gsub">${g.id === 'reading' ? (cur ? `<span class="ag-gtag link" title="Set on Today; change it here or there">📖 Today’s reading goal</span>` : '<span class="ag-gtag link">📖 Reading goal</span>') : ''}${areas.map(a => `<span class="ag-gtag">${esc(a)}</span>`).join('')}${p.pct != null ? `<span class="ag-gbar" role="img" aria-label="${esc(p.text)}"><i style="width:${Math.round(p.pct * 100)}%"></i></span><span class="ag-gtx">${esc(p.text)}</span>` : ''}${act}</div></div>
+          <div class="ag-gsub">${g.id === 'reading' ? (cur ? `<span class="ag-gtag link" title="Set on Today; change it here or there">📖 Today’s reading goal</span>` : '<span class="ag-gtag link">📖 Reading goal</span>') : ''}${areas.map(a => `<span class="ag-gtag">${esc(a)}</span>`).concat(g.due && !g.won ? [`<span class="ag-gtag due">${esc(glDue(g).short)}</span>`] : []).join('')}${p.pct != null ? `<span class="ag-gbar" role="img" aria-label="${esc(p.text)}"><i style="width:${Math.round(p.pct * 100)}%"></i></span><span class="ag-gtx">${esc(p.text)}</span>` : ''}${act}</div></div>
         <div class="ag-gq" role="group" aria-label="Quarter it’s due">${[1, 2, 3, 4].map(q => `<button type="button" class="${Number(g.q) === q ? 'on' : ''}" data-pl="gq" data-id="${esc(g.id)}" data-q="${q}" aria-pressed="${Number(g.q) === q}" title="Due in quarter ${q}">Q${q}</button>`).join('')}</div>
         <button type="button" class="ag-gopen" data-pl="gopen" data-id="${esc(g.id)}" title="Open the goal" aria-label="Open ${esc(g.title || 'this goal')}">›</button></div>`;
     };
@@ -13366,6 +13369,99 @@
     if (f === 'pct' && x.pct >= 100) status(`“${x.n || 'Project'}” is done. 🎉`);
     savePrefs(); if (f !== 'n' && f !== 'step') mdRender();
   });
+  // a goal's due date, in words: "Due Mar 31, 2027" and "115 days left"
+  function glDue(g) {
+    if (!g?.due) return { short: '', left: '' };
+    const d = new Date(g.due + 'T12:00'), t0 = new Date(); t0.setHours(12, 0, 0, 0);
+    const n = Math.round((d - t0) / DAY), y = d.getFullYear() !== t0.getFullYear();
+    const short = `Due ${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(y ? { year: 'numeric' } : {}) })}`;
+    return { short, left: n > 1 ? `${n} days left` : n === 1 ? 'Due tomorrow' : n === 0 ? 'Due today' : `${-n} day${n === -1 ? '' : 's'} past the date` };
+  }
+  // ---- The SMART goal guide (David, Dec 5): a goal, step by step. Specific (what will be true), Measurable (how
+  // you'll count it), a date (Time-bound), the Life Account it serves and why it matters (Relevant), whether it's a
+  // stretch (Achievable, but not too easy), and a first step. Add a goal opens it; "Check this goal" reopens it filled in.
+  function openGoalGuide(g0) {
+    const yr = plGY(), endQ = () => { const n = new Date(), m = Math.floor(n.getMonth() / 3) * 3 + 3; return dayKey(new Date(n.getFullYear(), m, 0)); };
+    const st = g0 ? { title: g0.title || '', kind: g0.kind === 'books' ? 'count' : (g0.kind || ''), target: g0.target || '', done: g0.done || '', unit: g0.unit || (g0.kind === 'books' ? 'books' : ''),
+      due: g0.due || '', areas: new Set(g0.areas || []), why: (g0.mot || [])[0] || '', stretch: g0.stretch || '', first: '', firstTo: 'step' }
+      : { title: '', kind: '', target: '', done: '', unit: '', due: yr === plCurY() ? endQ() : `${yr}-12-31`, areas: new Set(), why: '', stretch: '', first: '', firstTo: 'step' };
+    if (g0?.kind === 'books') st.kind = 'books';
+    let step = 0;
+    const N = 6, chip = (k, v, l, on) => `<button type="button" class="mds-chip${on ? ' on' : ''}" data-gg="${k}" data-v="${esc(v)}" aria-pressed="${on}">${on ? '✓ ' : ''}${esc(l)}</button>`;
+    const qOf = d => d ? Math.floor((Number(d.slice(5, 7)) - 1) / 3) + 1 : 0;
+    const vague = t => !/\d/.test(t) && t.split(/\s+/).filter(Boolean).length < 4;
+    const steps = [
+      () => `<p class="mds-k">Step 1 of ${N} · Specific</p><h2>What will be true when you reach it?</h2>
+        <p>Say it as a result, in plain words, so you’ll know for sure when it’s done. “Get fit” is hard to finish; “Run a half marathon” isn’t.</p>
+        <textarea class="n-field gg-in" data-gg="title" rows="2" maxlength="120" placeholder="Write 147,500 words of scripts" aria-label="The goal">${esc(st.title)}</textarea>
+        <p class="note gg-tip" id="ggTip"${st.title && vague(st.title) ? '' : ' hidden'}>Could it be more specific? Add what, how much or for whom.</p>`,
+      () => `<p class="mds-k">Step 2 of ${N} · Measurable</p><h2>How will you measure it?</h2>
+        <p>Pick how you’ll keep score. The goal shows a bar that fills as you go.</p>
+        <div class="mds-chips">${chip('kind', 'count', 'A number to reach', st.kind === 'count')}${chip('kind', 'habit', 'Days a week', st.kind === 'habit')}${chip('kind', '', 'Done or not done', !st.kind)}${st.kind === 'books' ? chip('kind', 'books', 'Books finished', true) : ''}</div>
+        ${st.kind === 'count' ? `<div class="gg-row"><label>Target <input class="n-field" type="number" min="1" max="100000000" data-gg="target" value="${esc(st.target)}" placeholder="147500"></label><label>Unit <input class="n-field" type="text" maxlength="20" data-gg="unit" value="${esc(st.unit)}" placeholder="words"></label><label>Done so far <input class="n-field" type="number" min="0" max="100000000" data-gg="done" value="${esc(st.done)}" placeholder="0"></label></div>`
+          : st.kind === 'habit' ? `<div class="gg-row"><label>Days a week <input class="n-field" type="number" min="1" max="7" data-gg="target" value="${esc(st.target || 5)}"></label></div><p class="note">Tick it off each day on your Daily page. It counts toward a streak.</p>`
+          : st.kind === 'books' ? '<p class="note">Counts the books you finish in Books.</p>' : '<p class="note">You’ll mark it reached when it’s done, and can slide a bar to show how far along you are.</p>'}`,
+      () => { const q = qOf(st.due), pd = glDue({ due: st.due }); return `<p class="mds-k">Step 3 of ${N} · Time-bound</p><h2>By when?</h2>
+        <p>A real date makes it a goal instead of a wish. Pick a day, not just “this year”.</p>
+        <div class="gg-row"><input class="n-field" type="date" data-gg="due" value="${esc(st.due)}" aria-label="Due date"></div>
+        <p class="note">${st.due ? `${esc(pd.short)} · ${esc(pd.left)} · in Q${q}` : 'No date yet.'}</p>`; },
+      () => `<p class="mds-k">Step 4 of ${N} · Relevant</p><h2>Which part of life does it serve?</h2>
+        <p>Your Life Accounts. Most goals feed one; pick two if it truly fits both.</p>
+        <div class="mds-chips">${GL_AREAS.map(([k, l]) => chip('area', k, l, st.areas.has(k))).join('')}</div>`,
+      () => `<p class="mds-k">Step 5 of ${N} · Worth it, and a stretch</p><h2>Why does it matter to you?</h2>
+        <textarea class="n-field gg-in" data-gg="why" rows="2" maxlength="200" placeholder="So I can tell stories that matter, and finish what I start" aria-label="Why it matters">${esc(st.why)}</textarea>
+        <h3 class="mk-h">How does it feel?</h3>
+        <div class="mds-chips">${chip('stretch', 'easy', 'Comfortable', st.stretch === 'easy')}${chip('stretch', 'stretch', 'A stretch', st.stretch === 'stretch')}${chip('stretch', 'much', 'Too much', st.stretch === 'much')}</div>
+        <p class="note">${st.stretch === 'easy' ? 'Good goals sit just outside what feels easy. Could you raise the number or bring the date closer?' : st.stretch === 'much' ? 'Try a smaller target or a later date, so it stretches you without breaking.' : st.stretch === 'stretch' ? 'Just right: hard enough to grow, close enough to reach.' : 'The best goals are a little uncomfortable.'}</p>`,
+      () => `<p class="mds-k">Step 6 of ${N} · First step</p><h2>What’s one thing you can do first?</h2>
+        <p>Something small you could finish in a day.</p>
+        <input class="n-field gg-in" type="text" data-gg="first" maxlength="200" value="${esc(st.first)}" placeholder="Outline the first script" aria-label="First step">
+        <div class="mds-chips">${chip('firstTo', 'step', 'A next step on the goal', st.firstTo === 'step')}${chip('firstTo', 'b3', 'Do it today (Big 3)', st.firstTo === 'b3')}${chip('firstTo', 'proj', 'It’s big: make it a project', st.firstTo === 'proj')}</div>`,
+      () => { const areas = [...st.areas].map(a => GL_AREAS.find(x => x[0] === a)?.[1] || GL_AREA_OLD[a]).filter(Boolean), pd = glDue({ due: st.due });
+        const m = st.kind === 'count' && st.target ? `${Number(st.target).toLocaleString()}${st.unit ? ' ' + st.unit : ''}` : st.kind === 'habit' ? `${st.target || 5} days a week` : st.kind === 'books' ? 'books finished' : 'done or not done';
+        const row = (ok, k, v) => `<li class="${ok ? 'ok' : ''}"><b>${ok ? '✓' : '○'}</b><span><em>${k}</em>${esc(v)}</span></li>`;
+        return `<p class="mds-k">Your SMART goal</p><h2>${esc(st.title || 'Your goal')}</h2>
+        <ul class="gg-sum">${row(!!st.title.trim() && !vague(st.title), 'Specific', st.title.trim() || 'Say what will be true')}${row(!!st.kind || st.kind === '', 'Measurable', m)}${row(st.stretch === 'stretch', 'Achievable', st.stretch === 'stretch' ? 'A stretch you can reach' : st.stretch === 'easy' ? 'Maybe too easy' : st.stretch === 'much' ? 'Maybe too much' : 'Not checked')}${row(!!(areas.length || st.why.trim()), 'Relevant', [areas.join(', '), st.why.trim()].filter(Boolean).join(' · ') || 'Pick a Life Account')}${row(!!st.due, 'Time-bound', st.due ? `${pd.short} · ${pd.left}` : 'No date')}</ul>
+        ${st.first.trim() ? `<p class="note">First step: ${esc(st.first.trim())}</p>` : ''}`; },
+    ];
+    const save = el => {
+      const gl = plGL(), g = g0 || { id: Math.random().toString(36).slice(2, 9), acct: '', title: '', kind: '' };
+      g.title = st.title.trim(); g.kind = st.kind; g.areas = [...st.areas]; g.due = st.due || ''; g.stretch = st.stretch;
+      if (g.due) g.q = qOf(g.due);
+      if (st.kind === 'count') { g.target = Number(st.target) || ''; g.done = Number(st.done) || 0; g.unit = st.unit.trim(); }
+      else if (st.kind === 'habit') g.target = Math.max(1, Math.min(7, Number(st.target) || 5));
+      if (st.why.trim()) { const m = (g.mot ||= []); if (g0 && m.length) m[0] = st.why.trim(); else m.unshift(st.why.trim()); }
+      if (!g0) gl.push(g);
+      const f = st.first.trim();
+      if (f && st.firstTo === 'proj') plProjs().push({ id: plRid(), n: f, due: '', pct: 0, goal: g.id, at: dayKey(), steps: [] });
+      else if (f) { const s = { id: plRid(), t: f, done: false }; (g.steps ||= []).push(s); if (st.firstTo === 'b3') plStepToB3(s, 'g:' + g.id); }
+      savePrefs(); el.hidden = true; DP.tab = 'goals'; store.set('plTab', 'goals'); DP.goal = g.id; mdRender();
+      status(g0 ? 'Goal updated.' : f && st.firstTo === 'b3' ? 'Goal saved, and its first step is on today’s Big 3.' : 'Goal saved.');
+    };
+    const paint = () => {
+      const last = step === steps.length - 1;
+      const el = sheet('goalGuidePanel', `<div class="mds gg">${steps[step]()}
+        <div class="gg-dots" aria-hidden="true">${steps.map((_, i) => `<i class="${i === step ? 'on' : i < step ? 'was' : ''}"></i>`).join('')}</div>
+        <div class="row sheet-foot"><button class="btn" type="button" data-gg="back">${step ? 'Back' : 'Cancel'}</button>${!g0 && !step ? '<button class="btn b-link gg-quick" type="button" data-gg="quick">Just add it</button>' : ''}<span style="flex:1"></span><button class="btn primary" type="button" data-gg="next">${last ? (g0 ? 'Save changes' : 'Save goal') : step === steps.length - 2 ? 'See my goal' : 'Next'}</button></div></div>`);
+      el.onclick = e => {
+        const b = e.target.closest('[data-gg]'); if (!b || b.matches('input, textarea')) return; const k = b.dataset.gg, v = b.dataset.v;
+        if (k === 'kind') { st.kind = v; if (v === 'habit' && (!st.target || st.target > 7)) st.target = 5; paint(); }
+        if (k === 'area') { st.areas.has(v) ? st.areas.delete(v) : st.areas.add(v); paint(); }
+        if (k === 'stretch' || k === 'firstTo') { st[k] = v; paint(); }
+        if (k === 'back') { if (step) { step--; paint(); } else el.hidden = true; }
+        if (k === 'quick') { if (!st.title.trim()) { el.querySelector('[data-gg="title"]')?.focus(); return; } save(el); }
+        if (k === 'next') {
+          if (step === 0 && !st.title.trim()) { el.querySelector('[data-gg="title"]')?.focus(); status('Write the goal first.', true); return; }
+          if (last) save(el); else { step++; paint(); setTimeout(() => el.querySelector('.gg-in, input')?.focus({ preventScroll: true }), 0); }
+        }
+      };
+      el.oninput = e => { const t = e.target, k = t.dataset?.gg; if (!k || !(k in st)) return; st[k] = t.value; if (k === 'title') { const tip = $('ggTip'); if (tip) tip.hidden = !(st.title.trim() && vague(st.title)); } };
+      el.onchange = e => { if (e.target.dataset?.gg === 'due') { st.due = e.target.value; paint(); } };
+      el.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && e.target.matches('input[type=text], textarea[data-gg="title"]')) { e.preventDefault(); el.querySelector('[data-gg="next"]').click(); } };
+    };
+    paint();
+    setTimeout(() => $('goalGuidePanel')?.querySelector('[data-gg="title"]')?.focus(), 30);
+  }
   function plGoalDetail(g, i) {
     const p = goalProgress(g), habit = g.kind === 'habit', mot = g.mot || [], steps = g.steps || [];
     const now = new Date(), q0 = Math.floor(now.getMonth() / 3) * 3;
@@ -13376,13 +13472,14 @@
     return `<div class="ag ag-goals ag-gdet" data-gid="${esc(g.id)}" style="--c:${GL_C[i % GL_C.length]}">
       <header class="ag-head"><div><button type="button" class="b-link ag-gback" data-pl="gback">‹ All goals</button><h2 class="ag-date">Goal <em>${String(i + 1).padStart(2, '0')}</em></h2></div>
         <div class="ag-nav"><button type="button" class="ag-gwon big${g.won ? ' on' : ''}" data-pl="gwon" data-id="${esc(g.id)}" aria-pressed="${!!g.won}">${g.won ? '✓ Reached' : 'Mark reached'}</button></div></header>
-      <section class="ag-box ag-dsec"><span class="ag-q">Part of life</span><div class="ag-areas">${GL_AREAS.map(([k, l]) => { const on = (g.areas || []).includes(k); return `<button type="button" class="${on ? 'on' : ''}" data-pl="garea" data-a="${k}" aria-pressed="${on}">${l}</button>`; }).join('')}</div></section>
+      <p class="ag-gcheck"><button type="button" class="b-link" data-pl="gguide" data-id="${esc(g.id)}">Check this goal, step by step</button> <span>Is it specific, measurable, a stretch, worth it and dated?</span></p>
+      <section class="ag-box ag-dsec"><span class="ag-q">Life account</span><div class="ag-areas">${GL_AREAS.map(([k, l]) => { const on = (g.areas || []).includes(k); return `<button type="button" class="${on ? 'on' : ''}" data-pl="garea" data-a="${k}" aria-pressed="${on}">${l}</button>`; }).join('')}</div></section>
       <section class="ag-box ag-dsec"><span class="ag-q">The goal<em>specific, with a date: what will be true, and by when</em></span>${plArea(`data-gl="title" maxlength="120"`, g.title, 'Read 10 books by Dec 31', 'The goal')}
         <div class="ag-gtype">${g.id === 'reading' ? `<span class="ag-gtag link">📖 Linked to your reading goal on Today</span><label>Books this year <input type="number" min="1" max="1000" data-gl="target" value="${esc(g.target || 12)}"></label><span>${esc(String(goalCfg().mins))} minutes a day · ${streak()} ${streak() === 1 ? 'day' : 'days'} in a row</span>` : `<div class="ag-seg" role="group" aria-label="Kind of goal"><button type="button" class="${habit ? '' : 'on'}" data-pl="gtype" data-t="a" aria-pressed="${!habit}">Achievement</button><button type="button" class="${habit ? 'on' : ''}" data-pl="gtype" data-t="h" aria-pressed="${habit}">Habit</button></div>
           ${habit ? `<label>Days a week <input type="number" min="1" max="7" data-gl="target" value="${esc(g.target || 5)}"></label>`
             : `<label>Track it by <select data-gl="kind">${GL_KINDS.filter(([k]) => k !== 'habit').map(([k, l]) => `<option value="${k}"${(g.kind || '') === k ? ' selected' : ''}>${k ? l : 'How far along I am'}</option>`).join('')}</select></label>
-              ${['count', 'books'].includes(g.kind) ? `<label>Target <input type="number" min="1" max="10000" data-gl="target" value="${esc(g.target || '')}"></label>` : ''}${g.kind === 'count' ? `<label>Done <input type="number" min="0" max="100000" data-gl="done" value="${esc(g.done || 0)}"></label>` : ''}`}`}
-          <div class="ag-gq" role="group" aria-label="Quarter it’s due"><span>Due</span>${[1, 2, 3, 4].map(q => `<button type="button" class="${Number(g.q) === q ? 'on' : ''}" data-pl="gq" data-id="${esc(g.id)}" data-q="${q}" aria-pressed="${Number(g.q) === q}">Q${q}</button>`).join('')}</div></div></section>
+              ${['count', 'books'].includes(g.kind) ? `<label>Target <input type="number" min="1" max="100000000" data-gl="target" value="${esc(g.target || '')}"></label>` : ''}${g.kind === 'count' ? `<label>Done <input type="number" min="0" max="100000000" data-gl="done" value="${esc(g.done || 0)}"></label><label>Add <input type="number" min="1" max="100000000" data-gl="addn" placeholder="+ how many" title="Add this much to what’s done"></label><label>Unit <input type="text" maxlength="20" data-gl="unit" value="${esc(g.unit || '')}" placeholder="words"></label>` : ''}`}`}
+          <label class="ag-gdue">Due date <input class="dp-in" type="date" data-gl="due" value="${esc(g.due || '')}"></label>${g.due ? `<span class="ag-gleft">${esc(glDue(g).left)}</span>` : ''}</div><div class="ag-gtype"><div class="ag-gq" role="group" aria-label="Quarter it’s due"><span>Quarter</span>${[1, 2, 3, 4].map(q => `<button type="button" class="${Number(g.q) === q ? 'on' : ''}" data-pl="gq" data-id="${esc(g.id)}" data-q="${q}" aria-pressed="${Number(g.q) === q}">Q${q}</button>`).join('')}</div></div></section>
       <div class="ag-dcols">
       <section class="ag-box ag-dsec"><span class="ag-q">Why it matters<em>write your reasons, then put the strongest first</em></span>
         <ol class="ag-dlist">${mot.map((t, n) => `<li><span class="n">${n + 1}</span><textarea class="dp-in dp-grow" rows="1" maxlength="200" data-gl="mot" data-n="${n}" aria-label="Reason ${n + 1}">${esc(t)}</textarea>${n ? `<button type="button" class="ag-rx" data-pl="gmotup" data-n="${n}" title="Move up" aria-label="Move up">↑</button>` : '<span></span>'}<button type="button" class="ag-rx" data-pl="gmotdel" data-n="${n}" aria-label="Remove">×</button></li>`).join('')}</ol>
@@ -13422,6 +13519,7 @@
     if (f === 'season' || f === 'why') { c[f] = el.value; mdSaveSoon(); if (f === 'why') plGrow(el); return; }
     const g = plGL().find(x => x.id === el.closest('[data-gid]')?.dataset.gid); if (!g) return;
     if (f === 'mot' || f === 'step') { const n = Number(el.dataset.n); if (f === 'mot') (g.mot ||= [])[n] = el.value; else if (g.steps?.[n]) g.steps[n].t = el.value; plGrow(el); mdSaveSoon(); return; }
+    if (f === 'addn' || f === 'due') return; // added on change
     if (f === 'pct') { el.style.setProperty('--v', el.value + '%'); const em = el.closest('.ag-dsec')?.querySelector('.ag-q em'); if (em) em.textContent = el.value + '%'; }
     g[f] = f === 'target' || f === 'done' || f === 'pct' ? (Number(el.value) || (f === 'pct' ? 0 : '')) : el.value;
     if (g.id === 'reading') { if (f === 'title') g.auto = false; if (f === 'target' && Number(el.value) > 0 && plGY() === plCurY()) S.prefs.goal = { ...goalCfg(), books: Number(el.value) }; }
@@ -13433,6 +13531,8 @@
     const c = (S.prefs.compass ||= {}), g = plGL().find(x => x.id === el.closest('[data-gid]')?.dataset.gid);
     if (el.dataset.gl === 'kind' && g) { g.kind = el.value; if (g.kind === 'books' && !g.target) g.target = goalCfg().books || 12; if (g.kind === 'habit' && !g.target) g.target = 5; }
     if (el.dataset.gl === 'title' && g && !g.title.trim()) { /* keep empty goals until removed */ }
+    if (el.dataset.gl === 'addn' && g) { const v = Number(el.value) || 0; el.value = ''; if (v > 0) { g.done = (Number(g.done) || 0) + v; status(`Added ${v.toLocaleString()}. ${goalProgress(g).text}.`); savePrefs(); mdRender(); } return; }
+    if (el.dataset.gl === 'due' && g) { g.due = el.value || ''; if (g.due) g.q = Math.floor((Number(g.due.slice(5, 7)) - 1) / 3) + 1; savePrefs(); mdRender(); return; }
     savePrefs(); if (['kind', 'target', 'done', 'pct'].includes(el.dataset.gl)) mdRender();
   });
   // A goal's or a project's name is one line: Return finishes it. (Test pass, Dec 5: Return added a hidden blank
@@ -13815,6 +13915,8 @@
     if (k === 'ritdel') { const arr = S.prefs.compass?.rituals?.[b.dataset.r]; if (!arr) return; arr.splice(n, 1); for (const day of Object.values(S.prefs.mydays || {})) { const key = 'r' + b.dataset.r; if (Array.isArray(day[key])) day[key].splice(n, 1); } savePrefs(); mdRender(); return; }
     if (k === 'gyoff') { DP.gyoff = n === 0 ? 0 : (DP.gyoff || 0) + n; DP.goal = null; mdRender(); return; }
     if (k === 'gcarry') { plCarryGoals(Number(b.dataset.y)); return; }
+    if (k === 'gadd' && !b.dataset.quick) { if (plGL().length >= 10) { status('Ten goals at most.', true); return; } openGoalGuide(); return; }
+    if (k === 'gguide') { const g = plGL().find(x => x.id === b.dataset.id); if (g) openGoalGuide(g); return; }
     if (k === 'gadd') { const g = plGL(); if (g.length >= 10) { status('Ten goals at most.', true); return; } g.push({ id: Math.random().toString(36).slice(2, 9), acct: '', title: '', kind: '' }); savePrefs(); mdRender(); setTimeout(() => [...document.querySelectorAll('[data-gl="title"]')].pop()?.focus(), 0); return; }
     if (k === 'pjadd' || k === 'pjaddg') { const l = plProjs(); if (l.length >= 40) { status('Forty projects at most.', true); return; } const x = { id: Math.random().toString(36).slice(2, 9), n: '', due: '', pct: 0, goal: b.dataset.g || '', at: dayKey() }; l.push(x); if (k === 'pjaddg') { DP.tab = 'projects'; DP.goal = null; store.set('plTab', 'projects'); } S.prefs.projSort = ''; savePrefs(); mdRender(); setTimeout(() => document.querySelector(`[data-pid="${x.id}"] [data-pj="n"]`)?.focus(), 0); return; }
     if (k === 'pjdel') { S.prefs.projects = plProjs().filter(x => x.id !== b.dataset.id); savePrefs(); mdRender(); return; }
@@ -14820,10 +14922,15 @@
         </ul></section>
 
       <section class="g-sec"><h2>Set goals for the parts of your life</h2>
-        <p>Open ${go('goals', 'Goals')} and add a few goals for the year, each under a part of your life: health, family, work, money, creative, faith, whatever matters to you.</p>
+        <p>Open ${go('goals', 'Goals')} and add a few goals for the year. <b>Add a goal</b> walks you through it, one question at a time, so each one is a SMART goal:</p>
         <ul class="g-list">
-          <li><b>Three kinds of goal.</b> A finish line (run a half marathon), a count (read 24 books, with +1 as you go) or a habit you keep up (Sunday dinners, ticked off each time).</li>
-          <li><b>Plan by quarter.</b> Mark the quarter each goal is due, then switch to <b>By quarter</b> to see what this quarter is about.</li>
+          <li><b>Specific.</b> What will be true when you reach it? “Write 147,500 words of scripts”, not “write more”.</li>
+          <li><b>Measurable.</b> A number to reach (with + as you go), days a week, or simply done.</li>
+          <li><b>Achievable, but a stretch.</b> Good goals sit just outside what feels easy.</li>
+          <li><b>Relevant.</b> Which Life Account it serves (Spiritual, Vocational, Intellectual, Physical, Social, Avocational, Relational, Financial), and one line on why it matters to you.</li>
+          <li><b>Time-bound.</b> A real date. The goal shows how many days are left, and its quarter fills itself in.</li>
+          <li>On any goal, <b>Check this goal, step by step</b> walks through the same questions with your answers filled in.</li>
+          <li><b>Plan by quarter.</b> Switch to <b>By quarter</b> to see what this quarter is about.</li>
           <li><b>Write why it matters.</b> One line you’ll want to read again on a hard day.</li>
           <li>Next year, unfinished goals can carry over, and last year’s stay there to look back on.</li>
         </ul></section>

@@ -5447,3 +5447,28 @@ html:has(body.app-myday), body.app-myday { overflow-x: clip; }
 /* the drag handle on an event no longer sits on top of its time */
 @media (hover: none) { .ag-ev:not(.short) { padding-bottom: 14px; } }
 .ag-gmain > textarea.dp-in { flex: none; } /* a long goal name gets its second line (iPhone, Dec 5) */
+
+/* the SMART goal guide (Dec 5) */
+#goalGuidePanel .sheet { max-width: 540px; }
+.gg textarea.n-field, .gg .gg-in { display: block; width: 100%; margin: 10px 0 6px; font-size: 16px; resize: none; }
+.gg .gg-tip { color: var(--accent); }
+.gg-row { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0 6px; }
+.gg-row label { display: flex; flex-direction: column; gap: 4px; font: 600 12.5px var(--font-ui); color: var(--muted); flex: 1 1 120px; }
+.gg-row .n-field { width: 100%; font-size: 15px; }
+.gg-dots { display: flex; justify-content: center; gap: 6px; margin: 18px 0 2px; }
+.gg-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--line); }
+.gg-dots i.was { background: color-mix(in srgb, var(--accent) 45%, transparent); }
+.gg-dots i.on { background: var(--accent); width: 18px; border-radius: 4px; }
+.gg .gg-quick { margin-left: 6px; }
+.gg-sum { list-style: none; margin: 12px 0 8px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.gg-sum li { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; background: var(--bg2, rgba(127,127,127,.08)); }
+.gg-sum li b { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; border: 1.5px solid var(--line); color: var(--muted); }
+.gg-sum li.ok b { background: var(--accent); border-color: var(--accent); color: #fff; }
+.gg-sum li span { display: flex; flex-direction: column; gap: 2px; font-size: 14.5px; line-height: 1.35; }
+.gg-sum li em { font-style: normal; font: 700 11px var(--font-ui); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.ag-gcheck { margin: -4px 0 14px; font-size: calc(13.5px * var(--dpz, 1)); color: var(--ag-mute); }
+.ag-gcheck span { margin-left: 6px; }
+.ag-gdue { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: calc(13px * var(--dpz, 1)); color: var(--ag-mute); }
+.ag-gdue input { width: auto; background: var(--ag-tile2) !important; border: 0; border-radius: 99px; padding: 4px 10px; color: var(--ag-ink); }
+.ag-gleft { font-weight: 700; font-size: calc(13px * var(--dpz, 1)); color: var(--ag-accent, var(--accent)); margin-left: 8px; }
+.ag-gtag.due { background: transparent; border: 1px solid var(--ag-line, var(--line)); }
