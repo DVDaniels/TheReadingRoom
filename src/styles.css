@@ -5550,5 +5550,38 @@ html.ios .brief.writing .wr-rich h3 { font-size: 20px; }
 .writing .wr-tools { position: sticky; top: calc(var(--listtop-h, 0px) + 8px); z-index: 5; background: color-mix(in srgb, var(--nb-ink, var(--ink)) 6%, var(--nb-paper, var(--surface)));
   box-shadow: 0 0 0 6px var(--nb-paper, var(--surface)), 0 8px 14px -8px rgba(60,50,20,.25); }
 body.wr-focus .writing .wr-tools { top: 12px; }
+/* the link, embed and picture-description rows stick just under the buttons, so they show wherever you're writing */
+.writing .wr-linkrow { position: sticky; top: calc(var(--listtop-h, 0px) + 14px + var(--wrtools-h, 36px)); z-index: 5; background: var(--nb-paper, var(--surface)); box-shadow: 0 0 0 6px var(--nb-paper, var(--surface)), 0 8px 14px -8px rgba(60,50,20,.25); border-radius: 8px; }
+body.wr-focus .writing .wr-linkrow { top: calc(18px + var(--wrtools-h, 36px)); }
 /* (the page keeps its rounded corners with clip, which, unlike hidden, lets the toolbar stick) */
 .brief.writing { overflow: clip; }
+
+/* pictures in the words (Picture button): tap one to describe it */
+.brief.writing .wr-rich .wr-pic-line { cursor: pointer; border-radius: 8px; }
+.brief.writing .wr-rich .wr-pic-line.on img { outline: 3px solid var(--accent); outline-offset: 2px; }
+.brief.writing .wr-rich .wr-uploading { display: flex; align-items: center; justify-content: center; max-width: 360px; border: 1.5px dashed color-mix(in srgb, var(--nb-ink, var(--ink)) 25%, transparent); color: color-mix(in srgb, var(--nb-ink, var(--ink)) 55%, transparent); font: 14px var(--font-ui); cursor: progress; }
+.writing .wr-altrow { display: flex; gap: 10px; align-items: center; }
+.writing .wr-altrow .n-field { flex: 1; }
+.writing .wr-tools button[data-wrfmt="pic"] { display: inline-flex; align-items: center; justify-content: center; }
+
+/* the toolbar in groups (history · text · lists · media · breaks); one row that slides sideways on a phone */
+.writing .wr-tools { align-items: center; }
+.writing .wr-tools .wr-sep { width: 1px; align-self: stretch; margin: 6px 3px; background: color-mix(in srgb, var(--nb-ink, var(--ink)) 14%, transparent); }
+.writing .wr-tools button:has(svg) { display: inline-flex; align-items: center; justify-content: center; }
+@media (max-width: 760px) {
+  .writing .wr-tools { flex-wrap: nowrap; overflow-x: auto; width: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .writing .wr-tools::-webkit-scrollbar { display: none; }
+  .writing .wr-tools button { flex: none; min-width: 38px; height: 34px; }
+  /* a soft fade at the edge says there are more buttons to swipe to */
+  .writing .wr-tools:not(.wr-end) { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); }
+  .writing .wr-tools.wr-start:not(.wr-end) { -webkit-mask-image: linear-gradient(90deg, transparent, #000 36px, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(90deg, transparent, #000 36px, #000 calc(100% - 36px), transparent); }
+  .writing .wr-tools.wr-start.wr-end { -webkit-mask-image: linear-gradient(90deg, transparent, #000 36px); mask-image: linear-gradient(90deg, transparent, #000 36px); }
+}
+/* an embed (video, Bluesky post, Flickr photo) and the Read more break, as cards on the page */
+.brief.writing .wr-rich .wr-embed { display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 10px; height: 68px; box-sizing: border-box; margin: 0 0 34px; padding: 0 14px;
+  border: 1px solid color-mix(in srgb, var(--nb-ink, var(--ink)) 15%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--nb-ink, var(--ink)) 4%, var(--nb-paper, var(--surface))); font: 14px/1.3 var(--font-ui); }
+.brief.writing .wr-rich .wr-embed b { grid-row: span 2; padding: 5px 9px; border-radius: 7px; background: var(--accent); color: #fff; font-size: 12.5px; }
+.brief.writing .wr-rich .wr-embed span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--nb-ink, var(--ink)); }
+.brief.writing .wr-rich .wr-embed small { color: color-mix(in srgb, var(--nb-ink, var(--ink)) 55%, transparent); font-size: 12px; }
+.brief.writing .wr-rich .wr-more { display: flex; align-items: center; gap: 12px; height: 34px; margin: 0 0 34px; color: var(--accent); font: 600 11px var(--font-ui); letter-spacing: .14em; text-transform: uppercase; }
+.brief.writing .wr-rich .wr-more::before, .brief.writing .wr-rich .wr-more::after { content: ""; flex: 1; border-top: 2px dashed color-mix(in srgb, var(--accent) 45%, transparent); }

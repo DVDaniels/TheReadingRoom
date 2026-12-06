@@ -332,7 +332,7 @@ fn blocks(title: &str, text: &str) -> Vec<Value> {
     let (mut para, mut quote): (Vec<&str>, Vec<&str>) = (Vec::new(), Vec::new());
     for line in text.trim().lines() {
         let t = line.trim();
-        if t.is_empty() {
+        if t.is_empty() || t.eq_ignore_ascii_case("<!--more-->") {
             flush(&mut out, &mut para, &mut quote);
         } else if let Some(c) = head.captures(t) {
             flush(&mut out, &mut para, &mut quote);

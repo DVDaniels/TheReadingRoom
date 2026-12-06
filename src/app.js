@@ -4788,7 +4788,12 @@
   }
   const WR_KIND = { note: 'Note', post: 'Post', weeknotes: 'Weeknotes' };
   // the Writing editor's buttons (David, Dec 6: WYSIWYG): what you see is what goes on your site
-  const WR_TOOLS = [['h1', 'Heading', 'H'], ['h2', 'Small heading', 'h'], ['b', 'Bold (⌘B)', '<b>B</b>'], ['i', 'Italic (⌘I)', '<i>I</i>'], ['ul', 'List', '•'], ['ol', 'Numbered list', '1.'], ['q', 'Quote', '❝'], ['link', 'Link (⌘K)', '🔗']];
+  const WR_SVG = p => `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+  const WR_TOOLS = [['undo', 'Undo (⌘Z)', WR_SVG('<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>')], ['redo', 'Redo (⇧⌘Z)', WR_SVG('<path d="m15 14 5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/>')], '|',
+    ['h1', 'Heading', 'H'], ['h2', 'Small heading', 'h'], ['b', 'Bold (⌘B)', '<b>B</b>'], ['i', 'Italic (⌘I)', '<i>I</i>'], ['clear', 'Clear formatting', WR_SVG('<path d="M5 6h12M11 6l-3 12M15 14l5 5M20 14l-5 5"/>')], '|',
+    ['ul', 'List', '•'], ['ol', 'Numbered list', '1.'], ['q', 'Quote', '❝'], '|',
+    ['link', 'Link (⌘K)', '🔗'], ['pic', 'Picture', '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m4 18 5-5 4 4 3-3 4 4"/></svg>'], ['embed', 'Embed a video, Bluesky post or Flickr photo', WR_SVG('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/>')], '|',
+    ['hr', 'Divider', WR_SVG('<path d="M4 12h16"/>')], ['more', 'Read more break', WR_SVG('<path d="M4 9h16M4 15h3M10.5 15h3M17 15h3"/>')]];
 
   async function wrLoad(force) {
     if (!wrSite() || WR.busy || (!force && WR.at && Date.now() - WR.at < 60e3)) return;
@@ -4888,6 +4893,9 @@
     $('main').scrollTop = y; $('listView').scrollTop = ly;
     const el = id && $(id);
     if (el) { el.focus({ preventScroll: true }); if (sel != null) try { el.setSelectionRange(sel, sel); } catch {} if (at != null) wrCaretSet(el, at); }
+    { const tb = document.querySelector('.writing .wr-tools'); wrToolEnds(tb); if (tb?.offsetHeight) document.documentElement.style.setProperty('--wrtools-h', tb.offsetHeight + 'px'); }
+    // a picture whose description was being asked for keeps its row open (the page is redrawn now and then)
+    if (WR.picAsk) { const f = [...($('wrText')?.querySelectorAll('.wr-pic-line') || [])].find(x => x.dataset.md.endsWith(`](${WR.picAsk})`)); if (f) wrPicAsk(f, id !== 'wrPicAlt'); else WR.picAsk = null; }
   }
   // where the caret is in the editor, as a count of characters, so a repaint puts it back in the same place
   function wrCaretGet(t) {
@@ -4977,8 +4985,11 @@
         <button class="wr-focusbtn" type="button" data-wr="focus" aria-pressed="${!!WR.focus}" title="${WR.focus ? 'Show the rest of Writing (Esc)' : 'Hide everything but the page'}">${WR.focus ? 'Done' : 'Focus'}</button>
         <div class="wr-kinds" role="group" aria-label="What you’re writing">${Object.entries(WR_KIND).map(([k, l]) => `<button type="button" data-wr="kind" data-k="${k}" aria-pressed="${k === kind}"${d.editId ? ` title="Make this draft a ${l}"` : ''}>${l}</button>`).join('')}</div></div>
       <input class="wr-title" id="wrTitle" type="text" maxlength="200" autocomplete="off" value="${esc(d.title || '')}" placeholder="${kind === 'note' ? 'Title (optional)' : 'Title'}" aria-label="Title">
-      <div class="wr-tools" role="toolbar" aria-label="Formatting">${WR_TOOLS.map(([k, l, g]) => `<button type="button" data-wrfmt="${k}" title="${l}" aria-label="${l}">${g}</button>`).join('')}</div>
+      <div class="wr-tools" role="toolbar" aria-label="Formatting">${WR_TOOLS.map(x => x === '|' ? '<span class="wr-sep" aria-hidden="true"></span>' : `<button type="button" data-wrfmt="${x[0]}" title="${x[1]}" aria-label="${x[1]}">${x[2]}</button>`).join('')}</div>
+      <div class="wr-linkrow" id="wrEmbedRow" hidden><input class="n-field" id="wrEmbedQ" type="url" placeholder="Paste a YouTube, Vimeo, Spotify, Bluesky or Flickr link, then Return" autocomplete="off"></div>
       <div class="wr-linkrow" id="wrLinkRow" hidden><input class="n-field" id="wrLinkQ" type="url" placeholder="Paste a web address, then Return" autocomplete="off"></div>
+      <div class="wr-linkrow wr-altrow" id="wrPicRow" hidden><input class="n-field" id="wrPicAlt" maxlength="500" placeholder="Describe the picture for people who can’t see it, then Return" autocomplete="off"><button class="b-link" type="button" data-wrpic="remove">Remove picture</button></div>
+      <input id="wrPicFile" type="file" accept="image/*" hidden>
       <div class="wr-body wr-rich${(d.text || '').trim() ? '' : ' jn-blank'}${kind === 'note' ? ' short' : ''}" id="wrText" contenteditable="true" role="textbox" aria-multiline="true" spellcheck="true" data-ph="${kind === 'note' ? 'What’s on your mind?' : kind === 'weeknotes' ? 'What happened this week?' : 'Start writing…'}" aria-label="What you’re writing">${jnMd(d.text || '', true)}</div>
       <p class="wr-help">${esc(help)}</p>
       ${pic ? `<div class="wr-pic"><img src="${esc(pic)}" alt=""><div><input class="n-field" id="wrAlt" maxlength="1000" value="${esc(WR.alt)}" placeholder="Describe the photo for people who can’t see it"${WR.photo ? '' : ' disabled'}>
@@ -4996,7 +5007,7 @@
   }
   // Markdown as plain words (for counting, and for the copies on Bluesky and Mastodon)
   function mdPlain(t) {
-    return String(t || '').replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/^\s*(#{1,6}\s+)+/gm, '').replace(/^\s*>\s?/gm, '')
+    return String(t || '').replace(/^\s*<!--more-->\s*$/gim, '').replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/^\s*(#{1,6}\s+)+/gm, '').replace(/^\s*>\s?/gm, '')
       .replace(/^\s*[-*+]\s+/gm, '• ').replace(/\*\*([^*\n]+)\*\*/g, '$1').replace(/__([^_\n]+)__/g, '$1').replace(/(^|[^*\w])\*([^*\s][^*\n]*?)\*/g, '$1$2').replace(/~~([^~\n]+)~~/g, '$1').replace(/`([^`\n]+)`/g, '$1').replace(/^\s*([-*_]\s*){3,}$/gm, '');
   }
   // "312 words · 2 min read" by the buttons (about 230 words a minute)
@@ -5565,7 +5576,131 @@
   // the formatting buttons stick just under the tab's header, whose height changes with the window (styles: .wr-tools)
   { const top = $('listTop'); if (top && window.ResizeObserver) new ResizeObserver(() => document.documentElement.style.setProperty('--listtop-h', top.offsetHeight + 'px')).observe(top); }
   // the editor's buttons, and ⌘B, ⌘I and ⌘K (handled here so the app's menus can't take them)
-  document.addEventListener('click', e => { const b = e.target.closest?.('[data-wrfmt]'); if (b) jnFormat(b.dataset.wrfmt, false, 'wrText'); });
+  document.addEventListener('click', e => { const b = e.target.closest?.('[data-wrfmt]'); if (b) { const k = b.dataset.wrfmt; if (k === 'pic') wrPicPick(); else if (WR_OWN.has(k)) wrTool(k); else jnFormat(k, false, 'wrText'); } });
+  // Undo, Redo, Clear formatting, Divider, Read more and Embed (David, Dec 6)
+  const WR_OWN = new Set(['undo', 'redo', 'clear', 'hr', 'more', 'embed']);
+  let wrEmbedRange = null;
+  function wrTool(k) {
+    const t = $('wrText'); if (!t) return;
+    t.focus(); const s = getSelection();
+    if (!t.contains(s.anchorNode)) jnCaretEnd(t);
+    document.execCommand('defaultParagraphSeparator', false, 'p');
+    if (k === 'undo' || k === 'redo') document.execCommand(k);
+    else if (k === 'clear') {
+      document.execCommand('removeFormat'); document.execCommand('unlink');
+      const b = jnBlockAt(t);
+      if (b && /^(H\d|BLOCKQUOTE)$/.test(b.tagName)) jnSetBlock(t, b.tagName);
+      else if (b && b.tagName === 'LI') document.execCommand(b.parentNode.tagName === 'OL' ? 'insertOrderedList' : 'insertUnorderedList');
+    }
+    else if (k === 'hr') wrPutBlock(t, '<hr>');
+    else if (k === 'more') { t.querySelectorAll('.wr-more').forEach(x => x.remove()); wrPutBlock(t, wrMoreHtml()); }
+    else if (k === 'embed') { wrEmbedRange = s.rangeCount ? s.getRangeAt(0).cloneRange() : null; const row = $('wrEmbedRow'), q = $('wrEmbedQ'); if (row && q) { q.value = ''; row.hidden = false; q.focus(); } return; }
+    t.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'formatBlock' }));
+  }
+  // after a picture, embed, divider or Read more: a paragraph under it to go on writing in, with the caret there
+  // the phone toolbar swipes sideways: mark which ends are reached so the edge fades show only where there's more
+  document.addEventListener('scroll', e => { const t = e.target; if (t.classList?.contains('wr-tools')) wrToolEnds(t); }, true);
+  function wrToolEnds(t) { if (!t) return; t.classList.toggle('wr-start', t.scrollLeft > 2); t.classList.toggle('wr-end', t.scrollLeft + t.clientWidth >= t.scrollWidth - 2); }
+  function wrGoOnAfter(el) {
+    if (!el || !el.isConnected) return;
+    let p = el.nextElementSibling;
+    if (!p || p.tagName !== 'P') { p = document.createElement('p'); p.innerHTML = '<br>'; el.after(p); }
+    const r = document.createRange(); r.setStart(p, 0); r.collapse(true); const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+  }
+  // put a block (picture, embed, divider, Read more) where the caret is: after the paragraph or item it's in, or in
+  // its place when that's empty
+  function wrPutBlock(t, html) {
+    const box = document.createElement('div'); box.innerHTML = html; const el = box.firstElementChild;
+    const s = getSelection(); let b = t.contains(s.anchorNode) ? jnBlockAt(t) : null;
+    if (b && b.tagName === 'LI') b = b.closest('ul, ol');
+    while (b && b.parentNode !== t) b = b.parentNode;
+    if (!b) t.appendChild(el);
+    else if (!b.textContent.trim() && !b.querySelector('img') && b.tagName === 'P') b.replaceWith(el);
+    else b.after(el);
+    wrGoOnAfter(el);
+    return el;
+  }
+  function wrEmbedApply() {
+    const q = $('wrEmbedQ'), t = $('wrText'); let u = (q?.value || '').trim();
+    if (u && !/^https?:\/\//i.test(u)) u = 'https://' + u;
+    if (u && !wrEmbeddable(u)) { q.value = ''; q.placeholder = 'That link can’t be embedded. Try a YouTube, Vimeo, Spotify, SoundCloud, TikTok, Bluesky or Flickr link.'; return; }
+    $('wrEmbedRow').hidden = true; if (!t) return;
+    t.focus(); const s = getSelection();
+    if (wrEmbedRange) { s.removeAllRanges(); s.addRange(wrEmbedRange); } else jnCaretEnd(t);
+    wrEmbedRange = null;
+    if (u) { wrPutBlock(t, wrEmbedHtml(u)); t.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'formatBlock' })); }
+  }
+  document.addEventListener('keydown', e => {
+    if (e.target.id !== 'wrEmbedQ') return;
+    if (e.key === 'Enter') { e.preventDefault(); wrEmbedApply(); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); $('wrEmbedRow').hidden = true; $('wrText')?.focus(); }
+  }, true);
+  // ---- pictures in the words (David, Dec 6: "how would I insert a picture into the post besides having a featured
+  // image?"): Picture picks a photo, which goes in your site's Media Library and into the page where the caret was, as
+  // an `![description](address)` line (an image block on your site). Clicking a picture asks for its description.
+  let wrPicRange = null, wrPicFig = null;
+  function wrPicPick() {
+    if (!onWp()) { wrSay('Pictures in the words go on a WordPress site. Here, use the featured image.', true); wrPaint(); return; }
+    const t = $('wrText'), s = getSelection();
+    wrPicRange = t && s.rangeCount && t.contains(s.anchorNode) ? s.getRangeAt(0).cloneRange() : null;
+    $('wrPicFile')?.click();
+  }
+  async function wrPicAdd(file) {
+    const t = $('wrText'); if (!t || !file) return;
+    t.focus(); const s = getSelection();
+    if (wrPicRange) { s.removeAllRanges(); s.addRange(wrPicRange); } else jnCaretEnd(t);
+    const id = 'up' + Date.now();
+    wrPutBlock(t, `<figure class="wr-pic-line wr-uploading" contenteditable="false" data-up="${id}"><span>Putting the picture on your site…</span></figure>`);
+    let data, url;
+    try {
+      data = await shrinkPhoto(file);
+      url = await invoke('site_upload_picture', { photo: data });
+      if (!/^https?:\/\/[^\s()<>"]+$/.test(url || '')) throw new Error('Your site took the picture but didn’t say where it is.');
+    } catch (err) {
+      t.querySelector(`[data-up="${id}"]`)?.remove(); t.dispatchEvent(new InputEvent('input', { bubbles: true }));
+      wrSay(err?.message === 'unreadable' ? 'Couldn’t open that picture. Try another one, or save it as a JPEG first.' : `Couldn’t put the picture on your site: ${msg(err)}`, true); wrPaint(); return;
+    }
+    const md = `![](${url})`, ph = t.querySelector(`[data-up="${id}"]`);
+    if (!ph) { const d = wrDraftGet(); d.text = `${(d.text || '').trim()}\n\n${md}`.trim(); wrDraftSet(d); wrPaint(); return; } // the page was redrawn meanwhile: it goes at the end
+    const fig = document.createElement('figure');
+    fig.className = 'wr-pic-line'; fig.contentEditable = 'false'; fig.dataset.md = md;
+    fig.innerHTML = `<img src="${esc(data)}" alt="">`;
+    ph.replaceWith(fig); t.dispatchEvent(new InputEvent('input', { bubbles: true }));
+    wrPicAsk(fig);
+  }
+  function wrPicAsk(fig, quiet) {
+    const row = $('wrPicRow'), q = $('wrPicAlt'); if (!row || !q) return;
+    WR.picAsk = fig.dataset.md.replace(/^!\[[^\]]*\]\((.*)\)$/, '$1');
+    $('wrText')?.querySelectorAll('.wr-pic-line.on').forEach(f => f.classList.remove('on'));
+    wrPicFig = fig; fig.classList.add('on');
+    q.value = (fig.dataset.md.match(/^!\[([^\]]*)\]/) || [])[1] || '';
+    row.hidden = false; if (!quiet) q.focus();
+  }
+  function wrPicAlt(fig, v) {
+    const alt = String(v).replace(/[\[\]\n]/g, ' ').trim(), url = fig.dataset.md.replace(/^!\[[^\]]*\]\((.*)\)$/, '$1');
+    fig.dataset.md = `![${alt}](${url})`; const img = fig.querySelector('img'); if (img) img.alt = alt;
+    $('wrText')?.dispatchEvent(new InputEvent('input', { bubbles: true }));
+  }
+  function wrPicDone(save) {
+    const fig = wrPicFig, q = $('wrPicAlt'); $('wrPicRow').hidden = true; wrPicFig = null; WR.picAsk = null;
+    if (!fig || !fig.isConnected) return;
+    fig.classList.remove('on');
+    if (save) wrPicAlt(fig, q?.value || '');
+    $('wrText').focus(); wrGoOnAfter(fig);
+  }
+  document.addEventListener('click', e => {
+    const fig = e.target.closest?.('#wrText .wr-pic-line'); if (fig && fig.dataset.md) { wrPicAsk(fig); return; }
+    const x = e.target.closest?.('[data-wrpic="remove"]');
+    if (x && wrPicFig) { const f = wrPicFig; wrPicDone(false); f.remove(); $('wrText').dispatchEvent(new InputEvent('input', { bubbles: true })); }
+  });
+  document.addEventListener('keydown', e => {
+    if (e.target.id !== 'wrPicAlt') return;
+    if (e.key === 'Enter') { e.preventDefault(); wrPicDone(true); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); wrPicDone(false); }
+  }, true);
+  document.addEventListener('mousedown', e => { if (e.target.closest?.('[data-wrpic]')) e.preventDefault(); });
+  // the description is kept as it's typed; the row goes when you're back in the words
+  document.addEventListener('input', e => { if (e.target.id === 'wrPicAlt' && wrPicFig) wrPicAlt(wrPicFig, e.target.value); });
+  document.addEventListener('mousedown', e => { if (wrPicFig && e.target.closest?.('#wrText') && !e.target.closest('.wr-pic-line')) { $('wrPicRow').hidden = true; wrPicFig.classList.remove('on'); wrPicFig = null; WR.picAsk = null; } });
+  document.addEventListener('change', e => { if (e.target.id === 'wrPicFile') { const f = e.target.files[0]; e.target.value = ''; wrPicAdd(f); } });
   document.addEventListener('keydown', e => {
     const k = e.key.toLowerCase(), f = { k: 'link', b: 'b', i: 'i' }[k];
     if (e.target.id === 'wrText' && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && f) { e.preventDefault(); jnFormat(f, false, 'wrText'); }
@@ -16283,6 +16418,25 @@
   // "#" and "##" are the section heading (h2, as on the site), "###" a smaller one; quote lines one under another are
   // one quote; `![words](address)` on its own line is the picture; a gap of two blank lines or more is kept as an
   // empty line to write in (Weeknotes' room under each heading). Lists go on over a blank line between items.
+  // What WordPress shows as the thing itself from a link on its own line (players, a Bluesky post, a Flickr photo):
+  // the same list as the Rust side's embeddable() and post_embed_block()
+  function wrEmbeddable(u) {
+    let x; try { x = new URL(u); } catch { return ''; }
+    const h = x.hostname.replace(/^(www\.|m\.)/, '').toLowerCase(), p = x.pathname;
+    if ((h === 'youtube.com' || h === 'music.youtube.com') && (p === '/watch' || /^\/(shorts|live)\//.test(p) || p === '/playlist')) return 'YouTube';
+    if (h === 'youtu.be' && p.length > 1) return 'YouTube';
+    if (h === 'vimeo.com' && p.length > 1) return 'Vimeo';
+    if (h === 'open.spotify.com' && p.length > 1) return 'Spotify';
+    if (h === 'soundcloud.com' && p.length > 1) return 'SoundCloud';
+    if (h === 'tiktok.com' && p.includes('/video/')) return 'TikTok';
+    if (h === 'bsky.app' && p.includes('/post/')) return 'Bluesky';
+    if ((h === 'flickr.com' && p.startsWith('/photos/') && p.length > 8) || (h === 'flic.kr' && p.startsWith('/p/'))) return 'Flickr';
+    return '';
+  }
+  function wrEmbedHtml(u) {
+    return `<figure class="wr-embed" contenteditable="false" data-md="${esc(u)}"><b>${esc(wrEmbeddable(u))}</b><span>${esc(u.replace(/^https?:\/\/(www\.)?/, ''))}</span><small>Shows as the ${/YouTube|Vimeo|TikTok/.test(wrEmbeddable(u)) ? 'video' : wrEmbeddable(u) === 'Flickr' ? 'photo' : wrEmbeddable(u) === 'Bluesky' ? 'post' : 'player'} on your site</small></figure>`;
+  }
+  const wrMoreHtml = () => '<figure class="wr-more" contenteditable="false" data-md="&lt;!--more--&gt;"><span>Read more</span></figure>';
   function jnMd(text, wr) {
     const out = []; let list = null, para = [], quote = [], blanks = 0;
     const endPara = () => { if (para.length) { out.push(`<p>${para.map(jnInline).join('<br>')}</p>`); para = []; } };
@@ -16299,6 +16453,8 @@
       }
       if (wr && blanks >= 3 && out.length) out.push('<p><br></p>');
       blanks = 0;
+      if (wr && /^<!--more-->$/i.test(l.trim())) { endPara(); endList(); endQuote(); out.push(wrMoreHtml()); continue; }
+      if (wr && /^https?:\/\/\S+$/.test(l.trim()) && wrEmbeddable(l.trim())) { endPara(); endList(); endQuote(); out.push(wrEmbedHtml(l.trim())); continue; }
       if (wr && (m = l.trim().match(/^!\[([^\]\n]*)\]\((https?:\/\/[^\s<>"()]+)\)$/))) { endPara(); endList(); endQuote(); out.push(`<figure class="wr-pic-line" contenteditable="false" data-md="${esc(l.trim())}"><img src="${esc(m[2])}" alt="${esc(m[1])}"></figure>`); continue; }
       if ((m = l.match(/^\\?(#{1,6})\s+(.*)$/))) { endPara(); endList(); endQuote(); const n = wr ? Math.min(4, Math.max(2, m[1].length)) : Math.min(4, m[1].length + 1); out.push(`<h${n}>${jnInline(m[2].replace(/^(\\?#+\s*)+/, '').replace(/\s+#+$/, ''))}</h${n}>`); continue; }
       if (/^(-{3,}|\*{3,})$/.test(l.trim())) { endPara(); endList(); endQuote(); out.push('<hr>'); continue; }
@@ -16963,6 +17119,7 @@
       for (const n of el.childNodes) {
         const tag = n.nodeType === 1 ? n.tagName : '';
         let m;
+        if (n.nodeType === 1 && n.classList.contains('wr-uploading')) continue;
         if (n.nodeType === 1 && n.dataset.md) { flush(); out.push(n.dataset.md); }
         else if ((m = tag.match(/^H(\d)$/))) { flush(); const t = clean(inl({ nodeType: 1, tagName: 'SPAN', classList: { contains: () => false }, childNodes: n.childNodes })).replace(/\n/g, ' ').trim(); if (t) out.push('#'.repeat(wr ? Math.max(2, +m[1]) : Math.max(1, +m[1] - 1)) + ' ' + t); }
         else if (tag === 'UL' || tag === 'OL') {

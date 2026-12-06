@@ -4077,6 +4077,7 @@ pub fn run() {
             social::site_posts,
             social::site_post_get,
             social::site_post,
+            social::site_upload_picture,
             social::site_post_publish,
             social::site_post_trash,
             social::site_preview,

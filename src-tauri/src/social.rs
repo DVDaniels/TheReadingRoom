@@ -2493,6 +2493,25 @@ fn esc_html(s: &str) -> String {
     html_escape::encode_text(s).to_string()
 }
 
+/// More that WordPress shows as the thing itself when its address is on a line of its own in a post (Writing's Embed
+/// button, David, Dec 6): a Bluesky post and a Flickr photo, besides the players above. Only for the words of a post,
+/// so a note's link card and the copies on Bluesky and Mastodon stay as they were.
+fn post_embed_block(url: &str) -> Option<String> {
+    let u = url::Url::parse(url.trim()).ok()?;
+    let host = u.host_str()?.trim_start_matches("www.").to_ascii_lowercase();
+    let (slug, kind) = match host.as_str() {
+        "bsky.app" if u.path().contains("/post/") => ("bluesky", "rich"),
+        "flickr.com" if u.path().starts_with("/photos/") && u.path().len() > 8 => ("flickr", "photo"),
+        "flic.kr" if u.path().starts_with("/p/") => ("flickr", "photo"),
+        _ => return None,
+    };
+    let attrs = json!({ "url": url.trim(), "type": kind, "providerNameSlug": slug, "responsive": true });
+    Some(format!(
+        "<!-- wp:embed {attrs} -->\n<figure class=\"wp-block-embed is-type-{kind} is-provider-{slug} wp-block-embed-{slug}\"><div class=\"wp-block-embed__wrapper\">\n{}\n</div></figure>\n<!-- /wp:embed -->",
+        esc_html(url.trim())
+    ))
+}
+
 /// Services WordPress turns into a player by itself: (provider slug, embed type), if the address is one.
 fn embeddable(url: &str) -> Option<(&'static str, &'static str)> {
     let u = url::Url::parse(url.trim()).ok()?;
@@ -2686,6 +2705,14 @@ fn note_html(text: &str) -> String {
             continue;
         }
         let was_blank = std::mem::replace(&mut last_blank, false);
+        // "<!--more-->": where the excerpt stops on your home page and in feeds (Writing's Read more button)
+        if t.eq_ignore_ascii_case("<!--more-->") {
+            flush_words(&mut out, &mut words, re);
+            flush_quote(&mut out, &mut quote, re);
+            flush_list(&mut out, &mut list);
+            out.push("<!-- wp:more -->\n<!--more-->\n<!-- /wp:more -->".into());
+            continue;
+        }
         if let Some(c) = head.captures(t) {
             flush_words(&mut out, &mut words, re);
             flush_quote(&mut out, &mut quote, re);
@@ -2736,7 +2763,7 @@ fn note_html(text: &str) -> String {
         flush_quote(&mut out, &mut quote, re);
         flush_list(&mut out, &mut list);
         // a line that's only a playable address becomes a player; the lines around it stay words
-        match embed_block(line).filter(|_| !t.contains(' ')).or_else(|| image_block(line)) {
+        match embed_block(line).or_else(|| post_embed_block(line)).filter(|_| !t.contains(' ')).or_else(|| image_block(line)) {
             Some(block) => {
                 flush_words(&mut out, &mut words, re);
                 out.push(block);
@@ -2838,6 +2865,16 @@ pub(crate) fn photo_bytes(photo: &str) -> Result<Vec<u8>, String> {
     use base64::Engine;
     let b64 = photo.split_once(',').map(|(_, b)| b).unwrap_or(photo);
     base64::engine::general_purpose::STANDARD.decode(b64.trim()).map_err(|_| "Couldn't read that photo.".to_string())
+}
+
+/// A picture for the words of a post (Writing's Picture button, David, Dec 6: "how would I insert a picture into the
+/// post besides having a featured image?"): the photo, made small enough by the page, goes in your site's Media
+/// Library, and its address comes back for an `![description](address)` line, which posts as an image block.
+#[tauri::command]
+pub async fn site_upload_picture(photo: String) -> Result<String, String> {
+    let bytes = photo_bytes(&photo)?;
+    let name = format!("picture-{}.jpg", chrono::Utc::now().format("%Y%m%d-%H%M%S"));
+    site_upload_file(bytes, &name, "image/jpeg").await
 }
 
 /// Put a file on your WordPress site (its Media Library) and give back its address, so a note can link to it.
@@ -3094,9 +3131,13 @@ pub async fn site_post_get(id: i64) -> Result<Value, String> {
     let p = wp(reqwest::Method::GET, &format!("/wp/v2/posts/{id}?context=edit&_embed=wp:featuredmedia"), None).await?;
     let raw = st(&p, "content.raw");
     let raw = media_lines(&raw);
+    // the Read more break back to its line (html_text would drop it as a comment)
+    static MORE: OnceLock<regex::Regex> = OnceLock::new();
+    let raw = MORE.get_or_init(|| regex::Regex::new(r"(?s)(?:<!--\s*wp:more[^>]*-->\s*)?<!--more(?:\s[^>]*)?-->(?:\s*<!--\s*/wp:more\s*-->)?").unwrap())
+        .replace_all(&raw, "<p>\u{E002}MORE\u{E002}</p>").to_string();
     static BLOCK: OnceLock<regex::Regex> = OnceLock::new();
     let re = BLOCK.get_or_init(|| regex::Regex::new(r"<!--\s*wp:([a-z0-9/-]+)").unwrap());
-    let simple = re.captures_iter(&raw).all(|c| matches!(&c[1], "paragraph" | "heading" | "quote" | "list" | "list-item" | "separator"))
+    let simple = re.captures_iter(&raw).all(|c| matches!(&c[1], "paragraph" | "heading" | "quote" | "list" | "list-item" | "separator" | "more"))
         && !["<img", "<figure", "<iframe", "<video", "<table", "[gallery"].iter().any(|t| raw.contains(t));
     // headings back to "## ", quotes back to "> ", lists to "- " and "1. ", bold and italic to ** and *, paragraphs
     // apart by a blank line: the Markdown the Writing tab's editor reads
@@ -3121,7 +3162,7 @@ pub async fn site_post_get(id: i64) -> Result<Value, String> {
     let t = md_marks(&t);
     let t = h.replace_all(&t, |c: &regex::Captures| format!("<p>{} {}</p>", "#".repeat(c[1].parse::<usize>().unwrap_or(2).max(2)), html_text(&c[2]).replace('\n', " "))).to_string();
     let t = q.replace_all(&t, |c: &regex::Captures| format!("<p>{}</p>", html_text(&c[1]).lines().map(|l| format!("> {l}")).collect::<Vec<_>>().join("\n"))).to_string();
-    let text = html_text(&t);
+    let text = html_text(&t).replace("\u{E002}MORE\u{E002}", "<!--more-->");
     let mut item = writing_item(&p);
     item["title"] = json!(st(&p, "title.raw"));
     item["text"] = json!(text);
@@ -3697,6 +3738,12 @@ mod their_likes_tests {
         // a list with blank lines between its items is still one list
         let loose = super::note_html("- a\n\n- b");
         assert_eq!(loose.matches("<ul").count(), 1, "{loose}");
+        // Read more, a Bluesky post and a Flickr photo
+        let m = super::note_html("Start.\n\n<!--more-->\n\nhttps://bsky.app/profile/kev.example/post/3abc\n\nhttps://www.flickr.com/photos/dd/12345/\n\nhttps://bsky.app/profile/kev.example");
+        assert!(m.contains("<!-- wp:more -->\n<!--more-->\n<!-- /wp:more -->"), "{m}");
+        assert!(m.contains("\"providerNameSlug\":\"bluesky\""), "{m}");
+        assert!(m.contains("\"providerNameSlug\":\"flickr\""), "{m}");
+        assert_eq!(m.matches("wp:embed {").count(), 2, "{m}");
         // and it all comes back as the same Markdown to keep writing
         let back = super::md_marks(&h);
         assert!(back.contains("<p>- **1.4.1 approved** (iPhone 302). It carried most of it.<br>- *My Day* at"), "{back}");
