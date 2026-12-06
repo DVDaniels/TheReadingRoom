@@ -5416,3 +5416,17 @@ html:has(body.app-myday), body.app-myday { overflow-x: clip; }
 /* carry over unfinished Big 3 (Dec 5) */
 .ag .ag-carry-b3 { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0 0 14px; padding: 10px 14px; border-radius: 14px; background: var(--ag-tile); font-size: calc(14px * var(--dpz, 1)); color: var(--ag-ink, var(--text)); }
 .ag .ag-carry-b3 > span { flex: 1 1 auto; }
+/* iPhone: search moves up beside the text size, so Today ‹ › fit beside the date (David, iPhone 15 Pro, Dec 5) */
+.dp-tabs .dp-find { display: none; }
+@media (max-width: 560px) {
+  .dp-tabs .dp-find { display: inline-flex; align-items: center; padding: 4px 6px !important; }
+  .ag .ag-nav .ag-find { display: none !important; }
+  .ag-head { gap: 12px; }
+  .ag-nav { gap: 6px; }
+  .ag-nav .ag-arr { width: 38px; height: 38px; }
+  .ag-nav .ag-today { padding: 7px 12px !important; }
+  .ag-head:has(> .ag-nav) { flex-wrap: wrap; row-gap: 4px; }
+  .ag-head:has(> .ag-nav) > div:first-child { flex: 1 1 100%; }
+  .ag-head > .ag-nav { margin-left: auto; }
+  .ag-head .ag-date em { white-space: nowrap; }
+}
