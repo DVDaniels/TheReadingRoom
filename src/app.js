@@ -5562,6 +5562,8 @@
       go(); return;
     }
   });
+  // the formatting buttons stick just under the tab's header, whose height changes with the window (styles: .wr-tools)
+  { const top = $('listTop'); if (top && window.ResizeObserver) new ResizeObserver(() => document.documentElement.style.setProperty('--listtop-h', top.offsetHeight + 'px')).observe(top); }
   // the editor's buttons, and ⌘B, ⌘I and ⌘K (handled here so the app's menus can't take them)
   document.addEventListener('click', e => { const b = e.target.closest?.('[data-wrfmt]'); if (b) jnFormat(b.dataset.wrfmt, false, 'wrText'); });
   document.addEventListener('keydown', e => {
