@@ -12184,41 +12184,45 @@
   function renderSyncPanel() {
     if (!sync || $('syncPanel').hidden) return;
     const body = $('syncBody');
-    $('syncTitle').textContent = IOS ? 'Sync with your Macs' : 'Sync between your Macs';
+    $('syncTitle').textContent = MYDAY_APP ? 'Sync with iCloud Drive' : IOS ? 'Sync with your Macs' : 'Sync between your Macs';
+    // My Day on its own: one folder shared by your iPhone, iPad, Mac and The Reading Room (David, Dec 5: his Big 3
+    // and rituals didn't cross over, because sync is something each app turns on, and nothing said so)
+    const mdWhat = '<p>Keep your planner the same on your iPhone, iPad and Mac, and with My Day in The Reading Room: Big 3, tasks you keep in the app, rituals, goals, projects, weekly and quarterly reviews.</p>';
+    const mdAlso = '<p class="note">Each app and each device turns sync on once. In The Reading Room, sync has to be on too, with the same <strong>The Reading Room</strong> folder in iCloud Drive. Events and reminders always match, through Calendar and Reminders.</p>';
     if (!sync.on && IOS) {
       body.innerHTML = `
-        <p>Keep your feeds, folders, read and Read later stories, highlights and notes the same here and on your Macs.</p>
+        ${MYDAY_APP ? mdWhat : '<p>Keep your feeds, folders, read and Read later stories, highlights and notes the same here and on your Macs.</p>'}
         <ol class="steps">
           <li>Tap <strong>Choose the sync folder</strong>.</li>
-          <li>In the Files window, tap <strong>iCloud Drive</strong>, then the <strong>The Reading Room</strong> folder your Macs use.</li>
+          <li>In the Files window, tap <strong>iCloud Drive</strong>, then the <strong>The Reading Room</strong> folder ${MYDAY_APP ? 'that The Reading Room and your other devices use' : 'your Macs use'}.</li>
           <li>Tap <strong>Open</strong>.</li>
         </ol>
         <div class="row"><button class="btn primary" id="syncICloud">Choose the sync folder</button></div>
-        <p class="note">No folder yet? Turn on sync on a Mac first (Feeds › Sync Between Macs). Picking iCloud Drive itself also works: the app makes the folder.</p>`;
+        ${MYDAY_APP ? mdAlso + '<p class="note">No folder yet? Picking iCloud Drive itself works: the app makes the folder.</p>' : '<p class="note">No folder yet? Turn on sync on a Mac first (Feeds › Sync Between Macs). Picking iCloud Drive itself also works: the app makes the folder.</p>'}`;
       $('syncICloud').onclick = () => syncAction('sync_use_icloud');
       return;
     }
     if (!sync.on) {
       body.innerHTML = `
-        <p>Keep your feeds, folders, read and Read later stories, highlights and notes the same on all your Macs. Each Mac still downloads the stories itself.</p>
+        ${MYDAY_APP ? mdWhat : '<p>Keep your feeds, folders, read and Read later stories, highlights and notes the same on all your Macs. Each Mac still downloads the stories itself.</p>'}
         <div class="row">
           <button class="btn primary" id="syncICloud" ${sync.icloudAvailable ? '' : 'disabled'}>Sync with iCloud Drive</button>
           <button class="btn" id="syncPick">Choose another folder…</button>
         </div>
         ${sync.icloudAvailable ? '' : '<p class="note err">iCloud Drive is off for this Mac. Turn it on in System Settings › your name › iCloud › iCloud Drive.</p>'}
-        <p>Then do the same on your other Mac, so both use the same folder.</p>`;
+        ${MYDAY_APP ? mdAlso : '<p>Then do the same on your other Mac, so both use the same folder.</p>'}`;
       $('syncICloud').onclick = () => syncAction('sync_use_icloud');
       $('syncPick').onclick = () => syncAction('sync_choose_folder');
       return;
     }
     const peers = sync.peers.length
       ? sync.peers.map(p => `<span class="peer">${esc(p.name)} <small>· updated ${esc(agoWords(p.lastSeen))}</small></span>`).join('')
-      : '<span class="peer"><small>None yet. Turn on sync on your other Mac and pick this same folder.</small></span>';
+      : `<span class="peer"><small>${MYDAY_APP ? 'None yet. Turn on sync in The Reading Room or on your other devices, and pick this same folder.' : 'None yet. Turn on sync on your other Mac and pick this same folder.'}</small></span>`;
     body.innerHTML = `
       <dl class="facts">
         <dt>Folder</dt><dd>${esc(sync.label || sync.folder)}</dd>
         <dt>${IOS ? 'This device' : 'This Mac'}</dt><dd>${esc(sync.thisMac)}</dd>
-        <dt>${IOS ? 'Your Macs' : 'Other Macs'}</dt><dd>${peers}</dd>
+        <dt>${MYDAY_APP ? 'Other devices and apps' : IOS ? 'Your Macs' : 'Other Macs'}</dt><dd>${peers}</dd>
         <dt>Last synced</dt><dd>${sync.lastSync ? esc(agoWords(sync.lastSync)) : 'Not yet'}</dd>
       </dl>
       ${sync.error ? `<p class="note err">${esc(sync.error)}</p>` : ''}
@@ -12233,7 +12237,7 @@
   async function loadSync() { try { sync = await invoke('sync_status');
     const names = [sync.thisMac, ...(sync.peers || []).map(p => p.name)].join('|');
     const m = /(?:^|\|)([A-Z][\p{L}-]{1,20})[’']s\s/u.exec(names);
-    if (m && m[1] !== ownerName) { ownerName = m[1]; if (S.view === 'today') renderList(); } renderSyncButton(); renderSyncPanel(); } catch {} }
+    if (m && m[1] !== ownerName) { ownerName = m[1]; if (S.view === 'today') renderList(); } renderSyncButton(); renderSyncPanel(); if (MYDAY_APP && S.view === 'myday') mdRender(); } catch {} }
   async function syncAction(cmd, done) {
     try {
       const s = await invoke(cmd);
@@ -13128,6 +13132,9 @@
       ${t === 'day' ? '<button type="button" class="dp-tl dp-find" data-pl="find" title="Search past days" aria-label="Search past days"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg></button>' : ''}
       <button type="button" class="dp-tl dp-set" data-md="settings" title="My Day settings">${ICONS.gear || ''}<span>Settings</span></button></div>`;
   }
+  // My Day app with sync off: one line, until it's on or you say no
+  const plSyncNudge = () => !MYDAY_APP || !sync || sync.on || store.get('mdSyncNo') || DP.off ? ''
+    : `<p class="ag-carry-b3 ag-sync-nudge"><span>Use My Day on another device, or in The Reading Room? Turn on sync so your Big 3, rituals and goals match.</span><button type="button" class="b-link" data-md="syncopen">Turn on sync</button><button type="button" class="ag-rx" data-md="syncno" title="Not now" aria-label="Not now">×</button></p>`;
   // When Calendar or Reminders isn't on yet (or the device hasn't been asked), one line that says how
   function plSetup(data) {
     const dev = IOS ? 'this iPhone or iPad' : 'this Mac';
@@ -13644,7 +13651,7 @@
         <p class="ag-sub">${subs.join(' · ')}</p></div>
       <div class="ag-nav"><button type="button" class="ag-arr ag-find" data-pl="find" title="Search past days (⌘F)" aria-label="Search past days"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg></button>${DP.off ? '<button type="button" class="ag-today" data-pl="off" data-n="0">Today</button>' : ''}<button type="button" class="ag-arr" data-pl="off" data-n="-1" title="${esc(addDays(date, -1).toLocaleDateString(undefined, { weekday: 'long' }))} (←)" aria-label="Day before">‹</button><button type="button" class="ag-arr" data-pl="off" data-n="1" title="${esc(addDays(date, 1).toLocaleDateString(undefined, { weekday: 'long' }))} (→)" aria-label="Day after">›</button></div></header>`;
     const main = `<div class="ag-main">
-      ${plSetup(data)}
+      ${plSetup(data)}${plSyncNudge()}
       <section class="ag-sec">${carryHtml}<h3 class="ag-lab">Big 3${setB3 ? `<em>${nB3} of ${setB3} done${nB3 && nB3 === setB3 ? ' 🎉' : ''}</em>` : ''}</h3><div class="ag-b3">${b3.map(card).join('')}</div>
         ${wkB3.length ? `<p class="ag-wk"><b>This week’s Big 3</b> ${wkB3.map(t => esc(t)).join(' · ')}</p>` : ''}</section>
       ${ritHtml}
@@ -15059,6 +15066,8 @@
     if (k === 'wantdate') { MD.wantDate = true; MD.cap = $('mdCapIn')?.value || ''; mdRender(); return; }
     if (k === 'nodate') { MD.wantDate = false; MD.when = null; MD.whenEdited = true; MD.cap = $('mdCapIn')?.value || ''; mdRender(); return; }
     if (k === 'rit') { const arr = (b.dataset.k ? mdDay(b.dataset.k) : d())[b.dataset.r]; arr[n] = !arr[n]; savePrefs(); mdRender(); return; }
+    if (k === 'syncopen') { openSync(); return; }
+    if (k === 'syncno') { store.set('mdSyncNo', 1); mdRender(); status('You can turn it on any time: Settings › Sync with iCloud Drive.'); return; }
     if (k === 'habit') { const h = d().h; h[b.dataset.id] = !h[b.dataset.id]; savePrefs(); mdRender(); return; }
     if (k === 'count') { const g = (S.prefs.compass?.goals || []).find(x => x.id === b.dataset.id); if (g) { g.done = (Number(g.done) || 0) + 1; savePrefs(); mdRender(); } return; }
     if (k === 'dayone-today') { dayOne(eveningPage(), 'Evening'); return; }

@@ -72,6 +72,22 @@ pub fn split_prefs(v: &serde_json::Value) -> (serde_json::Value, serde_json::Val
     (reading.into(), planner.into())
 }
 
+/// Whether these settings hold a planner worth taking (any goals, rituals, projects or written days).
+fn has_planner(v: &serde_json::Value) -> bool {
+    let full = |k: &str| v.get(k).map_or(false, |x| x.as_object().map_or(false, |o| !o.is_empty()) || x.as_array().map_or(false, |a| !a.is_empty()));
+    full("mydays") || full("compass") || full("projects")
+}
+
+/// Puts back the days in `local` (a `mydays` map) that `now` doesn't have, so taking another device's planner
+/// never drops a day that was only written here.
+fn add_missing_days(now: &mut serde_json::Value, local: Option<&serde_json::Value>) {
+    let Some(local) = local.and_then(|l| l.as_object()) else { return };
+    let Some(o) = now.as_object_mut() else { return };
+    let days = o.entry("mydays").or_insert_with(|| serde_json::json!({}));
+    let Some(d) = days.as_object_mut() else { return };
+    for (k, x) in local { if !d.contains_key(k) { d.insert(k.clone(), x.clone()); } }
+}
+
 /// `base` with its planner part (planner = true) or its reading part replaced by the same part of `from`.
 fn replace_part(base: &serde_json::Value, from: &serde_json::Value, planner: bool) -> serde_json::Value {
     let mut out = serde_json::Map::new();
@@ -541,10 +557,17 @@ pub fn merge(conn: &mut Connection, remote: &SyncFile) -> rusqlite::Result<Appli
     let mut now = local.clone();
     let plan = remote.planner.clone().or_else(|| remote.prefs.clone());
     if let Some(p) = &plan {
-        if newer(&Some(p.at.clone()), &planner_at(&tx)?) {
+        // The planner app's first sync takes the planner you already have in The Reading Room (or on another
+        // device), even if something here was touched later, so a few test taps in a new app can't replace a
+        // year of goals. Days written only here are kept either way. (David, Dec 5.)
+        let first = planner_only() && db::get_meta(&tx, "planner_joined")?.is_none() && has_planner(&p.data);
+        if first || newer(&Some(p.at.clone()), &planner_at(&tx)?) {
+            let keep = local.get("mydays").cloned();
             now = replace_part(&now, &p.data, true);
+            add_missing_days(&mut now, keep.as_ref());
             db::set_meta(&tx, "planner_at", &p.at)?;
         }
+        if first { db::set_meta(&tx, "planner_joined", "1")?; }
     }
     if let (Some(p), false) = (&remote.prefs, planner_only()) {
         let at = remote.prefs_reading_at.clone().unwrap_or_else(|| p.at.clone());
@@ -706,6 +729,26 @@ mod tests {
         merge(&mut rr, &fp).unwrap();
         let p = db::get_meta(&rr, "prefs").unwrap().unwrap();
         assert!(p.contains("Run") && p.contains("x.com") && !p.contains("theme"), "{p}");
+    }
+
+    #[test]
+    fn planner_app_first_sync_takes_the_reading_rooms_planner() {
+        let (mut rr, _d1) = fresh("join-rr");
+        let (mut pl, _d2) = fresh("join-pl");
+        save_prefs(&rr, &serde_json::from_str(r#"{"compass":{"goals":[{"title":"Year goal"}]},"mydays":{"2026-12-05":{"b3":[{"t":"From RR"}]}}}"#).unwrap(), "2026-12-05T08:00:00.000Z").unwrap();
+        // the new app was tried later the same day: other rituals, and a day of its own
+        save_prefs(&pl, &serde_json::from_str(r#"{"compass":{"rituals":{"m":["Test"]}},"mydays":{"2026-12-04":{"win":"Only here"}}}"#).unwrap(), "2026-12-05T09:00:00.000Z").unwrap();
+        PLANNER_ONLY.store(true, std::sync::atomic::Ordering::Relaxed);
+        merge(&mut pl, &export(&rr, "rr", "RR").unwrap()).unwrap();
+        let p = db::get_meta(&pl, "prefs").unwrap().unwrap();
+        assert!(p.contains("Year goal") && p.contains("From RR") && p.contains("Only here") && !p.contains("\"Test\""), "{p}");
+        // after that, newest wins as usual, and days only one side has are kept
+        save_prefs(&pl, &serde_json::from_str(&p.replace("From RR", "Edited in My Day")).unwrap(), "2026-12-05T10:00:00.000Z").unwrap();
+        let fp = export(&pl, "pl", "PL").unwrap();
+        PLANNER_ONLY.store(false, std::sync::atomic::Ordering::Relaxed);
+        merge(&mut rr, &fp).unwrap();
+        let p = db::get_meta(&rr, "prefs").unwrap().unwrap();
+        assert!(p.contains("Edited in My Day") && p.contains("Only here"), "{p}");
     }
 
     #[test]
