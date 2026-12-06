@@ -13181,11 +13181,28 @@
     const c = S.prefs.compass; if (!c) return; const y = plCurY();
     if (!c.goalsYear) { c.goalsYear = y; return; }
     if (c.goalsYear === y) return;
-    const ys = (c.goalYears ||= {}); ys[c.goalsYear] = c.goals || []; c.goals = ys[y] || []; delete ys[y]; c.goalsYear = y;
+    const ys = (c.goalYears ||= {}); ys[c.goalsYear] = c.goals || []; c.goals = ys[y] || []; delete ys[y];
+    // Season and Why it matters are the year's too: file this year's, bring up next year's (or blank)
+    const ym = (c.yearMeta ||= {}); ym[c.goalsYear] = { season: c.season || '', why: c.why || '' }; const nm = ym[y] || {}; c.season = nm.season || ''; c.why = nm.why || ''; delete ym[y];
+    c.goalsYear = y;
     if (c.noReadingY?.[y]) c.noReading = true; else delete c.noReading;
     savePrefs();
   }
   const plGY = () => plCurY() + (DP.gyoff || 0); // the year the Goals page shows
+  // Season and Why it matters, for one year (David, Dec 6: what he wrote for 2027 showed on every year). This year's
+  // stay in compass.season / compass.why (the Daily page reads them); other years' live in compass.yearMeta[y].
+  function plMeta(y = plGY()) {
+    const c = (S.prefs.compass ||= {}); plGoalYearSync(); plMetaFix(c);
+    return y === plCurY() ? c : ((c.yearMeta ||= {})[y] ||= { season: '', why: '' });
+  }
+  // once: until now every year shared one Season and Why. If what's there names next year (as David's "2027 - Level
+  // up" did, written on 2027's page in December), it was meant for next year, so it moves there.
+  function plMetaFix(c) {
+    if (c.yearMeta) return;
+    c.yearMeta = {}; const ny = plCurY() + 1, txt = `${c.season || ''} ${c.why || ''}`;
+    if (new RegExp(`\\b${ny}\\b`).test(txt) && !new RegExp(`\\b${plCurY()}\\b`).test(c.season || '')) { c.yearMeta[ny] = { season: c.season || '', why: c.why || '' }; c.season = ''; c.why = ''; }
+    savePrefs();
+  }
   function plGL(y = plGY()) { const c = (S.prefs.compass ||= {}); plGoalYearSync(); if (y === plCurY()) return (c.goals ||= []); const ys = (c.goalYears ||= {}); return (ys[y] ||= []); }
   const finishedIn = y => Object.values(S.prefs.finished || {}).filter(at => (at || '').startsWith(String(y))).length;
   function plReadGoal(y = plCurY()) {
@@ -13205,7 +13222,7 @@
     savePrefs(); mdRender(); status(n ? `Brought over ${n} unfinished ${n === 1 ? 'goal' : 'goals'} from ${y - 1}.` : `Nothing to bring over from ${y - 1}.`);
   }
   const cmp = () => {
-    plGoalYearSync(); plReadGoal();
+    plGoalYearSync(); plMetaFix(S.prefs.compass || {}); plReadGoal();
     const c = S.prefs.compass || {};
     return { goals: (c.goals || []).slice(0, 10), why: c.why || '', season: c.season || '', rituals: { m: (c.rituals?.m || []).slice(0, 12), e: (c.rituals?.e || []).slice(0, 12), s: (c.rituals?.s || []).slice(0, 12), d: (c.rituals?.d || []).slice(0, 12) } };
   };
@@ -13369,7 +13386,7 @@
   }
   // on an iPhone the six tabs fit on one line with two shorter names (David, Dec 5)
   const PL_SHORT = { day: 'Day', week: 'Week' };
-  const PL_TABS = [['day', 'Daily page'], ['week', 'Weekly preview'], ['rituals', 'Rituals'], ['year', 'Year'], ['goals', 'Goals'], ['projects', 'Projects']];
+  const PL_TABS = [['day', 'Daily page'], ['week', 'Weekly preview'], ['rituals', 'Rituals'], ['year', 'Year'], ['goals', 'Goals'], ['projects', 'Projects'], ['notes', 'Notes']];
   const plTab = () => { if (!DP.tab) DP.tab = PL_TABS.some(([k]) => k === store.get('plTab')) ? store.get('plTab') : 'day'; return DP.tab; };
   const plDate = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return addDays(d, DP.off); };
   const PL_HL = ['#2E9E6F', '#C98A1B', '#3E78C9', '#C0504D', '#8A5CC2'];
@@ -13435,7 +13452,7 @@
       : t === 'year' ? `<span class="dp-nav"><button type="button" class="dp-tl" data-pl="yr" data-n="-1">‹ ${DP.year - 1}</button><button type="button" class="dp-tl" data-pl="yr" data-n="1">${DP.year + 1} ›</button></span>` : '';
     return `<div class="dp-tabs" role="tablist" aria-label="My Day">${PL_TABS.map(([k, l]) => `<button type="button" role="tab" class="dp-tab${k === t ? ' on' : ''}" aria-selected="${k === t}" data-pl="tab" data-tab="${k}">${PL_SHORT[k] ? `<span class="dp-tl-lg">${l}</span><span class="dp-tl-sm">${PL_SHORT[k]}</span>` : l}</button>`).join('')}${nav}
       <span class="dp-size" role="group" aria-label="Text size"><button type="button" class="s" data-pl="zoom" data-n="-1" title="Smaller text (⌘−)" aria-label="Smaller text"${plZoom() <= DP_ZOOM[0] ? ' disabled' : ''}>A</button><button type="button" class="l" data-pl="zoom" data-n="1" title="Bigger text (⌘+)" aria-label="Bigger text"${plZoom() >= DP_ZOOM[DP_ZOOM.length - 1] ? ' disabled' : ''}>A</button></span>
-      ${t === 'day' ? '<button type="button" class="dp-tl dp-print" data-pl="print" title="Print this day (⌘P)" aria-label="Print this day"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/></svg></button>' : ''}
+      ${t === 'day' || t === 'week' ? `<button type="button" class="dp-tl dp-print" data-pl="print" title="Print this ${t === 'week' ? 'week’s review' : 'day'} (⌘P)" aria-label="Print this ${t === 'week' ? 'week’s review' : 'day'}"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/></svg></button>` : ''}
       ${t === 'day' ? '<button type="button" class="dp-tl dp-find" data-pl="find" title="Search past days" aria-label="Search past days"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg></button>' : ''}
       <button type="button" class="dp-tl dp-set" data-md="settings" title="My Day settings">${ICONS.gear || ''}<span>Settings</span></button></div>`;
   }
@@ -13528,7 +13545,7 @@
     qv.pct ||= {};
     const gRow = (g, i) => { const p = goalProgress(g), v = qv.pct[g.id] ?? (g.won ? 100 : p.pct != null ? Math.round(p.pct * 100) : 0);
       return `<div class="dp-pct"><span class="dp-n">${i + 1}</span><span class="dp-t">${esc(g.title || 'Untitled goal')}${g.q ? ` <small>Q${g.q}</small>` : ''}</span><span class="bar"><i style="width:${v}%"></i></span><select data-qv="pct" data-id="${esc(g.id)}" aria-label="How far on ${esc(g.title)}">${[0, 10, 20, 25, 30, 40, 50, 60, 70, 75, 80, 90, 100].map(x => `<option value="${x}"${v === x ? ' selected' : ''}>${x}%</option>`).join('')}${[0, 10, 20, 25, 30, 40, 50, 60, 70, 75, 80, 90, 100].includes(v) ? '' : `<option value="${v}" selected>${v}%</option>`}</select></div>`; };
-    const ck = qv.ck || {}, cks = [['goals', 'Look over your goals for the year', 'edit'], ['pick', `Pick up to 3 goals for Q${nq}, and update them on the Goals page (add, change or drop any)`, 'edit'], ['cal', 'Fill in the Year view and your calendar for the months ahead', 'year'], ['rit', 'Update your daily rituals if they need it', 'rituals']];
+    const ck = qv.ck || {}, cks = [['goals', 'Look over your goals for the year', 'edit'], ['pick', `Pick up to 3 goals for Q${nq}, and update them on the Goals page (add, change or drop any)`, 'edit'], ['cal', 'Fill in the Year view and your calendar for the months ahead', 'year'], ['rit', 'Update your daily rituals if they need it', 'rituals'], ['notes', 'Look over your Notes pages', 'notes']];
     const left = `<div class="dp-page dp-left"><div class="dp-top"><div class="dp-dayrow"><button type="button" class="dp-arr" data-pl="qoff" data-n="-1" aria-label="Quarter before">‹</button><h2 class="dp-dayname dp-qname">Q${q} review<span>${esc(fmtRange(first, last))}${y !== new Date().getFullYear() ? ', ' + y : ''}</span></h2><button type="button" class="dp-arr" data-pl="qoff" data-n="1" aria-label="Quarter after">›</button></div>
         <p class="ag-hint" style="margin-left:0"><button type="button" class="b-link" data-pl="qyear">‹ Back to the year</button></p></div>
       <section class="dp-sec"><h3 class="dp-lab">Looking back<em>3 to 5 of your top wins this quarter</em></h3>${[0, 1, 2, 3, 4].map(i => field('wins', i, i === 0 ? 'Your biggest win this quarter' : 'Another win', true)).join('')}</section>
@@ -13537,7 +13554,7 @@
     const right = `<div class="dp-page dp-right">
       <section class="dp-sec"><p class="dp-q">What will you keep doing?</p>${plNote(qv, 'cont', 'data-qv', 'Keep doing')}</section>
       <section class="dp-sec"><p class="dp-q">What will you change?</p>${plNote(qv, 'chg', 'data-qv', 'Start, stop or do differently')}</section>
-      <section class="dp-sec"><h3 class="dp-lab">Getting Q${nq} ready<em>tick them off as you go</em></h3><div class="ag-qck">${cks.map(([k, l, go]) => `<div class="ag-qrow${ck[k] ? ' on' : ''}"><button type="button" class="ag-rnum${ck[k] ? ' on' : ''}" data-pl="qck" data-k="${k}" aria-pressed="${!!ck[k]}" aria-label="${ck[k] ? 'Not done yet' : 'Done'}: ${esc(l)}">${ck[k] ? '✓' : ''}</button><span>${esc(l)}</span>${go === 'year' ? '<button type="button" class="b-link" data-pl="qyear">Year</button>' : `<button type="button" class="b-link" data-md="${go}">${go === 'edit' ? 'Goals' : 'Rituals'}</button>`}</div>`).join('')}</div></section></div>`;
+      <section class="dp-sec"><h3 class="dp-lab">Getting Q${nq} ready<em>tick them off as you go</em></h3><div class="ag-qck">${cks.map(([k, l, go]) => `<div class="ag-qrow${ck[k] ? ' on' : ''}"><button type="button" class="ag-rnum${ck[k] ? ' on' : ''}" data-pl="qck" data-k="${k}" aria-pressed="${!!ck[k]}" aria-label="${ck[k] ? 'Not done yet' : 'Done'}: ${esc(l)}">${ck[k] ? '✓' : ''}</button><span>${esc(l)}</span>${go === 'year' ? '<button type="button" class="b-link" data-pl="qyear">Year</button>' : go === 'notes' ? '<button type="button" class="b-link" data-pl="tab" data-tab="notes">Notes</button>' : `<button type="button" class="b-link" data-md="${go}">${go === 'edit' ? 'Goals' : 'Rituals'}</button>`}</div>`).join('')}</div></section></div>`;
     return `<div class="dp-spread">${left}${right}</div>`;
   }
   function plRitHtml() {
@@ -13594,8 +13611,8 @@
       ${prevOpen && yr >= plCurY() ? `<p class="ag-hint ag-carry" style="margin-left:0">${yr > plCurY() ? `Setting up ${yr}. ` : ''}<button type="button" class="b-link" data-pl="gcarry" data-y="${yr}">Bring over unfinished goals from ${yr - 1}</button></p>` : ''}
       ${goals.length > 1 ? `<div class="ag-seg ag-gview" role="group" aria-label="Show goals"><button type="button" class="${c.gView === 'q' ? '' : 'on'}" data-pl="gview" data-v="" aria-pressed="${c.gView !== 'q'}">In order</button><button type="button" class="${c.gView === 'q' ? 'on' : ''}" data-pl="gview" data-v="q" aria-pressed="${c.gView === 'q'}">By quarter</button></div>` : ''}
       <div class="ag-glist">${c.gView === 'q' ? [1, 2, 3, 4, 0].map(q => { const mine = goals.filter(g => (Number(g.q) || 0) === q); if (!q && !mine.length) return ''; return `<section class="ag-gqsec" data-gq="${q}"><h3 class="ag-gqh">${q ? `Q${q}<em>${['Jan – Mar', 'Apr – Jun', 'Jul – Sep', 'Oct – Dec'][q - 1]}</em>` : 'No quarter yet'}<span>${mine.length || ''}</span></h3>${mine.map(g => row(g, goals.indexOf(g))).join('') || '<p class="ag-gqempty">Drag a goal here</p>'}</section>`; }).join('') : goals.map(row).join('')}${goals.length < 10 ? `<button type="button" class="ag-grow add" data-pl="gadd"><span>+</span>Add a goal</button>` : ''}</div>
-      <div class="ag-gmeta"><label class="ag-box"><span class="ag-q">Season</span>${plArea('data-gl="season" maxlength="200"', c.season, 'This season, or Q1, or 2027', 'Season')}</label>
-        <label class="ag-box ag-gwhy"><span class="ag-q">Why it matters</span>${plArea('data-gl="why" maxlength="4000"', c.why, 'One line you want to read every day', 'Why it matters')}</label></div></div>`;
+      <div class="ag-gmeta"><label class="ag-box"><span class="ag-q">Season</span>${plArea('data-gl="season" maxlength="200"', plMeta(yr).season, `This season, or Q1, or ${yr}`, 'Season')}</label>
+        <label class="ag-box ag-gwhy"><span class="ag-q">Why it matters</span>${plArea('data-gl="why" maxlength="4000"', plMeta(yr).why, 'One line you want to read every day', 'Why it matters')}</label></div></div>`;
   }
   // ---- Project tracker (David's paper planner, Dec 5): each project has a name, a due date and how far along it is
   // (0–100%, ticks at each quarter), and can belong to one of the year's goals. prefs.projects [{ id, n, due, pct, goal, at }]
@@ -13650,6 +13667,23 @@
       <div class="ag-plist">${list.map((x, i) => plProjRow(x, i)).join('')}${all.length < 40 ? `<button type="button" class="ag-grow add" data-pl="pjadd"><span>+</span>Add a project</button>` : ''}</div>
       ${done.length ? `<details class="ag-pdone"${DP.pjDone ? ' open' : ''}><summary data-pl="pjdone">Done<em>${done.length}</em></summary><div class="ag-plist">${done.map((x, i) => plProjRow(x, i)).join('')}</div></details>` : ''}
       <p class="ag-hint" style="margin-left:0">Link a project to one of your goals and it shows on that goal’s page too. Tick off its steps and the bar fills in.</p></div>`;
+  }
+  // ---- Notes (David, Dec 6): blank pages at the back of the planner, for anything, looked over at least once a
+  // quarter. prefs.notes = [{ id, t, b, at: 'YYYY-MM-DD', up: ms }], newest first; prefs.notesRev = the last look-over.
+  const plNotes = () => (S.prefs.notes ||= []);
+  function plNotesHtml() {
+    const all = plNotes(), rev = S.prefs.notesRev, since = rev ? Math.floor((Date.now() - new Date(rev + 'T00:00')) / DAY) : null;
+    const due = since == null ? all.length > 0 : since > 92;
+    const fmt = k => new Date(k + 'T00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+    const page = x => `<article class="ag-box ag-note" data-ntid="${esc(x.id)}"><div class="ag-note-top">
+        ${plArea(`data-nt="t" data-id="${esc(x.id)}" maxlength="200"`, x.t, 'Untitled page', 'Page title')}
+        <span class="ag-note-at">${esc(fmt(x.at || dayKey()))}</span><button type="button" class="ag-rx" data-pl="ntdel" data-id="${esc(x.id)}" title="Tear out this page" aria-label="Delete this page">×</button></div>
+        <textarea class="dp-in dp-grow ag-note-b" rows="8" data-nt="b" data-id="${esc(x.id)}" maxlength="20000" placeholder="Write anything" aria-label="Notes">${esc(x.b || '')}</textarea></article>`;
+    return `<div class="ag ag-notes"><header class="ag-head"><div><h2 class="ag-date">Notes</h2>
+        <p class="ag-sub">${all.length ? `${all.length} ${all.length === 1 ? 'page' : 'pages'}. ` : ''}Blank pages for anything: ideas, meeting notes, lists, things to come back to. Look them over at least once a quarter.</p></div></header>
+      <div class="ag-note-rev${due ? ' due' : ''}"><span>${rev ? `Last looked over ${esc(fmt(rev))}${since > 92 ? ', more than a quarter ago' : ''}.` : 'Not looked over yet.'}</span><button type="button" class="b-link" data-pl="ntrev">I looked them over today</button></div>
+      <button type="button" class="ag-grow add" data-pl="ntadd"><span>+</span>New page</button>
+      <div class="ag-note-list">${all.map(page).join('')}</div></div>`;
   }
   // How a goal breaks down: a strip on Goals and Projects until it's hidden (prefs.planHow = 'off')
   function plHowHtml() {
@@ -13826,11 +13860,17 @@
     const el = e.target.closest?.('[data-dp-cm]'); if (!el) return;
     mdDay(el.dataset.dpCm).cm = el.value; plGrow(el); mdSaveSoon();
   });
+  // typing on a Notes page saves as you go
+  document.addEventListener('input', e => {
+    const el = e.target.closest?.('[data-nt]'); if (!el || !el.closest('.ag-notes')) return;
+    const x = plNotes().find(n => n.id === el.dataset.id); if (!x) return;
+    x[el.dataset.nt] = el.value; x.up = Date.now(); plGrow(el); mdSaveSoon();
+  });
   // typing on the Goals page saves as you go; choosing how a goal is counted redraws it
   document.addEventListener('input', e => {
     const el = e.target.closest?.('[data-gl]'); if (!el || !el.closest('.ag-goals')) return;
     const c = (S.prefs.compass ||= {}), f = el.dataset.gl;
-    if (f === 'season' || f === 'why') { c[f] = el.value; mdSaveSoon(); plGrow(el); return; }
+    if (f === 'season' || f === 'why') { plMeta()[f] = el.value; mdSaveSoon(); plGrow(el); return; }
     const g = plGL().find(x => x.id === el.closest('[data-gid]')?.dataset.gid); if (!g) return;
     if (f === 'mot' || f === 'step') { const n = Number(el.dataset.n); if (f === 'mot') (g.mot ||= [])[n] = el.value; else if (g.steps?.[n]) g.steps[n].t = el.value; plGrow(el); mdSaveSoon(); return; }
     if (f === 'addn' || f === 'due') return; // added on change
@@ -13894,12 +13934,51 @@
       </div><div class="pp-r"><h2>Schedule</h2>${allDay ? `<p class="pp-all">All day: ${allDay}</p>` : ''}<div class="pp-sched">${hours}</div></div></div>
       <footer class="pp-foot">${MYDAY_APP ? 'My Day' : 'My Day · The Reading Room'}</footer></div>`;
   }
+  // ---- The Weekly preview on paper (David, Dec 6: "I would also like to be able to print out the weekly review"):
+  // page 1 looks back (wins, last week's Big 3, what worked, keep or change) and points the next week (sweep,
+  // streaks, recharge, Big 3); page 2 is the week ahead, a box a day with what's on the calendar and the commitments.
+  // Empty lines print as lines to write on, so a blank week works as a paper worksheet too.
+  function plWeekPrintHtml(wk, pv, lastB3, streaks, sweep, days, ahead) {
+    const box = on => `<i class="pp-box${on ? ' on' : ''}">${on ? '✓' : ''}</i>`;
+    const lines = (arr, n, num) => { const a = (arr || []).map(x => (x || '').trim()); while (a.length < n) a.push(''); const last = Math.max(n, a.reduce((m, t, i) => t ? i + 1 : m, 0));
+      return a.slice(0, last).map((t, i) => `<li>${num ? `<span class="pp-n">${i + 1}</span>` : ''}<span class="pp-t">${esc(t)}</span></li>`).join(''); };
+    const ruled = (t, cls = 'pp-notes') => `<div class="${cls}">${t ? `<p>${esc(t).replace(/\n/g, '<br>')}</p>` : ''}</div>`;
+    const note = k => ((pv[k] || [])[0] || '').trim();
+    const pct = lastB3.length ? lastB3.map((t, i) => `<li><span class="pp-n">${i + 1}</span><span class="pp-t">${esc(t)}</span><span class="pp-pct">${pv.pct?.[i] || 0}%</span></li>`).join('')
+      : '<li><span class="pp-t pp-dim">No Big 3 set last week</span></li>';
+    const sw = sweep.map(([k, l]) => `<li>${box(!!pv.sw?.[k])}<span>${esc(l)}</span></li>`).join('');
+    const stk = streaks.length ? `<table class="pp-stk"><tr><th></th>${days.map(d => `<th>${esc(d.toLocaleDateString(undefined, { weekday: 'narrow' }))}</th>`).join('')}</tr>${streaks.map(g => `<tr><td>${esc(g.title)}</td>${days.map(d => `<td>${box(plHabOn(g, dayKey(d)))}</td>`).join('')}</tr>`).join('')}</table>` : '';
+    const rech = ['Rest', 'Move', 'Connect'].map((l, i) => `<li><span class="pp-lab">${l}</span><span class="pp-t">${esc(((pv.rech || [])[i] || '').trim())}</span></li>`).join('');
+    const next = [0, 1, 2].map(i => `<li>${box(false)}<span class="pp-n">${i + 1}</span><span class="pp-t">${esc(((pv.next || [])[i] || '').trim())}</span></li>`).join('');
+    const nmon = addDays(wk.mon, 7);
+    const dayBox = i => { const dd = addDays(nmon, i), k = dayKey(dd), evs = (ahead || []).filter(e => dayKey(new Date(e.start * 1000)) === k).sort((x, y) => (y.all_day - x.all_day) || x.start - y.start), cm = (mdPeek(k)?.cm || '').trim();
+      return `<div class="pp-wbox"><h3>${esc(dd.toLocaleDateString(undefined, { weekday: 'long' }))} <em>${esc(dd.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }))}</em></h3>${evs.slice(0, 6).map(e => `<span class="pp-ev">${e.all_day ? '' : `${esc(hm(e.start))} `}${esc(e.title || 'Event')}</span>`).join('')}${ruled(cm, 'pp-cm')}</div>`; };
+    return `<div class="ag-print pp-week" aria-hidden="true">
+      <header class="pp-head"><h1>Week ${isoWeek(wk.mon)} <em>${esc(fmtRange(wk.mon, wk.sun))}</em></h1><div class="pp-sub">Weekly preview: look back, then point the next week</div></header>
+      <div class="pp-cols"><div class="pp-l">
+        <h2>Looking back · wins this week</h2><ol class="pp-list">${lines(pv.wins, 5, true)}</ol>
+        <h2>Last week’s Big 3 · how far</h2><ol class="pp-list">${pct}</ol>
+        <h2>What worked? What didn’t? Why?</h2>${ruled(note('worked'))}
+        <h2>Keep doing, or change</h2>${ruled(note('keep'))}
+      </div><div class="pp-r">
+        <h2>Goals and lists · a quick sweep</h2><ul class="pp-list pp-sweep">${sw}</ul>
+        ${stk ? `<h2>Streaks</h2>${stk}` : ''}
+        <h2>Recharge next week</h2><ul class="pp-list">${rech}</ul>
+        <h2>Big 3 for next week</h2><ol class="pp-b3">${next}</ol>
+      </div></div>
+      <section class="pp-ahead"><header class="pp-head"><h1>The week ahead <em>${esc(fmtRange(nmon, addDays(nmon, 6)))}</em></h1></header>
+        <div class="pp-wgrid">${[0, 1, 2, 3, 4, 5, 6].map(dayBox).join('')}<div class="pp-wbox"><h3>Notes</h3>${ruled('', 'pp-cm')}</div></div></section>
+      <footer class="pp-foot">${MYDAY_APP ? 'My Day' : 'My Day · The Reading Room'}</footer></div>`;
+  }
   // Print: on a Mac, the window's print sheet (only the paper page shows); on iPhone and iPad, the system print sheet
   async function plPrint() {
-    if (S.view !== 'myday' || plTab() !== 'day') { DP.tab = 'day'; store.set('plTab', 'day'); if (S.view !== 'myday') selectView('myday'); else { MD.force = true; mdRender(); } }
+    const wkTab = S.view === 'myday' && plTab() === 'week';
+    if (!wkTab && (S.view !== 'myday' || plTab() !== 'day')) { DP.tab = 'day'; store.set('plTab', 'day'); if (S.view !== 'myday') selectView('myday'); }
+    // draw the page fresh first, so the paper copy has what you just typed (the page doesn't redraw while you type)
+    if (S.view === 'myday') { document.activeElement?.blur?.(); MD.force = true; mdRender(); }
     await new Promise(r => setTimeout(r, 60));
     // a copy of the paper page goes straight under <body>, so nothing else takes up pages
-    const src = document.querySelector('.dp-day .ag-print, .ag-print:not(#plPrintSheet *)'); if (!src) return;
+    const src = wkTab ? document.querySelector('#list .pp-week') : document.querySelector('.dp-day .ag-print, .ag-print:not(#plPrintSheet *)'); if (!src) return;
     document.getElementById('plPrintSheet')?.remove();
     const sheet = document.createElement('div'); sheet.id = 'plPrintSheet'; sheet.innerHTML = src.outerHTML; document.body.appendChild(sheet);
     await new Promise(r => setTimeout(r, 30));
@@ -14144,7 +14223,7 @@
       return `<div class="dp-wbox${i >= 5 ? ' we' : ''}"><h4><span>${esc(dd.toLocaleDateString(undefined, { weekday: 'long' }))}</span><b>${dd.getDate()}</b></h4>${evs.slice(0, 5).map(e => `<p class="ev" style="--c:${agCol(e.calendar)}">${e.all_day ? '' : `<small>${esc(hm(e.start))}</small>`}${esc(e.title || 'Event')}</p>`).join('')}${evs.length > 5 ? `<p class="more">+${evs.length - 5} more</p>` : ''}
         <textarea class="dp-grow" rows="2" maxlength="400" data-dp-cm="${k}" placeholder="Commitments" aria-label="Commitments for ${esc(dd.toLocaleDateString(undefined, { weekday: 'long' }))}">${esc(mdPeek(k)?.cm || '')}</textarea></div>`; };
     const week7 = `<section class="dp-ahead"><h3 class="dp-lab">The week ahead<em>${esc(fmtRange(nmon, addDays(nmon, 6)))}</em></h3><div class="dp-wgrid">${[0, 1, 2, 3, 4, 5, 6].map(i => box(addDays(nmon, i), i)).join('')}</div></section>`;
-    return `<div class="dp-spread">${left}${right}</div>${week7}`;
+    return `<div class="dp-spread">${left}${right}</div>${week7}${plWeekPrintHtml(wk, pv, lastB3, streaks, sweep, days, ahead)}`;
   }
   // a habit's run of days in a row, up to today (yesterday counts if today isn't ticked yet)
   const plIsReadStk = t => goalOn() && /^\s*read\b/i.test(t || '') && !/book/i.test(t || '');
@@ -14229,7 +14308,7 @@
   function plannerHtml() {
     const t = plTab();
     setTimeout(plGrowAll, 0); setTimeout(plGrowAll, 250); // again once fonts and widths settle (iPhone: a two-line goal name showed one line)
-    const body = t === 'guide' ? mdGuideHtml() : t === 'time' ? plTimeHtml() : t === 'week' ? plWeekHtml() : t === 'year' ? (DP.qtr ? plQuarterHtml() : plYearHtml()) : t === 'goals' ? plGoalsHtml() : t === 'projects' ? plProjHtml() : t === 'rituals' ? plRitHtml() : plDayHtml();
+    const body = t === 'guide' ? mdGuideHtml() : t === 'time' ? plTimeHtml() : t === 'week' ? plWeekHtml() : t === 'year' ? (DP.qtr ? plQuarterHtml() : plYearHtml()) : t === 'goals' ? plGoalsHtml() : t === 'projects' ? plProjHtml() : t === 'notes' ? plNotesHtml() : t === 'rituals' ? plRitHtml() : plDayHtml();
     return `<section class="myday dp dp-${t}${plZoom() >= 1.3 ? ' dp-big' : ''}${plZoom() >= 1.5 ? ' dp-huge' : ''}" aria-label="My Day" style="--dpz:${plZoom()}">${plTabsHtml()}${MD.auto ? `<p class="md-auto dp-auto" role="note">It’s before ${esc(mdHourName(mdUntil()))}, so The Reading Room opened on My Day. <button type="button" class="b-link" data-md="settings">Change this</button> <button type="button" class="b-link" data-md="autook" aria-label="Hide this note">OK</button></p>` : ''}${body}</section>`;
   }
 
@@ -14280,6 +14359,9 @@
     if (k === 'gadd' && !b.dataset.quick) { if (plGL().length >= 10) { status('Ten goals at most.', true); return; } openGoalGuide(); return; }
     if (k === 'gguide') { const g = plGL().find(x => x.id === b.dataset.id); if (g) openGoalGuide(g); return; }
     if (k === 'gadd') { const g = plGL(); if (g.length >= 10) { status('Ten goals at most.', true); return; } g.push({ id: Math.random().toString(36).slice(2, 9), acct: '', title: '', kind: '' }); savePrefs(); mdRender(); setTimeout(() => [...document.querySelectorAll('[data-gl="title"]')].pop()?.focus(), 0); return; }
+    if (k === 'ntadd') { const l = plNotes(); if (l.length >= 100) { status('A hundred pages at most. Tear one out first.', true); return; } const x = { id: Math.random().toString(36).slice(2, 9), t: '', b: '', at: dayKey(), up: Date.now() }; l.unshift(x); savePrefs(); mdRender(); setTimeout(() => document.querySelector(`[data-nt="t"][data-id="${x.id}"]`)?.focus(), 0); return; }
+    if (k === 'ntdel') { const l = plNotes(), i = l.findIndex(x => x.id === b.dataset.id); if (i < 0) return; const x = l[i]; if ((x.t || x.b || '').trim() && !confirm(`Tear out “${(x.t || 'this page').trim() || 'this page'}”? It can’t be put back.`)) return; l.splice(i, 1); savePrefs(); mdRender(); return; }
+    if (k === 'ntrev') { S.prefs.notesRev = dayKey(); savePrefs(); mdRender(); status('Noted. Look them over again next quarter.'); return; }
     if (k === 'pjadd' || k === 'pjaddg') { const l = plProjs(); if (l.length >= 40) { status('Forty projects at most.', true); return; } const x = { id: Math.random().toString(36).slice(2, 9), n: '', due: '', pct: 0, goal: b.dataset.g || '', at: dayKey() }; l.push(x); if (k === 'pjaddg') { DP.tab = 'projects'; DP.goal = null; store.set('plTab', 'projects'); } S.prefs.projSort = ''; savePrefs(); mdRender(); setTimeout(() => document.querySelector(`[data-pid="${x.id}"] [data-pj="n"]`)?.focus(), 0); return; }
     if (k === 'pjdel') { S.prefs.projects = plProjs().filter(x => x.id !== b.dataset.id); savePrefs(); mdRender(); return; }
     if (k === 'pjsort') { S.prefs.projSort = b.dataset.v; savePrefs(); mdRender(); return; }
@@ -14629,9 +14711,9 @@
     const t0 = new Date(); t0.setHours(0, 0, 0, 0);
     DP.off = Math.round((new Date(inp.value + 'T00:00') - t0) / DAY); DP.addAt = null; DP.newEv = null; MD.force = true; mdRender();
   });
-  // ⌘P on the Daily page prints it
+  // ⌘P on the Daily page or the Weekly preview prints it
   document.addEventListener('keydown', e => {
-    if (S.view !== 'myday' || MD.mode === 'week' || S.readerId || plTab() !== 'day' || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'p' || e.shiftKey || e.altKey) return;
+    if (S.view !== 'myday' || MD.mode === 'week' || S.readerId || !['day', 'week'].includes(plTab()) || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'p' || e.shiftKey || e.altKey) return;
     e.preventDefault(); e.stopImmediatePropagation(); plPrint();
   }, true);
   // ⌘F on the Daily page searches past days
@@ -15259,6 +15341,7 @@
     year: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
     goals: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
     projects: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+    notes: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 16h7"/>',
   };
 
   // ---- How to use My Day: the planner app's own guide, a page like The Reading Room's (David, Dec 5: "It is a

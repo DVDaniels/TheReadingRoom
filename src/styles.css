@@ -5198,6 +5198,17 @@ body.bc-dragging, body.bc-dragging * { user-select: none; -webkit-user-select: n
 .ag .ag-card.empty textarea.dp-in { background: transparent !important; padding: 4px 0; resize: none; overflow: hidden; line-height: 1.3; }
 /* Projects (David's paper planner, Dec 5): name and due date, a 0–100% bar with quarter ticks, the goal it serves */
 .ag-projs { --c: var(--ag-gold); }
+/* Notes (David, Dec 6): blank pages at the back of the planner, newest first, looked over each quarter */
+.ag-notes .ag-note-rev { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; margin: 0 0 14px; font-size: calc(14px * var(--dpz, 1)); color: color-mix(in srgb, var(--ink) 65%, transparent); }
+.ag-notes .ag-note-rev.due span { color: var(--ag-gold, var(--accent)); font-weight: 600; }
+.ag-notes > .ag-grow.add { margin-bottom: 16px; }
+.ag-note-list { display: flex; flex-direction: column; gap: 14px; }
+.ag-note { margin: 0; }
+.ag-note-top { display: flex; align-items: baseline; gap: 10px; border-bottom: 1px solid color-mix(in srgb, var(--ink) 12%, transparent); padding-bottom: 6px; margin-bottom: 6px; }
+.ag-note-top .dp-in { flex: 1; min-width: 0; font-weight: 700; font-size: calc(19px * var(--dpz, 1)); }
+.ag-note-at { flex: none; font-size: calc(13px * var(--dpz, 1)); color: color-mix(in srgb, var(--ink) 55%, transparent); }
+.ag-note .ag-note-b { display: block; width: 100%; min-height: 9em; box-sizing: border-box; font-size: calc(16px * var(--dpz, 1)); line-height: 1.6;
+  background: repeating-linear-gradient(transparent 0 calc(1.6em - 1px), color-mix(in srgb, var(--ink) 10%, transparent) calc(1.6em - 1px) 1.6em) local !important; }
 .ag-plist { display: flex; flex-direction: column; gap: 10px; margin: 0 0 18px; }
 .ag-prow { background: var(--ag-tile); border-radius: 16px; padding: 12px 14px 10px 16px; display: flex; flex-direction: column; gap: 8px; box-shadow: inset 4px 0 0 color-mix(in srgb, var(--ag-gold) calc(30% + var(--v) * .7), var(--ag-tile3)); }
 .ag-prow.done { opacity: .7; }
@@ -5510,6 +5521,25 @@ html:has(body.app-myday), body.app-myday { overflow-x: clip; }
   .ag-print .pp-ev { font-size: 9pt; font-weight: 600; border-left: 2pt solid #000; padding-left: 4pt; }
   .ag-print .pp-ev.tk { border-left: 0; padding-left: 0; font-weight: 400; display: flex; gap: 4pt; align-items: baseline; }
   .ag-print .pp-foot { margin-top: 8pt; font-size: 7.5pt; color: #777; text-align: right; }
+  /* the Weekly preview on paper: page 1 looks back and points the week, page 2 is the week ahead */
+  .pp-week .pp-sub { margin-top: 3pt; font-size: 9pt; color: #444; }
+  .pp-week .pp-list li { min-height: 18pt; }
+  .pp-week .pp-pct { flex: none; font-weight: 700; font-size: 9.5pt; }
+  .pp-week .pp-dim { color: #777; font-style: italic; }
+  .pp-week .pp-lab { flex: none; width: 44pt; font-size: 8.5pt; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: #333; }
+  .pp-week .pp-sweep li { min-height: 0; border: 0; padding: 1.5pt 0; font-size: 9.5pt; }
+  .pp-week .pp-notes { min-height: 96pt; }
+  .pp-week .pp-stk { width: 100%; border-collapse: collapse; font-size: 9pt; }
+  .pp-week .pp-stk th { font-size: 8pt; font-weight: 700; color: #333; padding: 0 0 2pt; text-align: center; }
+  .pp-week .pp-stk td { border-bottom: .5pt solid #bbb; padding: 2.5pt 0; text-align: center; }
+  .pp-week .pp-stk td:first-child { text-align: left; padding-right: 6pt; }
+  .pp-week .pp-ahead { break-before: page; page-break-before: always; }
+  .pp-week .pp-wgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10pt 16pt; }
+  .pp-week .pp-wbox { break-inside: avoid; border-top: 1.5pt solid #000; padding-top: 3pt; display: flex; flex-direction: column; gap: 2pt; }
+  .pp-week .pp-wbox h3 { margin: 0 0 2pt; font-size: 11pt; font-weight: 800; }
+  .pp-week .pp-wbox h3 em { font-style: normal; font-weight: 400; color: #444; }
+  .pp-week .pp-cm { min-height: 64pt; background: repeating-linear-gradient(#fff 0 calc(16pt - 1px), #bbb calc(16pt - 1px) 16pt); font-size: 10pt; line-height: 16pt; }
+  .pp-week .pp-cm p { margin: 0; }
 }
 
 /* ---- Writing as you'll see it (David, Dec 6: "can it be in wysiwyg mode?"): the editor shows headings, lists, bold,
