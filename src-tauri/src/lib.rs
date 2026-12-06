@@ -3960,6 +3960,7 @@ pub fn run() {
             flickr::flickr_contexts,
             flickr::flickr_add_to_album,
             flickr::flickr_people,
+            flickr::flickr_profile,
             flickr::flickr_descriptions,
             flickr::flickr_comments,
             flickr::flickr_photos_who,

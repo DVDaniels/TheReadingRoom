@@ -787,6 +787,51 @@ pub async fn flickr_add_to_album(photo_id: String, album_id: Option<String>, new
 // ------------------------------------------------------------------ people, descriptions (David, Nov 27: "Contacts needs
 // to be organized by account", "does not pull in descriptions")
 
+/// Your own numbers, for your Flickr card in Café › You (David, Dec 6: "Can I get a 4th tile for the flickr
+/// account?"): your picture, name and handle, how many people you follow, how many photos you have and how many
+/// times they've been viewed. Flickr's API has no follower count, so the card shows who you follow instead.
+/// Views: Flickr's stats total when your account has stats (Pro), else the total on your profile, else the sum
+/// of the views on your latest 500 photos. Each number that Flickr won't give comes back as null.
+#[tauri::command]
+pub async fn flickr_profile() -> Result<Value, String> {
+    let nsid = me();
+    if nsid.is_empty() {
+        return Err("Connect Flickr first.".into());
+    }
+    let s = secret_get(KEY).unwrap_or(Value::Null);
+    let (a_info, a_contacts) = ([("user_id", nsid.clone())], [("per_page", "1".to_string())]);
+    let (info, contacts, stats) = tokio::join!(
+        api("flickr.people.getInfo", &a_info),
+        api("flickr.contacts.getList", &a_contacts),
+        api("flickr.stats.getTotalViews", &[]),
+    );
+    let info = info?;
+    let p = &info["person"];
+    let username = if words(&p["username"]).is_empty() { st(&s, "username") } else { words(&p["username"]) };
+    let name = if words(&p["realname"]).trim().is_empty() { username.clone() } else { words(&p["realname"]).trim().to_string() };
+    let alias = st(p, "path_alias");
+    let following = contacts.ok().map(|c| num(&c["contacts"]["total"]));
+    let mut views = stats.ok().map(|v| num(&v["stats"]["total"]["views"])).filter(|n| *n > 0);
+    if views.is_none() && p["photos"]["views"].is_object() {
+        views = Some(num(&p["photos"]["views"]["_content"])).filter(|n| *n > 0);
+    }
+    let photos = num(&p["photos"]["count"]["_content"]);
+    if views.is_none() && photos > 0 {
+        if let Ok(r) = api("flickr.people.getPhotos", &[("user_id", "me".to_string()), ("per_page", "500".to_string()), ("extras", "views".to_string())]).await {
+            let sum: i64 = r["photos"]["photo"].as_array().map(|a| a.iter().map(|x| num(&x["views"])).sum()).unwrap_or(0);
+            if sum > 0 { views = Some(sum); }
+        }
+    }
+    Ok(json!({
+        "nsid": nsid.clone(), "name": name,
+        "handle": if alias.is_empty() { username } else { alias.clone() },
+        "face": face(&nsid, &st(p, "iconserver"), &st(p, "iconfarm")),
+        "url": format!("https://www.flickr.com/photos/{}/", if alias.is_empty() { nsid.clone() } else { alias }),
+        "following": following, "photos": photos, "views": views,
+        "pro": num(&p["ispro"]) == 1,
+    }))
+}
+
 /// Everyone you follow on Flickr (up to 1,000), with whether they're a friend or family, their public photo feed
 /// (to follow in the app) and their page. Flickr's API can read who you follow but has no way to follow someone new:
 /// that's done on their Flickr page.

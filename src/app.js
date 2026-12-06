@@ -5962,7 +5962,7 @@
       const wf = e.target.closest('[data-wpforget]');
       if (wf) { try { SOC.accounts = await invoke('site_forget', { site: wf.dataset.wpforget }); openAccounts(); renderRail(); } catch (err) { note(msg(err), true); } return; }
       const d = e.target.closest('[data-disconnect]');
-      if (d) { const n = d.dataset.disconnect; try { SOC.accounts = await invoke(n === 'tumblr' ? 'tumblr_disconnect' : n === 'micropub' ? 'micropub_disconnect' : n === 'flickr' ? 'flickr_disconnect' : 'social_disconnect', { network: n }); if (n === 'wordpress') { Object.assign(WR, { sub: '', cats: null, drafts: null, recent: null, future: null, at: 0, err: '', folder: null, folderKey: '', cal: null }); Object.assign(BLOG, { data: null, at: 0, loaded: false, failed: false, err: '' }); SOC.comments = null; } if (n === 'flickr') { FL.contacts = FL.act = FL.mine = null; FL.person = null; FL.album = null; FL.sub = ''; FL.albumsMine = { data: null, busy: false, err: '' }; FL.faves = { data: null, busy: false, err: '' }; FL.sres = { data: null, busy: false, err: '' }; FL.at = 0; SOC.flickr = null; } SOC.conv = null; WR.at = 0; BLOG.data = null; TBL.data = null; openAccounts(); renderRail(); } catch (err) { note(msg(err), true); } return; }
+      if (d) { const n = d.dataset.disconnect; try { SOC.accounts = await invoke(n === 'tumblr' ? 'tumblr_disconnect' : n === 'micropub' ? 'micropub_disconnect' : n === 'flickr' ? 'flickr_disconnect' : 'social_disconnect', { network: n }); if (n === 'wordpress') { Object.assign(WR, { sub: '', cats: null, drafts: null, recent: null, future: null, at: 0, err: '', folder: null, folderKey: '', cal: null }); Object.assign(BLOG, { data: null, at: 0, loaded: false, failed: false, err: '' }); SOC.comments = null; } if (n === 'flickr') { FL.contacts = FL.act = FL.mine = null; FL.person = null; FL.album = null; FL.sub = ''; FL.albumsMine = { data: null, busy: false, err: '' }; FL.faves = { data: null, busy: false, err: '' }; FL.sres = { data: null, busy: false, err: '' }; FL.at = 0; SOC.flickr = null; SOC.flProfile = null; } SOC.conv = null; WR.at = 0; BLOG.data = null; TBL.data = null; openAccounts(); renderRail(); } catch (err) { note(msg(err), true); } return; }
     };
     // Micropub: find the site, then its sign-in page (and a code) or an app token
     const mpBegin = async wantToken => {
@@ -9755,6 +9755,9 @@
     if (SOC.accounts.tumblr) invoke('tumblr_activity').then(t => { SOC.tumblr = t || []; SOC.tumblrErr = ''; youAlerts(); if (S.view === 'talk') { renderList(); renderRail(); } })
       .catch(e => { SOC.tumblrErr = msg(e); if (!SOC.tumblr && S.view === 'talk') renderList(); });
     else SOC.tumblr = null;
+    if (SOC.accounts.flickr) invoke('flickr_profile').then(p => { SOC.flProfile = p; SOC.flProfileErr = ''; if (S.view === 'talk' && SOC.tab === 'you') renderList(); })
+      .catch(e => { SOC.flProfileErr = msg(e); if (S.view === 'talk' && SOC.tab === 'you') renderList(); });
+    else SOC.flProfile = null;
     if (SOC.accounts.flickr) invoke('flickr_activity').then(t => { SOC.flickr = t || []; SOC.flickrErr = ''; if (FL) FL.act = SOC.flickr; youAlerts(); if (S.view === 'talk') { renderList(); renderRail(); } })
       .catch(e => { SOC.flickrErr = msg(e); if (!SOC.flickr && S.view === 'talk') renderList(); });
     else SOC.flickr = null;
@@ -9824,7 +9827,21 @@
         <span class="pwho"><b>${esc(p.name)}</b><span>${esc(p.handle)}</span></span>
         <span class="pnums"><span class="pnum"><strong>${fmtN(p.followers)}</strong><small>Followers</small>${fresh ? `<em>+${fresh} this week</em>` : ''}</span>
           <span class="pnum"><strong>${fmtN(p.following)}</strong><small>Following</small></span><span class="pnum"><strong>${fmtN(p.posts)}</strong><small>Posts</small></span></span></button>`;
-    }).join('')}</div>`;
+    }).join('')}${flickrCard()}</div>`;
+  }
+  // Your Flickr, fourth beside your page, Bluesky and Mastodon (David, Dec 6). Only when Flickr is connected.
+  // Flickr's API has no follower count, so it's who you follow, your photos and their views.
+  function flickrCard() {
+    const a = SOC.accounts?.flickr; if (!a) return '';
+    const p = SOC.flProfile, url = p?.url || a.site;
+    const face = p?.face || '';
+    const num = (n, label) => n == null ? '' : `<span class="pnum"><strong>${fmtN(n)}</strong><small>${label}</small></span>`;
+    const nums = p ? `${num(p.following, 'Following')}${num(p.photos, 'Photos')}${num(p.views, 'Views')}`
+      : `<span class="plain">${SOC.flProfileErr ? esc(SOC.flProfileErr) : 'Looking up your Flickr numbers…'}</span>`;
+    return `<button class="pcard" data-talk="open" data-url="${esc(url)}" title="Open your Flickr profile">
+        <span class="pav">${isWeb(face) ? `<img src="${esc(face)}" alt="" referrerpolicy="no-referrer">` : esc(((p?.name || a.name || '?')[0]))}<span class="net">${ICON_NET.flickr}</span></span>
+        <span class="pwho"><b>${esc(p?.name || a.name)}</b><span>flickr.com/photos/${esc(p?.handle || a.handle)}</span></span>
+        <span class="pnums">${nums}</span></button>`;
   }
   const normLink = u => (u || '').replace(/^https?:\/\/(www\.)?/, '').replace(/[?#].*$/, '').replace(/\/$/, '').toLowerCase();
   const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
