@@ -1451,6 +1451,23 @@ async fn save_page(app: &AppHandle, url: &str, title: &str) -> Result<String, St
     Ok(item_id)
 }
 
+/// A web page as a card to post about: its title, a line about it and its picture (og: tags), for reblogging a page
+/// that isn't in your feeds, like one "I'm feeling lucky" found.
+#[derive(Serialize)]
+struct PageCard {
+    title: String,
+    summary: String,
+    image: String,
+}
+
+#[tauri::command]
+async fn page_card(state: State<'_, Shared>, url: String, title: Option<String>) -> Result<PageCard, String> {
+    let u = web_url(&url)?;
+    let client = state.client.clone();
+    let it = share::page_item(&client, u.as_str(), title.as_deref().unwrap_or("")).await;
+    Ok(PageCard { title: it.title, summary: it.summary, image: it.image })
+}
+
 /// A link to save from inside the app (or from the Share menu's inbox).
 #[tauri::command]
 async fn save_url(app: AppHandle, url: String, title: Option<String>) -> Result<String, String> {
@@ -1957,6 +1974,17 @@ async fn web_nav(app: AppHandle, action: String, url: Option<String>) -> Result<
             let u = web_now().url;
             if u.is_empty() { return Err("The page hasn't loaded yet.".into()); }
             app.opener().open_url(u.as_str(), None::<&str>).map_err(|_| "Couldn't open your browser.".to_string())?;
+        }
+        // Reblog the page you're on (David, Dec 7: "I'm feeling lucky" finds pages worth passing on): the app comes
+        // to the front with a note about it, ready for your site, Tumblr, Bluesky and Mastodon.
+        "reblog" => {
+            let now = web_now();
+            if now.url.is_empty() { return Err("The page hasn't loaded yet.".into()); }
+            let _ = app.emit_to("main", "web-reblog", now);
+            if let Some(m) = app.get_webview_window("main") {
+                let _ = m.show();
+                let _ = m.set_focus();
+            }
         }
         "follow" => {
             let u = web_now().url;
@@ -4185,6 +4213,7 @@ pub fn run() {
             email_empty_trash,
             email_newsletter_feed,
             save_url,
+            page_card,
             share_inbox,
             widget_data,
             search_all,

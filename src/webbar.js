@@ -24,6 +24,7 @@
   $('reload').onclick = () => nav(document.body.classList.contains('loading') ? 'stop' : 'reload');
   $('browser').onclick = () => nav('browser');
   $('follow').onclick = () => nav('follow');
+  $('reblog').onclick = () => nav('reblog');
   $('copy').onclick = async () => {
     try { await navigator.clipboard.writeText(url); } catch { const t = document.createElement('textarea'); t.value = url; document.body.append(t); t.select(); document.execCommand('copy'); t.remove(); }
     $('copy').style.color = 'var(--accent)'; setTimeout(() => { $('copy').style.color = ''; }, 900);

@@ -4040,6 +4040,7 @@
       <form id="allForm" role="search" class="sa-homeform"><span class="sa-box">${ICONS.search}<input id="allQ" type="search" value="" placeholder="" autocomplete="off" aria-label="Search everything" enterkeyhint="search"></span>
         <div class="sa-btns"><button class="btn" type="submit">Search</button><button class="btn" type="button" data-lucky${SR.lucky ? ' disabled' : ''}>${SR.lucky ? 'Feeling lucky…' : 'I’m feeling lucky'}</button></div></form>
       ${SR.luckyErr ? `<p class="note sa-err">${esc(SR.luckyErr)}</p>` : ''}
+      ${luckyCardHtml()}
       <p class="sa-what">What you follow, blogs, personal sites, the news and what people are saying.</p>
       ${past.length ? `<p class="sa-past">${past.slice(0, 5).map(p => `<button class="linkish" type="button" data-allq="${esc(p)}">${esc(p)}</button>`).join(' · ')} · <button class="linkish sa-forget" type="button" data-allq="">Clear</button></p>` : ''}</div>`;
     const form = `<form class="sa-bar" id="allForm" role="search"><span class="sa-box">${ICONS.search}<input id="allQ" type="search" value="${esc(q)}" autocomplete="off" aria-label="Search everything" enterkeyhint="search"><button class="sa-x" type="button" data-allclear aria-label="Clear the search" title="Clear">×</button></span>
@@ -4078,6 +4079,37 @@
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && e.target.id === 'allQ' && SR.q) { e.preventDefault(); srClear(); } });
   // back to the plain page
   function srClear() { Object.assign(SR, { q: '', feeds: [], allFeeds: false, web: null, webErr: '', soc: null, luckyErr: '' }); renderList(); setTimeout(() => $('allQ')?.focus(), 0); }
+  const ICON_REBLOG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/></svg>';
+  // The page I'm feeling lucky opened, under the buttons: reblog it, open it again or follow the site (David, Dec 7:
+  // "Some of these websites are very interesting and I would like to reblog them").
+  function luckyCardHtml() {
+    const P = SR.luckyPage; if (!P) return '';
+    const on = followsHost(P.site) || D.added.has(P.site);
+    return `<div class="sa-lucky"><span class="sa-lk-label">You were lucky with</span>
+      <button class="sa-lk-page" type="button" data-luckypg="open">${isWeb(P.image) ? `<img src="${esc(P.image)}" alt="" referrerpolicy="no-referrer">` : `<span class="fav" style="background:hsl(${hueFor(P.site)} 45% 42%)">${esc((P.site || '?')[0].toUpperCase())}</span>`}
+        <span><b>${esc(P.title || P.site)}</b><small>${esc(P.site)}</small></span></button>
+      <div class="sa-lk-acts"><button class="btn primary" type="button" data-luckypg="reblog">${ICON_REBLOG}Reblog</button>
+        ${on ? '<span class="t-on">✓ Following</span>' : `<button class="btn" type="button" data-topic="site" data-url="${esc('https://' + P.site + '/')}" data-site="${esc(P.site)}">Follow ${esc(P.site)}</button>`}
+        <button class="sa-x" type="button" data-luckypg="x" aria-label="Put it away" title="Put it away">×</button></div></div>`;
+  }
+  // Reblog a web page that isn't in your feeds: a note about it (your site and Tumblr, with copies to Bluesky and
+  // Mastodon), or, with no site connected, a post on Bluesky or Mastodon. Its title, line and picture come from the page.
+  async function reblogPage(url, title, known) {
+    if (!isWeb(url)) return;
+    if (!SOC.accounts.site && !anySocial()) { openAccounts(); status('Connect your site, Tumblr, Bluesky or Mastodon first, then reblog it.'); return; }
+    let c = known && known.title && isWeb(known.image) ? known : null;
+    if (!c) { status('Getting the page ready…'); try { c = await invoke('page_card', { url, title: title || known?.title || '' }); } catch { c = {}; } status(''); }
+    const host = hostOfU(url);
+    const card = { id: 'web-' + normU(url), link: url, title: c.title || title || host, summary: c.summary || known?.summary || '', image: isWeb(c.image) ? c.image : (known?.image || ''), feed_id: null, byline: host };
+    if (SOC.accounts.site) openNote(card); else openCompose(card, null, true);
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-luckypg]'); if (!b) return;
+    const P = SR.luckyPage; if (!P) return;
+    if (b.dataset.luckypg === 'open') openWeb(P.url);
+    if (b.dataset.luckypg === 'reblog') reblogPage(P.url, P.title, P);
+    if (b.dataset.luckypg === 'x') { SR.luckyPage = null; renderList(); }
+  });
   // I'm feeling lucky: with words, open the best page on a personal site about them; with none, a random new post
   // from the small web (Kagi Small Web). Either opens in the app's web window.
   async function feelingLucky(q) {
@@ -4085,14 +4117,17 @@
     SR.lucky = true; SR.luckyErr = ''; renderList();
     try {
       let url = '';
-      if (q.length > 1) { const r = await invoke('web_search', { query: q, page: 1 }); url = r.web?.[0]?.url || ''; if (!url) SR.luckyErr = `Nothing came up for “${q}”. Try other words.`; }
+      let pick = null;
+      if (q.length > 1) { const r = await invoke('web_search', { query: q, page: 1 }); pick = r.web?.[0] || null; url = pick?.url || ''; if (!url) SR.luckyErr = `Nothing came up for “${q}”. Try other words.`; }
       else {
         if (!D.small) { try { D.small = (await invoke('smallweb_feed')) || []; } catch {} }
         const list = (D.small || []).filter(p => isWeb(p.link) && !followsHost(p.site));
-        url = list.length ? list[Math.floor(Math.random() * list.length)].link : '';
+        pick = list.length ? list[Math.floor(Math.random() * list.length)] : null;
+        url = pick?.link || '';
         if (!url) SR.luckyErr = 'The small web didn’t answer just now. Try again in a minute.';
       }
-      if (url) openWeb(url);
+      // keep it under the buttons, so you can reblog it when you come back (iPhone and iPad open it in Safari)
+      if (url) { SR.luckyPage = { url, title: pick?.title || '', site: pick?.site || hostOfU(url), summary: pick?.summary || pick?.description || '', image: isWeb(pick?.image) ? pick.image : '' }; openWeb(url); }
     } catch (e) { SR.luckyErr = msg(e); }
     SR.lucky = false; if (S.view === 'search') renderList();
   }
@@ -12679,6 +12714,8 @@
     $('crashOk').onclick = hideBanner;
   });
   // "Follow site" in the web window: open Add a feed with that page's address, ready to go
+  // "Reblog" in the web window: a note about the page you're on
+  listen('web-reblog', e => { const p = e.payload || {}; reblogPage(String(p.url || ''), String(p.title || '')); });
   listen('web-follow', e => { const u = String(e.payload || ''); if (!isWeb(u)) return; openAdd(); $('feedUrl').value = u; $('addForm').requestSubmit(); });
   // "Open in The Reading Room" on a website (readingroom://subscribe?url=…) or a feed:// link: ask, then follow
   async function followFromLink() {
