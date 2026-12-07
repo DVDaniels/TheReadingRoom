@@ -61,6 +61,24 @@ mod apple {
     use std::sync::mpsc;
     use std::time::Duration;
 
+
+    // One Calendar connection for the life of the app, as Apple recommends. A fresh one for every call (as before)
+    // could answer for a while without some of the day's events right after one was added or moved, mostly on the
+    // Mac (David, Dec 6). Calls take turns on it; it's made again when Calendar or Reminders access changes.
+    struct One(Retained<EKEventStore>);
+    unsafe impl Send for One {}
+    static ONE: std::sync::Mutex<Option<(One, String)>> = std::sync::Mutex::new(None);
+    static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    fn shared() -> (std::sync::MutexGuard<'static, ()>, Retained<EKEventStore>) {
+        let turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let key = format!("{}/{}", status(EKEntityType::Event), status(EKEntityType::Reminder));
+        let mut one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        if one.as_ref().map(|(_, k)| k != &key).unwrap_or(true) {
+            *one = Some((One(unsafe { EKEventStore::new() }), key));
+        }
+        (turn, one.as_ref().unwrap().0 .0.clone())
+    }
+
     fn status(kind: EKEntityType) -> &'static str {
         let s = unsafe { EKEventStore::authorizationStatusForEntityType(kind) };
         if s == EKAuthorizationStatus::FullAccess {
@@ -235,8 +253,8 @@ mod apple {
             }
             day.reminders = s.into();
         }
-        // a store made before access was granted doesn't see the calendars: start a fresh one
-        let store = unsafe { EKEventStore::new() };
+        // a store made before access was granted doesn't see the calendars: shared() makes a new one then
+        let (_turn, store) = shared();
         if day.calendar == "granted" {
             day.events = events(&store, from, to);
         }
@@ -257,7 +275,7 @@ mod apple {
     /// Tick a reminder off (or back on), in Reminders itself.
     pub fn set_done(id: &str, done: bool) -> Result<(), String> {
         unsafe {
-            let store = EKEventStore::new();
+            let (_turn, store) = shared();
             let item = store
                 .calendarItemWithIdentifier(&NSString::from_str(id))
                 .ok_or("That reminder isn't in Reminders anymore.")?;
@@ -275,7 +293,7 @@ mod apple {
             return Err("Allow Reminders first (My Day › Your day › Allow).".into());
         }
         unsafe {
-            let store = EKEventStore::new();
+            let (_turn, store) = shared();
             let cal = match list.map(str::trim).filter(|t| !t.is_empty() && *t != "*") {
                 Some(t) => ensure_list(&store, t)?,
                 None => store.defaultCalendarForNewReminders().ok_or("Reminders has no default list to add to.")?,
@@ -306,7 +324,7 @@ mod apple {
             return Err("Allow Calendar first (My Day › Your day › Allow).".into());
         }
         unsafe {
-            let store = EKEventStore::new();
+            let (_turn, store) = shared();
             let cal = store.defaultCalendarForNewEvents().ok_or("Calendar has no default calendar to add to.")?;
             let e = EKEvent::eventWithEventStore(&store);
             e.setTitle(Some(&NSString::from_str(title.trim())));
@@ -328,7 +346,7 @@ mod apple {
             return Err("Allow Calendar first (My Day › Your day › Allow).".into());
         }
         unsafe {
-            let store = EKEventStore::new();
+            let (_turn, store) = shared();
             let a = NSDate::dateWithTimeIntervalSince1970(was - 60.0);
             let b = NSDate::dateWithTimeIntervalSince1970(was + 24.0 * 3600.0);
             let pred = store.predicateForEventsWithStartDate_endDate_calendars(&a, &b, None);
@@ -377,7 +395,7 @@ mod apple {
             return Err("Allow Calendar first (My Day › Your day › Allow).".into());
         }
         unsafe {
-            let store = EKEventStore::new();
+            let (_turn, store) = shared();
             let e = find_event(&store, id, was)?;
             store
                 .removeEvent_span_commit_error(&e, if future { EKSpan::FutureEvents } else { EKSpan::ThisEvent }, true)
@@ -399,7 +417,7 @@ mod apple {
             return Err("Give the event a name first.".into());
         }
         unsafe {
-            let store = EKEventStore::new();
+            let (_turn, store) = shared();
             let e = find_event(&store, id, was)?;
             let had = e.hasRecurrenceRules();
             e.setTitle(Some(&NSString::from_str(title.trim())));
@@ -435,7 +453,7 @@ mod apple {
     /// Give a reminder a new due date (or none). `timed` keeps the time of day and sets an alert then.
     pub fn set_due(id: &str, due: Option<f64>, timed: bool) -> Result<(), String> {
         unsafe {
-            let store = EKEventStore::new();
+            let (_turn, store) = shared();
             let item = store
                 .calendarItemWithIdentifier(&NSString::from_str(id))
                 .ok_or("That reminder isn't in Reminders anymore.")?;
@@ -467,7 +485,7 @@ mod apple {
     /// Change a reminder's title (editing a Big 3 line on My Day).
     pub fn rename(id: &str, title: &str) -> Result<(), String> {
         unsafe {
-            let store = EKEventStore::new();
+            let (_turn, store) = shared();
             let item = store
                 .calendarItemWithIdentifier(&NSString::from_str(id))
                 .ok_or("That reminder isn't in Reminders anymore.")?;

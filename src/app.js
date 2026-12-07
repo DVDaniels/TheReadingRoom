@@ -12935,7 +12935,7 @@
     DAYB.busy = true;
     try {
       const [from, to] = dayBounds();
-      DAYB.data = await invoke('day_today', { from, to, calendar: !!dayPrefs().cal, reminders: !!dayPrefs().rem, ask: !!ask, list: remList() });
+      DAYB.data = plKeptEvents(dayKey(new Date(from * 1000)), await invoke('day_today', { from, to, calendar: !!dayPrefs().cal, reminders: !!dayPrefs().rem, ask: !!ask, list: remList() }));
       DAYB.at = Date.now(); DAYB.day = today;
       if (S.view === 'today' || S.view === 'myday') renderList();
       renderRail();
@@ -13403,12 +13403,38 @@
     try {
       const a = new Date(k + 'T00:00'), b = addDays(a, 1);
       const data = await invoke('day_today', { from: a.getTime() / 1000, to: b.getTime() / 1000, calendar: !!dayPrefs().cal, reminders: !!dayPrefs().rem, ask: false, done: a < new Date(), list: remList() });
-      DP.cache[k] = { at: Date.now(), data };
+      DP.cache[k] = { at: Date.now(), data: plKeptEvents(k, data) };
       if (S.view === 'myday') mdRefresh();
     } catch { DP.cache[k] = { at: Date.now(), data: null }; }
     finally { DP.busy = ''; }
   }
-  const plRefresh = () => { DAYB.at = 0; DP.cache = {}; setTimeout(() => { loadDay(); if (S.view === 'myday') mdRefresh(); }, 250); };
+  const plRefresh = () => { DAYB.at = 0; for (const c of Object.values(DP.cache)) c.at = 0; setTimeout(() => { loadDay(); if (S.view === 'myday') mdRefresh(); }, 250); };
+  // Right after an event is added, Calendar can answer for a few seconds without the day's other events
+  // (David, Dec 6: they vanished and came back a minute later). So for half a minute the events the page
+  // already showed stay on it, and the day is asked again a few times until Calendar has caught up.
+  function plKeepEvents(k, o = {}) {
+    const was = ((k === dayKey(new Date()) ? DAYB.data : DP.cache[k]?.data)?.events || []).filter(e => e.id !== o.drop);
+    if (o.add) was.push(o.add);
+    DP.keepEv = { k, until: Date.now() + 90000, ev: was, moved: o.add?.id || '', from: o.from };
+    [2500, 8000, 20000, 45000, 92000].forEach(ms => setTimeout(() => { if (k === dayKey(new Date())) { DAYB.at = 0; loadDay(); } else if (DP.cache[k]) DP.cache[k].at = 0; if (S.view === 'myday') mdRefresh(); }, ms));
+  }
+  // before moving an event: keep the rest of the day, and show this one at its new time meanwhile
+  function plKeepMove(id, was, start, end) {
+    const k = dayKey(new Date(was * 1000)), all = (k === dayKey(new Date()) ? DAYB.data : DP.cache[k]?.data)?.events || [];
+    const ev = all.find(e => e.id === id && e.start === was);
+    plKeepEvents(k, { drop: id, add: ev ? { ...ev, start, end } : null, from: was });
+  }
+  function plKeptEvents(k, data) {
+    const kp = DP.keepEv; if (!data || !kp || kp.k !== k || Date.now() > kp.until || !Array.isArray(data.events)) return data;
+    // a moved event that Calendar still shows at its old time
+    if (kp.moved) data = { ...data, events: data.events.filter(e => !(e.id === kp.moved && e.start === kp.from)) };
+    const have = new Set(data.events.map(e => e.id + '@' + e.start));
+    const ids = new Set(data.events.map(e => e.id));
+    const back = kp.ev.filter(e => !have.has(e.id + '@' + e.start) && !(e.id === kp.moved && ids.has(e.id)));
+    if (!back.length) return data;
+    const events = [...data.events, ...back].sort((a, b) => (!a.all_day - !b.all_day) || a.start - b.start);
+    return { ...data, events };
+  }
   const plTimed = r => { if (r.due == null) return false; const d = new Date(r.due * 1000); return d.getHours() + d.getMinutes() > 0; };
   // A day's own notes in the app: the Big 3 (reminder ids and titles), marks, ticked-off tasks, the notes page, the win
   function plDay(k = dayKey(plDate())) { const d = mdDay(k); d.b3 ||= []; d.mk ||= {}; d.fin ||= []; return d; }
@@ -14426,7 +14452,7 @@
     }
     if (k === 'addat') { if (e.target.closest('input')) return; if (!dayPrefs().cal) { status('Turn on Calendar in My Day settings to add events here.', true); return; } DP.addAt = Number(b.dataset.h); mdRender(); setTimeout(() => document.querySelector('[data-dp-in="ev"]')?.focus(), 0); return; }
     if (k === 'journal') { dayOne(eveningPage(), 'Evening'); return; }
-    if (k === 'plus15') { const s = Number(b.dataset.s), en = Number(b.dataset.e); try { await invoke('event_move', { id: b.dataset.id, was: s, start: s, end: en + 900 }); status('15 more minutes, in Calendar too.'); plRefresh(); } catch (err) { status(msg(err), true); } return; }
+    if (k === 'plus15') { const s = Number(b.dataset.s), en = Number(b.dataset.e); try { plKeepMove(b.dataset.id, s, s, en + 900); await invoke('event_move', { id: b.dataset.id, was: s, start: s, end: en + 900 }); status('15 more minutes, in Calendar too.'); plRefresh(); } catch (err) { status(msg(err), true); } return; }
     if (k === 'woff') { DP.woff = n === 0 ? 0 : (DP.woff || 0) + n; mdRender(); return; }
     if (k === 'sweepgo' || k === 'ovgo') { const w = plWk().w, pv = (w.pv ||= {}), o = k === 'ovgo' ? (pv.ov ||= {}) : (pv.sw ||= {}), key = b.dataset.k; o[key] = true; savePrefs();
       if (k === 'ovgo' && key === 'proj') { DP.tab = 'projects'; store.set('plTab', 'projects'); mdRender(); $('main').scrollTo?.({ top: 0 }); return; }
@@ -14533,9 +14559,11 @@
         status(toRem ? `Added to ${remList() === '*' ? 'Reminders' : `“${remList()}” in Reminders`}.` : 'Added to this day’s page.');
       } else if (kind === 'ev') {
         const h = Number(el.dataset.h), s = new Date(day); s.setHours(h, 0, 0, 0);
+        plKeepEvents(dayKey(day));
         await invoke('event_add', { title: t, start: s.getTime() / 1000, end: s.getTime() / 1000 + 3600, allDay: false });
         DP.addAt = null; status(`Added to Calendar at ${hm(s.getTime() / 1000)}.`);
       } else if (kind === 'newev' && DP.newEv) {
+        plKeepEvents(dayKey(day));
         await invoke('event_add', { title: t, start: DP.newEv.s, end: DP.newEv.e, allDay: false });
         status(`Added to Calendar, ${hm(DP.newEv.s)}–${hm(DP.newEv.e)}.`); DP.newEv = null;
       }
@@ -14680,7 +14708,7 @@
     try {
       if (g.blk) {
         const id = g.blk.dataset.id, s = Number(g.blk.dataset.s), en = Number(g.blk.dataset.e);
-        if (g.blk.dataset.plb === 'ev') await invoke('event_move', { id, was: s, start: g.to.s, end: g.to.e });
+        if (g.blk.dataset.plb === 'ev') { plKeepMove(id, s, g.to.s, g.to.e); await invoke('event_move', { id, was: s, start: g.to.s, end: g.to.e }); }
         else await invoke('reminder_due', { id, due: g.to.s, timed: true });
         status(g.size ? `Now ends at ${hm(g.to.e)} in Calendar.` : `Moved to ${hm(g.to.s)}${g.blk.dataset.plb === 'ev' ? ' in Calendar' : ' in Reminders'}.`);
         void en;
@@ -15087,6 +15115,7 @@
       } else if (MD.capTo === 'event') {
         const w = mdWhenRead(); if (!w) { MD.cap = t; status('Pick a date for the event.', true); mdRender(); return; }
         const title = MD.when?.found ? MD.when.title : t;
+        plKeepEvents(dayKey(w.start));
         await invoke('event_add', { title, start: w.start.getTime() / 1000, end: w.end.getTime() / 1000, allDay: w.allDay });
         bump('event'); status(`Added to Calendar: ${title}, ${mdFmtWhen(w, true)}.`); DAYB.data = null; MD.tmr = null; MCAL.at = 0; setTimeout(() => loadDay(), 300);
       } else {
