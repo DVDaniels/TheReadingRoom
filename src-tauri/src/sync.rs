@@ -51,8 +51,12 @@ pub struct SyncFile {
 /// The settings that belong to the My Day planner. Everything else in prefs is reading settings.
 pub const PLANNER_KEYS: &[&str] = &[
     "mydays", "compass", "projects", "projSort", "quarters", "holidays", "dayHours", "hls", "weeks", "streaks",
-    "day", "dayone", "mydayMorning", "mydayUntil",
+    "day", "dayone", "mydayMorning", "mydayUntil", "notes", "notesRev",
 ];
+
+/// Planner keys added after the first planner builds (the Notes tab, Dec 2026). A device on an older build
+/// doesn't send them, so taking its planner keeps what this device has for them instead of dropping it.
+const PLANNER_KEYS_LATER: &[&str] = &["notes", "notesRev"];
 
 /// Set at start-up in My Day by The Reading Room: it sends and takes only the planner's part.
 pub static PLANNER_ONLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -565,6 +569,11 @@ pub fn merge(conn: &mut Connection, remote: &SyncFile) -> rusqlite::Result<Appli
             let keep = local.get("mydays").cloned();
             now = replace_part(&now, &p.data, true);
             add_missing_days(&mut now, keep.as_ref());
+            for k in PLANNER_KEYS_LATER {
+                if p.data.get(*k).is_none() {
+                    if let (Some(x), Some(o)) = (local.get(*k), now.as_object_mut()) { o.insert(k.to_string(), x.clone()); }
+                }
+            }
             db::set_meta(&tx, "planner_at", &p.at)?;
         }
         if first { db::set_meta(&tx, "planner_joined", "1")?; }
@@ -749,6 +758,25 @@ mod tests {
         merge(&mut rr, &fp).unwrap();
         let p = db::get_meta(&rr, "prefs").unwrap().unwrap();
         assert!(p.contains("Edited in My Day") && p.contains("Only here"), "{p}");
+    }
+
+    #[test]
+    fn notes_travel_with_the_planner() {
+        let (a, _da) = fresh("notes-a");
+        let (mut b, _db) = fresh("notes-b");
+        save_prefs(&a, &serde_json::from_str(r#"{"notes":[{"id":"n1","t":"Ideas","b":"Plant tulips"}],"notesRev":"2026-12-08"}"#).unwrap(), "2026-12-08T10:00:00.000Z").unwrap();
+        PLANNER_ONLY.store(true, std::sync::atomic::Ordering::Relaxed);
+        let fa = export(&a, "a", "A").unwrap();
+        db::set_meta(&b, "planner_joined", "1").unwrap();
+        merge(&mut b, &fa).unwrap();
+        PLANNER_ONLY.store(false, std::sync::atomic::Ordering::Relaxed);
+        let p = db::get_meta(&b, "prefs").unwrap().unwrap();
+        assert!(p.contains("Plant tulips") && p.contains("2026-12-08"), "notes didn't arrive: {p}");
+        // a newer planner from an older build (no notes in it) keeps the notes this device has
+        save_prefs(&a, &serde_json::from_str(r#"{"compass":{"goals":[{"title":"Newer"}]}}"#).unwrap(), "2026-12-08T11:00:00.000Z").unwrap();
+        merge(&mut b, &export(&a, "a", "A").unwrap()).unwrap();
+        let p = db::get_meta(&b, "prefs").unwrap().unwrap();
+        assert!(p.contains("Newer") && p.contains("Plant tulips"), "{p}");
     }
 
     #[test]
