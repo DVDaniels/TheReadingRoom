@@ -721,7 +721,7 @@ fn email_table(conn: &rusqlite::Connection) -> rusqlite::Result<()> {
          CREATE TABLE IF NOT EXISTS email_parsed (uid TEXT PRIMARY KEY, v INTEGER NOT NULL);",
     )?;
     // added later: who else it went to, newsletter or person, where to unsubscribe, the conversation
-    for col in ["to_addrs TEXT NOT NULL DEFAULT ''", "cc_addrs TEXT NOT NULL DEFAULT ''", "bulk INTEGER NOT NULL DEFAULT 0", "unsub TEXT NOT NULL DEFAULT ''", "unsub_post INTEGER NOT NULL DEFAULT 0", "thread TEXT NOT NULL DEFAULT ''", "folder TEXT NOT NULL DEFAULT 'inbox'"] {
+    for col in ["to_addrs TEXT NOT NULL DEFAULT ''", "cc_addrs TEXT NOT NULL DEFAULT ''", "bulk INTEGER NOT NULL DEFAULT 0", "unsub TEXT NOT NULL DEFAULT ''", "unsub_post INTEGER NOT NULL DEFAULT 0", "thread TEXT NOT NULL DEFAULT ''", "folder TEXT NOT NULL DEFAULT 'inbox'", "flag INTEGER NOT NULL DEFAULT -1", "answered INTEGER NOT NULL DEFAULT 0"] {
         let name = col.split(' ').next().unwrap_or("");
         let has: bool = conn.prepare(&format!("SELECT {name} FROM email_meta LIMIT 0")).is_ok();
         if !has {
@@ -861,6 +861,38 @@ fn email_store_raw(conn: &mut rusqlite::Connection, mails: &[email::Mail]) -> Re
 }
 
 
+/// Flags and reply arrows as the mail server has them (flagged or answered in another email app: here too),
+/// except emails just flagged here, whose change may not have reached the server yet. How many changed.
+fn email_apply_marks(conn: &rusqlite::Connection, marks: &[(String, i64, bool)]) -> usize {
+    let mut n = 0;
+    for (key, flag, answered) in marks {
+        let link: Option<String> = conn.query_row("SELECT link FROM email_meta WHERE uid=?1", [key], |row| row.get(0)).ok();
+        let Some(link) = link else { continue };
+        if email_flag_just_pushed(&link) {
+            continue;
+        }
+        n += conn
+            .execute(
+                "UPDATE email_meta SET flag=?2, answered=MAX(answered, ?3) WHERE link=?1 AND (flag<>?2 OR answered<?3)",
+                rusqlite::params![link, flag, *answered as i64],
+            )
+            .unwrap_or(0);
+    }
+    n
+}
+fn email_flag_list() -> &'static std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>> {
+    static L: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>> = std::sync::OnceLock::new();
+    L.get_or_init(Default::default)
+}
+fn email_flag_pushed(link: &str) {
+    let mut l = email_flag_list().lock().unwrap();
+    l.retain(|_, t| t.elapsed() < std::time::Duration::from_secs(180));
+    l.insert(link.to_string(), std::time::Instant::now());
+}
+fn email_flag_just_pushed(link: &str) -> bool {
+    email_flag_list().lock().unwrap().get(link).is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(180))
+}
+
 /// Email keys from a query (its first column).
 fn uids(conn: &rusqlite::Connection, sql: &str) -> Result<std::collections::HashSet<String>, String> {
     let mut st = conn.prepare(sql).map_err(err)?;
@@ -881,7 +913,7 @@ async fn email_refresh(app: AppHandle, state: State<'_, Shared>) -> Result<serde
         let seen = uids(&conn, "SELECT m.uid FROM email_meta m JOIN items i ON i.link = m.link")?;
         (known, seen)
     };
-    let email::Inbox { mails, count: inbox, gone, flags } = email::fetch(&a, &known, &seen).await?;
+    let email::Inbox { mails, count: inbox, gone, flags, marks } = email::fetch(&a, &known, &seen).await?;
     // Emails deleted (or moved out of the inbox) elsewhere leave the Email tab too, unless kept in Read later
     let removed = if gone.is_empty() {
         0
@@ -921,7 +953,7 @@ async fn email_refresh(app: AppHandle, state: State<'_, Shared>) -> Result<serde
                 )
                 .unwrap_or(0);
         }
-        n
+        n + email_apply_marks(&conn, &marks)
     };
     if mails.is_empty() {
         if removed > 0 || reread > 0 {
@@ -1004,10 +1036,99 @@ async fn email_reply(state: State<'_, Shared>, item_id: String, body: String, al
     };
     let subject = if subject.to_lowercase().starts_with("re:") { subject } else { format!("Re: {subject}") };
     let cc = if all.unwrap_or(false) { reply_all_cc(&others, &to, &a.address).join(", ") } else { String::new() };
-    let out = email::Outgoing { to: &to, cc: &cc, subject: &subject, body: &body, in_reply_to: &msg_id, references: &refs, files: &files };
+    let out = email::Outgoing { to: &to, cc: &cc, subject: &subject, body: &body, in_reply_to: &msg_id, references: &refs, files: &files, ..Default::default() };
     let raw = email::send(&a, &out).await?;
     email::file_sent(&a, &raw).await;
+    email_answered(state.inner(), &a, &item_id).await;
     Ok(to)
+}
+
+/// After a reply: the email you answered gets Mail's reply arrow, here and on the mail server.
+async fn email_answered(state: &Shared, a: &email::Account, item_id: &str) {
+    let key = {
+        let conn = state.db.lock().unwrap();
+        let k = conn
+            .query_row("SELECT m.uid, m.message_id, m.link FROM items i JOIN email_meta m ON m.link = i.link WHERE i.id=?1", [item_id], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
+            })
+            .ok();
+        if let Some((_, _, link)) = &k {
+            let _ = conn.execute("UPDATE email_meta SET answered=1 WHERE link=?1", [link]);
+        }
+        k
+    };
+    if let Some((uid, mid, _)) = key.filter(|k| !k.0.is_empty()) {
+        let _ = email::set_answered(a, &[(uid, mid)]).await;
+    }
+    changed(state);
+}
+
+/// Flag emails (a color, 0 red … 6 gray, Apple Mail's) or take their flag off (null): here at once, then on the
+/// mail server, so Mail on your Mac and iPhone shows the same.
+#[tauri::command]
+async fn email_flag(app: AppHandle, state: State<'_, Shared>, item_ids: Vec<String>, color: Option<i64>) -> Result<(), String> {
+    let mut keys = vec![];
+    {
+        let conn = state.db.lock().unwrap();
+        email_table(&conn).map_err(err)?;
+        for id in &item_ids {
+            if let Ok((uid, mid, link)) = conn.query_row("SELECT m.uid, m.message_id, m.link FROM items i JOIN email_meta m ON m.link = i.link WHERE i.id=?1", [id], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
+            }) {
+                conn.execute("UPDATE email_meta SET flag=?2 WHERE link=?1", rusqlite::params![link, color.map(|c| c.clamp(0, 6)).unwrap_or(-1)]).map_err(err)?;
+                email_flag_pushed(&link);
+                if !uid.is_empty() {
+                    keys.push((uid, mid));
+                }
+            }
+        }
+    }
+    changed(state.inner());
+    if let (false, Some(a)) = (keys.is_empty(), email_account_saved()) {
+        let app2 = app.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(e) = email::set_flag(&a, &keys, color).await {
+                let _ = app2.emit("email-error", e);
+            }
+        });
+    }
+    Ok(())
+}
+
+/// Move an email to one of your folders, or back to the inbox ("INBOX"): it leaves the list it's in, and shows up
+/// when you open that folder.
+#[tauri::command]
+async fn email_move_to(app: AppHandle, state: State<'_, Shared>, item_id: String, folder: String) -> Result<Option<String>, String> {
+    let a = email_account_saved().ok_or("Connect your email in Settings first.")?;
+    let (link, uid, msg_id) = email_ids(state.inner(), &item_id)?;
+    let went = email::move_to(&a, &uid, &msg_id, &folder).await?;
+    email_moved(&link);
+    {
+        let conn = state.db.lock().unwrap();
+        conn.execute("DELETE FROM items WHERE id=?1 AND saved=0", [&item_id]).map_err(err)?;
+        conn.execute("DELETE FROM email_meta WHERE link=?1 AND NOT EXISTS (SELECT 1 FROM items WHERE link=?1)", [&link]).map_err(err)?;
+    }
+    let _ = app.emit("state-changed", ());
+    update_badge(&app);
+    changed(state.inner());
+    Ok(went)
+}
+
+/// Keep an unfinished email in your mailbox's Drafts folder (replacing the draft with the same id).
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn email_draft_save(draft_id: String, to: String, cc: Option<String>, bcc: Option<String>, subject: String, body: String, html: Option<String>) -> Result<(), String> {
+    let a = email_account_saved().ok_or("Connect your email in Settings first.")?;
+    let (cc, bcc, html) = (cc.unwrap_or_default(), bcc.unwrap_or_default(), html.unwrap_or_default());
+    let out = email::Outgoing { to: &to, cc: &cc, bcc: &bcc, subject: subject.trim(), body: &body, html: &html, message_id: &draft_id, ..Default::default() };
+    email::save_draft(&a, &email::compose(&a, &out), &draft_id).await
+}
+
+/// Throw a draft away in your mailbox's Drafts folder.
+#[tauri::command]
+async fn email_draft_delete(draft_id: String) -> Result<(), String> {
+    let a = email_account_saved().ok_or("Connect your email in Settings first.")?;
+    email::delete_draft(&a, &draft_id).await
 }
 
 /// Emails deleted or archived in the last few minutes (by link), so a check that started before can't put them
@@ -1086,18 +1207,68 @@ async fn email_delete(app: AppHandle, state: State<'_, Shared>, item_id: String)
     Ok(folder)
 }
 
-/// Send a new email from your mailbox (Write back, Share › Email, New email), and file it in Sent.
+/// Send an email from your mailbox (New email, Reply, Reply all, Forward, Write back, Share › Email), and file it
+/// in Sent. To, Cc and Bcc can each hold several addresses. `html` is the email with its formatting (bold, links,
+/// pictures in `inline`), sent beside the plain words. `reply_item`: the email it answers (so it joins that
+/// conversation and gets the reply arrow). `draft_id`: its draft in the Drafts folder, taken out once it's sent.
 #[tauri::command]
-async fn email_send(to: String, subject: String, body: String, files: Option<Vec<OutFile>>) -> Result<String, String> {
+#[allow(clippy::too_many_arguments)]
+async fn email_send(
+    state: State<'_, Shared>,
+    to: String,
+    subject: String,
+    body: String,
+    files: Option<Vec<OutFile>>,
+    cc: Option<String>,
+    bcc: Option<String>,
+    html: Option<String>,
+    inline: Option<Vec<OutFile>>,
+    reply_item: Option<String>,
+    draft_id: Option<String>,
+) -> Result<String, String> {
     let files = out_files(files)?;
+    let inline = out_files(inline)?;
     let a = email_account_saved().ok_or("Connect your email in Settings first.")?;
-    let to = email::plain_address(&to).ok_or("Enter one email address to send to.")?;
-    if body.trim().is_empty() {
+    let to_list = email::cc_list(&to);
+    if to_list.is_empty() {
+        return Err("Enter an email address to send to.".into());
+    }
+    let to = to_list.join(", ");
+    if body.trim().is_empty() && files.is_empty() && inline.is_empty() {
         return Err("Write something first.".into());
     }
-    let out = email::Outgoing { to: &to, cc: "", subject: subject.trim(), body: &body, in_reply_to: "", references: "", files: &files };
+    let (msg_id, refs) = match &reply_item {
+        Some(id) => {
+            let conn = state.db.lock().unwrap();
+            conn.query_row("SELECT m.message_id, m.refs FROM items i JOIN email_meta m ON m.link = i.link WHERE i.id=?1", [id], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })
+            .unwrap_or_default()
+        }
+        None => Default::default(),
+    };
+    let (cc, bcc, html) = (cc.unwrap_or_default(), bcc.unwrap_or_default(), html.unwrap_or_default());
+    let out = email::Outgoing {
+        to: &to,
+        cc: &cc,
+        bcc: &bcc,
+        subject: subject.trim(),
+        body: &body,
+        html: &html,
+        in_reply_to: &msg_id,
+        references: &refs,
+        files: &files,
+        inline: &inline,
+        message_id: "",
+    };
     let raw = email::send(&a, &out).await?;
     email::file_sent(&a, &raw).await;
+    if let Some(d) = draft_id.filter(|d| !d.is_empty()) {
+        let _ = email::delete_draft(&a, &d).await;
+    }
+    if let Some(id) = reply_item {
+        email_answered(state.inner(), &a, &id).await;
+    }
     Ok(to)
 }
 
@@ -1127,7 +1298,17 @@ fn out_files(files: Option<Vec<OutFile>>) -> Result<Vec<(String, String, Vec<u8>
 
 /// Search the whole inbox on the mail server; matches the app doesn't have yet are brought in.
 #[tauri::command]
-async fn email_search(app: AppHandle, state: State<'_, Shared>, query: String) -> Result<serde_json::Value, String> {
+#[allow(clippy::too_many_arguments)]
+async fn email_search(
+    app: AppHandle,
+    state: State<'_, Shared>,
+    query: String,
+    from: Option<String>,
+    subject: Option<String>,
+    flagged: Option<bool>,
+    unread: Option<bool>,
+    folder: Option<String>,
+) -> Result<serde_json::Value, String> {
     let a = email_account_saved().ok_or("Connect your email in Settings first.")?;
     let have: std::collections::HashSet<String> = {
         let conn = state.db.lock().unwrap();
@@ -1136,10 +1317,22 @@ async fn email_search(app: AppHandle, state: State<'_, Shared>, query: String) -
         let rows = st.query_map([], |r| r.get::<_, String>(0)).map_err(err)?;
         rows.filter_map(Result::ok).collect()
     };
-    let (mails, found) = email::search(&a, &query, &have).await?;
+    // which folder: the inbox, Sent, Archive, Trash, Spam or one of yours ("box:<name>")
+    let kind = folder.unwrap_or_else(|| "inbox".into());
+    let name = if kind == "inbox" {
+        "INBOX".to_string()
+    } else if let Some(own) = kind.strip_prefix("box:") {
+        own.to_string()
+    } else {
+        let k = email::Kind::from_str(&kind).ok_or("That isn't an email folder.")?;
+        email::folder_name(&a, k).await?.ok_or("Your mailbox has no such folder.")?
+    };
+    let (from, subject) = (from.unwrap_or_default(), subject.unwrap_or_default());
+    let q = email::Query { text: &query, from: &from, subject: &subject, flagged: flagged.unwrap_or(false), unread: unread.unwrap_or(false) };
+    let (mails, found) = email::search_in(&a, &name, &q, &have).await?;
     let added = {
         let mut conn = state.db.lock().unwrap();
-        email_store(&mut conn, &mails)?
+        email_store_in(&mut conn, &mails, &kind)?
     };
     if added > 0 {
         let _ = app.emit("state-changed", ());
@@ -1192,12 +1385,20 @@ async fn email_newsletter_feed(state: State<'_, Shared>, item_id: String) -> Res
 fn email_meta_all(state: State<'_, Shared>) -> Result<serde_json::Value, String> {
     let conn = state.db.lock().unwrap();
     email_table(&conn).map_err(err)?;
-    let mut st = conn.prepare("SELECT link, from_addr, bulk, unsub<>'', thread, to_addrs, cc_addrs, folder FROM email_meta").map_err(err)?;
+    // files: the email lists attached files (the reader's paperclip)
+    let mut st = conn
+        .prepare(
+            "SELECT link, from_addr, bulk, unsub<>'', thread, to_addrs, cc_addrs, folder, flag, answered,
+             EXISTS (SELECT 1 FROM items i WHERE i.link = email_meta.link AND i.content LIKE '%data-rr-att%')
+             FROM email_meta",
+        )
+        .map_err(err)?;
     let rows = st
         .query_map([], |r| {
             Ok((
                 r.get::<_, String>(0)?,
-                serde_json::json!({ "from": r.get::<_, String>(1)?, "bulk": r.get::<_, bool>(2)?, "unsub": r.get::<_, bool>(3)?, "thread": r.get::<_, String>(4)?, "to": r.get::<_, String>(5)?, "cc": r.get::<_, String>(6)?, "folder": r.get::<_, String>(7)? }),
+                serde_json::json!({ "from": r.get::<_, String>(1)?, "bulk": r.get::<_, bool>(2)?, "unsub": r.get::<_, bool>(3)?, "thread": r.get::<_, String>(4)?, "to": r.get::<_, String>(5)?, "cc": r.get::<_, String>(6)?, "folder": r.get::<_, String>(7)?,
+                    "flag": r.get::<_, i64>(8)?, "answered": r.get::<_, bool>(9)?, "files": r.get::<_, bool>(10)? }),
             ))
         })
         .map_err(err)?;
@@ -1225,7 +1426,11 @@ fn email_ids(state: &Shared, item_id: &str) -> Result<(String, String, String), 
 async fn email_folders() -> Result<serde_json::Value, String> {
     let a = email_account_saved().ok_or("Connect your email in Settings first.")?;
     let list = email::folders(&a).await?;
-    Ok(serde_json::json!(list.into_iter().map(|(k, n)| serde_json::json!({ "kind": k.as_str(), "name": n })).collect::<Vec<_>>()))
+    let own = email::own_folders(&a).await.unwrap_or_default();
+    let mut out: Vec<serde_json::Value> = list.into_iter().map(|(k, n)| serde_json::json!({ "kind": k.as_str(), "name": n })).collect();
+    // your own folders: {kind: "box:<name>", name, own: true}
+    out.extend(own.into_iter().map(|n| serde_json::json!({ "kind": format!("box:{n}"), "name": n, "own": true })));
+    Ok(serde_json::json!(out))
 }
 
 /// Bring a folder up to date (its newest 100), or with `older` the 100 before the oldest one here. Emails that
@@ -1234,9 +1439,21 @@ async fn email_folders() -> Result<serde_json::Value, String> {
 #[tauri::command]
 async fn email_folder(app: AppHandle, state: State<'_, Shared>, kind: String, older: Option<bool>) -> Result<serde_json::Value, String> {
     let a = email_account_saved().ok_or("Connect your email in Settings first.")?;
-    let k = email::Kind::from_str(&kind).ok_or("That isn't an email folder.")?;
-    let Some(name) = email::folder_name(&a, k).await? else {
-        return Ok(serde_json::json!({ "missing": true }));
+    // one of your own folders ("box:<its name>"), or Sent, Archive, Trash, Spam
+    let own = kind.strip_prefix("box:").map(str::to_string);
+    let k = if own.is_some() { None } else { Some(email::Kind::from_str(&kind).ok_or("That isn't an email folder.")?) };
+    let name = match (&own, k) {
+        (Some(n), _) => {
+            if !email::own_folders(&a).await?.contains(n) {
+                return Ok(serde_json::json!({ "missing": true }));
+            }
+            n.clone()
+        }
+        (None, Some(k)) => match email::folder_name(&a, k).await? {
+            Some(n) => n,
+            None => return Ok(serde_json::json!({ "missing": true })),
+        },
+        _ => unreachable!(),
     };
     let (known, seen) = {
         let conn = state.db.lock().unwrap();
@@ -1246,13 +1463,13 @@ async fn email_folder(app: AppHandle, state: State<'_, Shared>, kind: String, ol
         (known, seen)
     };
     let me = a.address.to_ascii_lowercase();
-    let keep = |m: &email::Mail| !(k == email::Kind::Archive && m.from_addr.to_ascii_lowercase() == me);
-    let (mails, count, left, gone) = if older.unwrap_or(false) {
+    let keep = |m: &email::Mail| !(k == Some(email::Kind::Archive) && m.from_addr.to_ascii_lowercase() == me);
+    let (mails, count, left, gone, marks) = if older.unwrap_or(false) {
         let (mails, left) = email::fetch_older_in(&a, &name, &seen).await?;
-        (mails, 0, left, vec![])
+        (mails, 0, left, vec![], vec![])
     } else {
         let f = email::fetch_in(&a, &name, &known, &seen).await?;
-        (f.mails, f.count, 0, f.gone)
+        (f.mails, f.count, 0, f.gone, f.marks)
     };
     let mails: Vec<email::Mail> = mails.into_iter().filter(|m| keep(m)).collect();
     let added = {
@@ -1261,13 +1478,17 @@ async fn email_folder(app: AppHandle, state: State<'_, Shared>, kind: String, ol
             conn.execute("DELETE FROM items WHERE saved=0 AND link IN (SELECT link FROM email_meta WHERE uid=?1)", [uid]).map_err(err)?;
             conn.execute("DELETE FROM email_meta WHERE uid=?1", [uid]).map_err(err)?;
         }
-        let n = email_store_in(&mut conn, &mails, k.as_str())?;
+        let n = email_store_in(&mut conn, &mails, k.map(|k| k.as_str()).unwrap_or(&kind))?;
         for m in &mails {
             conn.execute("INSERT OR REPLACE INTO email_parsed(uid, v) VALUES (?1, ?2)", rusqlite::params![m.uid, EMAIL_PARSE]).map_err(err)?;
         }
         n
     };
-    if added > 0 || !gone.is_empty() {
+    let remarked = {
+        let conn = state.db.lock().unwrap();
+        email_apply_marks(&conn, &marks)
+    };
+    if added > 0 || !gone.is_empty() || remarked > 0 {
         let _ = app.emit("state-changed", ());
         changed(state.inner());
     }
@@ -1365,7 +1586,7 @@ async fn email_unsubscribe(state: State<'_, Shared>, item_id: String) -> Result<
         }
         let addr = url::form_urlencoded::parse(format!("a={addr}").as_bytes()).next().map(|(_, v)| v.to_string()).unwrap_or_default();
         if let Some(to) = email::plain_address(&addr) {
-            let out = email::Outgoing { to: &to, cc: "", subject: &subject, body: &body, in_reply_to: "", references: "", files: &[] };
+            let out = email::Outgoing { to: &to, cc: "", subject: &subject, body: &body, in_reply_to: "", references: "", files: &[], ..Default::default() };
             if email::send(&a, &out).await.is_ok() {
                 return Ok(serde_json::json!({ "how": "emailed", "to": to }));
             }
@@ -4209,6 +4430,10 @@ pub fn run() {
             email_search,
             email_folders,
             email_folder,
+            email_flag,
+            email_move_to,
+            email_draft_save,
+            email_draft_delete,
             email_move,
             email_empty_trash,
             email_newsletter_feed,

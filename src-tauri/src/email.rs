@@ -282,6 +282,30 @@ pub struct Inbox {
     /// Read or not on the mail server, for the newest emails looked at: (key, read). Read in another email app
     /// means read here too (David, Nov 29).
     pub flags: Vec<(String, bool)>,
+    /// Flag (its color, as Apple Mail keeps it: 0 red … 6 gray; -1 none) and whether you answered it, for the
+    /// newest emails looked at: (key, flag, answered).
+    pub marks: Vec<(String, i64, bool)>,
+}
+
+/// A flag's color from the email's flags on the server: \Flagged with Apple Mail's $MailFlagBit0–2 keywords
+/// (none of them: red). -1 when it isn't flagged.
+pub fn flag_color<'a>(flags: impl Iterator<Item = async_imap::types::Flag<'a>>) -> i64 {
+    use async_imap::types::Flag;
+    let (mut on, mut bits) = (false, 0i64);
+    for f in flags {
+        match f {
+            Flag::Flagged => on = true,
+            Flag::Custom(c) => {
+                for (i, name) in ["$MailFlagBit0", "$MailFlagBit1", "$MailFlagBit2"].iter().enumerate() {
+                    if c.eq_ignore_ascii_case(name) {
+                        bits |= 1 << i;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    if on { bits.min(6) } else { -1 }
 }
 
 /// The newest emails in the inbox that aren't in `have` yet, and which of `seen` have left it.
@@ -373,6 +397,94 @@ pub async fn folders(a: &Account) -> Result<Vec<(Kind, String)>, String> {
     Ok([Kind::Sent, Kind::Archive, Kind::Trash, Kind::Spam].into_iter().filter_map(|k| pick_folder(&names, k).map(|n| (k, n))).collect())
 }
 
+/// The folders you made yourself (Book club, Receipts…): every folder that isn't the inbox, Sent, Archive, Trash,
+/// Spam or Drafts, and that can hold email. Sorted by name.
+pub async fn own_folders(a: &Account) -> Result<Vec<String>, String> {
+    let mut s = imap_login(a).await?;
+    let names = folder_list(&mut s).await;
+    let _ = s.logout().await;
+    Ok(own_from(&names))
+}
+fn own_from(names: &[(String, String)]) -> Vec<String> {
+    let special: Vec<String> = [Kind::Sent, Kind::Archive, Kind::Trash, Kind::Spam].into_iter().filter_map(|k| pick_folder(names, k)).collect();
+    let drafts = drafts_folder(names);
+    let mut out: Vec<String> = names
+        .iter()
+        .filter(|(n, at)| {
+            let at = at.to_ascii_lowercase();
+            !n.eq_ignore_ascii_case("INBOX")
+                && !special.contains(n)
+                && Some(n) != drafts.as_ref()
+                && !at.contains("noselect")
+                && !at.contains("nonexistent")
+                && !["\\drafts", "drafts", "flagged", "important", "\\all", "junk", "trash", "sent"].iter().any(|w| at.split(' ').any(|x| x.trim_matches(|c: char| !c.is_alphanumeric()) == w.trim_start_matches('\\')))
+                && !matches!(n.to_ascii_lowercase().as_str(), "notes" | "outbox" | "[gmail]/starred" | "[gmail]/important" | "[gmail]/chats")
+        })
+        .map(|(n, _)| n.clone())
+        .collect();
+    out.sort_by_key(|n| n.to_lowercase());
+    out
+}
+/// The Drafts folder: marked \Drafts by the server, else by a usual name.
+fn drafts_folder(names: &[(String, String)]) -> Option<String> {
+    names
+        .iter()
+        .find(|(_, at)| at.split(' ').any(|a| a.trim_matches(|c: char| !c.is_alphanumeric()).ends_with("Drafts")))
+        .or_else(|| ["Drafts", "INBOX.Drafts", "Draft", "[Gmail]/Drafts", "Entwürfe"].iter().find_map(|w| names.iter().find(|(n, _)| n.eq_ignore_ascii_case(w))))
+        .map(|(n, _)| n.clone())
+}
+
+/// Keep an unfinished email in the mailbox's Drafts folder, so your other email apps have it too. The draft
+/// before (the same Message-ID) is replaced. No Drafts folder: nothing happens (the app keeps its own copy).
+pub async fn save_draft(a: &Account, msg: &str, message_id: &str) -> Result<(), String> {
+    let mut s = imap_login(a).await?;
+    let names = folder_list(&mut s).await;
+    let Some(folder) = drafts_folder(&names) else {
+        let _ = s.logout().await;
+        return Ok(());
+    };
+    drop_by_id(&mut s, &folder, message_id).await;
+    let r = s.append(&folder, Some("(\\Draft \\Seen)"), None, msg.as_bytes()).await;
+    let _ = s.logout().await;
+    r.map_err(|e| format!("Couldn't keep the draft in {folder} ({e})."))
+}
+
+/// Take a draft out of the Drafts folder (it was sent, or thrown away).
+pub async fn delete_draft(a: &Account, message_id: &str) -> Result<(), String> {
+    let mut s = imap_login(a).await?;
+    let names = folder_list(&mut s).await;
+    if let Some(folder) = drafts_folder(&names) {
+        drop_by_id(&mut s, &folder, message_id).await;
+    }
+    let _ = s.logout().await;
+    Ok(())
+}
+
+async fn drop_by_id(s: &mut Imap, folder: &str, message_id: &str) {
+    use futures::TryStreamExt;
+    let id = message_id.trim().trim_start_matches('<').trim_end_matches('>').replace('"', "");
+    if id.is_empty() || s.select(folder).await.is_err() {
+        return;
+    }
+    let Ok(found) = s.uid_search(format!("HEADER Message-ID \"{id}\"")).await else { return };
+    if found.is_empty() {
+        return;
+    }
+    let set = found.iter().map(|u| u.to_string()).collect::<Vec<_>>().join(",");
+    let stored = match s.uid_store(&set, "+FLAGS.SILENT (\\Deleted)").await {
+        Ok(st) => {
+            let _: Vec<_> = st.try_collect().await.unwrap_or_default();
+            true
+        }
+        Err(_) => false,
+    };
+    if stored {
+        if let Ok(st) = s.expunge().await {
+            let _: Vec<_> = st.try_collect().await.unwrap_or_default();
+        }
+    }
+}
+
 /// The folder for `kind` in this mailbox (None when it has none).
 pub async fn folder_name(a: &Account, kind: Kind) -> Result<Option<String>, String> {
     let mut s = imap_login(a).await?;
@@ -396,7 +508,7 @@ pub async fn fetch_in(a: &Account, folder: &str, have: &HashSet<String>, seen: &
         .collect();
     if mb.exists == 0 {
         let _ = s.logout().await;
-        return Ok(Inbox { mails: vec![], count: 0, gone: ours.into_iter().map(|(k, _)| k).collect(), flags: vec![] });
+        return Ok(Inbox { mails: vec![], count: 0, gone: ours.into_iter().map(|(k, _)| k).collect(), flags: vec![], marks: vec![] });
     }
     let first = mb.exists.saturating_sub(NEWEST - 1).max(1);
     let heads: Vec<_> = s
@@ -411,6 +523,10 @@ pub async fn fetch_in(a: &Account, folder: &str, have: &HashSet<String>, seen: &
     let flags: Vec<(String, bool)> = heads
         .iter()
         .filter_map(|h| h.uid.map(|u| (mail_key(folder, validity, u), h.flags().any(|f| matches!(f, async_imap::types::Flag::Seen)))))
+        .collect();
+    let marks: Vec<(String, i64, bool)> = heads
+        .iter()
+        .filter_map(|h| h.uid.map(|u| (mail_key(folder, validity, u), flag_color(h.flags()), h.flags().any(|f| matches!(f, async_imap::types::Flag::Answered)))))
         .collect();
     // (when the whole inbox was looked at, anything missing has gone; otherwise only above the oldest looked at)
     let oldest = if first == 1 { 0 } else { present.iter().min().copied().unwrap_or(u32::MAX) };
@@ -448,7 +564,7 @@ pub async fn fetch_in(a: &Account, folder: &str, have: &HashSet<String>, seen: &
         }
     }
     let _ = s.logout().await;
-    Ok(Inbox { mails: out, count: mb.exists, gone, flags })
+    Ok(Inbox { mails: out, count: mb.exists, gone, flags, marks })
 }
 
 /// Move an email to the mailbox's Trash (or, with no Trash folder, delete it). `uid` is "<uidvalidity>:<uid>";
@@ -492,6 +608,32 @@ pub async fn empty_trash(a: &Account) -> Result<(String, u32), String> {
 /// Mark emails read or unread on the mail server, so other email apps agree with this one. `keys` are the
 /// emails' keys with their Message-IDs (to find one again if the server renumbered); grouped by folder.
 pub async fn set_seen(a: &Account, keys: &[(String, String)], read: bool) -> Result<(), String> {
+    let what = if read { "read" } else { "unread" };
+    if read { store_flags(a, keys, &[], &["\\Seen"], what).await } else { store_flags(a, keys, &["\\Seen"], &[], what).await }
+}
+
+/// Flag emails (Apple Mail's colors: 0 red, 1 orange, 2 yellow, 3 green, 4 blue, 5 purple, 6 gray) or take the
+/// flag off (None). Apple Mail, iPhone Mail and most other apps show the same flag.
+pub async fn set_flag(a: &Account, keys: &[(String, String)], color: Option<i64>) -> Result<(), String> {
+    const BITS: [&str; 3] = ["$MailFlagBit0", "$MailFlagBit1", "$MailFlagBit2"];
+    match color {
+        None => store_flags(a, keys, &["\\Flagged", BITS[0], BITS[1], BITS[2]], &[], "unflagged").await,
+        Some(c) => {
+            let c = c.clamp(0, 6);
+            let on: Vec<&str> = std::iter::once("\\Flagged").chain((0..3).filter(|i| c & (1 << i) != 0).map(|i| BITS[i])).collect();
+            let off: Vec<&str> = (0..3).filter(|i| c & (1 << i) == 0).map(|i| BITS[i]).collect();
+            store_flags(a, keys, &off, &on, "flagged").await
+        }
+    }
+}
+
+/// Mark emails answered on the mail server (the reply arrow other email apps show).
+pub async fn set_answered(a: &Account, keys: &[(String, String)]) -> Result<(), String> {
+    store_flags(a, keys, &[], &["\\Answered"], "answered").await
+}
+
+/// Take flags off (`off`) and put flags on (`on`) for emails, grouped by folder.
+async fn store_flags(a: &Account, keys: &[(String, String)], off: &[&str], on: &[&str], what: &str) -> Result<(), String> {
     use futures::TryStreamExt;
     let mut by_folder: std::collections::BTreeMap<String, Vec<(String, String)>> = Default::default();
     for (k, id) in keys {
@@ -517,16 +659,21 @@ pub async fn set_seen(a: &Account, keys: &[(String, String)], read: bool) -> Res
         if uids.is_empty() {
             continue;
         }
-        let failed = match s.uid_store(uids.join(","), if read { "+FLAGS.SILENT (\\Seen)" } else { "-FLAGS.SILENT (\\Seen)" }).await {
-            Ok(st) => {
-                let _: Vec<_> = st.try_collect().await.unwrap_or_default();
-                None
+        for (sign, names) in [("-", off), ("+", on)] {
+            if names.is_empty() {
+                continue;
             }
-            Err(e) => Some(e.to_string()),
-        };
-        if let Some(e) = failed {
-            let _ = s.logout().await;
-            return Err(format!("Couldn't mark it {} on your mail server ({e}).", if read { "read" } else { "unread" }));
+            let failed = match s.uid_store(uids.join(","), format!("{sign}FLAGS.SILENT ({})", names.join(" "))).await {
+                Ok(st) => {
+                    let _: Vec<_> = st.try_collect().await.unwrap_or_default();
+                    None
+                }
+                Err(e) => Some(e.to_string()),
+            };
+            if let Some(e) = failed {
+                let _ = s.logout().await;
+                return Err(format!("Couldn't mark it {what} on your mail server ({e})."));
+            }
         }
     }
     let _ = s.logout().await;
@@ -543,12 +690,22 @@ pub async fn to_inbox(a: &Account, uid: &str, message_id: &str) -> Result<Option
     move_out(a, uid, message_id, Out::Inbox).await
 }
 
-#[derive(PartialEq, Clone, Copy)]
+#[derive(PartialEq, Clone)]
 enum Out {
     Trash,
     Archive,
     Inbox,
     Spam,
+    /// One of your own folders, by its name on the server
+    Folder(String),
+}
+
+/// Move an email to one of your folders (Move to…), or "INBOX".
+pub async fn move_to(a: &Account, uid: &str, message_id: &str, folder: &str) -> Result<Option<String>, String> {
+    if folder.eq_ignore_ascii_case("INBOX") {
+        return move_out(a, uid, message_id, Out::Inbox).await;
+    }
+    move_out(a, uid, message_id, Out::Folder(folder.to_string())).await
 }
 
 /// The email's number in its folder now (its key, or found again by its Message-ID). Selects that folder.
@@ -589,7 +746,8 @@ async fn move_out(a: &Account, uid: &str, message_id: &str, to: Out) -> Result<O
         return Ok(None); // not in its folder any more: nothing to do there
     };
     let names = folder_list(&mut s).await;
-    let mut folder = match to {
+    let mut folder = match &to {
+        Out::Folder(f) => names.iter().find(|(n, _)| n == f).map(|(n, _)| n.clone()),
         Out::Inbox => Some("INBOX".to_string()),
         Out::Trash => pick_folder(&names, Kind::Trash),
         Out::Archive => pick_folder(&names, Kind::Archive),
@@ -598,6 +756,10 @@ async fn move_out(a: &Account, uid: &str, message_id: &str, to: Out) -> Result<O
     if to == Out::Spam && folder.is_none() {
         let _ = s.logout().await;
         return Err("Your mailbox has no Spam folder.".into());
+    }
+    if let (Out::Folder(f), None) = (&to, &folder) {
+        let _ = s.logout().await;
+        return Err(format!("Your mailbox has no folder called {f}."));
     }
     // already there (Archive from the Archive folder): nothing to move
     if folder.as_deref() == Some(split_key(uid).0) {
@@ -643,28 +805,62 @@ async fn move_out(a: &Account, uid: &str, message_id: &str, to: Out) -> Result<O
     Ok(folder)
 }
 
-/// Search the whole inbox on the mail server (subject, sender and text): the newest `NEWEST` matches the app
-/// doesn't have yet, and how many matched in all.
-pub async fn search(a: &Account, query: &str, have: &HashSet<String>) -> Result<(Vec<Mail>, usize), String> {
+/// What to look for: words anywhere, and (Mail's search tokens) who it's from, words in the subject, only
+/// flagged, only unread.
+#[derive(Default)]
+pub struct Query<'a> {
+    pub text: &'a str,
+    pub from: &'a str,
+    pub subject: &'a str,
+    pub flagged: bool,
+    pub unread: bool,
+}
+
+/// The IMAP SEARCH words for a query ("" when there's nothing to look for).
+pub fn search_cmd(q: &Query<'_>) -> String {
+    let clean = |t: &str| -> String { t.chars().filter(|c| !c.is_control() && *c != '"' && *c != '\\').take(100).collect::<String>().trim().to_string() };
+    let (text, from, subject) = (clean(q.text), clean(q.from), clean(q.subject));
+    let mut parts = vec![];
+    if !text.is_empty() {
+        parts.push(if from.is_empty() && subject.is_empty() { format!("OR OR SUBJECT \"{text}\" FROM \"{text}\" TEXT \"{text}\"") } else { format!("TEXT \"{text}\"") });
+    }
+    if !from.is_empty() {
+        parts.push(format!("FROM \"{from}\""));
+    }
+    if !subject.is_empty() {
+        parts.push(format!("SUBJECT \"{subject}\""));
+    }
+    if q.flagged {
+        parts.push("FLAGGED".into());
+    }
+    if q.unread {
+        parts.push("UNSEEN".into());
+    }
+    parts.join(" ")
+}
+
+/// Search one folder on the mail server: the newest `NEWEST` matches the app doesn't have yet, and how many
+/// matched in all.
+pub async fn search_in(a: &Account, folder: &str, query: &Query<'_>, have: &HashSet<String>) -> Result<(Vec<Mail>, usize), String> {
     use futures::TryStreamExt;
-    let q: String = query.chars().filter(|c| !c.is_control() && *c != '"' && *c != '\\').take(100).collect();
-    if q.trim().is_empty() {
+    let cmd = search_cmd(query);
+    if cmd.is_empty() {
         return Ok((vec![], 0));
     }
     let mut s = imap_login(a).await?;
-    let mb = s.select("INBOX").await.map_err(|e| format!("Couldn't open the inbox ({e})."))?;
+    let mb = s.select(folder).await.map_err(|e| format!("Couldn't open {} ({e}).", if folder == "INBOX" { "the inbox" } else { folder }))?;
     let validity = mb.uid_validity.unwrap_or(0);
     // non-ASCII words need the server told it's UTF-8; most servers take CHARSET UTF-8, a few only plain ASCII
-    let cmd = format!("OR OR SUBJECT \"{q}\" FROM \"{q}\" TEXT \"{q}\"");
-    let found = match s.uid_search(if q.is_ascii() { cmd.clone() } else { format!("CHARSET UTF-8 {cmd}") }).await {
+    let ascii = cmd.is_ascii();
+    let found = match s.uid_search(if ascii { cmd.clone() } else { format!("CHARSET UTF-8 {cmd}") }).await {
         Ok(f) => f,
-        Err(_) if !q.is_ascii() => s.uid_search(&cmd).await.unwrap_or_default(),
+        Err(_) if !ascii => s.uid_search(&cmd).await.unwrap_or_default(),
         Err(e) => return Err(format!("Your mail server couldn't search ({e}).")),
     };
     let mut all: Vec<u32> = found.into_iter().collect();
     all.sort_unstable();
     let total = all.len();
-    let missing: Vec<u32> = all.into_iter().rev().filter(|u| !have.contains(&format!("{validity}:{u}"))).take(NEWEST as usize).collect();
+    let missing: Vec<u32> = all.into_iter().rev().filter(|u| !have.contains(&mail_key(folder, validity, *u))).take(NEWEST as usize).collect();
     let mut out = vec![];
     if !missing.is_empty() {
         let set = missing.iter().map(|u| u.to_string()).collect::<Vec<_>>().join(",");
@@ -683,7 +879,7 @@ pub async fn search(a: &Account, query: &str, have: &HashSet<String>) -> Result<
             let got: Vec<_> = s.uid_fetch(set, what).await.map_err(|e| format!("Couldn't download email ({e})."))?.try_collect().await.map_err(|e| format!("Couldn't download email ({e})."))?;
             for f in &got {
                 let (Some(uid), Some(raw)) = (f.uid, f.body().or_else(|| f.header())) else { continue };
-                if let Some(mut m) = parse(raw, &format!("{validity}:{uid}")) {
+                if let Some(mut m) = parse(raw, &mail_key(folder, validity, uid)) {
                     if too_big {
                         m.html = "<p><em>This email is too big to show here (it probably has large attachments). Open it in your email app.</em></p>".into();
                     }
@@ -1147,16 +1343,26 @@ pub async fn delivered_elsewhere(client: &reqwest::Client, a: &Account) -> Optio
 
 // ---------------------------------------------------------------- sending a reply
 
+#[derive(Default, Clone, Copy)]
 pub struct Outgoing<'a> {
+    /// Who it goes to: one address, or several comma-separated
     pub to: &'a str,
     /// More people, comma-separated (Reply All)
     pub cc: &'a str,
+    /// People it also goes to without the others seeing (never written in the email)
+    pub bcc: &'a str,
     pub subject: &'a str,
     pub body: &'a str,
+    /// The email with its formatting (bold, links, pictures): sent beside the plain words in `body`
+    pub html: &'a str,
     pub in_reply_to: &'a str,
     pub references: &'a str,
     /// Files to attach: name, type, bytes
     pub files: &'a [(String, String, Vec<u8>)],
+    /// Pictures in the email itself (`html` shows them as cid:<name>): name, type, bytes
+    pub inline: &'a [(String, String, Vec<u8>)],
+    /// Its Message-ID, for a draft that's saved more than once ("" makes a new one)
+    pub message_id: &'a str,
 }
 
 fn header_text(s: &str) -> String {
@@ -1182,12 +1388,13 @@ pub fn compose(a: &Account, o: &Outgoing<'_>) -> String {
     h.update(format!("{}|{}|{}", now.timestamp_nanos_opt().unwrap_or(0), a.address, o.to).as_bytes());
     let id: String = h.finalize().iter().take(12).map(|b| format!("{b:02x}")).collect();
     let from = if a.name.trim().is_empty() { format!("<{}>", a.address) } else { format!("{} <{}>", header_text(a.name.trim()), a.address) };
+    let to = cc_list(o.to);
+    let msg_id = if o.message_id.trim().is_empty() { format!("<{id}.reading-room@{}>", a.domain()) } else { angle(o.message_id) };
     let mut m = format!(
-        "From: {from}\r\nTo: <{}>\r\nSubject: {}\r\nDate: {}\r\nMessage-ID: <{id}.reading-room@{}>\r\n",
-        o.to.trim(),
+        "From: {from}\r\nTo: {}\r\nSubject: {}\r\nDate: {}\r\nMessage-ID: {msg_id}\r\n",
+        if to.is_empty() { format!("<{}>", o.to.trim()) } else { to.iter().map(|t| format!("<{t}>")).collect::<Vec<_>>().join(", ") },
         header_text(o.subject),
         now.to_rfc2822(),
-        a.domain()
     );
     let cc = cc_list(o.cc);
     if !cc.is_empty() {
@@ -1204,22 +1411,53 @@ pub fn compose(a: &Account, o: &Outgoing<'_>) -> String {
     };
     let text = o.body.replace("\r\n", "\n").replace('\n', "\r\n");
     m += "MIME-Version: 1.0\r\nX-Mailer: The Reading Room\r\n";
+    let safe_name = |name: &str| -> (String, String) {
+        let safe: String = name.chars().filter(|c| !c.is_control() && !matches!(c, '"' | '\\' | '/' | '<' | '>')).collect();
+        let enc: String = url::form_urlencoded::byte_serialize(safe.as_bytes()).collect::<String>().replace('+', "%20");
+        (safe, enc)
+    };
+    let mime_of = |mime: &str| -> String { if mime.contains('/') && !mime.contains(['\r', '\n', ';']) { mime.to_string() } else { "application/octet-stream".into() } };
+    // The words: plain text, or plain text beside the formatted email (with its pictures)
+    let words = {
+        let plain = format!("Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n{}", lines(text.as_bytes()));
+        if o.html.trim().is_empty() {
+            plain
+        } else {
+            let page = format!("<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body>{}</body></html>", o.html);
+            let html_part = format!("Content-Type: text/html; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n{}", lines(page.as_bytes()));
+            let html_part = if o.inline.is_empty() {
+                html_part
+            } else {
+                let rb = format!("rr-rel-{id}");
+                let mut r = format!("Content-Type: multipart/related; boundary=\"{rb}\"\r\n\r\n--{rb}\r\n{html_part}");
+                for (name, mime, bytes) in o.inline {
+                    let (safe, _) = safe_name(name);
+                    r += &format!(
+                        "--{rb}\r\nContent-Type: {}\r\nContent-ID: <{safe}>\r\nContent-Disposition: inline; filename=\"{}\"\r\nContent-Transfer-Encoding: base64\r\n\r\n{}",
+                        mime_of(mime),
+                        header_text(&safe),
+                        lines(bytes)
+                    );
+                }
+                r + &format!("--{rb}--\r\n")
+            };
+            let ab = format!("rr-alt-{id}");
+            format!("Content-Type: multipart/alternative; boundary=\"{ab}\"\r\n\r\n--{ab}\r\n{plain}--{ab}\r\n{html_part}--{ab}--\r\n")
+        }
+    };
     if o.files.is_empty() {
-        m += "Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n";
-        m += &lines(text.as_bytes());
+        m += &words;
         return m;
     }
     // with files: the words first, then each file (names in RFC 2231 form, so any language works)
     let boundary = format!("rr-{id}");
     m += &format!("Content-Type: multipart/mixed; boundary=\"{boundary}\"\r\n\r\n");
-    m += &format!("--{boundary}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n");
-    m += &lines(text.as_bytes());
+    m += &format!("--{boundary}\r\n{words}");
     for (name, mime, bytes) in o.files {
-        let safe: String = name.chars().filter(|c| !c.is_control() && !matches!(c, '"' | '\\' | '/')).collect();
-        let enc: String = url::form_urlencoded::byte_serialize(safe.as_bytes()).collect::<String>().replace('+', "%20");
-        let mime = if mime.contains('/') && !mime.contains(['\r', '\n', ';']) { mime.as_str() } else { "application/octet-stream" };
+        let (safe, enc) = safe_name(name);
         m += &format!(
-            "--{boundary}\r\nContent-Type: {mime}; name=\"{}\"\r\nContent-Disposition: attachment; filename*=UTF-8''{enc}\r\nContent-Transfer-Encoding: base64\r\n\r\n",
+            "--{boundary}\r\nContent-Type: {}; name=\"{}\"\r\nContent-Disposition: attachment; filename*=UTF-8''{enc}\r\nContent-Transfer-Encoding: base64\r\n\r\n",
+            mime_of(mime),
             header_text(&safe)
         );
         m += &lines(bytes);
@@ -1318,11 +1556,16 @@ pub fn cc_list(s: &str) -> Vec<String> {
 
 /// Send over SMTP: port 465 is secure from the start, other ports (587) switch to secure with STARTTLS.
 pub async fn send(a: &Account, o: &Outgoing<'_>) -> Result<String, String> {
-    let to = plain_address(o.to).ok_or("Enter one email address to send to.")?;
-    let o = &Outgoing { to: &to, ..*o };
+    let to = cc_list(o.to);
+    if to.is_empty() {
+        return Err("Enter an email address to send to.".into());
+    }
+    let joined = to.join(", ");
+    let o = &Outgoing { to: &joined, ..*o };
     let msg = compose(a, o);
-    let mut all = vec![to.clone()];
+    let mut all = to.clone();
     all.extend(cc_list(o.cc));
+    all.extend(cc_list(o.bcc));
     let mut s = smtp_open(a).await?;
     s.send(a, &all, &msg).await?;
     Ok(msg)
@@ -1408,6 +1651,24 @@ pub async fn file_sent(a: &Account, msg: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn search_words_and_tokens() {
+        assert_eq!(search_cmd(&Query::default()), "");
+        assert_eq!(search_cmd(&Query { text: "seeds", ..Default::default() }), "OR OR SUBJECT \"seeds\" FROM \"seeds\" TEXT \"seeds\"");
+        assert_eq!(search_cmd(&Query { from: "ben\"\r\n", subject: "blogroll", flagged: true, ..Default::default() }), "FROM \"ben\" SUBJECT \"blogroll\" FLAGGED");
+        assert_eq!(search_cmd(&Query { unread: true, ..Default::default() }), "UNSEEN");
+    }
+
+    #[test]
+    fn reads_mail_flag_colors() {
+        use async_imap::types::Flag;
+        use std::borrow::Cow;
+        assert_eq!(flag_color(vec![Flag::Seen].into_iter()), -1);
+        assert_eq!(flag_color(vec![Flag::Flagged].into_iter()), 0);
+        assert_eq!(flag_color(vec![Flag::Flagged, Flag::Custom(Cow::Borrowed("$MailFlagBit0")), Flag::Custom(Cow::Borrowed("$MailFlagBit2"))].into_iter()), 5);
+        assert_eq!(flag_color(vec![Flag::Custom(Cow::Borrowed("$MailFlagBit1"))].into_iter()), -1);
+    }
 
     #[test]
     fn reads_an_email() {
@@ -1536,7 +1797,7 @@ mod tests {
     fn sends_files() {
         let a = Account { address: "reading@daviddaniels.com".into(), ..Default::default() };
         let files = vec![("Café menu.pdf".to_string(), "application/pdf".to_string(), b"%PDF-1.4".to_vec())];
-        let m = compose(&a, &Outgoing { to: "a@b.c", cc: "", subject: "Menu", body: "Here it is.", in_reply_to: "", references: "", files: &files });
+        let m = compose(&a, &Outgoing { to: "a@b.c", cc: "", subject: "Menu", body: "Here it is.", in_reply_to: "", references: "", files: &files, ..Default::default() });
         assert!(m.contains("Content-Type: multipart/mixed; boundary="), "{m}");
         assert!(m.contains("filename*=UTF-8''Caf%C3%A9%20menu.pdf"), "{m}");
         let back = parse(m.as_bytes(), "1:30").unwrap();
@@ -1563,7 +1824,7 @@ mod tests {
     #[test]
     fn writes_a_reply() {
         let a = Account { address: "reading@daviddaniels.com".into(), name: "David Daniels".into(), ..Default::default() };
-        let m = compose(&a, &Outgoing { to: "hello@example.com", subject: "Re: The year", body: "Thanks!\n.\nDavid", in_reply_to: "abc@example.com", references: "<x@y>", cc: "sam@example.com, Lee <lee@example.com>", files: &[] });
+        let m = compose(&a, &Outgoing { to: "hello@example.com", subject: "Re: The year", body: "Thanks!\n.\nDavid", in_reply_to: "abc@example.com", references: "<x@y>", cc: "sam@example.com, Lee <lee@example.com>", files: &[], ..Default::default() });
         assert!(m.contains("From: David Daniels <reading@daviddaniels.com>\r\n"));
         assert!(m.contains("In-Reply-To: <abc@example.com>\r\n"));
         assert!(m.contains("References: <x@y> <abc@example.com>\r\n"));
