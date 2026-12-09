@@ -2337,7 +2337,8 @@ async fn open_player(_url: String, _title: String) -> Result<(), String> {
 /// Hand a link to the Mac: web pages to your browser, mailto: to Mail.
 #[tauri::command]
 fn open_external(app: AppHandle, url: String) -> Result<(), String> {
-    let ok = url.starts_with("https://") || url.starts_with("http://") || url.starts_with("mailto:");
+    // dict: opens a word in the Mac's own Dictionary (Look Up in Books)
+    let ok = url.starts_with("https://") || url.starts_with("http://") || url.starts_with("mailto:") || (cfg!(target_os = "macos") && url.starts_with("dict://"));
     if !ok {
         return Err("That link can't be opened.".into());
     }
