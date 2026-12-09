@@ -1,10 +1,9 @@
 Read the blogs of real people as a social feed. Follow writers you like, watch them answer each other, and write back to them yourself. No algorithm, no ads, no account. Reading is free.
 
 PEOPLE FIRST
-• Today: a morning briefing with the weather, what's new, what several of your writers are talking about, and what's waiting for you
+• Today: a morning briefing with the weather, what's new and what's waiting for you
 • People: just the individuals writing on their own sites
-• Search: one box for posts you follow, blogs about a topic, pages on personal sites, and Bluesky and Mastodon. Or I'm feeling lucky
-• Trending: what several of your writers are writing about
+• Search: posts you follow, blogs on a topic, personal sites, Bluesky and Mastodon. Or I'm feeling lucky
 • Discover: blogs your writers recommend, and writers who link to each other
 
 THE CAFÉ: CONVERSATIONS MADE OF BLOGS
@@ -17,25 +16,25 @@ THE CAFÉ: CONVERSATIONS MADE OF BLOGS
 EMAIL FROM PEOPLE, FIRST
 • Connect one address of your own. People come first; newsletters wait to one side
 • Pictures from the web load only when you say
-• Reply all, Forward, Archive, Spam, Unsubscribe, folders and search
+• Reply, Forward, Archive, Spam, Unsubscribe, folders and search
 • Follow a newsletter as a feed instead
-• Works with Gmail, iCloud Mail, Fastmail, Yahoo, IONOS and most providers, and Proton Mail through its Bridge
+• Works with Gmail, iCloud Mail, Fastmail and most providers, and Proton Mail through its Bridge
 
 WRITING, WITH THE READING ROOM PLUS
-• A private Journal with a passcode, photos, places on a map, weather, voice notes and a daily prompt. Bring Day One over
+• A private Journal with a passcode, photos, places, weather, voice notes and a daily prompt
 • Chat: your Bluesky messages
-• Notes, full Posts and Weeknotes for your own sites: WordPress (more than one), Micro.blog, Pika or another IndieWeb site. See your formatting as you write, add pictures, save drafts, or preview in your own theme
-• A Tumblr tab: post, queue and schedule, with your drafts and numbers
+• Notes, Posts and Weeknotes for WordPress, Micro.blog, Pika or another IndieWeb site, with formatting you see as you write, pictures, drafts and a preview in your own theme
+• A Tumblr tab: post, queue and schedule
 • Ideas, drafts, a writing calendar and Focus
 • Copies to Mastodon and Bluesky that link back home
-• Your blog's visitors, RSS readers and search traffic, with the free WordPress plugin The Reading Room stats
+• Your blog's visitors and RSS readers, with the free WordPress plugin The Reading Room stats
 
 MORE TO READ AND WATCH
-• Videos: channels your people share, people's own sites and PeerTube, in a player that keeps playing while you read
+• Videos from channels your people share, personal sites and PeerTube, in a player that keeps playing
 • A Flickr tab: your contacts' photos, comments and albums. With Plus, upload many at once
 • Books: a bookshelf for your own EPUB and PDF books, free classics from Standard Ebooks and audiobooks from LibriVox
 • Podcasts saved for offline
-• The Morning Edition, yesterday's reading as a front page, and Help Wanted, jobs laid out like the classifieds
+• The Morning Edition, yesterday's reading as a front page, and Help Wanted, jobs like the classifieds
 • My Day (experimental): a daily planner with your Big 3, schedule, goals, projects and rituals, from your own Calendar and Reminders. Turn the extras off and it's simply your feed reader
 
 READ YOUR WAY
@@ -43,10 +42,10 @@ READ YOUR WAY
 • Listen to any story read aloud
 • Text size, line width, and light, sepia, dark or pure-black Midnight with its own app icon
 • Keyboard shortcuts: j and k to move, o to open, s to save
-• Read later with labels, highlights and notes to export, rules and alerts, and widgets
+• Read later with labels, highlights and notes, rules and alerts, and widgets
 
 FOLLOW ANYTHING
-• Paste a website and The Reading Room finds its RSS, Atom or JSON feed
+• Paste a website and the app finds its RSS, Atom or JSON feed
 • Follow a topic, YouTube channels and podcasts, or read newsletters here
 • Bring your subscriptions over with OPML, folders included
 
