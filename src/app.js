@@ -14634,15 +14634,97 @@
   window.addEventListener('focus', () => { if (tmOn() && tmView() === 'team' && S.view === 'myday' && plTab() === 'notes') tmLoad(true); });
   document.addEventListener('visibilitychange', () => { if (document.hidden && TM.dirty.size) tmSaveNow(); });
 
+  // ---- Arranging and flipping Notes pages (David, Dec 10: "drag and drop pages and/or flip through them like a notebook").
+  // Your own order is kept as page ids (prefs.notesOrder; the team notebook's in prefs.teamOrder, on your devices only),
+  // since sync sorts the pages themselves by when they changed. A page that isn't in the order yet (a new one) goes first.
+  // Notebook shows one page at a time: ‹ › (or ← → on a Mac, or a swipe), with a page turn, and Contents to jump.
+  const ntMode = () => store.get('ntMode') === 'book' ? 'book' : 'list';
+  function ntOrdered(list, key) {
+    const pos = new Map((S.prefs[key] || []).map((id, i) => [id, i]));
+    return [...list.filter(x => !pos.has(x.id)), ...list.filter(x => pos.has(x.id)).sort((a, b) => pos.get(a.id) - pos.get(b.id))];
+  }
+  function ntBookHtml(all, page) {
+    const n = all.length, i = Math.min(Math.max(0, DP.ntPage || 0), n - 1); DP.ntPage = i;
+    const turn = DP.ntTurn ? ` in-${DP.ntTurn > 0 ? 'next' : 'prev'}` : ''; DP.ntTurn = 0;
+    return `<div class="ag-book"><div class="ag-bnav">
+        <button type="button" class="ag-barr" data-tm="turn" data-n="-1" ${i ? '' : 'disabled'} aria-label="Page before">‹</button>
+        <button type="button" class="ag-bat" data-tm="contents" title="Contents" aria-haspopup="menu">Page ${i + 1} of ${n} <span aria-hidden="true" style="opacity:.6;font-size:.8em">▾</span></button>
+        <button type="button" class="ag-barr" data-tm="turn" data-n="1" ${i < n - 1 ? '' : 'disabled'} aria-label="Next page">›</button></div>
+      <div class="ag-bpage${turn}">${page(all[i])}</div>
+      <div class="ag-bdots" aria-hidden="true">${n <= 24 ? all.map((_, j) => `<i class="${j === i ? 'on' : ''}"></i>`).join('') : ''}</div></div>`;
+  }
+  function ntTurn(dir) {
+    const pg = document.querySelector('.ag-bpage'), n = document.querySelectorAll('.ag-bdots i').length || 1e9;
+    const to = (DP.ntPage || 0) + dir; if (to < 0 || !pg || (document.querySelector(`.ag-barr[data-n="${dir}"]`)?.disabled)) return;
+    if (TM.dirty.size) tmSaveNow();
+    pg.classList.add(dir > 0 ? 'out-next' : 'out-prev');
+    setTimeout(() => { DP.ntPage = Math.min(to, n - 1); DP.ntTurn = dir; mdRender(); }, 170);
+  }
+  document.addEventListener('keydown', e => {
+    if (S.view !== 'myday' || plTab() !== 'notes' || ntMode() !== 'book' || mdTyping() || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === 'ArrowRight') { e.preventDefault(); ntTurn(1); } else if (e.key === 'ArrowLeft') { e.preventDefault(); ntTurn(-1); }
+  });
+  // a swipe across the page turns it (touch only, so selecting text with a mouse still works)
+  let ntSw = null;
+  document.addEventListener('pointerdown', e => { if (e.pointerType === 'touch' && e.target.closest?.('.ag-bpage')) ntSw = { x: e.clientX, y: e.clientY, t: Date.now() }; });
+  document.addEventListener('pointerup', e => {
+    const w = ntSw; ntSw = null; if (!w || e.pointerType !== 'touch') return;
+    const dx = e.clientX - w.x, dy = e.clientY - w.y;
+    if (Math.abs(dx) > 70 && Math.abs(dy) < 45 && Date.now() - w.t < 600) ntTurn(dx < 0 ? 1 : -1);
+  });
+  document.addEventListener('pointercancel', () => { ntSw = null; });
+  // new page in the notebook: show it
+  document.addEventListener('click', e => { if (e.target.closest?.('.ag-notes [data-pl="ntadd"], .ag-notes [data-tm="add"]')) DP.ntPage = 0; }, true);
+  // drag a page by its grip to a new place in the list
+  let ntDrag = null;
+  document.addEventListener('pointerdown', e => {
+    const g = e.target.closest?.('[data-ngrip]'); if (!g) return;
+    const art = g.closest('.ag-note'), list = art?.parentElement; if (!art || !list) return;
+    e.preventDefault(); g.setPointerCapture?.(e.pointerId);
+    const r = art.getBoundingClientRect();
+    ntDrag = { art, list, id: g.dataset.ngrip, pid: e.pointerId, y0: e.clientY, top: r.top, moved: false };
+  });
+  document.addEventListener('pointermove', e => {
+    const d = ntDrag; if (!d || e.pointerId !== d.pid) return;
+    if (!d.moved && Math.abs(e.clientY - d.y0) < 4) return;
+    if (!d.moved) { d.moved = true; d.art.classList.add('ag-ndrag'); }
+    e.preventDefault();
+    d.art.style.transform = `translateY(${e.clientY - d.y0}px)`;
+    const others = [...d.list.children].filter(x => x !== d.art && x.classList.contains('ag-note'));
+    const before = others.find(x => { const r = x.getBoundingClientRect(); return e.clientY < r.top + r.height / 2; });
+    const was = d.art.getBoundingClientRect().top - (e.clientY - d.y0);
+    if (before ? d.art.nextElementSibling !== before : d.list.lastElementChild !== d.art) {
+      d.list.insertBefore(d.art, before || null);
+      const now = d.art.getBoundingClientRect().top - (e.clientY - d.y0); d.y0 += now - was; d.art.style.transform = `translateY(${e.clientY - d.y0}px)`;
+    }
+    // keep the list scrolling while you drag near the top or bottom
+    const sc = $('main'); if (sc) { if (e.clientY < 90) sc.scrollBy(0, -12); else if (e.clientY > innerHeight - 70) sc.scrollBy(0, 12); }
+  }, { passive: false });
+  const ntDrop = e => {
+    const d = ntDrag; if (!d || (e && e.pointerId !== d.pid)) return; ntDrag = null;
+    d.art.classList.remove('ag-ndrag'); d.art.style.transform = '';
+    if (!d.moved) return;
+    const ids = [...d.list.querySelectorAll('.ag-note[data-ntid]')].map(x => x.dataset.ntid);
+    S.prefs[tmView() === 'team' ? 'teamOrder' : 'notesOrder'] = ids.slice(0, 400); savePrefs(); mdRender();
+  };
+  document.addEventListener('pointerup', ntDrop); document.addEventListener('pointercancel', ntDrop);
+  function ntContents(anchor) {
+    const team = tmView() === 'team', all = ntOrdered(team ? (TM.pages || []) : plNotes(), team ? 'teamOrder' : 'notesOrder'), menu = $('replyMenu');
+    menu.innerHTML = `<p class="menu-head">Contents</p>${all.map((x, i) => `<button type="button" data-ntgo="${i}"${i === DP.ntPage ? ' aria-current="true"' : ''}><span style="opacity:.55;min-width:1.6em">${i + 1}</span>${esc((x.t || '').trim() || 'Untitled page')}</button>`).join('')}`;
+    placeMenu(menu, anchor);
+    menu.onclick = ev => { const b = ev.target.closest('[data-ntgo]'); if (!b) return; menu.hidden = true; menu.onclick = null; const to = Number(b.dataset.ntgo); DP.ntTurn = to > DP.ntPage ? 1 : to < DP.ntPage ? -1 : 0; DP.ntPage = to; mdRender(); };
+  }
+
   function plNotesHtml() {
     if (!TM.asked) tmStatus().then(st => { if (st?.on || st?.error) mdRefresh(); });
     const team = tmView() === 'team';
     if (team && TM.pages == null && !TM.loading) tmLoad(true);
-    const all = team ? (TM.pages || []) : plNotes(), rev = S.prefs.notesRev, since = rev ? Math.floor((Date.now() - new Date(rev + 'T00:00')) / DAY) : null;
+    const all = ntOrdered(team ? (TM.pages || []) : plNotes(), team ? 'teamOrder' : 'notesOrder'), book = ntMode() === 'book', rev = S.prefs.notesRev, since = rev ? Math.floor((Date.now() - new Date(rev + 'T00:00')) / DAY) : null;
     const due = since == null ? all.length > 0 : since > 92;
     const fmt = k => new Date(k + 'T00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
     const shareBtn = x => `<button type="button" class="ag-nshare" data-tm="share" data-id="${esc(x.id)}" title="Send this page" aria-label="Share “${esc(x.t || 'this page')}”"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg><span>Share</span></button>`;
     const page = x => `<article class="ag-box ag-note" data-ntid="${esc(x.id)}"><div class="ag-note-top">
+        ${book || all.length < 2 ? '' : `<button type="button" class="ag-ngrip" data-ngrip="${esc(x.id)}" title="Drag to move this page" aria-label="Move “${esc(x.t || 'this page')}”"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg></button>`}
         ${plArea(`${team ? 'data-tmf' : 'data-nt'}="t" data-id="${esc(x.id)}" maxlength="200"`, x.t, 'Untitled page', 'Page title')}
         <span class="ag-note-at">${esc(fmt(x.at || dayKey()))}</span>${shareBtn(x)}<button type="button" class="ag-rx" ${team ? 'data-tm="del"' : 'data-pl="ntdel"'} data-id="${esc(x.id)}" title="Tear out this page${team ? ' for everyone' : ''}" aria-label="Delete this page">×</button></div>
         ${team && x.by ? `<p class="ag-tmeta">${tmDot(x.by)}${esc(x.by === tmMe() ? 'You' : x.by)} ${TM.dirty.has(x.id) ? 'editing' : x.up > 1e12 ? `edited ${esc(tmAgo(Math.min(x.up, Date.now())))}` : 'wrote this'}</p>` : ''}
@@ -14658,8 +14740,9 @@
     return `<div class="ag ag-notes${team ? ' ag-teamv' : ''}"><header class="ag-head"><div><h2 class="ag-date">Notes</h2>
         <p class="ag-sub">${sub}</p></div></header>${seg}${bar}
       ${team ? '' : `<div class="ag-note-rev${due ? ' due' : ''}"><span>${rev ? `Last looked over ${esc(fmt(rev))}${since > 92 ? ', more than a quarter ago' : ''}.` : 'Not looked over yet.'}</span><button type="button" class="b-link" data-pl="ntrev">I looked them over today</button>${tmOn() ? '' : '<button type="button" class="b-link" data-tm="setup">Share pages with a team</button>'}</div>`}
-      <button type="button" class="ag-grow add" ${team ? 'data-tm="add"' : 'data-pl="ntadd"'}><span>+</span>New page</button>
-      <div class="ag-note-list">${all.map(page).join('')}</div></div>`;
+      <div class="ag-nrow"><button type="button" class="ag-grow add" ${team ? 'data-tm="add"' : 'data-pl="ntadd"'}><span>+</span>New page</button>
+        ${all.length ? `<div class="ag-seg ag-nmode" role="group" aria-label="How to show the pages"><button type="button" class="${book ? '' : 'on'}" data-tm="mode" data-v="list" aria-pressed="${!book}">All pages</button><button type="button" class="${book ? 'on' : ''}" data-tm="mode" data-v="book" aria-pressed="${book}">Notebook</button></div>` : ''}</div>
+      ${book && all.length ? ntBookHtml(all, page) : `<div class="ag-note-list">${all.map(page).join('')}</div>${all.length > 1 ? `<p class="ag-hint" style="margin-left:0">${IOS ? 'Touch and drag' : 'Drag'} ⠿ to put the pages in your own order.</p>` : ''}`}</div>`;
   }
   // typing on a team page saves it to the shared folder a moment after you stop
   document.addEventListener('input', e => {
@@ -14777,8 +14860,11 @@
     const b = e.target.closest('[data-tm]'); if (!b || !b.closest('.ag-notes')) return;
     const k = b.dataset.tm, id = b.dataset.id;
     if (k === 'share') { const x = (b.closest('.ag-teamv') ? TM.pages || [] : plNotes()).find(y => y.id === id); if (x) tmShare(x, b); return; }
+    if (k === 'mode') { store.set('ntMode', b.dataset.v); mdRender(); return; }
+    if (k === 'turn') { ntTurn(Number(b.dataset.n)); return; }
+    if (k === 'contents') { ntContents(b); return; }
     if (k === 'setup') { tmSetup(); return; }
-    if (k === 'view') { store.set('ntView', b.dataset.v); if (b.dataset.v === 'team') { tmStatus(true); tmLoad(true); } mdRender(); return; }
+    if (k === 'view') { store.set('ntView', b.dataset.v); DP.ntPage = 0; if (b.dataset.v === 'team') { tmStatus(true); tmLoad(true); } mdRender(); return; }
     if (k === 'invite') { tmInvite(); return; }
     if (k === 'more') { tmMore(b); return; }
     if (k === 'reload') { TM.err = ''; await tmStatus(true); await tmLoad(true); mdRender(); return; }
@@ -15168,7 +15254,7 @@
     const hLab = h => h === 0 || h === 24 ? 'Midnight' : h === 12 ? 'Noon' : h > 12 ? `${h - 12} PM` : `${h} AM`;
     const hSel = (k, v, lo, hi) => `<select class="ag-hsel" data-plhrs="${k}" aria-label="Schedule ${k === '0' ? 'starts' : 'ends'} at">${Array.from({ length: hi - lo + 1 }, (_, i) => lo + i).map(h => `<option value="${h}"${h === v ? ' selected' : ''}>${hLab(h)}</option>`).join('')}</select>`;
     const sched = `<section class="ag-sched" aria-label="Schedule">${quote}<h3 class="ag-lab">Schedule<em class="ag-hrs">${hSel('0', sHrs[0], 0, 12)}<span>to</span>${hSel('1', sHrs[1], 13, 24)}</em>${dayPrefs().cal ? '' : ' <button class="b-link" type="button" data-dayedit>Show my calendar</button>'}</h3>
-      <div class="ag-tl" id="plGrid" data-a="${dayA}" data-h0="${H0}" data-hh="${HH}" style="height:${(H1 - H0) * HH}px">${rowsH}<div class="ag-lanes">${blocks.map(blkH).join('')}${DP.newEv ? `<div class="ag-ev new" style="top:${yOf(DP.newEv.s) + 2}px;height:${Math.max(30, yOf(DP.newEv.e) - yOf(DP.newEv.s) - 4)}px;left:2px;width:calc(100% - 6px)"><input class="dp-in" type="text" maxlength="160" data-dp-in="newev" enterkeyhint="done" placeholder="New event, ${esc(hm(DP.newEv.s))}–${esc(hm(DP.newEv.e))}" aria-label="New event"></div>` : ''}</div>${nowY}</div>
+      <div class="ag-tl" id="plGrid" data-a="${dayA}" data-h0="${H0}" data-hh="${HH}" style="height:${(H1 - H0) * HH}px">${rowsH}<div class="ag-lanes">${plCrowd(blocks, blkH, yOf, (H1 - H0) * HH)}${DP.newEv ? `<div class="ag-ev new" style="top:${yOf(DP.newEv.s) + 2}px;height:${Math.max(30, yOf(DP.newEv.e) - yOf(DP.newEv.s) - 4)}px;left:2px;width:calc(100% - 6px)"><input class="dp-in" type="text" maxlength="160" data-dp-in="newev" enterkeyhint="done" placeholder="New event, ${esc(hm(DP.newEv.s))}–${esc(hm(DP.newEv.e))}" aria-label="New event"></div>` : ''}</div>${nowY}</div>
       <p class="ag-hint">${IOS ? 'Hold and drag to move' : 'Drag to move'} · drag an event’s bottom edge to change when it ends · drag across empty time or click an hour to add${dayPrefs().cal ? '' : ' (needs Calendar)'} · drag a task from Everything else onto a time${dayOn() ? ' · changes are saved in Calendar and Reminders' : ''}</p></section>`;
     // Big 3: three compact rows, a number in its color and the task on one line (David, Dec 5: "dial down the color")
     const B3C = ['#FFC24B', '#8FE3B0', '#9CC3FF'];
@@ -15226,11 +15312,47 @@
     out.sort((x, y) => x.s - y.s || y.e - x.e);
     // side by side where they overlap
     let group = [], end = 0;
-    const flush = () => { const lanes = []; for (const b of group) { let l = lanes.findIndex(x => x <= b.s); if (l < 0) { l = lanes.length; lanes.push(0); } lanes[l] = b.e; b.lane = l; } for (const b of group) b.lanes = lanes.length; group = []; };
+    let gid = 0; const flush = () => { const lanes = []; for (const b of group) { let l = lanes.findIndex(x => x <= b.s); if (l < 0) { l = lanes.length; lanes.push(0); } lanes[l] = b.e; b.lane = l; } for (const b of group) { b.lanes = lanes.length; b.g = gid; } gid++; group = []; };
     for (const b of out) { if (group.length && b.s >= end) flush(); group.push(b); end = Math.max(end, b.e); }
     flush();
     return out;
   }
+  // A crowded hour on a phone (David, Dec 10: four things at 9 showed as "Finis…", "Pick…", "Pay t…"): where more than
+  // two things overlap on a narrow screen, the first keeps the left half at full height and the rest become one tile on
+  // the right that lists them, one per line, as many as fit; tap it for all of them (events open, tasks tick off).
+  const PL_CROWD = {};
+  function plCrowd(blocks, blkH, yOf, max) {
+    if (window.innerWidth > 520) return blocks.map(blkH).join('');
+    const out = [], seen = new Set();
+    for (const x of blocks) {
+      if (x.lanes <= 2) { out.push(blkH(x)); continue; }
+      if (seen.has(x.g)) continue; seen.add(x.g);
+      const grp = blocks.filter(y => y.g === x.g), first = grp[0], rest = grp.slice(1);
+      out.push(blkH({ ...first, lane: 0, lanes: 2 }));
+      PL_CROWD[x.g] = grp;
+      const top = Math.max(0, yOf(Math.min(...rest.map(y => y.s)))), end = Math.min(max, yOf(Math.max(...grp.map(y => y.e))));
+      // a headline that counts what's here ("3 tasks", "1 event, 2 tasks"), then as many names as fit; tap for the whole list
+      const ht = Math.max(50, end - top - 4), fit = Math.max(0, Math.floor((ht - 36) / 20)), shown = rest.slice(0, fit);
+      const nEv = rest.filter(y => y.kind === 'ev').length, nRm = rest.length - nEv;
+      const head = [nEv ? `${nEv} event${nEv > 1 ? 's' : ''}` : '', nRm ? `${nRm} task${nRm > 1 ? 's' : ''}` : ''].filter(Boolean).join(', ');
+      out.push(`<button type="button" class="ag-ev ag-crowd" data-plcrowd="${x.g}" style="top:${top + 2}px;height:${ht}px;left:calc(50% + 2px);width:calc(50% - 6px)" aria-label="${esc(head)} at this time: ${esc(rest.map(y => y.t).join(', '))}">
+        <span class="ag-chd">${esc(head)}<em aria-hidden="true">›</em></span>${shown.map(y => `<span class="ag-cl ${y.kind}${y.done ? ' done' : ''}"><i aria-hidden="true"></i>${esc(y.t)}</span>`).join('')}</button>`);
+    }
+    return out.join('');
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest?.('[data-plcrowd]'); if (!b) return;
+    const grp = PL_CROWD[b.dataset.plcrowd] || [], menu = $('replyMenu');
+    menu.innerHTML = `<p class="menu-head">At ${esc(hm(grp[0]?.s || 0))}</p>${grp.map((y, i) => `<button type="button" data-crw="${i}"${y.done ? ' class="done"' : ''}>${y.kind === 'rm' ? (y.done ? '☑︎ ' : '☐ ') : '● '}${esc(y.t)}<small style="margin-left:auto;opacity:.6">${esc(hm(y.s))}</small></button>`).join('')}
+      <p class="menu-note">Tap an event to change it, or a task to tick it off.</p>`;
+    placeMenu(menu, b);
+    menu.onclick = ev => {
+      const r = ev.target.closest('[data-crw]'); if (!r) return; menu.hidden = true; menu.onclick = null;
+      const y = grp[Number(r.dataset.crw)]; if (!y) return;
+      if (y.kind === 'ev') plEvCard({ id: y.id, s: String(y.s), e: String(y.e0 || y.e), t: y.t, cal: y.cal || '', rep: y.rep ? '1' : '' });
+      else plSetDone(y.id, !y.done, y.t);
+    };
+  });
   // what's on now (or next) and how long is left, at the top of the Daily page's schedule (from the old Timeline tab)
   function plNowCard(blocks) {
     const nowS = Date.now() / 1000, cur = blocks.find(b => b.s <= nowS && b.e > nowS && !b.done), next = blocks.find(b => b.s > nowS && !b.done);

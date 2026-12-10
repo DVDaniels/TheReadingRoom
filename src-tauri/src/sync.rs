@@ -51,12 +51,12 @@ pub struct SyncFile {
 /// The settings that belong to the My Day planner. Everything else in prefs is reading settings.
 pub const PLANNER_KEYS: &[&str] = &[
     "mydays", "compass", "projects", "projSort", "quarters", "holidays", "dayHours", "hls", "weeks", "streaks",
-    "day", "dayone", "mydayMorning", "mydayUntil", "notes", "notesRev", "notesGone",
+    "day", "dayone", "mydayMorning", "mydayUntil", "notes", "notesRev", "notesGone", "notesOrder", "teamMe", "teamOrder",
 ];
 
 /// Planner keys added after the first planner builds (the Notes tab, Dec 2026). A device on an older build
 /// doesn't send them, so taking its planner keeps what this device has for them instead of dropping it.
-const PLANNER_KEYS_LATER: &[&str] = &["notes", "notesRev", "notesGone"];
+const PLANNER_KEYS_LATER: &[&str] = &["notes", "notesRev", "notesGone", "notesOrder", "teamMe", "teamOrder"];
 
 /// Set at start-up in My Day by The Reading Room: it sends and takes only the planner's part.
 pub static PLANNER_ONLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);

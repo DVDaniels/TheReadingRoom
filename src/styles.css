@@ -4695,6 +4695,14 @@ html:root .dp.myday { --paper: var(--ag-bg); --rule: var(--ag-rule); --pen: var(
 .ag-ev b { font-weight: 750; font-size: calc(15px * var(--dpz, 1)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ag-ev small { font-weight: 600; opacity: .65; font-size: calc(12px * var(--dpz, 1)); }
 .ag-ev.short { padding: 0 14px; justify-content: center; }
+.ag-crowd { background: var(--ag-tile) !important; border: 1.5px solid var(--ag-gold); color: var(--ag-ink); padding: 6px 10px !important; gap: 3px; text-align: left; font-family: var(--font-ui); cursor: pointer; }
+.ag-crowd .ag-cl { display: flex; align-items: center; gap: 6px; min-width: 0; font-weight: 650; font-size: calc(13px * var(--dpz, 1)); line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ag-crowd .ag-cl i { flex: none; width: 10px; height: 10px; border-radius: 3px; border: 1.5px solid var(--ag-gold); }
+.ag-crowd .ag-cl.ev i { border-radius: 50%; background: var(--ag-gold); }
+.ag-crowd .ag-cl.done { text-decoration: line-through; opacity: .55; }
+.ag-crowd .ag-chd { display: flex; align-items: center; gap: 4px; font-weight: 750; font-size: calc(14px * var(--dpz, 1)); line-height: 19px; color: var(--ag-gold); white-space: nowrap; }
+.ag-crowd .ag-chd em { font-style: normal; font-size: 1.25em; line-height: 1; margin-left: auto; }
+.ag-crowd .ag-cl { font-size: calc(12.5px * var(--dpz, 1)); line-height: 17px; font-weight: 600; }
 .ag-ev.rm { background: var(--ag-tile); border: 1.5px solid var(--ag-gold); color: var(--ag-gold); }
 .ag-ev.rm small { color: var(--ag-gold); }
 .ag-ev.done { opacity: .45; text-decoration: line-through; }
@@ -5229,6 +5237,36 @@ body.bc-dragging, body.bc-dragging * { user-select: none; -webkit-user-select: n
 .tm-steps { padding-left: 1.3em; line-height: 1.5; }
 .tm-steps li { margin: 0 0 8px; }
 .tm-pick { margin: 14px 0 4px; gap: 8px; }
+/* Arranging and flipping Notes pages (David, Dec 10): a grip to drag pages into your own order, and a Notebook view, one page at a time with a page turn */
+.ag-notes > .ag-nrow { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; margin-bottom: 16px; }
+.ag-notes > .ag-nrow .ag-grow.add { margin: 0; }
+.ag-nmode { --c: var(--ag-gold, var(--accent)); margin-left: auto; }
+.ag-ngrip { flex: none; align-self: center; width: 26px; height: 30px; margin-left: -6px; display: grid; place-items: center; color: var(--ag-faint) !important; background: transparent !important; cursor: grab; touch-action: none; border-radius: 8px !important; }
+.ag-ngrip svg { width: 18px; height: 18px; }
+.ag-ngrip:hover { color: var(--ag-mute) !important; background: var(--ag-tile2) !important; }
+.ag-note.ag-ndrag { position: relative; z-index: 5; box-shadow: 0 18px 40px -14px rgba(0,0,0,.4); cursor: grabbing; transition: none; }
+.ag-book { perspective: 1600px; }
+.ag-bnav { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 0 0 12px; }
+.ag-barr { width: 40px; height: 40px; border-radius: 50% !important; background: var(--ag-tile2) !important; color: var(--ag-ink) !important; font-size: 22px !important; line-height: 1; }
+.ag-barr:disabled { opacity: .35; }
+.ag-bat { font: 650 calc(14px * var(--dpz, 1)) var(--font-ui); color: var(--ag-mute) !important; background: transparent !important; padding: 6px 10px !important; border-radius: 99px !important; }
+.ag-bat:hover { background: var(--ag-tile2) !important; color: var(--ag-ink) !important; }
+.ag-bpage { transform-origin: left center; transform-style: preserve-3d; }
+.ag-bpage .ag-note { min-height: min(68vh, 760px); box-shadow: inset 10px 0 14px -12px rgba(0,0,0,.25), 0 10px 30px -18px rgba(0,0,0,.3); border-radius: 6px 18px 18px 6px; }
+.ag-bpage .ag-note .ag-note-b { min-height: min(56vh, 640px); }
+.ag-bpage.out-next { animation: agTurnOut .17s ease-in forwards; }
+.ag-bpage.out-prev { animation: agTurnOutR .17s ease-in forwards; transform-origin: right center; }
+.ag-bpage.in-next { animation: agTurnIn .24s ease-out; transform-origin: right center; }
+.ag-bpage.in-prev { animation: agTurnInL .24s ease-out; }
+@keyframes agTurnOut { to { transform: rotateY(-75deg); opacity: .2; } }
+@keyframes agTurnOutR { to { transform: rotateY(75deg); opacity: .2; } }
+@keyframes agTurnIn { from { transform: rotateY(55deg); opacity: .3; } to { transform: none; opacity: 1; } }
+@keyframes agTurnInL { from { transform: rotateY(-55deg); opacity: .3; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .ag-bpage[class*="out-"], .ag-bpage[class*="in-"] { animation: none; } }
+.ag-bdots { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px; margin: 14px 0 0; }
+.ag-bdots i { width: 7px; height: 7px; border-radius: 50%; background: var(--ag-tile3); }
+.ag-bdots i.on { background: var(--ag-gold); }
+@media (max-width: 520px) { .ag-nmode { margin-left: 0; } .ag-note-top .dp-in { order: -1; } .ag-ngrip { order: 9; margin: 0 -6px 0 0; } }
 .ag-plist { display: flex; flex-direction: column; gap: 10px; margin: 0 0 18px; }
 .ag-prow { background: var(--ag-tile); border-radius: 16px; padding: 12px 14px 10px 16px; display: flex; flex-direction: column; gap: 8px; box-shadow: inset 4px 0 0 color-mix(in srgb, var(--ag-gold) calc(30% + var(--v) * .7), var(--ag-tile3)); }
 .ag-prow.done { opacity: .7; }
@@ -5851,3 +5889,11 @@ body.mail-phonebar #list { padding-bottom: 80px; }
 .mail-bulk { flex-wrap: nowrap; }
 .mail-bulk b { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .mail-bulk .btn { flex-shrink: 0; }
+
+/* iPhone: events side by side get two lines for their name, so "Farmers market" isn't cut off; the end handle sits on the very edge */
+@media (max-width: 520px) {
+  .ag-ev { padding: 6px 10px; border-radius: 12px; }
+  .ag-ev:not(.short) b { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: calc(14px * var(--dpz, 1)); line-height: 1.2; overflow-wrap: anywhere; }
+  .ag-ev.short { padding: 0 10px; }
+  .ag-evh::after { bottom: 2px; height: 3px; width: 22px; margin-left: -11px; }
+}
