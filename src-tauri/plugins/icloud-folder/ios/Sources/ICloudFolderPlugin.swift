@@ -111,6 +111,27 @@ class ICloudFolderPlugin: Plugin {
     }
   }
 
+  /// My Day's team notebook: the Share menu for the shared folder. For a folder in iCloud Drive it offers
+  /// Collaborate, which invites people to it. On iPad the menu points at the middle of the screen.
+  @objc public func shareFolder(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(PathArgs.self)
+    DispatchQueue.main.async {
+      guard let vc = self.manager.viewController else {
+        invoke.reject("Couldn't open the Share menu.")
+        return
+      }
+      let url = URL(fileURLWithPath: args.path, isDirectory: true)
+      let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+      if let pop = sheet.popoverPresentationController {
+        pop.sourceView = vc.view
+        pop.sourceRect = CGRect(x: vc.view.bounds.midX, y: vc.view.bounds.midY, width: 1, height: 1)
+        pop.permittedArrowDirections = []
+      }
+      sheet.completionWithItemsHandler = { _, _, _, _ in invoke.resolve(["ok": true]) }
+      vc.present(sheet, animated: true, completion: nil)
+    }
+  }
+
   @objc public func deviceName(_ invoke: Invoke) throws {
     DispatchQueue.main.async {
       invoke.resolve(["name": UIDevice.current.name])

@@ -14560,20 +14560,236 @@
   // ---- Notes (David, Dec 6): blank pages at the back of the planner, for anything, looked over at least once a
   // quarter. prefs.notes = [{ id, t, b, at: 'YYYY-MM-DD', up: ms }], newest first; prefs.notesRev = the last look-over.
   const plNotes = () => (S.prefs.notes ||= []);
+  // ---- Sharing Notes (David, Dec 10, 2026, for his staff's copies of My Day).
+  // 1. Any page can be sent as text: the Share menu on iPhone and iPad; Email, Copy or Share on the Mac.
+  // 2. A team notebook: pages kept in a folder in iCloud Drive that's shared with the team (Collaborate in Files or
+  //    Finder). Each page is its own file there (Rust team_*), so the app never sends them anywhere else. Pages show who
+  //    changed them last (prefs.teamMe, your name on the team). The notebook is read again every 30 seconds while it's
+  //    open, and when the app comes back to the front. If someone changed a page while you were changing it too, yours is
+  //    kept and theirs is added as "<title> (Maria's version)" so nothing is lost.
+  const TM = { st: null, asked: 0, pages: null, base: {}, dirty: new Set(), err: '', busy: false, at: 0, saveT: null, loading: null };
+  const tmOn = () => !!TM.st?.on;
+  const tmView = () => tmOn() && store.get('ntView') === 'team' ? 'team' : 'mine';
+  const tmMe = () => (S.prefs.teamMe || '').trim();
+  const tmAgo = ms => { const m = Math.round((Date.now() - ms) / 60000); if (m < 1) return 'just now'; if (m < 60) return `${m} min ago`; const h = Math.round(m / 60); if (h < 24) return `${h} hour${h === 1 ? '' : 's'} ago`; const d = new Date(ms); return Math.round(h / 24) === 1 ? 'yesterday' : `on ${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`; };
+  const tmInitials = n => (n || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase() || '?';
+  const tmHue = n => [210, 25, 280, 150, 340, 45, 190, 110][[...(n || '')].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 9973, 7) % 8];
+  const tmDot = n => `<span class="ag-tdot" style="--h:${tmHue(n)}" aria-hidden="true">${esc(tmInitials(n))}</span>`;
+  async function tmStatus(force) {
+    if (!force && TM.asked && Date.now() - TM.asked < 60e3) return TM.st;
+    TM.asked = Date.now();
+    try { TM.st = await invoke('team_status'); } catch { TM.st = null; }
+    return TM.st;
+  }
+  // read the team's pages; re-draw only when something changed and you're not typing
+  async function tmLoad(fresh) {
+    if (!tmOn() || TM.loading) return TM.loading;
+    TM.loading = (async () => {
+      try {
+        const r = await invoke('team_pages', { fresh: !!fresh }); TM.err = ''; TM.at = Date.now();
+        if (r?.name && TM.st) TM.st.name = r.name;
+        const had = JSON.stringify(TM.pages || []), mine = new Map((TM.pages || []).map(x => [x.id, x]));
+        const next = [];
+        for (const x of r?.pages || []) {
+          const local = mine.get(x.id);
+          if (local && TM.dirty.has(x.id)) {
+            // you're changing this page: keep yours; if someone else saved it meanwhile, keep theirs as its own page
+            if (x.up > (TM.base[x.id] || 0) && (x.b !== local.b || x.t !== local.t) && x.by !== tmMe()) { tmTheirs(x); next.push(TM.pages.pop()); }
+            TM.base[x.id] = x.up; next.push(local); mine.delete(x.id); continue;
+          }
+          TM.base[x.id] = x.up; next.push(x); mine.delete(x.id);
+        }
+        for (const x of mine.values()) if (TM.dirty.has(x.id)) next.push(x); // new, not saved yet
+        next.sort((a, b) => (b.up || 0) - (a.up || 0));
+        TM.pages = next;
+        if (JSON.stringify(next) !== had && S.view === 'myday' && plTab() === 'notes') mdRefresh();
+      } catch (e) { TM.err = msg(e); if (S.view === 'myday' && plTab() === 'notes') mdRefresh(); }
+      finally { TM.loading = null; }
+    })();
+    return TM.loading;
+  }
+  function tmSaveSoon(id) {
+    TM.dirty.add(id); clearTimeout(TM.saveT);
+    TM.saveT = setTimeout(tmSaveNow, 1200);
+  }
+  // a copy of someone else's newer save of a page you were changing, kept as its own page
+  function tmTheirs(x) {
+    const copy = { ...x, id: 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), t: `${x.t || 'Untitled page'} (${x.by || 'their'}’s version)` };
+    (TM.pages ||= []).push(copy); invoke('team_save', { page: copy }).catch(() => {});
+    status(`${x.by || 'Someone'} changed “${x.t || 'a page'}” while you were. Both versions are kept.`);
+  }
+  async function tmSaveNow() {
+    clearTimeout(TM.saveT);
+    if (!TM.dirty.size) return;
+    let disk = null; try { disk = (await invoke('team_pages', { fresh: false }))?.pages || null; } catch {}
+    for (const id of [...TM.dirty]) {
+      const x = (TM.pages || []).find(y => y.id === id); if (!x) { TM.dirty.delete(id); continue; }
+      const there = disk?.find(y => y.id === id);
+      if (there && there.up > (TM.base[id] || 0) && there.by !== x.by && (there.b !== x.b || there.t !== x.t)) tmTheirs(there);
+      try { await invoke('team_save', { page: x }); TM.base[id] = x.up; TM.dirty.delete(id); TM.err = ''; }
+      catch (e) { TM.err = msg(e); status(TM.err, true); return; }
+    }
+  }
+  setInterval(() => { if (tmOn() && tmView() === 'team' && S.view === 'myday' && plTab() === 'notes' && !document.hidden) tmLoad(false); }, 30e3);
+  window.addEventListener('focus', () => { if (tmOn() && tmView() === 'team' && S.view === 'myday' && plTab() === 'notes') tmLoad(true); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && TM.dirty.size) tmSaveNow(); });
+
   function plNotesHtml() {
-    const all = plNotes(), rev = S.prefs.notesRev, since = rev ? Math.floor((Date.now() - new Date(rev + 'T00:00')) / DAY) : null;
+    if (!TM.asked) tmStatus().then(st => { if (st?.on || st?.error) mdRefresh(); });
+    const team = tmView() === 'team';
+    if (team && TM.pages == null && !TM.loading) tmLoad(true);
+    const all = team ? (TM.pages || []) : plNotes(), rev = S.prefs.notesRev, since = rev ? Math.floor((Date.now() - new Date(rev + 'T00:00')) / DAY) : null;
     const due = since == null ? all.length > 0 : since > 92;
     const fmt = k => new Date(k + 'T00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+    const shareBtn = x => `<button type="button" class="ag-nshare" data-tm="share" data-id="${esc(x.id)}" title="Send this page" aria-label="Share “${esc(x.t || 'this page')}”"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg><span>Share</span></button>`;
     const page = x => `<article class="ag-box ag-note" data-ntid="${esc(x.id)}"><div class="ag-note-top">
-        ${plArea(`data-nt="t" data-id="${esc(x.id)}" maxlength="200"`, x.t, 'Untitled page', 'Page title')}
-        <span class="ag-note-at">${esc(fmt(x.at || dayKey()))}</span><button type="button" class="ag-rx" data-pl="ntdel" data-id="${esc(x.id)}" title="Tear out this page" aria-label="Delete this page">×</button></div>
-        <textarea class="dp-in dp-grow ag-note-b" rows="8" data-nt="b" data-id="${esc(x.id)}" maxlength="20000" placeholder="Write anything" aria-label="Notes">${esc(x.b || '')}</textarea></article>`;
-    return `<div class="ag ag-notes"><header class="ag-head"><div><h2 class="ag-date">Notes</h2>
-        <p class="ag-sub">${all.length ? `${all.length} ${all.length === 1 ? 'page' : 'pages'}. ` : ''}Blank pages for anything: ideas, meeting notes, lists, things to come back to. Look them over at least once a quarter.</p></div></header>
-      <div class="ag-note-rev${due ? ' due' : ''}"><span>${rev ? `Last looked over ${esc(fmt(rev))}${since > 92 ? ', more than a quarter ago' : ''}.` : 'Not looked over yet.'}</span><button type="button" class="b-link" data-pl="ntrev">I looked them over today</button></div>
-      <button type="button" class="ag-grow add" data-pl="ntadd"><span>+</span>New page</button>
+        ${plArea(`${team ? 'data-tmf' : 'data-nt'}="t" data-id="${esc(x.id)}" maxlength="200"`, x.t, 'Untitled page', 'Page title')}
+        <span class="ag-note-at">${esc(fmt(x.at || dayKey()))}</span>${shareBtn(x)}<button type="button" class="ag-rx" ${team ? 'data-tm="del"' : 'data-pl="ntdel"'} data-id="${esc(x.id)}" title="Tear out this page${team ? ' for everyone' : ''}" aria-label="Delete this page">×</button></div>
+        ${team && x.by ? `<p class="ag-tmeta">${tmDot(x.by)}${esc(x.by === tmMe() ? 'You' : x.by)} ${TM.dirty.has(x.id) ? 'editing' : `edited ${esc(tmAgo(x.up || Date.now()))}`}</p>` : ''}
+        <textarea class="dp-in dp-grow ag-note-b" rows="8" ${team ? 'data-tmf' : 'data-nt'}="b" data-id="${esc(x.id)}" maxlength="20000" placeholder="Write anything" aria-label="Notes">${esc(x.b || '')}</textarea></article>`;
+    const seg = tmOn() ? `<div class="ag-seg ag-ntview" role="group" aria-label="Whose notes"><button type="button" class="${team ? '' : 'on'}" data-tm="view" data-v="mine" aria-pressed="${!team}">My notes</button><button type="button" class="${team ? 'on' : ''}" data-tm="view" data-v="team" aria-pressed="${team}">${esc(TM.st.name || 'Team')}</button></div>` : '';
+    const writers = [...new Set(all.map(x => x.by).filter(Boolean))].filter(n => n !== tmMe());
+    const who = writers.length ? `${writers.slice(0, 3).join(', ')}${writers.length > 3 ? ` and ${writers.length - 3} more` : ''} and you write here` : 'Invite people, then everyone can read and add pages';
+    const bar = team ? `<div class="ag-team"><span class="ag-tstack">${[tmMe() || 'You', ...writers.slice(0, 4)].map(tmDot).join('')}</span><span class="ag-tline"><b>${esc(TM.st.name || 'Team')}</b> · ${esc(who)}</span>
+        <span class="ag-tbtns"><button type="button" class="ag-tbtn" data-tm="invite">Invite people</button><button type="button" class="ag-tbtn" data-tm="more" aria-label="More for the team notebook">•••</button></span></div>
+        ${TM.st?.error || TM.err ? `<p class="ag-terr" role="alert">${esc(TM.st?.error || TM.err)} <button type="button" class="b-link" data-tm="reload">Try again</button></p>` : TM.pages == null ? '<p class="ag-hint" style="margin-left:0">Getting the team’s pages…</p>' : ''}` : '';
+    const sub = team ? `${all.length} shared ${all.length === 1 ? 'page' : 'pages'}. Everyone in the notebook can read, add and change them.`
+      : `${all.length ? `${all.length} ${all.length === 1 ? 'page' : 'pages'}. ` : ''}Blank pages for anything: ideas, meeting notes, lists, things to come back to. Look them over at least once a quarter.`;
+    return `<div class="ag ag-notes${team ? ' ag-teamv' : ''}"><header class="ag-head"><div><h2 class="ag-date">Notes</h2>
+        <p class="ag-sub">${sub}</p></div></header>${seg}${bar}
+      ${team ? '' : `<div class="ag-note-rev${due ? ' due' : ''}"><span>${rev ? `Last looked over ${esc(fmt(rev))}${since > 92 ? ', more than a quarter ago' : ''}.` : 'Not looked over yet.'}</span><button type="button" class="b-link" data-pl="ntrev">I looked them over today</button>${tmOn() ? '' : '<button type="button" class="b-link" data-tm="setup">Share pages with a team</button>'}</div>`}
+      <button type="button" class="ag-grow add" ${team ? 'data-tm="add"' : 'data-pl="ntadd"'}><span>+</span>New page</button>
       <div class="ag-note-list">${all.map(page).join('')}</div></div>`;
   }
+  // typing on a team page saves it to the shared folder a moment after you stop
+  document.addEventListener('input', e => {
+    const el = e.target.closest?.('[data-tmf]'); if (!el || !el.closest('.ag-notes')) return;
+    const x = (TM.pages || []).find(n => n.id === el.dataset.id); if (!x) return;
+    x[el.dataset.tmf] = el.value; x.up = Date.now(); x.by = tmMe() || 'Someone'; plGrow(el); tmSaveSoon(x.id);
+  });
+  document.addEventListener('focusout', e => { if (e.target.closest?.('[data-tmf]') && TM.dirty.size) tmSaveNow(); });
+  // the page as plain text, for sending
+  const tmText = x => [(x.t || '').trim(), (x.b || '').trim()].filter(Boolean).join('\n\n');
+  async function tmShare(x, anchor) {
+    const title = (x.t || '').trim() || 'A page from My Day', text = tmText(x);
+    if (!text) { status('This page is empty. Write something first.', true); return; }
+    if (IOS && navigator.share) { try { await navigator.share({ title, text }); } catch (e) { if (e?.name !== 'AbortError') status(msg(e), true); } return; }
+    const menu = $('replyMenu'), ic = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+    menu.innerHTML = `<p class="menu-head">${esc(title)}</p>
+      ${navigator.share ? `<button type="button" data-ns="sheet">${ic('<path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/>')}Messages, AirDrop and more…</button>` : ''}
+      <button type="button" data-ns="email">${ICON_MAIL}Email it…</button>
+      <button type="button" data-ns="copy">${ic('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>')}Copy as text</button>
+      <p class="menu-note">Sends a copy. Changes you make later stay here.</p>`;
+    placeMenu(menu, anchor);
+    menu.onclick = async ev => {
+      const b = ev.target.closest('[data-ns]'); if (!b) return; menu.hidden = true; menu.onclick = null;
+      if (b.dataset.ns === 'sheet') { navigator.share({ title, text }).catch(e => { if (e?.name !== 'AbortError') status(msg(e), true); }); return; }
+      if (b.dataset.ns === 'email') { invoke('open_external', { url: `mailto:?subject=${encodeURIComponent(title)}&body=${encodeURIComponent(text)}` }).catch(e => status(msg(e), true)); return; }
+      try { await navigator.clipboard.writeText(text); status('Copied. Paste it into Messages, Mail or anywhere.'); } catch { status('Couldn’t copy that page.', true); }
+    };
+  }
+  // Setting up a team notebook: start one (you make the folder and invite people) or join one shared with you
+  function tmSetup(step) {
+    const me = tmMe(), mac = !IOS;
+    const steps = {
+      start: `<h2>Share pages with a team</h2>
+        <p>A team notebook is a set of Notes pages that everyone on your team can read, add to and change, on their own iPhone, iPad or Mac. It lives in a folder in iCloud Drive that you share with them, so the pages stay in iCloud and nowhere else.</p>
+        <p class="note">Everyone needs My Day and iCloud Drive turned on. Your own notes stay private.</p>
+        <label class="mds-k" for="tmMe">Your name on the team</label>
+        <input class="n-field" id="tmMe" type="text" maxlength="40" value="${esc(me)}" placeholder="David" autocomplete="name">
+        <div class="mds-chips tm-pick"><button type="button" class="btn primary" data-tms="new">Start a team notebook</button><button type="button" class="btn" data-tms="join">Join one I was invited to</button></div>
+        <div class="row sheet-foot"><button class="btn" type="button" data-tms="close">Not now</button></div>`,
+      new: `<h2>Start a team notebook</h2>
+        <label class="mds-k" for="tmName">Its name</label>
+        <input class="n-field" id="tmName" type="text" maxlength="60" placeholder="Store team" value="">
+        <ol class="tm-steps"><li>Press <b>Choose a folder</b>. In iCloud Drive, make a new folder for the team${mac ? ' (New Folder, bottom left)' : ' (the folder button at the top)'}, then ${mac ? 'click Open' : 'tap Open'}.</li>
+        <li>Then press <b>Invite people</b> on the Notes page. ${mac ? 'Finder shows the folder: Control-click it, choose Share › Share Folder (or Collaborate), and add your team.' : 'Choose Collaborate, set “Who can access” to “Only invited people” and “Can make changes”, and send the invite by Messages or Mail.'}</li></ol>
+        <div class="row sheet-foot"><button class="btn" type="button" data-tms="start">Back</button><button class="btn primary" type="button" data-tms="pick-new">Choose a folder</button></div>`,
+      join: `<h2>Join a team notebook</h2>
+        <ol class="tm-steps"><li>Open the invite you were sent (in Messages or Mail) and tap <b>Open</b>. The team’s folder is added to your iCloud Drive.</li>
+        <li>Press <b>Choose the team folder</b> below and pick that folder in iCloud Drive${mac ? '' : ' (it may be under Shared)'}.</li></ol>
+        <div class="row sheet-foot"><button class="btn" type="button" data-tms="start">Back</button><button class="btn primary" type="button" data-tms="pick-join">Choose the team folder</button></div>`,
+    };
+    const el = sheet('tmSheet', steps[step || 'start'], 'Share pages with a team');
+    el.onclick = async e => {
+      const b = e.target.closest('[data-tms]'); if (!b) return;
+      const n = $('tmMe')?.value.trim(); if (n != null && n !== tmMe()) { S.prefs.teamMe = n.slice(0, 40); savePrefs(); }
+      const k = b.dataset.tms;
+      if (k === 'close') { el.hidden = true; return; }
+      if ((k === 'new' || k === 'join') && !tmMe()) { $('tmMe')?.focus(); status('Type your name first, so the team knows who wrote what.', true); return; }
+      if (k === 'start' || k === 'new' || k === 'join') { tmSetup(k); return; }
+      if (k === 'pick-new' || k === 'pick-join') {
+        const name = k === 'pick-new' ? ($('tmName')?.value.trim() || 'Team') : null;
+        try {
+          const st = await invoke('team_choose', { name }); if (!st) return;
+          TM.st = st; TM.asked = Date.now(); TM.pages = null; TM.base = {}; TM.dirty.clear(); store.set('ntView', 'team'); el.hidden = true;
+          await tmLoad(true); mdRender();
+          status(k === 'pick-new' ? 'Your team notebook is ready. Press Invite people to add your team.' : `You’re in “${st.name}”.`);
+        } catch (err) { status(msg(err), true); }
+      }
+    };
+  }
+  // a one-line question in a sheet (the app's window has no prompt())
+  function tmAsk(title, label, value, ph) {
+    return new Promise(done => {
+      const el = sheet('tmAskSheet', `<h2>${esc(title)}</h2><label class="mds-k" for="tmAskIn">${esc(label)}</label>
+        <input class="n-field" id="tmAskIn" type="text" maxlength="60" value="${esc(value || '')}" placeholder="${esc(ph || '')}">
+        <div class="row sheet-foot"><button class="btn" type="button" data-tma="no">Cancel</button><button class="btn primary" type="button" data-tma="ok">Save</button></div>`, title);
+      const end = v => { el.hidden = true; el.onclick = null; done(v); };
+      el.onclick = e => { const b = e.target.closest('[data-tma]'); if (b) end(b.dataset.tma === 'ok' ? $('tmAskIn').value.trim() : null); };
+      $('tmAskIn').onkeydown = e => { if (e.key === 'Enter') end($('tmAskIn').value.trim()); if (e.key === 'Escape') end(null); };
+      setTimeout(() => $('tmAskIn')?.focus(), 30);
+    });
+  }
+  function tmMore(anchor) {
+    const menu = $('replyMenu');
+    menu.innerHTML = `<p class="menu-head">${esc(TM.st?.name || 'Team')}</p>
+      <button type="button" data-tmm="reload">Check for changes now</button>
+      <button type="button" data-tmm="rename">Rename the notebook…</button>
+      <button type="button" data-tmm="me">Your name on the team${tmMe() ? `: ${esc(tmMe())}` : ''}…</button>
+      <button type="button" data-tmm="invite">Invite people…</button>
+      <hr><button type="button" class="danger" data-tmm="leave">Stop showing it on this device</button>
+      <p class="menu-note">To take someone out, stop sharing the folder with them in ${IOS ? 'Files' : 'Finder'} (Share › Manage Shared Folder).</p>`;
+    placeMenu(menu, anchor);
+    menu.onclick = async ev => {
+      const b = ev.target.closest('[data-tmm]'); if (!b) return; menu.hidden = true; menu.onclick = null;
+      const k = b.dataset.tmm;
+      try {
+        if (k === 'reload') { await tmLoad(true); mdRender(); status('Up to date.'); }
+        if (k === 'invite') tmInvite();
+        if (k === 'rename') { const n = await tmAsk('Rename the notebook', 'Its name', TM.st?.name || '', 'Store team'); if (n) { TM.st = await invoke('team_rename', { name: n.trim() }); mdRender(); } }
+        if (k === 'me') { const n = await tmAsk('Your name on the team', 'Your name, as the team sees it', tmMe(), 'David'); if (n) { S.prefs.teamMe = n.trim().slice(0, 40); savePrefs(); mdRender(); } }
+        if (k === 'leave') { if (!confirm(`Stop showing “${TM.st?.name || 'the team notebook'}” here? The pages stay in the shared folder for everyone else, and you can choose it again later.`)) return; await tmSaveNow(); TM.st = await invoke('team_leave'); TM.pages = null; store.set('ntView', 'mine'); mdRender(); }
+      } catch (err) { status(msg(err), true); }
+    };
+  }
+  async function tmInvite() {
+    try {
+      await invoke('team_invite');
+      if (!IOS) status('Finder shows the team folder. Control-click it, choose Share › Share Folder, and add your team. Give them “Can make changes”.');
+    } catch (err) { status(msg(err), true); }
+  }
+  document.addEventListener('click', async e => {
+    const b = e.target.closest('[data-tm]'); if (!b || !b.closest('.ag-notes')) return;
+    const k = b.dataset.tm, id = b.dataset.id;
+    if (k === 'share') { const x = (b.closest('.ag-teamv') ? TM.pages || [] : plNotes()).find(y => y.id === id); if (x) tmShare(x, b); return; }
+    if (k === 'setup') { tmSetup(); return; }
+    if (k === 'view') { store.set('ntView', b.dataset.v); if (b.dataset.v === 'team') { tmStatus(true); tmLoad(true); } mdRender(); return; }
+    if (k === 'invite') { tmInvite(); return; }
+    if (k === 'more') { tmMore(b); return; }
+    if (k === 'reload') { TM.err = ''; await tmStatus(true); await tmLoad(true); mdRender(); return; }
+    if (k === 'add') {
+      if ((TM.pages || []).length >= 300) { status('Three hundred pages at most. Tear one out first.', true); return; }
+      if (!tmMe()) { const n = await tmAsk('Your name on the team', 'Your name, as the team sees it', '', 'David'); if (!n) return; S.prefs.teamMe = n.trim().slice(0, 40); savePrefs(); }
+      const x = { id: 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), t: '', b: '', at: dayKey(), up: Date.now(), by: tmMe() };
+      (TM.pages ||= []).unshift(x); tmSaveSoon(x.id); mdRender(); setTimeout(() => document.querySelector(`[data-tmf="t"][data-id="${x.id}"]`)?.focus(), 0); return;
+    }
+    if (k === 'del') {
+      const l = TM.pages || [], i = l.findIndex(x => x.id === id); if (i < 0) return; const x = l[i];
+      if ((x.t || x.b || '').trim() && !confirm(`Tear out “${(x.t || 'this page').trim() || 'this page'}” for everyone on the team? It can’t be put back.`)) return;
+      try { await invoke('team_delete', { id }); l.splice(i, 1); TM.dirty.delete(id); mdRender(); } catch (err) { status(msg(err), true); }
+    }
+  });
   // How a goal breaks down: a strip on Goals and Projects until it's hidden (prefs.planHow = 'off')
   function plHowHtml() {
     if (S.prefs.planHow === 'off') return '';

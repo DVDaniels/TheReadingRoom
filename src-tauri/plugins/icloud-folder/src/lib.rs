@@ -116,6 +116,20 @@ impl<R: Runtime> Folder<R> {
         }
     }
 
+    /// Open the Share menu for a folder, so it can be shared with people (iCloud Drive's Collaborate).
+    pub fn share_folder(&self, path: &str) -> Result<(), String> {
+        #[cfg(target_os = "ios")]
+        {
+            let _: serde::de::IgnoredAny = self.handle.run_mobile_plugin("shareFolder", PathArgs { path, all: false }).map_err(|e| e.to_string())?;
+            return Ok(());
+        }
+        #[cfg(not(target_os = "ios"))]
+        {
+            let _ = PathArgs { path, all: false };
+            Err(ONLY_IOS.into())
+        }
+    }
+
     pub fn device_name(&self) -> Option<String> {
         #[cfg(target_os = "ios")]
         {

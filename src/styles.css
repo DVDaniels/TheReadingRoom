@@ -5209,6 +5209,26 @@ body.bc-dragging, body.bc-dragging * { user-select: none; -webkit-user-select: n
 .ag-note-at { flex: none; font-size: calc(13px * var(--dpz, 1)); color: color-mix(in srgb, var(--ink) 55%, transparent); }
 .ag-note .ag-note-b { display: block; width: 100%; min-height: 9em; box-sizing: border-box; font-size: calc(16px * var(--dpz, 1)); line-height: 1.6;
   background: repeating-linear-gradient(transparent 0 calc(1.6em - 1px), color-mix(in srgb, var(--ink) 10%, transparent) calc(1.6em - 1px) 1.6em) local !important; }
+/* Sharing Notes (David, Dec 10): a Share button on each page, and the team notebook (My notes | team switch, who's writing, who changed a page) */
+.ag-nshare { flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px !important; border-radius: 99px !important; background: var(--ag-tile2) !important; color: var(--ag-mute) !important; font: 600 calc(12.5px * var(--dpz, 1)) var(--font-ui); }
+.ag-nshare svg { width: 14px; height: 14px; }
+.ag-nshare:hover { color: var(--ag-ink) !important; }
+@media (max-width: 520px) { .ag-nshare span { display: none; } .ag-nshare { padding: 5px 7px !important; } .ag-note-top { flex-wrap: wrap; } }
+.ag-ntview { --c: var(--ag-gold, var(--accent)); margin: 0 0 12px; }
+.ag-team { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; background: var(--ag-tile); border-radius: 14px; padding: 10px 14px; margin: 0 0 14px; font-size: calc(14px * var(--dpz, 1)); color: var(--ag-mute); }
+.ag-team b { color: var(--ag-ink); }
+.ag-tline { flex: 1; min-width: 12em; }
+.ag-tbtns { display: inline-flex; gap: 6px; margin-left: auto; }
+.ag-tbtn { padding: 5px 12px !important; border-radius: 99px !important; background: var(--ag-tile2) !important; color: var(--ag-ink) !important; font: 600 calc(13px * var(--dpz, 1)) var(--font-ui); }
+.ag-tstack { display: inline-flex; }
+.ag-tstack .ag-tdot { margin-left: -6px; box-shadow: 0 0 0 2px var(--ag-tile); }
+.ag-tstack .ag-tdot:first-child { margin-left: 0; }
+.ag-tdot { flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: hsl(var(--h) 52% 46%); color: #fff; font: 700 10px var(--font-ui); letter-spacing: .02em; }
+.ag-tmeta { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: calc(13px * var(--dpz, 1)); color: var(--ag-mute); }
+.ag-terr { margin: 0 0 12px; font-size: calc(14px * var(--dpz, 1)); color: var(--danger, #c0392b); }
+.tm-steps { padding-left: 1.3em; line-height: 1.5; }
+.tm-steps li { margin: 0 0 8px; }
+.tm-pick { margin: 14px 0 4px; gap: 8px; }
 .ag-plist { display: flex; flex-direction: column; gap: 10px; margin: 0 0 18px; }
 .ag-prow { background: var(--ag-tile); border-radius: 16px; padding: 12px 14px 10px 16px; display: flex; flex-direction: column; gap: 8px; box-shadow: inset 4px 0 0 color-mix(in srgb, var(--ag-gold) calc(30% + var(--v) * .7), var(--ag-tile3)); }
 .ag-prow.done { opacity: .7; }
