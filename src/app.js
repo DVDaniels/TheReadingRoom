@@ -1658,7 +1658,7 @@
   // A picture that fails to load turns into that tile.
   document.addEventListener('error', e => {
     const img = e.target;
-    if (img.tagName === 'IMG' && img.closest?.('.cover')) { img.remove(); return; }
+    if (img.tagName === 'IMG' && img.closest?.('.cover, .bk-cv, .bc-cover')) { BAD_COVERS.add(img.getAttribute('src')); img.remove(); return; }
     if (img.tagName === 'IMG' && img.classList.contains('nb-tile-img')) { img.closest('.nb-tile')?.classList.add('no-pic'); return; }
     if (img.tagName === 'IMG' && img.classList.contains('ed-hero')) { img.closest('.ed-lead')?.classList.add('no-pic'); img.remove(); return; }
     if (img.tagName === 'IMG' && img.classList.contains('ed-pic')) {
@@ -2379,7 +2379,7 @@
     { slug: 'jane-austen/pride-and-prejudice', title: 'Pride and Prejudice', author: 'Jane Austen', why: 'The sharpest, funniest love story in English, and still the one to beat.' },
     { slug: 'arthur-conan-doyle/the-adventures-of-sherlock-holmes', title: 'The Adventures of Sherlock Holmes', author: 'Arthur Conan Doyle', why: 'Twelve short mysteries. Each one is perfect for an evening.' },
   ];
-  const B = { open: null, chapters: null, ch: 0, loading: false, err: '', toc: false, adding: false, addErr: '', mode: store.get('booksMode') || 'read',
+  const B = { seCovers: (() => { try { return JSON.parse(store.get('seCovers') || '{}'); } catch { return {}; } })(), open: null, chapters: null, ch: 0, loading: false, err: '', toc: false, adding: false, addErr: '', mode: store.get('booksMode') || 'read',
     pdf: null, covers: {}, coversAsked: new Set(), importing: '', importErr: '', store: undefined };
   // Books you added yourself (EPUB or PDF files): their slug is local/<id>, and the file lives on your devices, not on a website
   const isLocal = slug => (slug || '').startsWith('local/');
@@ -2408,12 +2408,23 @@
     } catch (e) { B.addErr = msg(e).replace('the book', 'that book'); }
     B.adding = false; renderList();
   }
-  const coverOf = b => isLocal(b.slug) ? (B.covers[b.slug] || '') : `https://standardebooks.org/ebooks/${b.slug}/downloads/cover.jpg`;
-  const coverImg = (b, lazy) => coverOf(b) ? `<img src="${esc(coverOf(b))}" alt=""${lazy ? ' loading="lazy"' : ''} referrerpolicy="no-referrer">` : '';
+  const coverOf = b => isLocal(b.slug) ? (B.covers[b.slug] || '') : (B.seCovers[b.slug] || '');
+  const BAD_COVERS = new Set();
+  const coverImg = (b, lazy) => coverOf(b) && !BAD_COVERS.has(coverOf(b)) ? `<img src="${esc(coverOf(b))}" alt=""${lazy ? ' loading="lazy"' : ''} referrerpolicy="no-referrer">` : '';
   // Where you are in a book, in words: parts for books, pages for PDFs
   const posWords = (b, p) => isPdf(b) ? `Page ${p.ch + 1} of ${p.of}` : `Part ${p.ch + 1} of ${p.of}`;
   // The covers of books you added are kept on this device; fetch the ones not asked for yet
   function loadCovers() {
+    // Free classics: the cover's address comes from the book's page on Standard Ebooks (looked up once, then kept)
+    const se = allBooks().filter(b => !isLocal(b.slug) && !B.seCovers[b.slug] && !B.coversAsked.has(b.slug)).map(b => b.slug);
+    if (se.length) {
+      se.forEach(x => B.coversAsked.add(x));
+      invoke('book_cover_urls', { slugs: se }).then(got => {
+        if (!got || !Object.keys(got).length) return;
+        Object.assign(B.seCovers, got); store.set('seCovers', JSON.stringify(B.seCovers));
+        if (S.view === 'books' && !B.open) renderList();
+      }).catch(() => {});
+    }
     const want = allBooks().filter(b => isLocal(b.slug) && !B.covers[b.slug] && !B.coversAsked.has(b.slug)).map(b => b.slug);
     if (!want.length) return;
     want.forEach(x => B.coversAsked.add(x));

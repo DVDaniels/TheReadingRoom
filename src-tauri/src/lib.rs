@@ -3600,6 +3600,30 @@ async fn book_covers(state: State<'_, Shared>, slugs: Vec<String>) -> Result<std
     Ok(slugs.into_iter().take(500).filter_map(|s| db::get_meta(&conn, &format!("bookcover:{s}")).ok().flatten().map(|c| (s, c))).collect())
 }
 
+/// Where Standard Ebooks keeps each free book's cover. The downloads/cover.jpg address didn't show as a
+/// picture in the app (David, Dec 10), so read the address the book's own page uses, once, and keep it.
+#[tauri::command]
+async fn book_cover_urls(state: State<'_, Shared>, slugs: Vec<String>) -> Result<std::collections::HashMap<String, String>, String> {
+    let mut out = std::collections::HashMap::new();
+    for slug in slugs.into_iter().take(200) {
+        if slug.is_empty() || slug.starts_with("local/") || slug.contains("..") || !slug.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '/') { continue; }
+        let key = format!("bookcoverurl:{slug}");
+        if let Ok(Some(u)) = db::get_meta(&state.db.lock().unwrap(), &key) { out.insert(slug, u); continue; }
+        let Ok((body, _, _)) = feeds::get(&state.client, &format!("https://standardebooks.org/ebooks/{slug}")).await else { continue };
+        let html = String::from_utf8_lossy(&body);
+        let Some(i) = html.find("/images/covers/") else { continue };
+        let rest = &html[i..];
+        let end = rest.find(|c: char| c == '"' || c == '\'' || c == ' ' || c == ')' || c == '?').unwrap_or(rest.len());
+        let path = &rest[..end];
+        // the page's first cover may be the wide hero picture; the book cover sits beside it as cover.jpg
+        let dir = path.rsplit_once('/').map(|(d, _)| d).unwrap_or(path);
+        let u = format!("https://standardebooks.org{dir}/cover.jpg");
+        let _ = db::set_meta(&state.db.lock().unwrap(), &key, &u);
+        out.insert(slug, u);
+    }
+    Ok(out)
+}
+
 /// Keep a cover the page made (a PDF's first page)
 #[tauri::command]
 async fn book_cover_set(state: State<'_, Shared>, slug: String, data: String) -> Result<(), String> {
@@ -4367,6 +4391,7 @@ pub fn run() {
             book_import,
             book_pdf,
             book_covers,
+            book_cover_urls,
             book_cover_set,
             book_forget,
             book_file,
