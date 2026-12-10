@@ -2694,7 +2694,7 @@
     let body;
     if (m === 'listen') body = goalHtml() + listenHtml();
     else if (m === 'library') body = libraryHtml();
-    else body = homeHtml();
+    else body = bookHomeHtml();
     return `<div class="bk-shell${isPhone() ? ' bk-phone' : ''}">${top}${body}</div>${bookTabBar()}${B.detail && bookOf(B.detail) ? bookPageHtml(B.detail) : ''}`;
   }
   // A cover with its spine shadow; the picture, or the title in type when there's none
@@ -2705,7 +2705,7 @@
     const list = allBooks().filter(b => shelfOf(b.slug) === 'now' || b.slug === cur).sort((a, b) => (b.slug === cur) - (a.slug === cur) || lastRead(b.slug).localeCompare(lastRead(a.slug)));
     return list;
   }
-  function homeHtml() {
+  function bookHomeHtml() {
     const now = readingNowList(), next = allBooks().filter(b => shelfOf(b.slug) === 'next' && b.slug !== currentBook()), done = allBooks().filter(b => shelfOf(b.slug) === 'done').sort((a, b) => lastRead(b.slug).localeCompare(lastRead(a.slug)));
     const cont = b => { const p = bookPos(b.slug), pct = bookPct(b.slug);
       return `<div class="hm-cont"><button class="hm-cv" type="button" data-book="open" data-slug="${esc(b.slug)}" aria-label="${p ? 'Continue' : 'Start'} ${esc(b.title)}" title="${esc(b.title)} · ${esc(b.author)}">${bkCover(b)}</button>
