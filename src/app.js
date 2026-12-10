@@ -14645,7 +14645,7 @@
     const page = x => `<article class="ag-box ag-note" data-ntid="${esc(x.id)}"><div class="ag-note-top">
         ${plArea(`${team ? 'data-tmf' : 'data-nt'}="t" data-id="${esc(x.id)}" maxlength="200"`, x.t, 'Untitled page', 'Page title')}
         <span class="ag-note-at">${esc(fmt(x.at || dayKey()))}</span>${shareBtn(x)}<button type="button" class="ag-rx" ${team ? 'data-tm="del"' : 'data-pl="ntdel"'} data-id="${esc(x.id)}" title="Tear out this page${team ? ' for everyone' : ''}" aria-label="Delete this page">×</button></div>
-        ${team && x.by ? `<p class="ag-tmeta">${tmDot(x.by)}${esc(x.by === tmMe() ? 'You' : x.by)} ${TM.dirty.has(x.id) ? 'editing' : `edited ${esc(tmAgo(x.up || Date.now()))}`}</p>` : ''}
+        ${team && x.by ? `<p class="ag-tmeta">${tmDot(x.by)}${esc(x.by === tmMe() ? 'You' : x.by)} ${TM.dirty.has(x.id) ? 'editing' : x.up > 1e12 ? `edited ${esc(tmAgo(Math.min(x.up, Date.now())))}` : 'wrote this'}</p>` : ''}
         <textarea class="dp-in dp-grow ag-note-b" rows="8" ${team ? 'data-tmf' : 'data-nt'}="b" data-id="${esc(x.id)}" maxlength="20000" placeholder="Write anything" aria-label="Notes">${esc(x.b || '')}</textarea></article>`;
     const seg = tmOn() ? `<div class="ag-seg ag-ntview" role="group" aria-label="Whose notes"><button type="button" class="${team ? '' : 'on'}" data-tm="view" data-v="mine" aria-pressed="${!team}">My notes</button><button type="button" class="${team ? 'on' : ''}" data-tm="view" data-v="team" aria-pressed="${team}">${esc(TM.st.name || 'Team')}</button></div>` : '';
     const writers = [...new Set(all.map(x => x.by).filter(Boolean))].filter(n => n !== tmMe());
@@ -14673,7 +14673,11 @@
   async function tmShare(x, anchor) {
     const title = (x.t || '').trim() || 'A page from My Day', text = tmText(x);
     if (!text) { status('This page is empty. Write something first.', true); return; }
-    if (IOS && navigator.share) { try { await navigator.share({ title, text }); } catch (e) { if (e?.name !== 'AbortError') status(msg(e), true); } return; }
+    // iPhone and iPad: Apple's full Share menu, opened tall (the web page's own share was a small pop-up on iPhone)
+    if (IOS) {
+      try { await invoke('share_text', { title, text }); return; }
+      catch { if (navigator.share) { try { await navigator.share({ title, text }); } catch (e) { if (e?.name !== 'AbortError') status(msg(e), true); } return; } }
+    }
     const menu = $('replyMenu'), ic = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
     menu.innerHTML = `<p class="menu-head">${esc(title)}</p>
       ${navigator.share ? `<button type="button" data-ns="sheet">${ic('<path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/>')}Messages, AirDrop and more…</button>` : ''}

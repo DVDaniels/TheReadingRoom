@@ -56,6 +56,12 @@ struct PathArgs<'a> {
     all: bool,
 }
 
+#[derive(serde::Serialize)]
+struct TextArgs<'a> {
+    title: &'a str,
+    text: &'a str,
+}
+
 #[allow(dead_code)]
 const ONLY_IOS: &str = "This only works on iPhone and iPad.";
 
@@ -126,6 +132,20 @@ impl<R: Runtime> Folder<R> {
         #[cfg(not(target_os = "ios"))]
         {
             let _ = PathArgs { path, all: false };
+            Err(ONLY_IOS.into())
+        }
+    }
+
+    /// The full Share menu (Messages, Mail, AirDrop, Notes…) for some text, e.g. a My Day Notes page.
+    pub fn share_text(&self, title: &str, text: &str) -> Result<(), String> {
+        #[cfg(target_os = "ios")]
+        {
+            let _: serde::de::IgnoredAny = self.handle.run_mobile_plugin("shareText", TextArgs { title, text }).map_err(|e| e.to_string())?;
+            return Ok(());
+        }
+        #[cfg(not(target_os = "ios"))]
+        {
+            let _ = TextArgs { title, text };
             Err(ONLY_IOS.into())
         }
     }

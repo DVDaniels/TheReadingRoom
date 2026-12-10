@@ -10,6 +10,11 @@ struct BookmarkArgs: Decodable {
   let bookmark: String
 }
 
+struct TextArgs: Decodable {
+  let title: String
+  let text: String
+}
+
 struct PathArgs: Decodable {
   let path: String
   /// Every file in the folder, not just .json ones (the journal's photos)
@@ -126,6 +131,31 @@ class ICloudFolderPlugin: Plugin {
         pop.sourceView = vc.view
         pop.sourceRect = CGRect(x: vc.view.bounds.midX, y: vc.view.bounds.midY, width: 1, height: 1)
         pop.permittedArrowDirections = []
+      } else if #available(iOS 15.0, *), let s = sheet.sheetPresentationController {
+        s.detents = [.large()]
+      }
+      sheet.completionWithItemsHandler = { _, _, _, _ in invoke.resolve(["ok": true]) }
+      vc.present(sheet, animated: true, completion: nil)
+    }
+  }
+
+  /// My Day Notes: send a page as text through the full Share menu (David, Dec 10: the page's own menu was a
+  /// small pop-up on iPhone). The title becomes the subject in Mail. Opens tall, so every app and action shows.
+  @objc public func shareText(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(TextArgs.self)
+    DispatchQueue.main.async {
+      guard let vc = self.manager.viewController else {
+        invoke.reject("Couldn't open the Share menu.")
+        return
+      }
+      let sheet = UIActivityViewController(activityItems: [args.text], applicationActivities: nil)
+      sheet.setValue(args.title, forKey: "subject")
+      if let pop = sheet.popoverPresentationController {
+        pop.sourceView = vc.view
+        pop.sourceRect = CGRect(x: vc.view.bounds.midX, y: vc.view.bounds.midY, width: 1, height: 1)
+        pop.permittedArrowDirections = []
+      } else if #available(iOS 15.0, *), let s = sheet.sheetPresentationController {
+        s.detents = [.large()]
       }
       sheet.completionWithItemsHandler = { _, _, _, _ in invoke.resolve(["ok": true]) }
       vc.present(sheet, animated: true, completion: nil)

@@ -2807,6 +2807,20 @@ async fn team_invite(app: AppHandle, state: State<'_, Shared>) -> Result<(), Str
     }
 }
 
+/// iPhone and iPad: the full Share menu for a Notes page's text.
+#[tauri::command]
+async fn share_text(app: AppHandle, title: String, text: String) -> Result<(), String> {
+    #[cfg(mobile)]
+    {
+        app.icloud_folder().share_text(&title, &text)
+    }
+    #[cfg(desktop)]
+    {
+        let _ = (app, title, text);
+        Err("The Share menu is on iPhone and iPad.".into())
+    }
+}
+
 /// At launch on a Mac (App Store version): reopen the team folder you picked.
 fn reopen_team_folder(conn: &Connection) {
     let Some(hex) = db::get_meta(conn, "team_bookmark").ok().flatten() else { return };
@@ -4421,6 +4435,7 @@ pub fn run() {
             team_rename,
             team_leave,
             team_invite,
+            share_text,
             device_confirm,
             journal_entries,
             journal_save,
