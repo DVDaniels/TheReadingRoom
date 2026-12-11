@@ -14722,9 +14722,17 @@
   // Recently deleted (x.del = when) for 30 days, then it's gone for good (its id goes in notesGone, as before).
   // The team notebook (a shared iCloud Drive folder, above) is listed under Shared. Search looks through every page.
   const NB_COL = ['#E0912F', '#3CA58A', '#7C5CD6', '#D9604C', '#3B82C4', '#C0508A', '#8A8F2E', '#7A7485'];
-  const ntBooks = () => { const l = (S.prefs.notebooks ||= []); if (!l.length) l.push({ id: 'main', n: 'Notes', c: 0 }); return l; };
+  // the first notebook is "My notebook" (David, Dec 11: a notebook called Notes under Notes was confusing)
+  const ntBooks = () => { const l = (S.prefs.notebooks ||= []); if (!l.length) l.push({ id: 'main', n: 'My notebook', c: 0 }); if (l.length === 1 && l[0].id === 'main' && l[0].n === 'Notes') l[0].n = 'My notebook'; return l; };
+  // "All pages" only when there's more than one place to look; Pinned and Recently deleted only when they hold something
+  const ntShowAll = () => ntBooks().length > 1 || tmOn();
   const ntBookOf = x => ntBooks().some(b => b.id === x.nb) ? x.nb : ntBooks()[0].id;
-  const ntCur = () => { const v = store.get('ntBook') || 'all'; if (v === 'team') return tmOn() ? 'team' : 'all'; return ['all', 'pin', 'trash'].includes(v) || ntBooks().some(b => b.id === v) ? v : 'all'; };
+  const ntCur = () => {
+    const v = store.get('ntBook') || 'all', home = ntShowAll() ? 'all' : ntBooks()[0].id;
+    if (v === 'team') return tmOn() ? 'team' : home;
+    if (v === 'all') return home;
+    return ['pin', 'trash'].includes(v) || ntBooks().some(b => b.id === v) ? v : home;
+  };
   const ntTeamPins = () => (S.prefs.teamPins ||= []);
   const ntPinned = i => i.src === 'team' ? ntTeamPins().includes(i.x.id) : !!i.x.pin;
   const ntWhen = x => x.up > 1e12 ? x.up : new Date((x.at || dayKey()) + 'T12:00').getTime();
@@ -14814,12 +14822,13 @@
     const cur = ntCur(), q = (DP.ntQ || '').trim(), n = c => ntItems(c).length;
     const ic = d => `<i class="ag-nbi">${ntSvg(d)}</i>`;
     const bk = (id, icon, name, cnt) => `<button type="button" class="${cls}${cur === id && !q ? ' on' : ''}" data-ntbook="${esc(id)}"${cur === id ? ' aria-current="true"' : ''}>${icon}<span class="ag-nbn">${esc(name)}</span><em>${cnt}</em></button>`;
-    return `${bk('all', ic(NT_IC.all), 'All pages', n('all'))}${bk('pin', ic(NT_IC.pin), 'Pinned', n('pin'))}
+    const pins = n('pin'), gone = n('trash');
+    return `${ntShowAll() ? bk('all', ic(NT_IC.all), 'All pages', n('all')) : ''}${pins || cur === 'pin' ? bk('pin', ic(NT_IC.pin), 'Pinned', pins) : ''}
       ${ntBooks().map(b => bk(b.id, ntDot(b.c), b.n, n(b.id))).join('')}
       ${tmOn() ? bk('team', ic(NT_IC.team), TM.st?.name || 'Team', TM.pages ? TM.pages.length : '') : ''}
-      ${bk('trash', ic(NT_IC.trash), 'Recently deleted', n('trash'))}
+      ${gone || cur === 'trash' ? bk('trash', ic(NT_IC.trash), 'Recently deleted', gone) : ''}
       <button type="button" class="${cls} add" data-ntact="newbook">${ic('<path d="M12 5v14M5 12h14"/>')}<span class="ag-nbn">New notebook</span></button>
-      ${tmOn() ? '' : `<button type="button" class="${cls} add" data-ntact="setup">${ic(NT_IC.team)}<span class="ag-nbn">Share pages with a team</span></button>`}`;
+      ${tmOn() ? '' : `<button type="button" class="${cls} add" data-ntact="setup" title="Share a notebook with your team">${ic(NT_IC.team)}<span class="ag-nbn">Share with a team</span></button>`}`;
   }
   function ntPicker(anchor) {
     const menu = $('replyMenu');

@@ -6007,9 +6007,9 @@ h3.ag-nh { margin: 0 0 10px; }
 @media (max-width: 699px) { .ag-ntb.wide { padding: 0 9px !important; } }
 
 /* the notebooks under Notes in the My Day sidebar (David, Dec 11), and the notebook picker everywhere else */
-body.app-myday .md-sub { display: flex; flex-direction: column; gap: 1px; margin: 2px 0 8px 19px; padding-left: 4px; border-left: 1.5px solid color-mix(in srgb, var(--muted) 28%, transparent); }
+body.app-myday .md-sub { display: flex; flex-direction: column; gap: 1px; margin: 2px 0 8px 17px; padding-left: 3px; border-left: 1.5px solid color-mix(in srgb, var(--muted) 28%, transparent); }
 body.app-myday.rail-slim .md-sub { display: none; }
-.md-nb, .ag-npk { display: flex !important; align-items: center; gap: 8px; width: 100%; padding: 6px 8px !important; border-radius: 9px !important; background: transparent !important; color: inherit !important; font: 500 13.5px var(--font-ui) !important; text-align: left; }
+.md-nb, .ag-npk { display: flex !important; align-items: center; gap: 8px; width: 100%; padding: 6px 8px !important; border-radius: 9px !important; background: transparent !important; color: inherit !important; font: 500 13px var(--font-ui) !important; text-align: left; }
 .md-nb:hover, .ag-npk:hover { background: var(--bg) !important; }
 .md-nb.on { background: var(--accent-soft) !important; color: var(--accent) !important; font-weight: 650 !important; }
 .md-nb .ag-nbn, .ag-npk .ag-nbn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
