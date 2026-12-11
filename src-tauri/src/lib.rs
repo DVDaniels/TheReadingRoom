@@ -31,6 +31,7 @@ mod journal;
 mod mybooks;
 mod speech;
 mod spell;
+mod team;
 
 use futures::stream::{self, StreamExt};
 use rusqlite::Connection;
@@ -2650,6 +2651,204 @@ async fn sync_now(app: AppHandle, state: State<'_, Shared>) -> Result<SyncStatus
     Ok(status_of(state.inner()))
 }
 
+// ---- My Day's team notebook: Notes pages in a folder shared through iCloud Drive (see team.rs)
+
+#[derive(Serialize)]
+struct TeamStatus {
+    on: bool,
+    name: String,
+    error: Option<String>,
+}
+
+fn team_dir(conn: &Connection) -> Option<PathBuf> {
+    db::get_meta(conn, "team_dir").ok().flatten().filter(|d| !d.is_empty()).map(PathBuf::from)
+}
+
+fn team_status_of(conn: &Connection) -> TeamStatus {
+    match team_dir(conn) {
+        None => TeamStatus { on: false, name: String::new(), error: None },
+        Some(d) => TeamStatus {
+            on: true,
+            name: team::team_name(&d),
+            error: (!d.is_dir()).then(|| "The team folder can't be found. Check that iCloud Drive is on and the folder is still shared with you.".to_string()),
+        },
+    }
+}
+
+fn team_dir_or_err(state: &Shared) -> Result<PathBuf, String> {
+    team_dir(&state.db.lock().unwrap()).ok_or_else(|| "No team notebook yet.".to_string())
+}
+
+#[tauri::command(async)]
+fn team_status(state: State<'_, Shared>) -> Result<TeamStatus, String> {
+    Ok(team_status_of(&state.db.lock().unwrap()))
+}
+
+/// Choose the team's folder: a new one you make in iCloud Drive (`name` set: it becomes the notebook's name),
+/// or the one someone shared with you.
+#[tauri::command]
+async fn team_choose(app: AppHandle, state: State<'_, Shared>, name: Option<String>) -> Result<Option<TeamStatus>, String> {
+    #[cfg(mobile)]
+    let dir = {
+        let Some((path, bookmark)) = app.icloud_folder().pick()? else { return Ok(None) };
+        db::set_meta(&state.db.lock().unwrap(), "team_bookmark_ios", &bookmark).map_err(err)?;
+        PathBuf::from(path)
+    };
+    #[cfg(desktop)]
+    let dir = {
+        let title = if name.is_some() { "Make or choose a folder in iCloud Drive for the team, then click Open" } else { "Choose the team folder that was shared with you, then click Open" };
+        let mut dialog = app.dialog().file().set_title(title);
+        if let Some(root) = sync::icloud_drive() {
+            dialog = dialog.set_directory(root);
+        }
+        let Some(folder) = dialog.blocking_pick_folder() else { return Ok(None) };
+        let picked = folder.into_path().map_err(|_| "Couldn't use that folder.".to_string())?;
+        if bookmark::sandboxed() {
+            let data = bookmark::create(&picked)?;
+            db::set_meta(&state.db.lock().unwrap(), "team_bookmark", &bookmark::to_hex(&data)).map_err(err)?;
+        }
+        picked
+    };
+    if picked_is_icloud_root(&dir) {
+        return Err("That's all of iCloud Drive. Choose (or make) one folder inside it just for the team.".into());
+    }
+    if let Some(n) = name.map(|n| n.trim().chars().take(60).collect::<String>()).filter(|n| !n.is_empty()) {
+        if team::read_team(&dir).name.trim().is_empty() {
+            team::write_team(&dir, &team::TeamFile { name: n })?;
+        }
+    }
+    let conn = state.db.lock().unwrap();
+    db::set_meta(&conn, "team_dir", &dir.display().to_string()).map_err(err)?;
+    Ok(Some(team_status_of(&conn)))
+}
+
+fn picked_is_icloud_root(dir: &std::path::Path) -> bool {
+    dir.file_name().map_or(false, |n| n == "com~apple~CloudDocs")
+}
+
+#[derive(Serialize)]
+struct TeamPages {
+    name: String,
+    pages: Vec<team::Page>,
+}
+
+/// The team's pages. `fresh`: first ask iCloud for the newest copies (iPhone and iPad wait up to ~20 seconds).
+#[tauri::command]
+async fn team_pages(app: AppHandle, state: State<'_, Shared>, fresh: Option<bool>) -> Result<TeamPages, String> {
+    let dir = team_dir_or_err(state.inner())?;
+    if !dir.is_dir() {
+        return Err(team_status_of(&state.db.lock().unwrap()).error.unwrap_or_default());
+    }
+    if fresh.unwrap_or(false) {
+        #[cfg(mobile)]
+        {
+            let _ = app.icloud_folder().download(&dir.display().to_string());
+        }
+        #[cfg(desktop)]
+        {
+            let _ = &app;
+            if let Ok(entries) = std::fs::read_dir(&dir) {
+                for e in entries.flatten() {
+                    let n = e.file_name().to_string_lossy().to_string();
+                    if n.starts_with(".page-") && n.ends_with(".json.icloud") {
+                        let real = dir.join(n.trim_start_matches('.').trim_end_matches(".icloud"));
+                        let _ = std::process::Command::new("/usr/bin/brctl").arg("download").arg(&real).spawn();
+                    }
+                }
+            }
+        }
+    }
+    Ok(TeamPages { name: team::team_name(&dir), pages: team::read_pages(&dir) })
+}
+
+#[tauri::command(async)]
+fn team_save(state: State<'_, Shared>, page: team::Page) -> Result<(), String> {
+    team::write_page(&team_dir_or_err(state.inner())?, &page)
+}
+
+#[tauri::command(async)]
+fn team_delete(state: State<'_, Shared>, id: String) -> Result<(), String> {
+    team::delete_page(&team_dir_or_err(state.inner())?, &id)
+}
+
+#[tauri::command(async)]
+fn team_rename(state: State<'_, Shared>, name: String) -> Result<TeamStatus, String> {
+    let dir = team_dir_or_err(state.inner())?;
+    let name: String = name.trim().chars().take(60).collect();
+    if name.is_empty() {
+        return Err("Give the notebook a name.".into());
+    }
+    team::write_team(&dir, &team::TeamFile { name })?;
+    Ok(team_status_of(&state.db.lock().unwrap()))
+}
+
+/// Stop showing the team notebook on this device. The folder and its pages stay as they are.
+#[tauri::command(async)]
+fn team_leave(state: State<'_, Shared>) -> Result<TeamStatus, String> {
+    let conn = state.db.lock().unwrap();
+    for k in ["team_dir", "team_bookmark", "team_bookmark_ios"] {
+        db::delete_meta(&conn, k).map_err(err)?;
+    }
+    Ok(team_status_of(&conn))
+}
+
+/// Invite people: iPhone and iPad open the Share menu for the folder (Collaborate); the Mac shows the
+/// folder in Finder, where Share › Collaborate does the same.
+#[tauri::command]
+async fn team_invite(app: AppHandle, state: State<'_, Shared>) -> Result<(), String> {
+    let dir = team_dir_or_err(state.inner())?;
+    #[cfg(mobile)]
+    {
+        app.icloud_folder().share_folder(&dir.display().to_string())
+    }
+    #[cfg(desktop)]
+    {
+        app.opener().reveal_item_in_dir(&dir).map_err(|_| "Couldn't show the folder in Finder.".to_string())
+    }
+}
+
+/// iPhone and iPad: the full Share menu for a Notes page's text.
+#[tauri::command]
+async fn share_text(app: AppHandle, title: String, text: String) -> Result<(), String> {
+    #[cfg(mobile)]
+    {
+        app.icloud_folder().share_text(&title, &text)
+    }
+    #[cfg(desktop)]
+    {
+        let _ = (app, title, text);
+        Err("The Share menu is on iPhone and iPad.".into())
+    }
+}
+
+/// At launch on a Mac (App Store version): reopen the team folder you picked.
+fn reopen_team_folder(conn: &Connection) {
+    let Some(hex) = db::get_meta(conn, "team_bookmark").ok().flatten() else { return };
+    let Some(data) = bookmark::from_hex(&hex) else { return };
+    if let Ok((path, stale)) = bookmark::open(&data) {
+        let _ = db::set_meta(conn, "team_dir", &path.display().to_string());
+        if stale {
+            if let Ok(fresh) = bookmark::create(&path) {
+                let _ = db::set_meta(conn, "team_bookmark", &bookmark::to_hex(&fresh));
+            }
+        }
+    }
+}
+
+/// At launch on iPhone and iPad: reopen the team folder you picked.
+#[cfg(mobile)]
+fn reopen_team_ios(app: &AppHandle) {
+    let st: Shared = app.state::<Shared>().inner().clone();
+    let Some(b) = db::get_meta(&st.db.lock().unwrap(), "team_bookmark_ios").ok().flatten() else { return };
+    if let Ok((path, keep)) = app.icloud_folder().open(&b) {
+        let conn = st.db.lock().unwrap();
+        let _ = db::set_meta(&conn, "team_dir", &path);
+        if keep != b {
+            let _ = db::set_meta(&conn, "team_bookmark_ios", &keep);
+        }
+    }
+}
+
 /// Reading preferences (people or publications, hidden news sources, your own site), shared with your other devices.
 #[tauri::command(async)]
 fn set_prefs(state: State<'_, Shared>, prefs: serde_json::Value) -> Result<(), String> {
@@ -4118,6 +4317,7 @@ pub fn run() {
             let handle = app.handle().clone();
             let conn = open_database(&handle)?;
             reopen_sync_folder(&conn);
+            reopen_team_folder(&conn);
             app.manage(PendingLink::default());
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             alerts::install(app.handle());
@@ -4190,6 +4390,8 @@ pub fn run() {
             tauri::async_runtime::spawn(async move {
                 #[cfg(mobile)]
                 reopen_ios(&sync_handle);
+                #[cfg(mobile)]
+                reopen_team_ios(&sync_handle);
                 wait_for_window(&sync_handle.state::<Shared>().inner().clone()).await;
                 loop {
                     run_sync(&sync_handle);
@@ -4225,6 +4427,15 @@ pub fn run() {
             let _ = (window, event);
         })
         .invoke_handler(tauri::generate_handler![
+            team_status,
+            team_choose,
+            team_pages,
+            team_save,
+            team_delete,
+            team_rename,
+            team_leave,
+            team_invite,
+            share_text,
             device_confirm,
             journal_entries,
             journal_save,

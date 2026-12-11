@@ -4695,6 +4695,14 @@ html:root .dp.myday { --paper: var(--ag-bg); --rule: var(--ag-rule); --pen: var(
 .ag-ev b { font-weight: 750; font-size: calc(15px * var(--dpz, 1)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ag-ev small { font-weight: 600; opacity: .65; font-size: calc(12px * var(--dpz, 1)); }
 .ag-ev.short { padding: 0 14px; justify-content: center; }
+.ag-crowd { background: var(--ag-tile) !important; border: 1.5px solid var(--ag-gold); color: var(--ag-ink); padding: 6px 10px !important; gap: 3px; text-align: left; font-family: var(--font-ui); cursor: pointer; }
+.ag-crowd .ag-cl { display: flex; align-items: center; gap: 6px; min-width: 0; font-weight: 650; font-size: calc(13px * var(--dpz, 1)); line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ag-crowd .ag-cl i { flex: none; width: 10px; height: 10px; border-radius: 3px; border: 1.5px solid var(--ag-gold); }
+.ag-crowd .ag-cl.ev i { border-radius: 50%; background: var(--ag-gold); }
+.ag-crowd .ag-cl.done { text-decoration: line-through; opacity: .55; }
+.ag-crowd .ag-chd { display: flex; align-items: center; gap: 4px; font-weight: 750; font-size: calc(14px * var(--dpz, 1)); line-height: 19px; color: var(--ag-gold); white-space: nowrap; }
+.ag-crowd .ag-chd em { font-style: normal; font-size: 1.25em; line-height: 1; margin-left: auto; }
+.ag-crowd .ag-cl { font-size: calc(12.5px * var(--dpz, 1)); line-height: 17px; font-weight: 600; }
 .ag-ev.rm { background: var(--ag-tile); border: 1.5px solid var(--ag-gold); color: var(--ag-gold); }
 .ag-ev.rm small { color: var(--ag-gold); }
 .ag-ev.done { opacity: .45; text-decoration: line-through; }
@@ -5209,6 +5217,56 @@ body.bc-dragging, body.bc-dragging * { user-select: none; -webkit-user-select: n
 .ag-note-at { flex: none; font-size: calc(13px * var(--dpz, 1)); color: color-mix(in srgb, var(--ink) 55%, transparent); }
 .ag-note .ag-note-b { display: block; width: 100%; min-height: 9em; box-sizing: border-box; font-size: calc(16px * var(--dpz, 1)); line-height: 1.6;
   background: repeating-linear-gradient(transparent 0 calc(1.6em - 1px), color-mix(in srgb, var(--ink) 10%, transparent) calc(1.6em - 1px) 1.6em) local !important; }
+/* Sharing Notes (David, Dec 10): a Share button on each page, and the team notebook (My notes | team switch, who's writing, who changed a page) */
+.ag-nshare { flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px !important; border-radius: 99px !important; background: var(--ag-tile2) !important; color: var(--ag-mute) !important; font: 600 calc(12.5px * var(--dpz, 1)) var(--font-ui); }
+.ag-nshare svg { width: 14px; height: 14px; }
+.ag-nshare:hover { color: var(--ag-ink) !important; }
+@media (max-width: 520px) { .ag-nshare span { display: none; } .ag-nshare { padding: 5px 7px !important; } .ag-note-top { flex-wrap: wrap; align-items: center; row-gap: 2px; } .ag-note-top .dp-in { flex-basis: 100%; } .ag-note-at { margin-right: auto; } }
+.ag-ntview { --c: var(--ag-gold, var(--accent)); margin: 0 0 12px; }
+.ag-team { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; background: var(--ag-tile); border-radius: 14px; padding: 10px 14px; margin: 0 0 14px; font-size: calc(14px * var(--dpz, 1)); color: var(--ag-mute); }
+.ag-team b { color: var(--ag-ink); }
+.ag-tline { flex: 1; min-width: 12em; }
+.ag-tbtns { display: inline-flex; gap: 6px; margin-left: auto; }
+.ag-tbtn { padding: 5px 12px !important; border-radius: 99px !important; background: var(--ag-tile2) !important; color: var(--ag-ink) !important; font: 600 calc(13px * var(--dpz, 1)) var(--font-ui); }
+.ag-tstack { display: inline-flex; }
+.ag-tstack .ag-tdot { margin-left: -6px; box-shadow: 0 0 0 2px var(--ag-tile); }
+.ag-tstack .ag-tdot:first-child { margin-left: 0; }
+.ag-tdot { flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: hsl(var(--h) 52% 46%); color: #fff; font: 700 10px var(--font-ui); letter-spacing: .02em; }
+.ag-tmeta { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: calc(13px * var(--dpz, 1)); color: var(--ag-mute); }
+.ag-terr { margin: 0 0 12px; font-size: calc(14px * var(--dpz, 1)); color: var(--danger, #c0392b); }
+.tm-steps { padding-left: 1.3em; line-height: 1.5; }
+.tm-steps li { margin: 0 0 8px; }
+.tm-pick { margin: 14px 0 4px; gap: 8px; }
+/* Arranging and flipping Notes pages (David, Dec 10): a grip to drag pages into your own order, and a Notebook view, one page at a time with a page turn */
+.ag-notes > .ag-nrow { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; margin-bottom: 16px; }
+.ag-notes > .ag-nrow .ag-grow.add { margin: 0; }
+.ag-nmode { --c: var(--ag-gold, var(--accent)); margin-left: auto; }
+.ag-ngrip { flex: none; align-self: center; width: 26px; height: 30px; margin-left: -6px; display: grid; place-items: center; color: var(--ag-faint) !important; background: transparent !important; cursor: grab; touch-action: none; border-radius: 8px !important; }
+.ag-ngrip svg { width: 18px; height: 18px; }
+.ag-ngrip:hover { color: var(--ag-mute) !important; background: var(--ag-tile2) !important; }
+.ag-note.ag-ndrag { position: relative; z-index: 5; box-shadow: 0 18px 40px -14px rgba(0,0,0,.4); cursor: grabbing; transition: none; }
+.ag-book { perspective: 1600px; }
+.ag-bnav { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 0 0 12px; }
+.ag-barr { width: 40px; height: 40px; border-radius: 50% !important; background: var(--ag-tile2) !important; color: var(--ag-ink) !important; font-size: 22px !important; line-height: 1; }
+.ag-barr:disabled { opacity: .35; }
+.ag-bat { font: 650 calc(14px * var(--dpz, 1)) var(--font-ui); color: var(--ag-mute) !important; background: transparent !important; padding: 6px 10px !important; border-radius: 99px !important; }
+.ag-bat:hover { background: var(--ag-tile2) !important; color: var(--ag-ink) !important; }
+.ag-bpage { transform-origin: left center; transform-style: preserve-3d; }
+.ag-bpage .ag-note { min-height: min(68vh, 760px); box-shadow: inset 10px 0 14px -12px rgba(0,0,0,.25), 0 10px 30px -18px rgba(0,0,0,.3); border-radius: 6px 18px 18px 6px; }
+.ag-bpage .ag-note .ag-note-b { min-height: min(56vh, 640px); }
+.ag-bpage.out-next { animation: agTurnOut .17s ease-in forwards; }
+.ag-bpage.out-prev { animation: agTurnOutR .17s ease-in forwards; transform-origin: right center; }
+.ag-bpage.in-next { animation: agTurnIn .24s ease-out; transform-origin: right center; }
+.ag-bpage.in-prev { animation: agTurnInL .24s ease-out; }
+@keyframes agTurnOut { to { transform: rotateY(-75deg); opacity: .2; } }
+@keyframes agTurnOutR { to { transform: rotateY(75deg); opacity: .2; } }
+@keyframes agTurnIn { from { transform: rotateY(55deg); opacity: .3; } to { transform: none; opacity: 1; } }
+@keyframes agTurnInL { from { transform: rotateY(-55deg); opacity: .3; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .ag-bpage[class*="out-"], .ag-bpage[class*="in-"] { animation: none; } }
+.ag-bdots { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px; margin: 14px 0 0; }
+.ag-bdots i { width: 7px; height: 7px; border-radius: 50%; background: var(--ag-tile3); }
+.ag-bdots i.on { background: var(--ag-gold); }
+@media (max-width: 520px) { .ag-nmode { margin-left: 0; } .ag-note-top .dp-in { order: -1; } .ag-ngrip { order: 9; margin: 0 -6px 0 0; } }
 .ag-plist { display: flex; flex-direction: column; gap: 10px; margin: 0 0 18px; }
 .ag-prow { background: var(--ag-tile); border-radius: 16px; padding: 12px 14px 10px 16px; display: flex; flex-direction: column; gap: 8px; box-shadow: inset 4px 0 0 color-mix(in srgb, var(--ag-gold) calc(30% + var(--v) * .7), var(--ag-tile3)); }
 .ag-prow.done { opacity: .7; }
@@ -5831,3 +5889,151 @@ body.mail-phonebar #list { padding-bottom: 80px; }
 .mail-bulk { flex-wrap: nowrap; }
 .mail-bulk b { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .mail-bulk .btn { flex-shrink: 0; }
+
+/* iPhone: events side by side get two lines for their name, so "Farmers market" isn't cut off; the end handle sits on the very edge */
+@media (max-width: 520px) {
+  .ag-ev { padding: 6px 10px; border-radius: 12px; }
+  .ag-ev:not(.short) b { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: calc(14px * var(--dpz, 1)); line-height: 1.2; overflow-wrap: anywhere; }
+  .ag-ev.short { padding: 0 10px; }
+  .ag-evh::after { bottom: 2px; height: 3px; width: 22px; margin-left: -11px; }
+}
+
+/* Notes as notebooks, like Notes on the Mac (David, Dec 11): notebooks | pages | the page; narrower windows hide the notebooks
+   behind "‹ Notebooks"; an iPhone shows one column at a time */
+.ag-nb3 { display: grid; grid-template-columns: 320px minmax(0, 1fr); min-height: 74vh; border: 1px solid var(--ag-rule); border-radius: 18px; overflow: hidden; background: var(--ag-bg); margin-top: 4px; }
+.ag-nb3.bookv { grid-template-columns: minmax(0, 1fr); }
+.ag-nbp { background: var(--ag-tile); border-right: 1px solid var(--ag-rule); padding: 16px 10px 20px; display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.ag-nbh { font: 750 calc(15px * var(--dpz, 1)) var(--font-ui); margin: 2px 10px 10px; color: var(--ag-ink); }
+.ag-nbs { font: 700 calc(11px * var(--dpz, 1)) var(--font-ui); letter-spacing: .08em; text-transform: uppercase; color: var(--ag-faint); margin: 16px 10px 6px; }
+.ag-nbk { display: flex !important; align-items: center; gap: 10px; width: 100%; padding: 8px 10px !important; border-radius: 10px !important; background: transparent !important; color: var(--ag-ink) !important; font: 550 calc(14.5px * var(--dpz, 1)) var(--font-ui) !important; text-align: left; }
+.ag-nbk:hover { background: var(--ag-tile2) !important; }
+.ag-nbk.on { background: var(--ag-tile3) !important; font-weight: 650 !important; }
+.ag-nbk .ag-nbn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-nbk em { font-style: normal; color: var(--ag-faint); font-size: .88em; font-weight: 500; }
+.ag-nbi { display: inline-grid; place-items: center; width: 18px; height: 18px; color: var(--ag-mute); flex: none; font-style: normal; }
+.ag-nbi svg, .ag-npin svg { width: 100%; height: 100%; }
+.ag-nbdot { width: 11px; height: 11px; border-radius: 4px; flex: none; display: inline-block; margin: 0 3.5px; }
+.ag-nbadd { display: block; text-align: left; padding: 7px 10px !important; background: transparent !important; color: var(--ag-gold) !important; font: 650 calc(13.5px * var(--dpz, 1)) var(--font-ui) !important; border-radius: 10px !important; }
+.ag-nbadd:hover { background: var(--ag-tile2) !important; }
+.ag-nbsep { height: 12px; }
+.ag-nrev { margin: auto 10px 0; padding-top: 18px; font-size: calc(12px * var(--dpz, 1)); color: var(--ag-faint); line-height: 1.45; }
+.ag-nrev.due { color: var(--ag-gold); }
+.ag-nrev .b-link { font-size: inherit; }
+.ag-nlp { border-right: 1px solid var(--ag-rule); padding: 14px 0 18px; min-width: 0; }
+.ag-nlh { display: flex; align-items: center; gap: 4px; padding: 0 12px 0 18px; min-height: 38px; }
+.ag-nlh h3 { flex: 1; min-width: 0; margin: 0; display: flex; align-items: center; gap: 8px; font: 750 calc(20px * var(--dpz, 1)) var(--font-ui); color: var(--ag-ink); }
+.ag-nlh h3 span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-nlh h3 .ag-nbdot { width: 12px; height: 12px; margin: 0; }
+.ag-nic { width: 34px; height: 34px; border-radius: 9px !important; display: grid; place-items: center; background: transparent !important; color: var(--ag-mute) !important; flex: none; }
+.ag-nic:hover { background: var(--ag-tile2) !important; color: var(--ag-ink) !important; }
+.ag-nic.new { color: var(--ag-gold) !important; }
+.ag-nic svg { width: 19px; height: 19px; }
+.ag-nback { display: none !important; align-items: center; gap: 2px; background: transparent !important; color: var(--ag-gold) !important; font: 550 calc(15px * var(--dpz, 1)) var(--font-ui) !important; padding: 4px 6px 4px 0 !important; margin-left: -6px; }
+.ag-nback svg { width: 20px; height: 20px; }
+.ag-nsrch { display: flex; align-items: center; gap: 8px; margin: 10px 14px 4px; padding: 0 12px; height: 38px; border-radius: 10px; background: var(--ag-tile); color: var(--ag-faint); }
+.ag-nsrch:focus-within { background: var(--ag-bg); box-shadow: 0 0 0 2px var(--ag-gold); }
+.ag-nsrch svg { width: 16px; height: 16px; flex: none; }
+.ag-nsrch input { flex: 1; min-width: 0; border: 0 !important; background: transparent !important; outline: none; box-shadow: none !important; padding: 0 !important; font: 500 calc(14.5px * var(--dpz, 1)) var(--font-ui); color: var(--ag-ink); }
+.ag-nsrch kbd { font: 500 11px var(--font-ui); color: var(--ag-faint); }
+.ag-nlp .ag-team { margin: 10px 14px 0; padding: 8px 10px; }
+.ag-nlp .ag-terr { margin: 8px 18px 0; }
+.ag-ngrp { font: 700 calc(12px * var(--dpz, 1)) var(--font-ui); color: var(--ag-faint); margin: 16px 18px 4px; }
+.ag-nlist { display: flex; flex-direction: column; padding: 0 8px; }
+.ag-nli { position: relative; display: flex; align-items: center; border-radius: 12px; }
+.ag-nli + .ag-nli::before { content: ''; position: absolute; left: 12px; right: 12px; top: 0; border-top: 1px solid var(--ag-rule); }
+.ag-nli.on + .ag-nli::before, .ag-nli.on::before { display: none; }
+.ag-nli.on { background: color-mix(in srgb, var(--ag-gold) 16%, var(--ag-bg)); }
+.ag-nlo { flex: 1; min-width: 0; display: flex !important; flex-direction: column; align-items: stretch; gap: 2px; text-align: left; padding: 10px 12px !important; background: transparent !important; color: var(--ag-ink) !important; border-radius: 12px !important; }
+.ag-nlt { display: flex; align-items: center; gap: 5px; font: 700 calc(14.5px * var(--dpz, 1)) var(--font-ui); min-width: 0; }
+.ag-nltt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-npin { width: 13px; height: 13px; color: var(--ag-gold); flex: none; font-style: normal; display: inline-grid; }
+.ag-nls { display: flex; gap: 8px; font: 450 calc(13px * var(--dpz, 1)) var(--font-ui); color: var(--ag-mute); min-width: 0; white-space: nowrap; }
+.ag-nls em { font-style: normal; color: var(--ag-faint); flex: none; }
+.ag-nlss { overflow: hidden; text-overflow: ellipsis; }
+.ag-nlb { display: flex; align-items: center; gap: 5px; font: 500 calc(11.5px * var(--dpz, 1)) var(--font-ui); color: var(--ag-faint); margin-top: 2px; }
+.ag-nlb svg { width: 13px; height: 13px; }
+.ag-nlb .ag-nbdot { width: 8px; height: 8px; border-radius: 3px; margin: 0 2.5px; }
+.ag-notes mark { background: #FFE08A; color: #1D1B22; border-radius: 3px; padding: 0 1px; }
+.ag-nli .ag-ngrip { margin: 0 4px 0 0; }
+.ag-nli.ag-ndrag { background: var(--ag-bg); }
+.ag-nempty { margin: 22px 18px; color: var(--ag-faint); font-size: calc(14px * var(--dpz, 1)); }
+.ag-nhint { margin: 14px 18px 0 !important; }
+.ag-ned { padding: 12px 34px 34px; min-width: 0; }
+.ag-ned.empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; color: var(--ag-faint); text-align: center; }
+.ag-ned.empty .ag-grow.add { margin: 0; }
+.ag-ntools { display: flex; align-items: center; gap: 4px; padding-bottom: 10px; margin: 0 -14px 14px; border-bottom: 1px solid var(--ag-rule); }
+.ag-ntsp { flex: 1; }
+.ag-ntb { display: inline-flex !important; align-items: center; gap: 6px; height: 34px; padding: 0 10px !important; border-radius: 9px !important; background: transparent !important; color: var(--ag-mute) !important; font: 600 calc(13px * var(--dpz, 1)) var(--font-ui) !important; }
+.ag-ntb:hover { background: var(--ag-tile2) !important; color: var(--ag-ink) !important; }
+.ag-ntb.on { color: var(--ag-gold) !important; }
+.ag-ntb.wide { background: var(--ag-tile2) !important; color: var(--ag-ink) !important; }
+.ag-ntb.danger { color: #C2410C !important; }
+.ag-ntb svg { width: 17px; height: 17px; }
+.ag-nmeta { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 5px; margin: 0 0 14px; font: 500 calc(12.5px * var(--dpz, 1)) var(--font-ui); color: var(--ag-faint); text-align: center; }
+.ag-nmeta svg { width: 13px; height: 13px; }
+.ag-nmeta .ag-nbdot { width: 8px; height: 8px; border-radius: 3px; margin: 0; }
+.ag-nmeta .ag-tdot { width: 18px; height: 18px; font-size: 8.5px; }
+.ag-ned .ag-nh, .ag-ned textarea.ag-nh { font: 780 calc(28px * var(--dpz, 1)) var(--font-ui) !important; letter-spacing: -.01em; color: var(--ag-ink); border: 0 !important; background: transparent !important; padding: 0 !important; margin: 0 0 10px; width: 100%; box-shadow: none !important; }
+h3.ag-nh { margin: 0 0 10px; }
+.ag-ned .ag-nbody { width: 100%; min-height: 52vh; border: 0 !important; background: transparent !important; box-shadow: none !important; padding: 0 !important; font: 400 calc(16.5px * var(--dpz, 1))/1.6 var(--font-ui) !important; color: var(--ag-ink); resize: none; background-image: none !important; }
+.ag-nro { white-space: pre-wrap; font: 400 calc(16px * var(--dpz, 1))/1.6 var(--font-ui); color: var(--ag-mute); }
+.ag-nbookv { padding: 14px 24px 24px; min-width: 0; }
+.ag-nbookv .ag-nlh { padding: 0; margin-bottom: 14px; }
+.ag-ncols { display: flex; gap: 10px; padding: 8px 12px 12px; }
+.ag-ncols button { width: 28px; height: 28px; border-radius: 50% !important; background: var(--c) !important; padding: 0 !important; }
+.ag-ncols button[aria-current] { box-shadow: 0 0 0 2px var(--ag-bg, #fff), 0 0 0 4px var(--c); }
+@media (max-width: 1099px) { .ag-nb3 { grid-template-columns: 280px minmax(0, 1fr); } .ag-ntb:not(.wide) span { display: none; } }
+@media (max-width: 699px) {
+  .ag-nb3, .ag-nb3.bookv { grid-template-columns: minmax(0, 1fr); border: 0; border-radius: 0; margin: 0 -6px; min-height: 60vh; background: transparent; }
+  .ag-nb3 > * { display: none !important; }
+  .ag-nb3.pane-books > .ag-nbp, .ag-nb3.pane-list > .ag-nlp, .ag-nb3.pane-page > .ag-ned, .ag-nb3.bookv:not(.pane-books) > .ag-nbookv { display: block !important; }
+  .ag-nb3.pane-books > .ag-nbp { display: flex !important; border: 0; background: transparent; padding: 0; }
+  .ag-nb3.pane-books .ag-nbk { padding: 12px 12px !important; font-size: calc(16px * var(--dpz, 1)) !important; background: var(--ag-tile) !important; border-radius: 0 !important; border-bottom: 1px solid var(--ag-rule); }
+  .ag-nlp, .ag-ned { border: 0; padding-left: 0; padding-right: 0; }
+  .ag-nlh { padding: 0 4px 0 2px; }
+  .ag-nlh h3 { font-size: calc(24px * var(--dpz, 1)); }
+  .ag-nsrch { margin: 10px 0 4px; }
+  .ag-nlp .ag-team { margin: 10px 0 0; }
+  .ag-ngrp { margin-left: 6px; }
+  .ag-nlist { padding: 0; }
+  .ag-nback.b-list { display: inline-flex !important; }
+  .ag-ntools { margin: 0 0 12px; }
+  .ag-ntb span { display: none; }
+  .ag-ntb.wide span, .ag-ntb.wide { display: inline-flex !important; }
+  .ag-ned .ag-nh { font-size: calc(24px * var(--dpz, 1)) !important; }
+  .ag-ned .ag-nbody { min-height: 46vh; }
+}
+.ag-nback, .ag-ntb { white-space: nowrap; }
+@media (max-width: 699px) { .ag-ntb.wide { padding: 0 9px !important; } }
+
+/* the notebooks under Notes in the My Day sidebar (David, Dec 11), and the notebook picker everywhere else */
+body.app-myday .md-sub { display: flex; flex-direction: column; gap: 1px; margin: 2px 0 8px 17px; padding-left: 3px; border-left: 1.5px solid color-mix(in srgb, var(--muted) 28%, transparent); }
+body.app-myday.rail-slim .md-sub { display: none; }
+.md-nb, .ag-npk { display: flex !important; align-items: center; gap: 8px; width: 100%; padding: 6px 8px !important; border-radius: 9px !important; background: transparent !important; color: inherit !important; font: 500 13px var(--font-ui) !important; text-align: left; }
+.md-nb:hover, .ag-npk:hover { background: var(--bg) !important; }
+.md-nb.on { background: var(--accent-soft) !important; color: var(--accent) !important; font-weight: 650 !important; }
+.md-nb .ag-nbn, .ag-npk .ag-nbn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.md-nb em, .ag-npk em { font-style: normal; color: var(--muted); font-size: 12px; }
+.md-nb .ag-nbi, .ag-npk .ag-nbi { width: 16px; height: 16px; color: var(--muted); }
+.md-nb .ag-nbdot, .ag-npk .ag-nbdot { width: 10px; height: 10px; margin: 0 3px; }
+.md-nb.add, .ag-npk.add { color: var(--accent) !important; }
+.md-nb.add .ag-nbi, .ag-npk.add .ag-nbi { color: var(--accent); }
+.ag-npick { display: flex; flex-direction: column; min-width: 240px; padding: 0 4px 4px; }
+.ag-npk.on { font-weight: 700 !important; }
+.ag-npbtn { display: inline-flex !important; align-items: center; gap: 8px; max-width: 100%; padding: 4px 8px !important; margin-left: -8px; border-radius: 10px !important; background: transparent !important; color: var(--ag-ink) !important; font: inherit !important; }
+.ag-npbtn:hover { background: var(--ag-tile2) !important; }
+.ag-npbtn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-npbtn .ag-nbdot { width: 12px; height: 12px; margin: 0; }
+.ag-ncar { width: 16px; height: 16px; color: var(--ag-faint); flex: none; }
+.ag-nlp .ag-nrev { margin: 22px 18px 0; padding: 0; }
+
+/* the notebook menu on a touch screen: bigger rows to tap (David, Dec 11) */
+@media (pointer: coarse) {
+  .ag-npmenu .ag-npick { min-width: min(300px, calc(100vw - 32px)); padding: 2px 6px 8px; gap: 2px; }
+  .ag-npmenu .ag-npk { min-height: 50px; padding: 12px 14px !important; gap: 12px; font-size: 17px !important; border-radius: 12px !important; }
+  .ag-npmenu .ag-npk em { font-size: 15px; }
+  .ag-npmenu .ag-npk .ag-nbi { width: 20px; height: 20px; }
+  .ag-npmenu .ag-npk .ag-nbdot { width: 13px; height: 13px; margin: 0 3.5px; }
+  .ag-npmenu .ag-npk.on { background: var(--ag-tile2, rgba(0,0,0,.06)) !important; }
+  .ag-npmenu .menu-head { font-size: 13px; padding: 10px 16px 6px; }
+}

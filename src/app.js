@@ -14560,20 +14560,592 @@
   // ---- Notes (David, Dec 6): blank pages at the back of the planner, for anything, looked over at least once a
   // quarter. prefs.notes = [{ id, t, b, at: 'YYYY-MM-DD', up: ms }], newest first; prefs.notesRev = the last look-over.
   const plNotes = () => (S.prefs.notes ||= []);
-  function plNotesHtml() {
-    const all = plNotes(), rev = S.prefs.notesRev, since = rev ? Math.floor((Date.now() - new Date(rev + 'T00:00')) / DAY) : null;
-    const due = since == null ? all.length > 0 : since > 92;
-    const fmt = k => new Date(k + 'T00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
-    const page = x => `<article class="ag-box ag-note" data-ntid="${esc(x.id)}"><div class="ag-note-top">
-        ${plArea(`data-nt="t" data-id="${esc(x.id)}" maxlength="200"`, x.t, 'Untitled page', 'Page title')}
-        <span class="ag-note-at">${esc(fmt(x.at || dayKey()))}</span><button type="button" class="ag-rx" data-pl="ntdel" data-id="${esc(x.id)}" title="Tear out this page" aria-label="Delete this page">×</button></div>
-        <textarea class="dp-in dp-grow ag-note-b" rows="8" data-nt="b" data-id="${esc(x.id)}" maxlength="20000" placeholder="Write anything" aria-label="Notes">${esc(x.b || '')}</textarea></article>`;
-    return `<div class="ag ag-notes"><header class="ag-head"><div><h2 class="ag-date">Notes</h2>
-        <p class="ag-sub">${all.length ? `${all.length} ${all.length === 1 ? 'page' : 'pages'}. ` : ''}Blank pages for anything: ideas, meeting notes, lists, things to come back to. Look them over at least once a quarter.</p></div></header>
-      <div class="ag-note-rev${due ? ' due' : ''}"><span>${rev ? `Last looked over ${esc(fmt(rev))}${since > 92 ? ', more than a quarter ago' : ''}.` : 'Not looked over yet.'}</span><button type="button" class="b-link" data-pl="ntrev">I looked them over today</button></div>
-      <button type="button" class="ag-grow add" data-pl="ntadd"><span>+</span>New page</button>
-      <div class="ag-note-list">${all.map(page).join('')}</div></div>`;
+  // ---- Sharing Notes (David, Dec 10, 2026, for his staff's copies of My Day).
+  // 1. Any page can be sent as text: the Share menu on iPhone and iPad; Email, Copy or Share on the Mac.
+  // 2. A team notebook: pages kept in a folder in iCloud Drive that's shared with the team (Collaborate in Files or
+  //    Finder). Each page is its own file there (Rust team_*), so the app never sends them anywhere else. Pages show who
+  //    changed them last (prefs.teamMe, your name on the team). The notebook is read again every 30 seconds while it's
+  //    open, and when the app comes back to the front. If someone changed a page while you were changing it too, yours is
+  //    kept and theirs is added as "<title> (Maria's version)" so nothing is lost.
+  const TM = { st: null, asked: 0, pages: null, base: {}, dirty: new Set(), err: '', busy: false, at: 0, saveT: null, loading: null };
+  const tmOn = () => !!TM.st?.on;
+  const tmView = () => tmOn() && store.get('ntBook') === 'team' ? 'team' : 'mine';
+  const tmMe = () => (S.prefs.teamMe || '').trim();
+  const tmAgo = ms => { const m = Math.round((Date.now() - ms) / 60000); if (m < 1) return 'just now'; if (m < 60) return `${m} min ago`; const h = Math.round(m / 60); if (h < 24) return `${h} hour${h === 1 ? '' : 's'} ago`; const d = new Date(ms); return Math.round(h / 24) === 1 ? 'yesterday' : `on ${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`; };
+  const tmInitials = n => (n || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase() || '?';
+  const tmHue = n => [210, 25, 280, 150, 340, 45, 190, 110][[...(n || '')].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 9973, 7) % 8];
+  const tmDot = n => `<span class="ag-tdot" style="--h:${tmHue(n)}" aria-hidden="true">${esc(tmInitials(n))}</span>`;
+  async function tmStatus(force) {
+    if (!force && TM.asked && Date.now() - TM.asked < 60e3) return TM.st;
+    TM.asked = Date.now();
+    try { TM.st = await invoke('team_status'); } catch { TM.st = null; }
+    return TM.st;
   }
+  // read the team's pages; re-draw only when something changed and you're not typing
+  async function tmLoad(fresh) {
+    if (!tmOn() || TM.loading) return TM.loading;
+    TM.loading = (async () => {
+      try {
+        const r = await invoke('team_pages', { fresh: !!fresh }); TM.err = ''; TM.at = Date.now();
+        if (r?.name && TM.st) TM.st.name = r.name;
+        const had = JSON.stringify(TM.pages || []), mine = new Map((TM.pages || []).map(x => [x.id, x]));
+        const next = [];
+        for (const x of r?.pages || []) {
+          const local = mine.get(x.id);
+          if (local && TM.dirty.has(x.id)) {
+            // you're changing this page: keep yours; if someone else saved it meanwhile, keep theirs as its own page
+            if (x.up > (TM.base[x.id] || 0) && (x.b !== local.b || x.t !== local.t) && x.by !== tmMe()) { tmTheirs(x); next.push(TM.pages.pop()); }
+            TM.base[x.id] = x.up; next.push(local); mine.delete(x.id); continue;
+          }
+          TM.base[x.id] = x.up; next.push(x); mine.delete(x.id);
+        }
+        for (const x of mine.values()) if (TM.dirty.has(x.id)) next.push(x); // new, not saved yet
+        next.sort((a, b) => (b.up || 0) - (a.up || 0));
+        TM.pages = next;
+        if (JSON.stringify(next) !== had && S.view === 'myday' && plTab() === 'notes') mdRefresh();
+      } catch (e) { TM.err = msg(e); if (S.view === 'myday' && plTab() === 'notes') mdRefresh(); }
+      finally { TM.loading = null; }
+    })();
+    return TM.loading;
+  }
+  function tmSaveSoon(id) {
+    TM.dirty.add(id); clearTimeout(TM.saveT);
+    TM.saveT = setTimeout(tmSaveNow, 1200);
+  }
+  // a copy of someone else's newer save of a page you were changing, kept as its own page
+  function tmTheirs(x) {
+    const copy = { ...x, id: 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), t: `${x.t || 'Untitled page'} (${x.by || 'their'}’s version)` };
+    (TM.pages ||= []).push(copy); invoke('team_save', { page: copy }).catch(() => {});
+    status(`${x.by || 'Someone'} changed “${x.t || 'a page'}” while you were. Both versions are kept.`);
+  }
+  async function tmSaveNow() {
+    clearTimeout(TM.saveT);
+    if (!TM.dirty.size) return;
+    let disk = null; try { disk = (await invoke('team_pages', { fresh: false }))?.pages || null; } catch {}
+    for (const id of [...TM.dirty]) {
+      const x = (TM.pages || []).find(y => y.id === id); if (!x) { TM.dirty.delete(id); continue; }
+      const there = disk?.find(y => y.id === id);
+      if (there && there.up > (TM.base[id] || 0) && there.by !== x.by && (there.b !== x.b || there.t !== x.t)) tmTheirs(there);
+      try { await invoke('team_save', { page: x }); TM.base[id] = x.up; TM.dirty.delete(id); TM.err = ''; }
+      catch (e) { TM.err = msg(e); status(TM.err, true); return; }
+    }
+  }
+  setInterval(() => { if (tmOn() && tmView() === 'team' && S.view === 'myday' && plTab() === 'notes' && !document.hidden) tmLoad(false); }, 30e3);
+  window.addEventListener('focus', () => { if (tmOn() && tmView() === 'team' && S.view === 'myday' && plTab() === 'notes') tmLoad(true); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && TM.dirty.size) tmSaveNow(); });
+
+  // ---- Arranging and flipping Notes pages (David, Dec 10: "drag and drop pages and/or flip through them like a notebook").
+  // Your own order is kept as page ids (prefs.notesOrder; the team notebook's in prefs.teamOrder, on your devices only),
+  // since sync sorts the pages themselves by when they changed. A page that isn't in the order yet (a new one) goes first.
+  // Notebook shows one page at a time: ‹ › (or ← → on a Mac, or a swipe), with a page turn, and Contents to jump.
+  const ntMode = () => store.get('ntMode') === 'book' ? 'book' : 'list';
+  function ntOrdered(list, key) {
+    const pos = new Map((S.prefs[key] || []).map((id, i) => [id, i]));
+    return [...list.filter(x => !pos.has(x.id)), ...list.filter(x => pos.has(x.id)).sort((a, b) => pos.get(a.id) - pos.get(b.id))];
+  }
+  function ntBookHtml(all, page) {
+    const n = all.length, i = Math.min(Math.max(0, DP.ntPage || 0), n - 1); DP.ntPage = i;
+    const turn = DP.ntTurn ? ` in-${DP.ntTurn > 0 ? 'next' : 'prev'}` : ''; DP.ntTurn = 0;
+    return `<div class="ag-book"><div class="ag-bnav">
+        <button type="button" class="ag-barr" data-tm="turn" data-n="-1" ${i ? '' : 'disabled'} aria-label="Page before">‹</button>
+        <button type="button" class="ag-bat" data-tm="contents" title="Contents" aria-haspopup="menu">Page ${i + 1} of ${n} <span aria-hidden="true" style="opacity:.6;font-size:.8em">▾</span></button>
+        <button type="button" class="ag-barr" data-tm="turn" data-n="1" ${i < n - 1 ? '' : 'disabled'} aria-label="Next page">›</button></div>
+      <div class="ag-bpage${turn}">${page(all[i])}</div>
+      <div class="ag-bdots" aria-hidden="true">${n <= 24 ? all.map((_, j) => `<i class="${j === i ? 'on' : ''}"></i>`).join('') : ''}</div></div>`;
+  }
+  function ntTurn(dir) {
+    const pg = document.querySelector('.ag-bpage'), n = document.querySelectorAll('.ag-bdots i').length || 1e9;
+    const to = (DP.ntPage || 0) + dir; if (to < 0 || !pg || (document.querySelector(`.ag-barr[data-n="${dir}"]`)?.disabled)) return;
+    if (TM.dirty.size) tmSaveNow();
+    pg.classList.add(dir > 0 ? 'out-next' : 'out-prev');
+    setTimeout(() => { DP.ntPage = Math.min(to, n - 1); DP.ntTurn = dir; mdRender(); }, 170);
+  }
+  document.addEventListener('keydown', e => {
+    if (S.view !== 'myday' || plTab() !== 'notes' || ntMode() !== 'book' || mdTyping() || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === 'ArrowRight') { e.preventDefault(); ntTurn(1); } else if (e.key === 'ArrowLeft') { e.preventDefault(); ntTurn(-1); }
+  });
+  // a swipe across the page turns it (touch only, so selecting text with a mouse still works)
+  let ntSw = null;
+  document.addEventListener('pointerdown', e => { if (e.pointerType === 'touch' && e.target.closest?.('.ag-bpage')) ntSw = { x: e.clientX, y: e.clientY, t: Date.now() }; });
+  document.addEventListener('pointerup', e => {
+    const w = ntSw; ntSw = null; if (!w || e.pointerType !== 'touch') return;
+    const dx = e.clientX - w.x, dy = e.clientY - w.y;
+    if (Math.abs(dx) > 70 && Math.abs(dy) < 45 && Date.now() - w.t < 600) ntTurn(dx < 0 ? 1 : -1);
+  });
+  document.addEventListener('pointercancel', () => { ntSw = null; });
+  // new page in the notebook: show it
+  // drag a page by its grip to a new place in the list
+  let ntDrag = null;
+  document.addEventListener('pointerdown', e => {
+    const g = e.target.closest?.('[data-ngrip]'); if (!g) return;
+    const art = g.closest('.ag-ndi'), list = art?.parentElement; if (!art || !list) return;
+    e.preventDefault(); g.setPointerCapture?.(e.pointerId);
+    const r = art.getBoundingClientRect();
+    ntDrag = { art, list, id: g.dataset.ngrip, pid: e.pointerId, y0: e.clientY, top: r.top, moved: false };
+  });
+  document.addEventListener('pointermove', e => {
+    const d = ntDrag; if (!d || e.pointerId !== d.pid) return;
+    if (!d.moved && Math.abs(e.clientY - d.y0) < 4) return;
+    if (!d.moved) { d.moved = true; d.art.classList.add('ag-ndrag'); }
+    e.preventDefault();
+    d.art.style.transform = `translateY(${e.clientY - d.y0}px)`;
+    const others = [...d.list.children].filter(x => x !== d.art && x.classList.contains('ag-ndi'));
+    const before = others.find(x => { const r = x.getBoundingClientRect(); return e.clientY < r.top + r.height / 2; });
+    const was = d.art.getBoundingClientRect().top - (e.clientY - d.y0);
+    if (before ? d.art.nextElementSibling !== before : d.list.lastElementChild !== d.art) {
+      d.list.insertBefore(d.art, before || null);
+      const now = d.art.getBoundingClientRect().top - (e.clientY - d.y0); d.y0 += now - was; d.art.style.transform = `translateY(${e.clientY - d.y0}px)`;
+    }
+    // keep the list scrolling while you drag near the top or bottom
+    const sc = $('main'); if (sc) { if (e.clientY < 90) sc.scrollBy(0, -12); else if (e.clientY > innerHeight - 70) sc.scrollBy(0, 12); }
+  }, { passive: false });
+  const ntDrop = e => {
+    const d = ntDrag; if (!d || (e && e.pointerId !== d.pid)) return; ntDrag = null;
+    d.art.classList.remove('ag-ndrag'); d.art.style.transform = '';
+    if (!d.moved) return;
+    const ids = [...d.list.querySelectorAll('.ag-ndi[data-ntid]')].map(x => x.dataset.ntid), key = d.list.dataset.okey || 'notesOrder';
+    S.prefs[key] = [...ids, ...(S.prefs[key] || []).filter(id => !ids.includes(id))].slice(0, 600); savePrefs(); DP.ntNoOpen = Date.now(); mdRender();
+  };
+  document.addEventListener('pointerup', ntDrop); document.addEventListener('pointercancel', ntDrop);
+  function ntContents(anchor) {
+    const all = DP.ntBookItems || [], menu = $('replyMenu');
+    menu.innerHTML = `<p class="menu-head">Contents</p>${all.map((x, i) => `<button type="button" data-ntgo="${i}"${i === DP.ntPage ? ' aria-current="true"' : ''}><span style="opacity:.55;min-width:1.6em">${i + 1}</span>${esc((x.t || '').trim() || 'Untitled page')}</button>`).join('')}`;
+    placeMenu(menu, anchor);
+    menu.onclick = ev => { const b = ev.target.closest('[data-ntgo]'); if (!b) return; menu.hidden = true; menu.onclick = null; const to = Number(b.dataset.ntgo); DP.ntTurn = to > DP.ntPage ? 1 : to < DP.ntPage ? -1 : 0; DP.ntPage = to; mdRender(); };
+  }
+
+  // ---- Notebooks, like Notes on the Mac (David, Dec 11: "separate notebooks that I can rename… could use a search…
+  // feel modern and user friendly"). Three columns on a wide window: notebooks, the pages in one, and the page itself.
+  // A narrower window drops the notebooks column behind a "‹ Notebooks" button; an iPhone shows one column at a time.
+  // prefs.notebooks = [{ id, n, c }] (c = a color number); a page's x.nb says which one it's in (none = the first).
+  // x.pin keeps a page at the top (prefs.teamPins for team pages, on your devices only). Deleting a page puts it in
+  // Recently deleted (x.del = when) for 30 days, then it's gone for good (its id goes in notesGone, as before).
+  // The team notebook (a shared iCloud Drive folder, above) is listed under Shared. Search looks through every page.
+  const NB_COL = ['#E0912F', '#3CA58A', '#7C5CD6', '#D9604C', '#3B82C4', '#C0508A', '#8A8F2E', '#7A7485'];
+  // the first notebook is "My notebook" (David, Dec 11: a notebook called Notes under Notes was confusing)
+  const ntBooks = () => { const l = (S.prefs.notebooks ||= []); if (!l.length) l.push({ id: 'main', n: 'My notebook', c: 0 }); if (l.length === 1 && l[0].id === 'main' && l[0].n === 'Notes') l[0].n = 'My notebook'; return l; };
+  // "All pages" only when there's more than one place to look; Pinned and Recently deleted only when they hold something
+  const ntShowAll = () => ntBooks().length > 1 || tmOn();
+  const ntBookOf = x => ntBooks().some(b => b.id === x.nb) ? x.nb : ntBooks()[0].id;
+  const ntCur = () => {
+    const v = store.get('ntBook') || 'all', home = ntShowAll() ? 'all' : ntBooks()[0].id;
+    if (v === 'team') return tmOn() ? 'team' : home;
+    if (v === 'all') return home;
+    return ['pin', 'trash'].includes(v) || ntBooks().some(b => b.id === v) ? v : home;
+  };
+  const ntTeamPins = () => (S.prefs.teamPins ||= []);
+  const ntPinned = i => i.src === 'team' ? ntTeamPins().includes(i.x.id) : !!i.x.pin;
+  const ntWhen = x => x.up > 1e12 ? x.up : new Date((x.at || dayKey()) + 'T12:00').getTime();
+  const ntTitle = x => (x.t || '').trim() || (x.b || '').trim().split('\n')[0].slice(0, 80) || 'New page';
+  const ntDot = c => `<span class="ag-nbdot" style="background:${NB_COL[(Number(c) || 0) % NB_COL.length]}" aria-hidden="true"></span>`;
+  const ntSvg = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const NT_IC = { all: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>', pin: '<path d="M9 3h6l-1 6 4 4H6l4-4z"/><path d="M12 13v8"/>', trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>', team: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c.6-3.4 3-5.5 6-5.5s5.4 2.1 6 5.5"/><circle cx="17" cy="9" r="2.6"/><path d="M16.5 14.6c2.3.3 4 2 4.5 5.4"/>', new: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>', more: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>', search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>', back: '<path d="M15 5l-7 7 7 7"/>', move: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>', book: '<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 21V5"/>' };
+  const ntBookName = c => c === 'all' ? 'All pages' : c === 'pin' ? 'Pinned' : c === 'trash' ? 'Recently deleted' : c === 'team' ? (TM.st?.name || 'Team') : (ntBooks().find(b => b.id === c)?.n || 'Notes');
+  function ntPurge() {
+    const l = plNotes(), cut = Date.now() - 30 * DAY; let n = 0;
+    for (let i = l.length - 1; i >= 0; i--) if (l[i].del && l[i].del < cut) { (S.prefs.notesGone ||= []).push(l[i].id); l.splice(i, 1); n++; }
+    if (n) { if (S.prefs.notesGone.length > 300) S.prefs.notesGone.splice(0, S.prefs.notesGone.length - 300); savePrefs(); }
+  }
+  const ntMine = () => plNotes().filter(x => !x.del).map(x => ({ src: 'me', x }));
+  const ntTeamItems = () => tmOn() ? (TM.pages || []).map(x => ({ src: 'team', x })) : [];
+  const ntSortMine = () => store.get('ntSort') === 'mine';
+  function ntItems(cur) {
+    if (cur === 'trash') return plNotes().filter(x => x.del).map(x => ({ src: 'me', x })).sort((a, b) => b.x.del - a.x.del);
+    const l = cur === 'all' ? [...ntMine(), ...ntTeamItems()] : cur === 'pin' ? [...ntMine(), ...ntTeamItems()].filter(ntPinned) : cur === 'team' ? ntTeamItems() : ntMine().filter(i => ntBookOf(i.x) === cur);
+    if (ntSortMine()) { const key = cur === 'team' ? 'teamOrder' : 'notesOrder', o = ntOrdered(l.map(i => i.x), key); return o.map(x => l.find(i => i.x === x)); }
+    return l.sort((a, b) => (ntPinned(b) - ntPinned(a)) || (ntWhen(b.x) - ntWhen(a.x)));
+  }
+  // search: every word must be somewhere on the page (title or text)
+  function ntFind(q) {
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean); if (!words.length) return [];
+    return [...ntMine(), ...ntTeamItems()].filter(i => { const h = `${i.x.t || ''}\n${i.x.b || ''}`.toLowerCase(); return words.every(w => h.includes(w)); }).sort((a, b) => ntWhen(b.x) - ntWhen(a.x));
+  }
+  const ntMark = (text, q) => { let h = esc(text); for (const w of q.split(/\s+/).filter(Boolean).sort((a, b) => b.length - a.length)) { const re = new RegExp(`(${esc(w).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi'); h = h.replace(/(<[^>]*>)|([^<]+)/g, (m, tag, txt) => tag || txt.replace(re, '<mark>$1</mark>')); } return h; };
+  function ntSnippet(x, q) {
+    const lines = (x.b || '').split('\n').map(l => l.trim()).filter(Boolean);
+    if (!q) return esc(((x.t || '').trim() ? lines[0] : lines[1]) || (lines.length ? '' : 'No more text'));
+    const w = q.toLowerCase().split(/\s+/).filter(Boolean), b = x.b || '', lo = b.toLowerCase();
+    const at = Math.min(...w.map(v => { const i = lo.indexOf(v); return i < 0 ? 1e9 : i; }));
+    if (at === 1e9) return ntMark(lines[0] || '', q);
+    const from = Math.max(0, at - 12); return (from ? '…' : '') + ntMark(b.slice(from, from + 110).replace(/\s+/g, ' '), q);
+  }
+  function ntGroup(ms) {
+    const t0 = new Date(); t0.setHours(0, 0, 0, 0); const d = new Date(ms), d0 = new Date(ms); d0.setHours(0, 0, 0, 0); const diff = Math.round((t0 - d0) / DAY);
+    if (diff <= 0) return 'Today'; if (diff === 1) return 'Yesterday'; if (diff <= 7) return 'Previous 7 days'; if (diff <= 30) return 'Previous 30 days';
+    return d.getFullYear() === t0.getFullYear() ? d.toLocaleDateString(undefined, { month: 'long' }) : String(d.getFullYear());
+  }
+  function ntWhenLbl(ms) {
+    const g = ntGroup(ms), d = new Date(ms);
+    if (g === 'Today') return d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+    if (g === 'Yesterday') return 'Yesterday';
+    if (g === 'Previous 7 days') return d.toLocaleDateString(undefined, { weekday: 'long' });
+    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) });
+  }
+  const ntFindSel = () => { const s = DP.ntSel; if (!s) return null; const x = (s.src === 'team' ? TM.pages || [] : plNotes()).find(y => y.id === s.id); return x ? { src: s.src, x } : null; };
+  const ntBookLbl = i => i.src === 'team' ? `${ntSvg(NT_IC.team)}${esc(TM.st?.name || 'Team')}` : (() => { const b = ntBooks().find(y => y.id === ntBookOf(i.x)); return `${ntDot(b?.c)}${esc(b?.n || 'Notes')}`; })();
+  function ntRowsHtml(cur, sel) {
+    const q = (DP.ntQ || '').trim(), items = q ? ntFind(q) : ntItems(cur), drag = !q && ntSortMine() && cur !== 'trash' && cur !== 'all' && cur !== 'pin' && items.length > 1;
+    if (!items.length) return `<p class="ag-nempty">${q ? `No pages with “${esc(q)}”.` : cur === 'trash' ? 'Nothing here. Pages you delete stay here for 30 days.' : cur === 'pin' ? 'Pin a page to keep it here, at the top.' : cur === 'team' && TM.pages == null ? 'Getting the team’s pages…' : 'No pages yet.'}</p>`;
+    const many = q || cur === 'all' || cur === 'pin';
+    const row = i => { const x = i.x, on = sel && sel.src === i.src && sel.x.id === x.id;
+      return `<div class="ag-nli ag-ndi${on ? ' on' : ''}" data-ntid="${esc(x.id)}"><button type="button" class="ag-nlo" data-ntopen="${i.src}:${esc(x.id)}"${on ? ' aria-current="true"' : ''}>
+        <span class="ag-nlt">${ntPinned(i) && cur !== 'pin' && cur !== 'trash' ? `<i class="ag-npin">${ntSvg(NT_IC.pin)}</i>` : ''}<span class="ag-nltt">${q ? ntMark(ntTitle(x), q) : esc(ntTitle(x))}</span></span>
+        <span class="ag-nls"><em>${esc(cur === 'trash' ? `${30 - Math.floor((Date.now() - x.del) / DAY)} days left` : ntWhenLbl(ntWhen(x)))}</em><span class="ag-nlss">${ntSnippet(x, q)}</span></span>
+        ${many ? `<span class="ag-nlb">${ntBookLbl(i)}</span>` : ''}</button>${drag ? `<span class="ag-ngrip" data-ngrip="${esc(x.id)}" title="Drag to move this page" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg></span>` : ''}</div>`; };
+    if (q) return `<p class="ag-ngrp">${items.length} ${items.length === 1 ? 'page' : 'pages'}</p><div class="ag-nlist">${items.map(row).join('')}</div>`;
+    if (drag || cur === 'trash') return `<div class="ag-nlist" data-okey="${cur === 'team' ? 'teamOrder' : 'notesOrder'}">${items.map(row).join('')}</div>`;
+    let out = '', g = null, open = false;
+    for (const i of items) { const k = ntPinned(i) && cur !== 'pin' ? 'Pinned' : ntGroup(ntWhen(i.x)); if (k !== g) { if (open) out += '</div>'; out += `<p class="ag-ngrp">${esc(k)}</p><div class="ag-nlist">`; g = k; open = true; } out += row(i); }
+    return out + (open ? '</div>' : '');
+  }
+  function ntEditorHtml(sel, cur) {
+    const back = `<button type="button" class="ag-nback b-list" data-ntback="list">${ntSvg(NT_IC.back)}${esc(DP.ntQ ? 'Search' : ntBookName(cur))}</button>`;
+    if (!sel) return `<section class="ag-ned empty">${back}<p>${cur === 'trash' ? 'Pick a page to put it back.' : 'Pick a page, or start a new one.'}</p>${cur === 'trash' ? '' : `<button type="button" class="ag-grow add" data-ntnew><span>+</span>New page</button>`}</section>`;
+    const { src, x } = sel, team = src === 'team', gone = !!x.del, f = team ? 'data-tmf' : 'data-nt';
+    const tb = (k, ic, label, extra = '') => `<button type="button" class="ag-ntb${extra}" data-ntact="${k}" title="${esc(label)}" aria-label="${esc(label)}">${ntSvg(ic)}<span>${esc(label)}</span></button>`;
+    const pinned = ntPinned(sel);
+    const tools = gone ? `<button type="button" class="ag-ntb wide" data-ntact="restore">Put back</button><button type="button" class="ag-ntb wide danger" data-ntact="purge">Delete now</button>`
+      : `${tb('pin', NT_IC.pin, pinned ? 'Unpin' : 'Pin', pinned ? ' on' : '')}${team ? '' : tb('move', NT_IC.move, 'Move')}${tb('share', '<path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/>', 'Share')}${tb('del', NT_IC.trash, 'Delete')}`;
+    const when = ntWhen(x), meta = gone ? `Deleted ${esc(tmAgo(x.del))}. It’s kept until ${esc(new Date(x.del + 30 * DAY).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }))}.`
+      : `${ntBookLbl(sel)} · ${team && x.by ? `${tmDot(x.by)}${esc(x.by === tmMe() ? 'You' : x.by)} ${TM.dirty.has(x.id) ? 'editing' : `edited ${esc(tmAgo(Math.min(when, Date.now())))}`}` : `edited ${esc(tmAgo(Math.min(when, Date.now())))}`}`;
+    return `<section class="ag-ned" data-ntid="${esc(x.id)}"><div class="ag-ntools">${back}<span class="ag-ntsp"></span>${tools}</div>
+      <p class="ag-nmeta">${meta}</p>
+      ${gone ? `<h3 class="ag-nh">${esc(ntTitle(x))}</h3><div class="ag-nro">${esc(x.b || '')}</div>`
+        : `${plArea(`${f}="t" data-id="${esc(x.id)}" maxlength="200"`, x.t, 'Title', 'Page title').replace('class="dp-in', 'class="ag-nh dp-in')}
+      <textarea class="dp-in dp-grow ag-note-b ag-nbody" rows="14" ${f}="b" data-id="${esc(x.id)}" maxlength="20000" placeholder="Write anything" aria-label="Page">${esc(x.b || '')}</textarea>`}</section>`;
+  }
+  // David, Dec 11: "Can the sidebar in notebooks be moved to under Notes? Notebooks looks like another app inside an app."
+  // In the My Day app on a wide window the notebooks sit in the app's own sidebar, under Notes. Anywhere else (iPhone,
+  // The Reading Room, a slim sidebar) the notebook's name at the top of the list is a button that opens the list of notebooks.
+  const ntSide = () => MYDAY_APP && innerWidth > 760 && !document.body.classList.contains('rail-slim');
+  function ntBookEntries(cls) {
+    const cur = ntCur(), q = (DP.ntQ || '').trim(), n = c => ntItems(c).length;
+    const ic = d => `<i class="ag-nbi">${ntSvg(d)}</i>`;
+    const bk = (id, icon, name, cnt) => `<button type="button" class="${cls}${cur === id && !q ? ' on' : ''}" data-ntbook="${esc(id)}"${cur === id ? ' aria-current="true"' : ''}>${icon}<span class="ag-nbn">${esc(name)}</span><em>${cnt}</em></button>`;
+    const pins = n('pin'), gone = n('trash');
+    return `${ntShowAll() ? bk('all', ic(NT_IC.all), 'All pages', n('all')) : ''}${pins || cur === 'pin' ? bk('pin', ic(NT_IC.pin), 'Pinned', pins) : ''}
+      ${ntBooks().map(b => bk(b.id, ntDot(b.c), b.n, n(b.id))).join('')}
+      ${tmOn() ? bk('team', ic(NT_IC.team), TM.st?.name || 'Team', TM.pages ? TM.pages.length : '') : ''}
+      ${gone || cur === 'trash' ? bk('trash', ic(NT_IC.trash), 'Recently deleted', gone) : ''}
+      <button type="button" class="${cls} add" data-ntact="newbook">${ic('<path d="M12 5v14M5 12h14"/>')}<span class="ag-nbn">New notebook</span></button>
+      ${tmOn() ? '' : `<button type="button" class="${cls} add" data-ntact="setup" title="Share a notebook with your team">${ic(NT_IC.team)}<span class="ag-nbn">Share with a team</span></button>`}`;
+  }
+  // the notebook menu (David, Dec 11: "needs to be slightly bigger since it is touch. Also a double tap should close
+  // the menu"): bigger rows on a touch screen; tapping the notebook name again, tapping outside, or a double tap closes it
+  let ntPickWas = false;
+  document.addEventListener('pointerdown', e => { if (e.target.closest?.('[data-ntact="picker"]')) ntPickWas = !$('replyMenu').hidden && $('replyMenu').dataset.from === 'ntpick'; }, true);
+  function ntPicker(anchor) {
+    const menu = $('replyMenu');
+    if (ntPickWas) { ntPickWas = false; menu.hidden = true; menu.onclick = null; delete menu.dataset.from; return; }
+    menu.innerHTML = `<p class="menu-head">Notebooks</p><div class="ag-npick">${ntBookEntries('ag-npk')}</div>`;
+    menu.dataset.from = 'ntpick'; menu.classList.add('ag-npmenu');
+    placeMenu(menu, anchor);
+    let last = 0;
+    const close = () => { menu.hidden = true; menu.onclick = null; menu.ondblclick = null; delete menu.dataset.from; menu.classList.remove('ag-npmenu'); };
+    menu.ondblclick = close;
+    menu.onclick = ev => {
+      const b = ev.target.closest('[data-ntbook],[data-ntact]');
+      if (!b) { const now = Date.now(); if (now - last < 400) close(); last = now; return; }
+      close(); ntGo(b);
+    };
+  }
+  function plNotesHtml() {
+    if (!TM.asked) tmStatus().then(st => { if (st?.on || st?.error) mdRefresh(); });
+    ntPurge();
+    const cur = ntCur(), team = cur === 'team', q = (DP.ntQ || '').trim();
+    if (tmOn() && TM.pages == null && !TM.loading) tmLoad(true);
+    const wide = innerWidth >= 700, pane = DP.ntPane || 'list';
+    let sel = ntFindSel();
+    const list = q ? ntFind(q) : ntItems(cur);
+    if (sel && !q && cur !== 'all' && !list.some(i => i.x === sel.x)) sel = null;
+    if (!sel && wide && list.length) sel = list[0];
+    if (sel) DP.ntSel = { src: sel.src, id: sel.x.id };
+    if (pane === 'page' && !sel && !wide) DP.ntPane = 'list';
+    const rev = S.prefs.notesRev, since = rev ? Math.floor((Date.now() - new Date(rev + 'T00:00')) / DAY) : null, due = since == null ? plNotes().length > 0 : since > 92;
+    const fmt = k => new Date(k + 'T00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+    const side = ntSide();
+    const writers = team ? [...new Set((TM.pages || []).map(x => x.by).filter(Boolean))].filter(w => w !== tmMe()) : [];
+    const revLine = `<p class="ag-nrev${due ? ' due' : ''}">${rev ? `Looked over ${esc(fmt(rev))}${since > 92 ? ', more than a quarter ago' : ''}.` : 'Look your pages over at least once a quarter.'} <button type="button" class="b-link" data-pl="ntrev">I looked them over today</button></p>`;
+    const bookMenu = cur !== 'all' && cur !== 'pin' && cur !== 'trash';
+    const curIc = cur === 'team' ? `<i class="ag-nbi">${ntSvg(NT_IC.team)}</i>` : ntBooks().some(b => b.id === cur) ? ntDot(ntBooks().find(b => b.id === cur).c) : `<i class="ag-nbi">${ntSvg(NT_IC[cur] || NT_IC.all)}</i>`;
+    const head = `<div class="ag-nlh">
+        ${side ? `<h3>${curIc}<span>${esc(q ? 'Search' : ntBookName(cur))}</span></h3>` : `<h3><button type="button" class="ag-npbtn" data-ntact="picker" aria-haspopup="menu" title="Notebooks">${curIc}<span>${esc(q ? 'Search' : ntBookName(cur))}</span><svg class="ag-ncar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></h3>`}
+        ${cur === 'trash' ? '' : `<button type="button" class="ag-nic" data-ntact="book" title="Read as a notebook" aria-label="Read as a notebook, one page at a time">${ntSvg(NT_IC.book)}</button>`}
+        ${bookMenu || cur === 'all' || cur === 'pin' ? `<button type="button" class="ag-nic" data-ntact="bookmenu" title="Notebook options" aria-label="Notebook options">${ntSvg(NT_IC.more)}</button>` : ''}
+        ${cur === 'trash' ? '' : `<button type="button" class="ag-nic new" data-ntnew title="New page" aria-label="New page">${ntSvg(NT_IC.new)}</button>`}</div>
+      <label class="ag-nsrch">${ntSvg(NT_IC.search)}<input type="search" data-ntq value="${esc(DP.ntQ || '')}" placeholder="Search all pages" aria-label="Search all pages" enterkeyhint="search">${IOS ? '' : '<kbd>⌘F</kbd>'}</label>
+      ${team ? `<div class="ag-team"><span class="ag-tstack">${[tmMe() || 'You', ...writers.slice(0, 4)].map(tmDot).join('')}</span><span class="ag-tline">${writers.length ? `${esc(writers.slice(0, 3).join(', '))}${writers.length > 3 ? ` and ${writers.length - 3} more` : ''} and you` : 'Invite people to read and add pages'}</span>
+        <span class="ag-tbtns"><button type="button" class="ag-tbtn" data-tm="invite">Invite</button><button type="button" class="ag-tbtn" data-tm="more" aria-label="More for the team notebook">•••</button></span></div>
+        ${TM.st?.error || TM.err ? `<p class="ag-terr" role="alert">${esc(TM.st?.error || TM.err)} <button type="button" class="b-link" data-tm="reload">Try again</button></p>` : ''}` : ''}`;
+    // Notebook: one page at a time, with a page turn (Dec 10), for the notebook you're in
+    if (ntMode() === 'book' && cur !== 'trash' && !q && list.length) {
+      DP.ntBookItems = list.map(i => i.x);
+      const page = x => { const tm = (TM.pages || []).includes(x), f = tm ? 'data-tmf' : 'data-nt';
+        return `<article class="ag-box ag-note" data-ntid="${esc(x.id)}"><div class="ag-note-top">${plArea(`${f}="t" data-id="${esc(x.id)}" maxlength="200"`, x.t, 'Untitled page', 'Page title')}
+          <span class="ag-note-at">${esc(ntWhenLbl(ntWhen(x)))}</span></div>
+          <textarea class="dp-in dp-grow ag-note-b" rows="8" ${f}="b" data-id="${esc(x.id)}" maxlength="20000" placeholder="Write anything" aria-label="Notes">${esc(x.b || '')}</textarea></article>`; };
+      return `<div class="ag ag-notes${team ? ' ag-teamv' : ''}"><div class="ag-nb3 bookv">
+        <section class="ag-nbookv"><div class="ag-nlh"><h3>${curIc}<span>${esc(ntBookName(cur))}</span></h3>
+          <button type="button" class="ag-tbtn" data-tm="mode" data-v="list">Show the list</button></div>${ntBookHtml(DP.ntBookItems, page)}</section></div></div>`;
+    }
+    return `<div class="ag ag-notes${team ? ' ag-teamv' : ''}"><div class="ag-nb3 pane-${DP.ntPane === 'page' ? 'page' : 'list'}">
+      <section class="ag-nlp">${head}<div id="ntRows">${ntRowsHtml(cur, sel)}</div>
+        ${!q && ntSortMine() && cur !== 'all' && cur !== 'pin' && cur !== 'trash' && list.length > 1 ? `<p class="ag-hint ag-nhint">${IOS ? 'Touch and drag' : 'Drag'} ⠿ to put the pages in your own order.</p>` : ''}${revLine}</section>
+      ${ntEditorHtml(sel, cur)}</div></div>`;
+  }
+  // new page in the notebook you're in (from All pages or Pinned: in your first notebook)
+  async function ntNew() {
+    const cur = ntCur(); DP.ntQ = '';
+    if (cur === 'team') {
+      if ((TM.pages || []).length >= 300) { status('Three hundred pages at most. Delete one first.', true); return; }
+      if (!tmMe()) { const nm = await tmAsk('Your name on the team', 'Your name, as the team sees it', '', 'David'); if (!nm) return; S.prefs.teamMe = nm.trim().slice(0, 40); savePrefs(); }
+      const x = { id: 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), t: '', b: '', at: dayKey(), up: Date.now(), by: tmMe() };
+      (TM.pages ||= []).unshift(x); tmSaveSoon(x.id); DP.ntSel = { src: 'team', id: x.id };
+    } else {
+      const l = plNotes(); if (l.filter(x => !x.del).length >= 300) { status('Three hundred pages at most. Delete one first.', true); return; }
+      if (cur === 'trash') store.set('ntBook', 'all');
+      const x = { id: Math.random().toString(36).slice(2, 9), t: '', b: '', at: dayKey(), up: Date.now(), nb: ntBooks().some(b => b.id === cur) ? cur : ntBooks()[0].id, ...(cur === 'pin' ? { pin: true } : {}) };
+      l.unshift(x); (S.prefs.notesOrder ||= []).unshift(x.id); savePrefs(); DP.ntSel = { src: 'me', id: x.id };
+    }
+    DP.ntPane = 'page'; DP.ntPage = 0; mdRender();
+    setTimeout(() => document.querySelector(`.ag-ned [data-${DP.ntSel.src === 'team' ? 'tmf' : 'nt'}="t"][data-id="${DP.ntSel.id}"], .ag-bpage [data-id="${DP.ntSel.id}"]`)?.focus(), 0);
+  }
+  function ntColorMenu(b, anchor) {
+    const menu = $('replyMenu');
+    menu.innerHTML = `<p class="menu-head">Color for “${esc(b.n)}”</p><div class="ag-ncols">${NB_COL.map((c, i) => `<button type="button" data-ncol="${i}" style="--c:${c}"${(b.c || 0) === i ? ' aria-current="true"' : ''} aria-label="Color ${i + 1}"></button>`).join('')}</div>`;
+    placeMenu(menu, anchor);
+    menu.onclick = ev => { const x = ev.target.closest('[data-ncol]'); if (!x) return; menu.hidden = true; menu.onclick = null; b.c = Number(x.dataset.ncol); savePrefs(); mdRender(); };
+  }
+  function ntBookMenu(anchor) {
+    const cur = ntCur(), b = ntBooks().find(y => y.id === cur), menu = $('replyMenu'), mine = ntSortMine();
+    menu.innerHTML = `<p class="menu-head">${esc(ntBookName(cur))}</p>
+      ${b ? `<button type="button" data-nbm="rename">Rename…</button><button type="button" data-nbm="color">Color…</button>` : ''}
+      <p class="menu-head">Sort pages</p><button type="button" data-nbm="sdate"${mine ? '' : ' aria-current="true"'}>${mine ? '' : '✓ '}By date edited</button><button type="button" data-nbm="smine"${mine ? ' aria-current="true"' : ''}>${mine ? '✓ ' : ''}In my own order (drag them)</button>
+      ${b ? `<hr><button type="button" class="danger" data-nbm="delete"${ntBooks().length < 2 ? ' disabled' : ''}>Delete this notebook…</button>${ntBooks().length < 2 ? '<p class="menu-note">You need at least one notebook.</p>' : ''}` : ''}`;
+    placeMenu(menu, anchor);
+    menu.onclick = async ev => {
+      const x = ev.target.closest('[data-nbm]'); if (!x || x.disabled) return; menu.hidden = true; menu.onclick = null; const k = x.dataset.nbm;
+      if (k === 'sdate' || k === 'smine') { store.set('ntSort', k === 'smine' ? 'mine' : 'date'); mdRender(); return; }
+      if (k === 'color') { ntColorMenu(b, anchor); return; }
+      if (k === 'rename') { const nm = await tmAsk('Rename notebook', 'Name', b.n, 'Meetings'); if (nm && nm.trim()) { b.n = nm.trim().slice(0, 40); savePrefs(); mdRender(); } return; }
+      if (k === 'delete') {
+        const pages = plNotes().filter(p => !p.del && ntBookOf(p) === b.id);
+        if (!confirm(`Delete “${b.n}”?${pages.length ? ` Its ${pages.length} ${pages.length === 1 ? 'page goes' : 'pages go'} to Recently deleted for 30 days.` : ''}`)) return;
+        const now = Date.now(); for (const p of pages) { p.del = now; p.up = now; }
+        S.prefs.notebooks = ntBooks().filter(y => y.id !== b.id); store.set('ntBook', 'all'); DP.ntSel = null; savePrefs(); mdRender();
+      }
+    };
+  }
+  function ntMoveMenu(x, anchor) {
+    const menu = $('replyMenu');
+    menu.innerHTML = `<p class="menu-head">Move to</p>${ntBooks().map(b => `<button type="button" data-nmv="${esc(b.id)}"${ntBookOf(x) === b.id ? ' aria-current="true"' : ''}>${ntDot(b.c)}${esc(b.n)}</button>`).join('')}<hr><button type="button" data-nmv="+">+ New notebook…</button>`;
+    placeMenu(menu, anchor);
+    menu.onclick = async ev => {
+      const m = ev.target.closest('[data-nmv]'); if (!m) return; menu.hidden = true; menu.onclick = null;
+      let to = m.dataset.nmv;
+      if (to === '+') { const nb = await ntNewBook(false); if (!nb) return; to = nb.id; }
+      x.nb = to; x.up = Date.now(); savePrefs(); status(`Moved to “${ntBooks().find(b => b.id === to)?.n}”.`); mdRender();
+    };
+  }
+  async function ntNewBook(go = true) {
+    if (ntBooks().length >= 30) { status('Thirty notebooks at most.', true); return null; }
+    const nm = await tmAsk('New notebook', 'Name', '', 'Meetings'); if (!nm || !nm.trim()) return null;
+    const used = new Set(ntBooks().map(b => b.c)), c = [...NB_COL.keys()].find(i => !used.has(i)) ?? ntBooks().length % NB_COL.length;
+    const b = { id: 'b' + Date.now().toString(36), n: nm.trim().slice(0, 40), c }; ntBooks().push(b); savePrefs();
+    if (go) { store.set('ntBook', b.id); DP.ntSel = null; DP.ntPane = 'list'; DP.ntQ = ''; mdRender(); }
+    return b;
+  }
+  function ntGo(t) {
+    if (t.dataset.ntact === 'newbook') { ntNewBook(); return; }
+    if (t.dataset.ntact === 'setup') { tmSetup(); return; }
+    if (t.dataset.ntbook) { if (TM.dirty.size) tmSaveNow(); store.set('ntBook', t.dataset.ntbook); DP.ntQ = ''; DP.ntPane = 'list'; DP.ntSel = null; DP.ntPage = 0; if (t.dataset.ntbook === 'team') { tmStatus(true); tmLoad(true); } mdRender(); }
+  }
+  document.addEventListener('click', e => {
+    const t = e.target.closest?.('[data-ntbook],[data-ntopen],[data-ntback],[data-ntnew],[data-ntact]'); if (!t) return;
+    if (t.closest('#mdNav')) { ntGo(t); return; }
+    if (!t.closest('.ag-notes')) return;
+    if (t.dataset.ntact === 'picker') { ntPicker(t); return; }
+    if (t.dataset.ntact === 'setup') { tmSetup(); return; }
+    if (t.dataset.ntbook) { if (TM.dirty.size) tmSaveNow(); store.set('ntBook', t.dataset.ntbook); DP.ntQ = ''; DP.ntPane = 'list'; DP.ntSel = null; DP.ntPage = 0; if (t.dataset.ntbook === 'team') { tmStatus(true); tmLoad(true); } mdRender(); return; }
+    if (t.dataset.ntopen) { if (DP.ntNoOpen && Date.now() - DP.ntNoOpen < 400) return; if (TM.dirty.size) tmSaveNow(); const [src, id] = t.dataset.ntopen.split(':'); DP.ntSel = { src, id }; DP.ntPane = 'page'; mdRender(); if (innerWidth < 700) $('main')?.scrollTo?.(0, 0); return; }
+    if (t.dataset.ntback) { DP.ntPane = t.dataset.ntback; mdRender(); return; }
+    if (t.hasAttribute('data-ntnew')) { ntNew(); return; }
+    const k = t.dataset.ntact, sel = ntFindSel();
+    if (k === 'newbook') { ntNewBook(); return; }
+    if (k === 'bookmenu') { ntBookMenu(t); return; }
+    if (k === 'book') { store.set('ntMode', 'book'); DP.ntPage = Math.max(0, ntItems(ntCur()).findIndex(i => sel && i.x === sel.x)); mdRender(); return; }
+    if (!sel) return;
+    const x = sel.x;
+    if (k === 'pin') { if (sel.src === 'team') { const l = ntTeamPins(), i = l.indexOf(x.id); i < 0 ? l.unshift(x.id) : l.splice(i, 1); } else { x.pin = !x.pin; x.up = Date.now(); } savePrefs(); mdRender(); return; }
+    if (k === 'move') { ntMoveMenu(x, t); return; }
+    if (k === 'share') { tmShare(x, t); return; }
+    if (k === 'del') {
+      if (sel.src === 'team') { document.querySelector('.ag-notes')?.insertAdjacentHTML('beforeend', `<button hidden data-tm="del" data-id="${esc(x.id)}" id="ntTeamDel"></button>`); $('ntTeamDel').click(); $('ntTeamDel')?.remove(); DP.ntSel = null; DP.ntPane = 'list'; return; }
+      x.del = Date.now(); x.up = Date.now(); DP.ntSel = null; DP.ntPane = 'list'; savePrefs(); mdRender(); status('Moved to Recently deleted. It’s kept there for 30 days.'); return;
+    }
+    if (k === 'restore') { delete x.del; x.up = Date.now(); if (!ntBooks().some(b => b.id === x.nb)) x.nb = ntBooks()[0].id; savePrefs(); status(`Put back in “${ntBooks().find(b => b.id === x.nb)?.n}”.`); DP.ntSel = null; mdRender(); return; }
+    if (k === 'purge') { if (!confirm(`Delete “${ntTitle(x)}” now? This can’t be undone.`)) return; const l = plNotes(), i = l.indexOf(x); if (i >= 0) l.splice(i, 1); (S.prefs.notesGone ||= []).push(x.id); DP.ntSel = null; savePrefs(); mdRender(); }
+  });
+  // search as you type: only the list redraws, so the box keeps its place
+  document.addEventListener('input', e => {
+    const el = e.target.closest?.('[data-ntq]'); if (!el) return;
+    DP.ntQ = el.value; const r = $('ntRows'); if (r) r.innerHTML = ntRowsHtml(ntCur(), ntFindSel());
+    const h = el.closest('.ag-nlp')?.querySelector('.ag-nlh h3 > span:last-child'); if (h) h.textContent = DP.ntQ.trim() ? 'Search' : ntBookName(ntCur());
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && e.target.closest?.('[data-ntq]') && e.target.value) { e.preventDefault(); e.target.value = ''; e.target.dispatchEvent(new Event('input', { bubbles: true })); return; }
+    if (e.key === 'Enter' && e.target.closest?.('[data-ntq]')) { e.preventDefault(); $('ntRows')?.querySelector('[data-ntopen]')?.click(); }
+  });
+  // ⌘F in Notes searches the pages
+  document.addEventListener('keydown', e => {
+    if (S.view !== 'myday' || S.readerId || plTab() !== 'notes' || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'f' || e.shiftKey || e.altKey) return;
+    const el = document.querySelector('.ag-notes [data-ntq]'); if (!el) return;
+    e.preventDefault(); e.stopImmediatePropagation(); if (innerWidth < 700 && DP.ntPane !== 'list') { DP.ntPane = 'list'; mdRender(); } setTimeout(() => { const i = document.querySelector('.ag-notes [data-ntq]'); i?.focus(); i?.select(); }, 0);
+  }, true);
+  // the list follows what you type on the page
+  document.addEventListener('input', e => {
+    const el = e.target.closest?.('.ag-ned [data-nt], .ag-ned [data-tmf]'); if (!el) return;
+    const row = document.querySelector(`.ag-nli[data-ntid="${CSS.escape(el.dataset.id)}"]`); if (!row) return;
+    const x = (el.hasAttribute('data-tmf') ? TM.pages || [] : plNotes()).find(y => y.id === el.dataset.id); if (!x) return;
+    const tt = row.querySelector('.ag-nltt'), sn = row.querySelector('.ag-nlss'), em = row.querySelector('.ag-nls em');
+    if (tt) tt.textContent = ntTitle(x); if (sn && !(DP.ntQ || '').trim()) sn.innerHTML = ntSnippet(x, ''); if (em) em.textContent = ntWhenLbl(ntWhen(x));
+  });
+  // typing on a team page saves it to the shared folder a moment after you stop
+  document.addEventListener('input', e => {
+    const el = e.target.closest?.('[data-tmf]'); if (!el || !el.closest('.ag-notes')) return;
+    const x = (TM.pages || []).find(n => n.id === el.dataset.id); if (!x) return;
+    x[el.dataset.tmf] = el.value; x.up = Date.now(); x.by = tmMe() || 'Someone'; plGrow(el); tmSaveSoon(x.id);
+  });
+  document.addEventListener('focusout', e => { if (e.target.closest?.('[data-tmf]') && TM.dirty.size) tmSaveNow(); });
+  // the page as plain text, for sending
+  const tmText = x => [(x.t || '').trim(), (x.b || '').trim()].filter(Boolean).join('\n\n');
+  async function tmShare(x, anchor) {
+    const title = (x.t || '').trim() || 'A page from My Day', text = tmText(x);
+    if (!text) { status('This page is empty. Write something first.', true); return; }
+    // iPhone and iPad: Apple's full Share menu, opened tall (the web page's own share was a small pop-up on iPhone)
+    if (IOS) {
+      try { await invoke('share_text', { title, text }); return; }
+      catch { if (navigator.share) { try { await navigator.share({ title, text }); } catch (e) { if (e?.name !== 'AbortError') status(msg(e), true); } return; } }
+    }
+    const menu = $('replyMenu'), ic = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+    menu.innerHTML = `<p class="menu-head">${esc(title)}</p>
+      ${navigator.share ? `<button type="button" data-ns="sheet">${ic('<path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/>')}Messages, AirDrop and more…</button>` : ''}
+      <button type="button" data-ns="email">${ICON_MAIL}Email it…</button>
+      <button type="button" data-ns="copy">${ic('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>')}Copy as text</button>
+      <p class="menu-note">Sends a copy. Changes you make later stay here.</p>`;
+    placeMenu(menu, anchor);
+    menu.onclick = async ev => {
+      const b = ev.target.closest('[data-ns]'); if (!b) return; menu.hidden = true; menu.onclick = null;
+      if (b.dataset.ns === 'sheet') { navigator.share({ title, text }).catch(e => { if (e?.name !== 'AbortError') status(msg(e), true); }); return; }
+      if (b.dataset.ns === 'email') { invoke('open_external', { url: `mailto:?subject=${encodeURIComponent(title)}&body=${encodeURIComponent(text)}` }).catch(e => status(msg(e), true)); return; }
+      try { await navigator.clipboard.writeText(text); status('Copied. Paste it into Messages, Mail or anywhere.'); } catch { status('Couldn’t copy that page.', true); }
+    };
+  }
+  // Setting up a team notebook: start one (you make the folder and invite people) or join one shared with you
+  function tmSetup(step) {
+    const me = tmMe(), mac = !IOS;
+    const steps = {
+      start: `<h2>Share pages with a team</h2>
+        <p>A team notebook is a set of Notes pages that everyone on your team can read, add to and change, on their own iPhone, iPad or Mac. It lives in a folder in iCloud Drive that you share with them, so the pages stay in iCloud and nowhere else.</p>
+        <p class="note">Everyone needs My Day and iCloud Drive turned on. Your own notes stay private.</p>
+        <label class="mds-k" for="tmMe">Your name on the team</label>
+        <input class="n-field" id="tmMe" type="text" maxlength="40" value="${esc(me)}" placeholder="David" autocomplete="name">
+        <div class="mds-chips tm-pick"><button type="button" class="btn primary" data-tms="new">Start a team notebook</button><button type="button" class="btn" data-tms="join">Join one I was invited to</button></div>
+        <div class="row sheet-foot"><button class="btn" type="button" data-tms="close">Not now</button></div>`,
+      new: `<h2>Start a team notebook</h2>
+        <label class="mds-k" for="tmName">Its name</label>
+        <input class="n-field" id="tmName" type="text" maxlength="60" placeholder="Store team" value="">
+        <ol class="tm-steps"><li>Press <b>Choose a folder</b>. In iCloud Drive, make a new folder for the team${mac ? ' (New Folder, bottom left)' : ' (the folder button at the top)'}, then ${mac ? 'click Open' : 'tap Open'}.</li>
+        <li>Then press <b>Invite people</b> on the Notes page. ${mac ? 'Finder shows the folder: Control-click it, choose Share › Share Folder (or Collaborate), and add your team.' : 'Choose Collaborate, set “Who can access” to “Only invited people” and “Can make changes”, and send the invite by Messages or Mail.'}</li></ol>
+        <div class="row sheet-foot"><button class="btn" type="button" data-tms="start">Back</button><button class="btn primary" type="button" data-tms="pick-new">Choose a folder</button></div>`,
+      join: `<h2>Join a team notebook</h2>
+        <ol class="tm-steps"><li>Open the invite you were sent (in Messages or Mail) and tap <b>Open</b>. The team’s folder is added to your iCloud Drive.</li>
+        <li>Press <b>Choose the team folder</b> below and pick that folder in iCloud Drive${mac ? '' : ' (it may be under Shared)'}.</li></ol>
+        <div class="row sheet-foot"><button class="btn" type="button" data-tms="start">Back</button><button class="btn primary" type="button" data-tms="pick-join">Choose the team folder</button></div>`,
+    };
+    const el = sheet('tmSheet', steps[step || 'start'], 'Share pages with a team');
+    el.onclick = async e => {
+      const b = e.target.closest('[data-tms]'); if (!b) return;
+      const n = $('tmMe')?.value.trim(); if (n != null && n !== tmMe()) { S.prefs.teamMe = n.slice(0, 40); savePrefs(); }
+      const k = b.dataset.tms;
+      if (k === 'close') { el.hidden = true; return; }
+      if ((k === 'new' || k === 'join') && !tmMe()) { $('tmMe')?.focus(); status('Type your name first, so the team knows who wrote what.', true); return; }
+      if (k === 'start' || k === 'new' || k === 'join') { tmSetup(k); return; }
+      if (k === 'pick-new' || k === 'pick-join') {
+        const name = k === 'pick-new' ? ($('tmName')?.value.trim() || 'Team') : null;
+        try {
+          const st = await invoke('team_choose', { name }); if (!st) return;
+          TM.st = st; TM.asked = Date.now(); TM.pages = null; TM.base = {}; TM.dirty.clear(); store.set('ntBook', 'team'); el.hidden = true;
+          await tmLoad(true); mdRender();
+          status(k === 'pick-new' ? 'Your team notebook is ready. Press Invite people to add your team.' : `You’re in “${st.name}”.`);
+        } catch (err) { status(msg(err), true); }
+      }
+    };
+  }
+  // a one-line question in a sheet (the app's window has no prompt())
+  function tmAsk(title, label, value, ph) {
+    return new Promise(done => {
+      const el = sheet('tmAskSheet', `<h2>${esc(title)}</h2><label class="mds-k" for="tmAskIn">${esc(label)}</label>
+        <input class="n-field" id="tmAskIn" type="text" maxlength="60" value="${esc(value || '')}" placeholder="${esc(ph || '')}">
+        <div class="row sheet-foot"><button class="btn" type="button" data-tma="no">Cancel</button><button class="btn primary" type="button" data-tma="ok">Save</button></div>`, title);
+      const end = v => { el.hidden = true; el.onclick = null; done(v); };
+      el.onclick = e => { const b = e.target.closest('[data-tma]'); if (b) end(b.dataset.tma === 'ok' ? $('tmAskIn').value.trim() : null); };
+      $('tmAskIn').onkeydown = e => { if (e.key === 'Enter') end($('tmAskIn').value.trim()); if (e.key === 'Escape') end(null); };
+      setTimeout(() => $('tmAskIn')?.focus(), 30);
+    });
+  }
+  function tmMore(anchor) {
+    const menu = $('replyMenu');
+    menu.innerHTML = `<p class="menu-head">${esc(TM.st?.name || 'Team')}</p>
+      <button type="button" data-tmm="reload">Check for changes now</button>
+      <button type="button" data-tmm="rename">Rename the notebook…</button>
+      <button type="button" data-tmm="me">Your name on the team${tmMe() ? `: ${esc(tmMe())}` : ''}…</button>
+      <button type="button" data-tmm="invite">Invite people…</button>
+      <hr><button type="button" class="danger" data-tmm="leave">Stop showing it on this device</button>
+      <p class="menu-note">To take someone out, stop sharing the folder with them in ${IOS ? 'Files' : 'Finder'} (Share › Manage Shared Folder).</p>`;
+    placeMenu(menu, anchor);
+    menu.onclick = async ev => {
+      const b = ev.target.closest('[data-tmm]'); if (!b) return; menu.hidden = true; menu.onclick = null;
+      const k = b.dataset.tmm;
+      try {
+        if (k === 'reload') { await tmLoad(true); mdRender(); status('Up to date.'); }
+        if (k === 'invite') tmInvite();
+        if (k === 'rename') { const n = await tmAsk('Rename the notebook', 'Its name', TM.st?.name || '', 'Store team'); if (n) { TM.st = await invoke('team_rename', { name: n.trim() }); mdRender(); } }
+        if (k === 'me') { const n = await tmAsk('Your name on the team', 'Your name, as the team sees it', tmMe(), 'David'); if (n) { S.prefs.teamMe = n.trim().slice(0, 40); savePrefs(); mdRender(); } }
+        if (k === 'leave') { if (!confirm(`Stop showing “${TM.st?.name || 'the team notebook'}” here? The pages stay in the shared folder for everyone else, and you can choose it again later.`)) return; await tmSaveNow(); TM.st = await invoke('team_leave'); TM.pages = null; store.set('ntBook', 'all'); mdRender(); }
+      } catch (err) { status(msg(err), true); }
+    };
+  }
+  async function tmInvite() {
+    try {
+      await invoke('team_invite');
+      if (!IOS) status('Finder shows the team folder. Control-click it, choose Share › Share Folder, and add your team. Give them “Can make changes”.');
+    } catch (err) { status(msg(err), true); }
+  }
+  document.addEventListener('click', async e => {
+    const b = e.target.closest('[data-tm]'); if (!b || !b.closest('.ag-notes')) return;
+    const k = b.dataset.tm, id = b.dataset.id;
+    if (k === 'share') { const x = (b.closest('.ag-teamv') ? TM.pages || [] : plNotes()).find(y => y.id === id); if (x) tmShare(x, b); return; }
+    if (k === 'mode') { store.set('ntMode', b.dataset.v); mdRender(); return; }
+    if (k === 'turn') { ntTurn(Number(b.dataset.n)); return; }
+    if (k === 'contents') { ntContents(b); return; }
+    if (k === 'setup') { tmSetup(); return; }
+    if (k === 'view') { store.set('ntBook', b.dataset.v === 'team' ? 'team' : 'all'); DP.ntPage = 0; if (b.dataset.v === 'team') { tmStatus(true); tmLoad(true); } mdRender(); return; }
+    if (k === 'invite') { tmInvite(); return; }
+    if (k === 'more') { tmMore(b); return; }
+    if (k === 'reload') { TM.err = ''; await tmStatus(true); await tmLoad(true); mdRender(); return; }
+    if (k === 'add') {
+      if ((TM.pages || []).length >= 300) { status('Three hundred pages at most. Tear one out first.', true); return; }
+      if (!tmMe()) { const n = await tmAsk('Your name on the team', 'Your name, as the team sees it', '', 'David'); if (!n) return; S.prefs.teamMe = n.trim().slice(0, 40); savePrefs(); }
+      const x = { id: 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), t: '', b: '', at: dayKey(), up: Date.now(), by: tmMe() };
+      (TM.pages ||= []).unshift(x); tmSaveSoon(x.id); mdRender(); setTimeout(() => document.querySelector(`[data-tmf="t"][data-id="${x.id}"]`)?.focus(), 0); return;
+    }
+    if (k === 'del') {
+      const l = TM.pages || [], i = l.findIndex(x => x.id === id); if (i < 0) return; const x = l[i];
+      if ((x.t || x.b || '').trim() && !confirm(`Tear out “${(x.t || 'this page').trim() || 'this page'}” for everyone on the team? It can’t be put back.`)) return;
+      try { await invoke('team_delete', { id }); l.splice(i, 1); TM.dirty.delete(id); mdRender(); } catch (err) { status(msg(err), true); }
+    }
+  });
   // How a goal breaks down: a strip on Goals and Projects until it's hidden (prefs.planHow = 'off')
   function plHowHtml() {
     if (S.prefs.planHow === 'off') return '';
@@ -14948,7 +15520,7 @@
     const hLab = h => h === 0 || h === 24 ? 'Midnight' : h === 12 ? 'Noon' : h > 12 ? `${h - 12} PM` : `${h} AM`;
     const hSel = (k, v, lo, hi) => `<select class="ag-hsel" data-plhrs="${k}" aria-label="Schedule ${k === '0' ? 'starts' : 'ends'} at">${Array.from({ length: hi - lo + 1 }, (_, i) => lo + i).map(h => `<option value="${h}"${h === v ? ' selected' : ''}>${hLab(h)}</option>`).join('')}</select>`;
     const sched = `<section class="ag-sched" aria-label="Schedule">${quote}<h3 class="ag-lab">Schedule<em class="ag-hrs">${hSel('0', sHrs[0], 0, 12)}<span>to</span>${hSel('1', sHrs[1], 13, 24)}</em>${dayPrefs().cal ? '' : ' <button class="b-link" type="button" data-dayedit>Show my calendar</button>'}</h3>
-      <div class="ag-tl" id="plGrid" data-a="${dayA}" data-h0="${H0}" data-hh="${HH}" style="height:${(H1 - H0) * HH}px">${rowsH}<div class="ag-lanes">${blocks.map(blkH).join('')}${DP.newEv ? `<div class="ag-ev new" style="top:${yOf(DP.newEv.s) + 2}px;height:${Math.max(30, yOf(DP.newEv.e) - yOf(DP.newEv.s) - 4)}px;left:2px;width:calc(100% - 6px)"><input class="dp-in" type="text" maxlength="160" data-dp-in="newev" enterkeyhint="done" placeholder="New event, ${esc(hm(DP.newEv.s))}–${esc(hm(DP.newEv.e))}" aria-label="New event"></div>` : ''}</div>${nowY}</div>
+      <div class="ag-tl" id="plGrid" data-a="${dayA}" data-h0="${H0}" data-hh="${HH}" style="height:${(H1 - H0) * HH}px">${rowsH}<div class="ag-lanes">${plCrowd(blocks, blkH, yOf, (H1 - H0) * HH)}${DP.newEv ? `<div class="ag-ev new" style="top:${yOf(DP.newEv.s) + 2}px;height:${Math.max(30, yOf(DP.newEv.e) - yOf(DP.newEv.s) - 4)}px;left:2px;width:calc(100% - 6px)"><input class="dp-in" type="text" maxlength="160" data-dp-in="newev" enterkeyhint="done" placeholder="New event, ${esc(hm(DP.newEv.s))}–${esc(hm(DP.newEv.e))}" aria-label="New event"></div>` : ''}</div>${nowY}</div>
       <p class="ag-hint">${IOS ? 'Hold and drag to move' : 'Drag to move'} · drag an event’s bottom edge to change when it ends · drag across empty time or click an hour to add${dayPrefs().cal ? '' : ' (needs Calendar)'} · drag a task from Everything else onto a time${dayOn() ? ' · changes are saved in Calendar and Reminders' : ''}</p></section>`;
     // Big 3: three compact rows, a number in its color and the task on one line (David, Dec 5: "dial down the color")
     const B3C = ['#FFC24B', '#8FE3B0', '#9CC3FF'];
@@ -15006,11 +15578,47 @@
     out.sort((x, y) => x.s - y.s || y.e - x.e);
     // side by side where they overlap
     let group = [], end = 0;
-    const flush = () => { const lanes = []; for (const b of group) { let l = lanes.findIndex(x => x <= b.s); if (l < 0) { l = lanes.length; lanes.push(0); } lanes[l] = b.e; b.lane = l; } for (const b of group) b.lanes = lanes.length; group = []; };
+    let gid = 0; const flush = () => { const lanes = []; for (const b of group) { let l = lanes.findIndex(x => x <= b.s); if (l < 0) { l = lanes.length; lanes.push(0); } lanes[l] = b.e; b.lane = l; } for (const b of group) { b.lanes = lanes.length; b.g = gid; } gid++; group = []; };
     for (const b of out) { if (group.length && b.s >= end) flush(); group.push(b); end = Math.max(end, b.e); }
     flush();
     return out;
   }
+  // A crowded hour on a phone (David, Dec 10: four things at 9 showed as "Finis…", "Pick…", "Pay t…"): where more than
+  // two things overlap on a narrow screen, the first keeps the left half at full height and the rest become one tile on
+  // the right that lists them, one per line, as many as fit; tap it for all of them (events open, tasks tick off).
+  const PL_CROWD = {};
+  function plCrowd(blocks, blkH, yOf, max) {
+    if (window.innerWidth > 520) return blocks.map(blkH).join('');
+    const out = [], seen = new Set();
+    for (const x of blocks) {
+      if (x.lanes <= 2) { out.push(blkH(x)); continue; }
+      if (seen.has(x.g)) continue; seen.add(x.g);
+      const grp = blocks.filter(y => y.g === x.g), first = grp[0], rest = grp.slice(1);
+      out.push(blkH({ ...first, lane: 0, lanes: 2 }));
+      PL_CROWD[x.g] = grp;
+      const top = Math.max(0, yOf(Math.min(...rest.map(y => y.s)))), end = Math.min(max, yOf(Math.max(...grp.map(y => y.e))));
+      // a headline that counts what's here ("3 tasks", "1 event, 2 tasks"), then as many names as fit; tap for the whole list
+      const ht = Math.max(50, end - top - 4), fit = Math.max(0, Math.floor((ht - 36) / 20)), shown = rest.slice(0, fit);
+      const nEv = rest.filter(y => y.kind === 'ev').length, nRm = rest.length - nEv;
+      const head = [nEv ? `${nEv} event${nEv > 1 ? 's' : ''}` : '', nRm ? `${nRm} task${nRm > 1 ? 's' : ''}` : ''].filter(Boolean).join(', ');
+      out.push(`<button type="button" class="ag-ev ag-crowd" data-plcrowd="${x.g}" style="top:${top + 2}px;height:${ht}px;left:calc(50% + 2px);width:calc(50% - 6px)" aria-label="${esc(head)} at this time: ${esc(rest.map(y => y.t).join(', '))}">
+        <span class="ag-chd">${esc(head)}<em aria-hidden="true">›</em></span>${shown.map(y => `<span class="ag-cl ${y.kind}${y.done ? ' done' : ''}"><i aria-hidden="true"></i>${esc(y.t)}</span>`).join('')}</button>`);
+    }
+    return out.join('');
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest?.('[data-plcrowd]'); if (!b) return;
+    const grp = PL_CROWD[b.dataset.plcrowd] || [], menu = $('replyMenu');
+    menu.innerHTML = `<p class="menu-head">At ${esc(hm(grp[0]?.s || 0))}</p>${grp.map((y, i) => `<button type="button" data-crw="${i}"${y.done ? ' class="done"' : ''}>${y.kind === 'rm' ? (y.done ? '☑︎ ' : '☐ ') : '● '}${esc(y.t)}<small style="margin-left:auto;opacity:.6">${esc(hm(y.s))}</small></button>`).join('')}
+      <p class="menu-note">Tap an event to change it, or a task to tick it off.</p>`;
+    placeMenu(menu, b);
+    menu.onclick = ev => {
+      const r = ev.target.closest('[data-crw]'); if (!r) return; menu.hidden = true; menu.onclick = null;
+      const y = grp[Number(r.dataset.crw)]; if (!y) return;
+      if (y.kind === 'ev') plEvCard({ id: y.id, s: String(y.s), e: String(y.e0 || y.e), t: y.t, cal: y.cal || '', rep: y.rep ? '1' : '' });
+      else plSetDone(y.id, !y.done, y.t);
+    };
+  });
   // what's on now (or next) and how long is left, at the top of the Daily page's schedule (from the old Timeline tab)
   function plNowCard(blocks) {
     const nowS = Date.now() / 1000, cur = blocks.find(b => b.s <= nowS && b.e > nowS && !b.done), next = blocks.find(b => b.s > nowS && !b.done);
@@ -15248,8 +15856,8 @@
     if (k === 'gadd' && !b.dataset.quick) { if (plGL().length >= 10) { status('Ten goals at most.', true); return; } openGoalGuide(); return; }
     if (k === 'gguide') { const g = plGL().find(x => x.id === b.dataset.id); if (g) openGoalGuide(g); return; }
     if (k === 'gadd') { const g = plGL(); if (g.length >= 10) { status('Ten goals at most.', true); return; } g.push({ id: Math.random().toString(36).slice(2, 9), acct: '', title: '', kind: '' }); savePrefs(); mdRender(); setTimeout(() => [...document.querySelectorAll('[data-gl="title"]')].pop()?.focus(), 0); return; }
-    if (k === 'ntadd') { const l = plNotes(); if (l.length >= 100) { status('A hundred pages at most. Tear one out first.', true); return; } const x = { id: Math.random().toString(36).slice(2, 9), t: '', b: '', at: dayKey(), up: Date.now() }; l.unshift(x); savePrefs(); mdRender(); setTimeout(() => document.querySelector(`[data-nt="t"][data-id="${x.id}"]`)?.focus(), 0); return; }
-    if (k === 'ntdel') { const l = plNotes(), i = l.findIndex(x => x.id === b.dataset.id); if (i < 0) return; const x = l[i]; if ((x.t || x.b || '').trim() && !confirm(`Tear out “${(x.t || 'this page').trim() || 'this page'}”? It can’t be put back.`)) return; l.splice(i, 1); (S.prefs.notesGone ||= []).push(x.id); if (S.prefs.notesGone.length > 300) S.prefs.notesGone.splice(0, S.prefs.notesGone.length - 300); savePrefs(); mdRender(); return; }
+    if (k === 'ntadd') { ntNew(); return; }
+    if (k === 'ntdel') { const x = plNotes().find(y => y.id === b.dataset.id); if (!x) return; x.del = Date.now(); x.up = Date.now(); savePrefs(); mdRender(); status('Moved to Recently deleted. It’s kept there for 30 days.'); return; }
     if (k === 'ntrev') { S.prefs.notesRev = dayKey(); savePrefs(); mdRender(); status('Noted. Look them over again next quarter.'); return; }
     if (k === 'pjadd' || k === 'pjaddg') { const l = plProjs(); if (l.length >= 40) { status('Forty projects at most.', true); return; } const x = { id: Math.random().toString(36).slice(2, 9), n: '', due: '', pct: 0, goal: b.dataset.g || '', at: dayKey() }; l.push(x); if (k === 'pjaddg') { DP.tab = 'projects'; DP.goal = null; store.set('plTab', 'projects'); } S.prefs.projSort = ''; savePrefs(); mdRender(); setTimeout(() => document.querySelector(`[data-pid="${x.id}"] [data-pj="n"]`)?.focus(), 0); return; }
     if (k === 'pjdel') { S.prefs.projects = plProjs().filter(x => x.id !== b.dataset.id); savePrefs(); mdRender(); return; }
@@ -16370,7 +16978,7 @@
       foot.addEventListener('click', e => { if (e.target.closest('[data-mdapp="mdset"]')) openMydaySettings(); });
     }
     const t = plTab();
-    nav.innerHTML = PL_TABS.map(([k, l]) => `<button type="button" data-tab="${k}"${k === t ? ' aria-current="true"' : ''}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MD_NAV_ICONS[k] || ''}</svg><span class="name">${l}</span></button>`).join('');
+    nav.innerHTML = PL_TABS.map(([k, l]) => `<button type="button" data-tab="${k}"${k === t ? ' aria-current="true"' : ''}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MD_NAV_ICONS[k] || ''}</svg><span class="name">${l}</span></button>${k === 'notes' && t === 'notes' ? `<div class="md-sub" role="group" aria-label="Notebooks">${ntBookEntries('md-nb')}</div>` : ''}`).join('');
   }
   // the box you're typing in, told apart by what it's for (most have no id), so a redraw can put you back in it
   function mdFocusKey() {
