@@ -1284,7 +1284,7 @@
     </article>`;
   }
   function homeHtml(list) {
-    const brief = welcomeHtml() + goodHtml() + briefHtml();
+    const brief = welcomeHtml() + glanceHtml() + goodHtml() + briefHtml() + goodWebHtml();
     const rest = list.filter(i => !briefShown.has(i.id));
     if (!rest.length && !brief && !waitingHtml()) { const [t, d] = emptyText(); return stopHtml() || `<div class="empty"><strong>${t}</strong><span>${d}</span></div>`; }
     const groups = new Map();
@@ -1330,6 +1330,7 @@
       }
       return '';
     }
+    if (gwOn()) return ''; // it leads The good web today instead
     const p = kept.photo;
     return `<figure class="b-potd"><button class="b-potd-pic" type="button" data-potd="open" title="Open the photo">
         <img src="${esc(p.big || p.img)}" alt="${esc(p.title || 'Photo of the day')}" loading="lazy" referrerpolicy="no-referrer"></button>
@@ -1563,7 +1564,7 @@
     if (isHome()) { $('list').innerHTML = homeHtml(visible()); return; }
     if (isPeopleHome()) { $('list').innerHTML = peopleHomeHtml(visible()); return; }
     const all = visible(), list = all.slice(0, S.shown);
-    const brief = S.view === 'email' ? mailBarHtml() : S.view === 'videos' ? myChannelsHtml() + (S.q || S.vchan ? '' : findChannelsHtml() + starterChannelsHtml() + sharedChannelsHtml()) : welcomeHtml() + goodHtml() + briefHtml() + waitingHtml();
+    const brief = S.view === 'email' ? mailBarHtml() : S.view === 'videos' ? myChannelsHtml() + (S.q || S.vchan ? '' : findChannelsHtml() + starterChannelsHtml() + sharedChannelsHtml()) : welcomeHtml() + glanceHtml() + goodHtml() + briefHtml() + goodWebHtml() + waitingHtml();
     const older = S.view === 'email' ? '' : olderHtml(new Set(all.map(i => i.id)));
     if (!list.length) {
       const [t, d] = emptyText();
@@ -1579,9 +1580,13 @@
     if (S.view === 'saved') { $('list').innerHTML = laterBarHtml() + laterListHtml(all, list) + older; return; }
     let out = everywhereHtml() + brief, lastDay = '';
     const groupBy = S.view === 'recent' ? i => dayLabel(i.read_at) : i => dayLabel(i.date);
+    const th = S.view === 'recent' || S.view === 'annotated' ? new Map() : threadsIn(list), inThread = new Set();
     for (const it of list) {
+      if (inThread.has(it.id)) continue;
       const day = groupBy(it);
       if (day !== lastDay) { if (lastDay) out += '</div>'; out += `<div class="daygroup"><h3>${esc(day)}</h3>`; lastDay = day; }
+      const t = th.get(it.id);
+      if (t) { out += threadHtml(t); t.ids.forEach(id => inThread.add(id)); continue; }
       out += storyHtml(it);
     }
     out += '</div>';
@@ -1603,6 +1608,7 @@
           ${alsoLine(it)}
           <button class="title" data-act="open">${esc(headline(it))}</button>
           ${it.summary && !quotes ? `<div class="summary">${esc(it.summary)}</div>` : ''}
+          ${quotes ? '' : detailsHtml(it)}
           ${quotes ? `<div class="quotes">${quotes}</div>` : ''}
           ${later ? laterChipsHtml(it) : ''}
         </div>
@@ -11989,7 +11995,7 @@
     $('rSave').setAttribute('aria-pressed', String(!!it.saved));
     $('rTitle').textContent = headline(it);
     const when = new Date(it.date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
-    $('rMeta').innerHTML = `<span class="src">${esc(em ? 'Email' : f ? f.title : '')}</span><time datetime="${esc(it.date)}">${esc(when)}</time><span id="rByline"></span>`;
+    $('rMeta').innerHTML = `${!em && f ? `<button type="button" class="src r-who" data-wcard="${esc(f.id)}" title="About ${esc(f.title)}">${esc(f.title)}</button>` : `<span class="src">${esc(em ? 'Email' : '')}</span>`}<time datetime="${esc(it.date)}">${esc(when)}</time><span id="rByline"></span>`;
     const list = visible().slice(0, S.shown), i = list.findIndex(x => x.id === it.id);
     $('rPrev').disabled = i <= 0; $('rNext').disabled = i < 0 || i >= list.length - 1;
     renderNotes();
@@ -19395,6 +19401,218 @@
     welcomeEnd();
   });
   if (welcomeOn()) document.body.classList.add('welcome');
+
+  // ------------------------------------------------------------ Useful information (David, Dec 11: "display information
+  // differently or add information that is useful"; "a positive portal to the internet, not like the social media ghettos")
+  // 1 Today at a glance: what's new in one line, then a few tiles (a conversation, someone back, most talked about, quiet
+  //   lately) and the quote of the day.  2 Story details: comments, who answered, "Back after".  3 Posts that answer each
+  //   other shown as one thread.  4 A writer card from the name over a post.  5 The good web today: Flickr's photo of the
+  //   day, NASA's picture, Wikipedia's featured article and picture, a painting from The Met, a site your writers link to.
+  const UX_FACES = fs => `<span class="ux-faces">${fs.filter(Boolean).slice(0, 4).map(f => nbFace(f, 'nb-av sm')).join('')}</span>`;
+  const firstName = f => (f?.title || '').split(/[ ,]/)[0];
+  const andList = a => a.length < 2 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
+  function quoteToday() {
+    const hs = S.highlights.filter(h => (h.text || '').trim().length > 30 && h.text.length < 260).slice(0, 60);
+    const pool = [...PL_QUOTES.map(([t, by]) => ({ t, by })), ...hs.map(h => { const it = S.items.find(i => i.id === h.item_id); return { t: h.text.replace(/\s+/g, ' ').trim(), by: it ? cardWriter(it) : '', mine: true }; })];
+    pool.sort((a, b) => { const h = x => { let n = 0; for (const ch of x.t) n = (n * 31 + ch.charCodeAt(0)) >>> 0; return n; }; return h(a) - h(b); });
+    const d = new Date(), day = Math.floor((d.getTime() - d.getTimezoneOffset() * 60000) / DAY);
+    return pool[((day % pool.length) + pool.length) % pool.length];
+  }
+  // Threads among a set of stories: each answer is joined to the post it answers, up to its first post
+  function threadRoot(it, x) { let r = it; for (let k = 0; k < 4 && x.replyTo.get(r.id); k++) r = x.replyTo.get(r.id); return r; }
+
+  // ---- 1 Today at a glance
+  function glanceHtml() {
+    if (S.view !== 'today' || S.q || store.get('glanceOff') === '1') return '';
+    const x = nbIndex(), fresh = S.items.filter(i => inScope(i, 'today') && !isMuted(i));
+    const unread = fresh.filter(i => !i.read), people = new Set(unread.map(i => i.feed_id));
+    const pics = unread.filter(i => isWeb(i.image)).length, notes = unread.filter(i => !i.title).length;
+    const tiles = [];
+    // A conversation: a post today with answers from other blogs you read
+    const roots = new Map();
+    for (const i of fresh) { const r = threadRoot(i, x); if ((x.answers.get(r.id) || []).length) roots.set(r.id, r); }
+    const conv = [...roots.values()].sort((a, b) => (x.answers.get(b.id).length - x.answers.get(a.id).length))[0];
+    if (conv) {
+      const who = [nbWho(conv), ...x.answers.get(conv.id).map(nbWho)].filter((f, n, a) => f && a.indexOf(f) === n);
+      tiles.push(`<button type="button" class="ux-t" data-ux-open="${esc(conv.id)}"><span class="ux-k">A conversation</span><b>${who.length} blogs are talking about “${esc(gdCut(headline(conv), 60))}”</b>
+        <p>${esc(firstName(who[0]))} started it. ${esc(andList(who.slice(1).map(firstName)))} answered.</p>${UX_FACES(who)}</button>`);
+    }
+    // Back after a quiet spell
+    const back = fresh.find(i => x.back.get(i.id));
+    if (back) {
+      const m = x.back.get(back.id), f = nbWho(back);
+      tiles.push(`<button type="button" class="ux-t" data-ux-open="${esc(back.id)}"><span class="ux-k">Back after ${m} months</span><b>${esc(f?.title || srcLabel(back))} is writing again</b>
+        <p>“${esc(gdCut(gdTitle(back, 80).replace(/^“|”$/g, ''), 80))}”</p>${UX_FACES([f])}</button>`);
+    }
+    // Most talked about today
+    const talked = fresh.filter(i => i.comments > 0).sort((a, b) => b.comments - a.comments)[0];
+    if (talked && talked.comments >= 3) {
+      tiles.push(`<button type="button" class="ux-t" data-ux-open="${esc(talked.id)}"><span class="ux-k">Most talked about</span><b>${esc(gdTitle(talked, 70))}</b>
+        <p>${esc(srcLabel(talked))} · ${talked.comments} comments, the most today</p>${UX_FACES([nbWho(talked)])}</button>`);
+    }
+    // Quiet lately: people you read who haven't posted in a month or more (but within the year)
+    const quiet = S.feeds.filter(f => kindOf(f) === 'person' && !isOwn(f.id) && !isSocialFeed(f) && !isEmailFeed(f) && f.latest && Date.now() - Date.parse(f.latest) > 30 * DAY && Date.now() - Date.parse(f.latest) < 365 * DAY);
+    if (quiet.length) {
+      tiles.push(`<button type="button" class="ux-t" data-view="people"><span class="ux-k">Quiet lately</span><b>${quiet.length === 1 ? `${esc(quiet[0].title)} hasn’t posted in a month` : `${quiet.length} people haven’t posted in a month`}</b>
+        <p>${quiet.length === 1 ? 'A short note might be welcome.' : `${esc(andList(quiet.slice(0, 3).map(firstName)))}${quiet.length > 3 ? ' and more' : ''}. A short note might be welcome.`}</p>${UX_FACES(quiet)}</button>`);
+    }
+    const q = quoteToday();
+    const parts = [`${unread.length} new ${unread.length === 1 ? 'post' : 'posts'} from ${people.size} ${people.size === 1 ? 'person' : 'people'}`];
+    const sub = [pics ? `${pics} with pictures` : '', notes ? `${notes} short ${notes === 1 ? 'note' : 'notes'}` : ''].filter(Boolean).join(' · ');
+    return `<section class="ux-glance" aria-label="Today at a glance">
+      ${unread.length ? `<div class="ux-top"><span class="ux-big">${parts[0]}</span>${sub ? `<span class="ux-sub">${sub}</span>` : ''}</div>` : ''}
+      ${tiles.length ? `<div class="ux-grid n${Math.min(tiles.length, 4)}">${tiles.slice(0, 4).join('')}</div>` : ''}
+      ${q ? `<div class="ux-q"><span class="ux-k">Quote of the day</span><i>“${esc(q.t)}”</i><span class="ux-qby">${q.mine ? 'From a post you highlighted' + (q.by ? ' · ' + esc(q.by) : '') : esc(q.by)}</span></div>` : ''}
+    </section>`;
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-ux-open]'); if (!b) return;
+    const it = item(b.dataset.uxOpen); if (it) openReader(it.id);
+  });
+
+  // ---- 2 Story details, under the summary in a list
+  function detailsHtml(it) {
+    if (isEmailItem(it) || S.view === 'saved') return '';
+    const x = nbIndex(), plain = [], chips = [];
+    if (!it.title) plain.push('Note');
+    if (it.comments > 0) plain.push(`${it.comments} ${it.comments === 1 ? 'comment' : 'comments'}`);
+    const ans = (x.answers.get(it.id) || []).map(nbWho).filter((f, n, a) => f && a.indexOf(f) === n);
+    if (ans.length) chips.push(`<span class="ux-chip acc">${esc(andList(ans.slice(0, 3).map(firstName)))}${ans.length > 3 ? ' and more' : ''} answered this</span>`);
+    const to = x.replyTo.get(it.id);
+    if (to) chips.push(`<span class="ux-chip acc">Answers ${esc(nbWho(to)?.title || srcLabel(to))}</span>`);
+    if (x.back.get(it.id)) chips.push(`<span class="ux-chip warm">Back after ${x.back.get(it.id)} months</span>`);
+    else if (isGood(it)) chips.push('<span class="ux-chip warm">Something good</span>');
+    if (!plain.length && !chips.length) return '';
+    return `<div class="ux-line">${plain.length ? `<span class="ux-plain">${plain.join(' · ')}</span>` : ''}${chips.join('')}</div>`;
+  }
+
+  // ---- 3 Conversations as one thread, in lists of stories
+  function threadsIn(list) {
+    const x = nbIndex(), ids = new Set(list.map(i => i.id)), groups = new Map();
+    for (const it of list) {
+      const r = threadRoot(it, x);
+      if (!groups.has(r.id)) groups.set(r.id, new Set());
+      groups.get(r.id).add(it.id);
+      if (ids.has(r.id)) groups.get(r.id).add(r.id);
+    }
+    const out = new Map(); // first story shown → thread
+    for (const [rid, set] of groups) {
+      if (set.size < 2) continue;
+      const root = item(rid), posts = [root, ...(x.answers.get(rid) || []).filter(a => set.has(a.id))].filter(Boolean);
+      for (const a of [...set].map(item)) if (a && !posts.includes(a)) posts.push(a);
+      const first = list.find(i => set.has(i.id));
+      out.set(first.id, { root, posts, ids: set });
+    }
+    return out;
+  }
+  function threadHtml(t) {
+    const x = nbIndex(), who = t.posts.map(nbWho).filter((f, n, a) => f && a.indexOf(f) === n);
+    return `<section class="ux-th" aria-label="A conversation"><span class="ux-k">A conversation between ${who.length} blogs you read</span>
+      <h3>${esc(gdTitle(t.root, 90))}</h3>
+      ${t.posts.map(p => { const to = x.replyTo.get(p.id), f = nbWho(p);
+        return `<button type="button" class="ux-p${p.read ? ' read' : ''}" data-ux-open="${esc(p.id)}">${nbFace(f, 'nb-av sm')}<span><span class="ux-pw"><b>${esc(f?.title || srcLabel(p))}</b><time>${ago(p.date)}${to && p !== t.root ? ` · answering ${esc(firstName(nbWho(to)))}` : ''}</time></span>
+          ${p.title ? `<span class="ux-pt">${esc(headline(p))}</span>` : ''}<span class="ux-ps">${esc(gdCut(p.summary || '', 140))}</span></span></button>`; }).join('')}
+      <div class="ux-foot"><button type="button" class="btn primary" data-ux-open="${esc(t.root.id)}">Read from the start</button></div></section>`;
+  }
+
+  // ---- 4 Writer card: the name over a post
+  async function openWriterCard(fid, anchor) {
+    const f = feedById(fid); if (!f) return;
+    closeWriterCard();
+    const mine = S.items.filter(i => personId(i.feed_id) === personId(f.id) || i.feed_id === f.id);
+    const read = mine.filter(i => i.read).length, hl = S.highlights.filter(h => mine.some(i => i.id === h.item_id)).length;
+    const tags = new Map(); for (const i of mine) for (const t of (i.tags || '').split('\t').map(s => s.trim().toLowerCase()).filter(Boolean)) tags.set(t, (tags.get(t) || 0) + 1);
+    const topTags = [...tags].sort((a, b) => b[1] - a[1]).slice(0, 3).map(t => t[0]);
+    const per = f.recent >= 8 ? `${Math.round(f.recent / 4.3)}×` : f.recent > 0 ? `${f.recent}` : '0';
+    const perL = f.recent >= 8 ? 'posts a week' : 'posts this month';
+    const since = mine.length ? mine.reduce((a, b) => a.date < b.date ? a : b).date : '';
+    const host = (hostOfU(f.site) || hostOfU(f.url) || '').replace(/^www\./, '');
+    const el = document.createElement('div'); el.className = 'ux-wc'; el.id = 'writerCard'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', f.title);
+    el.innerHTML = `${isPhone() ? '<div class="ux-grip"></div>' : ''}<div class="ux-wh">${nbFace(f, 'nb-av')}<div><h4>${esc(f.title)}</h4><small>${esc(host)}</small></div>
+        <button type="button" class="gd-x" data-wc="close" aria-label="Close">×</button></div>
+      <div class="ux-st"><div><b>${per}</b><span>${perL}</span></div><div><b>${mine.length ? Math.round(read / mine.length * 100) : 0}%</b><span>of them you read</span></div><div><b>${hl}</b><span>${hl === 1 ? 'passage' : 'passages'} you highlighted</span></div></div>
+      ${since ? `<div class="ux-row"><span>Their oldest post here</span><b>${esc(new Date(since).toLocaleDateString([], { month: 'long', year: 'numeric' }))}</b></div>` : ''}
+      ${f.latest ? `<div class="ux-row"><span>Last post</span><b>${esc(agoWords(f.latest))}</b></div>` : ''}
+      ${topTags.length ? `<div class="ux-row"><span>Writes about</span><b>${esc(topTags.join(', '))}</b></div>` : ''}
+      <div class="ux-row" id="wcRoll"${isWeb(f.site) ? '' : ' hidden'}><span>On their blogroll</span><b>Looking…</b></div>
+      <div class="ux-row" id="wcReach"><span>Best way to reach them</span><b>Looking…</b></div>
+      <div class="ux-acts"><button type="button" class="btn" data-wc="all">All their posts</button>${isWeb(f.site) ? '<button type="button" class="btn" data-wc="site">Visit their site</button>' : ''}</div>`;
+    document.body.appendChild(el);
+    if (isPhone()) { el.classList.add('sheet-like'); const dim = document.createElement('div'); dim.className = 'ux-dim'; dim.id = 'writerDim'; document.body.appendChild(dim); }
+    else { const r = anchor.getBoundingClientRect(); el.style.left = Math.max(10, Math.min(r.left, innerWidth - el.offsetWidth - 14)) + 'px'; el.style.top = Math.min(r.bottom + 8, innerHeight - el.offsetHeight - 10) + 'px'; }
+    el.addEventListener('click', e => {
+      const b = e.target.closest('[data-wc]'); if (!b) return;
+      closeWriterCard();
+      if (b.dataset.wc === 'all') selectView(String(f.id));
+      if (b.dataset.wc === 'site') openWeb(f.site);
+    });
+    const it = mine.sort((a, b) => b.date.localeCompare(a.date))[0];
+    if (it) invoke('reply_options', { itemId: it.id }).then(o => {
+      const w = [o.comments ? 'Comments' : '', o.email ? 'email' : '', o.contact ? 'their contact page' : ''].filter(Boolean);
+      const t = document.querySelector('#wcReach b'); if (t) t.textContent = w.length ? w.join(', or ').replace(/^./, c => c.toUpperCase()) : 'Their site';
+    }).catch(() => { const r = $('wcReach'); if (r) r.hidden = true; });
+    else $('wcReach').hidden = true;
+    if (isWeb(f.site)) invoke('person_blogroll', { site: f.site }).then(list => {
+      const row = $('wcRoll'); if (!row) return;
+      if (!list?.length) { row.hidden = true; return; }
+      const hosts = new Set(S.feeds.map(x => bareHost(hostOfU(x.site) || '')));
+      const known = list.filter(e => hosts.has(bareHost(hostOfU(e.url || e.site || '') || ''))).length;
+      row.querySelector('b').textContent = `${list.length} ${list.length === 1 ? 'site' : 'sites'}${known ? `, ${known} you read` : ''}`;
+    }).catch(() => { const r = $('wcRoll'); if (r) r.hidden = true; });
+  }
+  function closeWriterCard() { $('writerCard')?.remove(); $('writerDim')?.remove(); }
+  document.addEventListener('click', e => {
+    const w = e.target.closest('[data-wcard]');
+    if (w) { e.preventDefault(); e.stopPropagation(); openWriterCard(+w.dataset.wcard, w); return; }
+    if ($('writerCard') && !e.target.closest('#writerCard')) closeWriterCard();
+  }, true);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('writerCard')) closeWriterCard(); });
+
+  // ---- 5 The good web today
+  const gwOn = () => S.view === 'today' && !S.q && store.get('goodWebOff') !== '1' && store.get('gwHidden') !== new Date().toDateString() && !MYDAY_APP;
+  let gwAsked = '';
+  function gwData() {
+    const d = new Date(), day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    let kept = null; try { kept = JSON.parse(store.get('goodWeb') || 'null'); } catch {}
+    if ((!kept || kept.day !== day) && gwAsked !== day) {
+      gwAsked = day;
+      tauriInvoke('good_web', { date: day }).then(items => {
+        if (!Array.isArray(items) || !items.length) return;
+        store.set('goodWeb', JSON.stringify({ day, items: items.filter(i => isWeb(i.url)) }));
+        if (S.view === 'today') renderList();
+      }).catch(() => {});
+    }
+    return kept?.day === day ? kept.items : (kept?.items || []);
+  }
+  function goodWebHtml() {
+    if (!gwOn()) return '';
+    const items = gwData();
+    let flickr = null; try { const k = JSON.parse(store.get('flPotd') || 'null'); if (k?.day === new Date().toDateString() && SOC.accounts?.flickr && !hiddenViews().has('flickr') && store.get('potdHidden') !== new Date().toDateString()) flickr = k.photo; } catch {}
+    const wander = nbIndex().writers[0];
+    if (!items.length && !flickr && !wander) return '';
+    const pic = (cls, img, src, title, text, attrs) => `<button type="button" class="ux-c pic ${cls}" ${attrs} style="background-image:url('${esc(img).replace(/'/g, '%27')}')"><span class="ux-src">${esc(src)}</span><b>${esc(title)}</b>${text ? `<small>${esc(text)}</small>` : ''}</button>`;
+    const card = (cls, icon, src, title, text, attrs) => `<button type="button" class="ux-c ${cls}" ${attrs}><span class="ux-ic" aria-hidden="true">${icon}</span><span class="ux-src">${esc(src)}</span><b>${esc(title)}</b>${text ? `<small>${esc(text)}</small>` : ''}</button>`;
+    const tiles = [];
+    const nasa = items.find(i => i.kind === 'nasa');
+    if (flickr) tiles.push(pic('lead', flickr.big || flickr.img, 'Flickr Explore · Photo of the day', flickr.title || 'Untitled', flickr.name ? `by ${flickr.name}` : '', 'data-potd="open"'));
+    for (const i of [nasa, ...items.filter(i => i !== nasa)].filter(Boolean)) {
+      const lead = !tiles.length;
+      tiles.push(i.kind === 'wikipedia' && !isWeb(i.image) ? card('', '📖', i.source, i.title, i.text, `data-gw="${esc(i.url)}"`)
+        : i.kind === 'wikipedia' ? card('', '📖', i.source, i.title, gdCut(i.text, 110), `data-gw="${esc(i.url)}"`)
+        : pic(lead ? 'lead' : '', i.image, i.source, i.title, lead ? i.text : (i.kind === 'met' ? i.text : ''), `data-gw="${esc(i.url)}"`));
+    }
+    if (wander) {
+      const by = [...wander.by].map(id => feedById(id)).filter(Boolean);
+      tiles.push(card('', '🧭', 'Wander', `A site ${andList(by.slice(0, 2).map(firstName))}${by.length > 2 ? ' and others' : ''} link to`, wander.host, `data-gw="https://${esc(wander.host)}/"`));
+    }
+    return `<section class="ux-gw" aria-label="The good web today"><div class="ux-gwh"><div><span class="ux-k">Out on the good web today</span><h2>Places worth a visit</h2></div>
+      <button type="button" class="gd-x" data-gw-hide title="Hide for today" aria-label="Hide the good web for today">×</button></div>
+      <div class="ux-pg n${Math.min(tiles.length, 5)}">${tiles.slice(0, 5).join('')}</div></section>`;
+  }
+  document.addEventListener('click', e => {
+    if (e.target.closest('[data-gw-hide]')) { store.set('gwHidden', new Date().toDateString()); renderList(); return; }
+    const b = e.target.closest('[data-gw]'); if (b) openWeb(b.dataset.gw);
+  });
 
   // A thin line under the top bar once stories are scrolling beneath it.
   const scrollerOf = () => (isSplit() ? $('listView') : $('main'));
