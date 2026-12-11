@@ -76,13 +76,15 @@
           <button class="btn icon-only more-btn" id="toolsMore" type="button" aria-haspopup="menu" aria-expanded="false" title="More" aria-label="More"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
         </div>
         <div class="tools">
+          <button class="btn icon-only round q-btn" id="qBtn" type="button" title="Search (⌥⌘F)" aria-label="Search"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg></button>
           <input class="search" id="q" type="search" placeholder="Search stories" aria-label="Search stories">
+          <button class="btn round seg-pill" id="segPill" type="button" aria-haspopup="menu" aria-expanded="false"><span id="segPillT">Unread</span><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
           <div class="seg" role="group" aria-label="Filter" id="seg">
             <button id="fAll" aria-pressed="false">All</button>
             <button id="fUnread" aria-pressed="true">Unread</button>
             <button id="fFree" aria-pressed="false" title="Hide posts that need a subscription">Free to read</button>
           </div>
-          <button class="btn" id="markAll" type="button" data-more>Mark all read</button>
+          <button class="btn icon-only round" id="markAll" type="button" data-more data-more-label="Mark all read" title="Mark all read" aria-label="Mark all read"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg></button>
           <button class="btn icon-only split-btn" id="listFullOff" type="button" title="Show the reading pane beside the list" aria-label="Show the reading pane beside the list"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M11 4v16"/></svg></button>
         </div>
       </div>
@@ -212,6 +214,9 @@
         <span id="setIconNote"></span></div>
       <div class="set-show"><h4>Show in the sidebar</h4><div id="setShow"></div>
         <span>Turn off the parts you don’t use. Nothing is deleted, and you can turn them back on here. This syncs to your other devices.</span></div>
+      <div class="set-glass"><h4>Look</h4><label class="set-check"><input type="checkbox" id="setGlass"> Glass look</label><span>On a Mac and iPad, the sidebar and the page float as rounded panels. Each device keeps its own.</span></div>
+      <div class="set-clock"><h4>Today</h4><label class="set-check"><input type="checkbox" id="setClock"> Show the big clock on Today</label><span>Without it, the date and weather sit in the line under the title.</span></div>
+      <div class="set-start"><h4>Start simple</h4><button class="btn" id="setStart" type="button">Choose what you see…</button><span>Just reading, reading and more, or everything. You can still turn each part on or off above.</span></div>
       <div class="set-arrange"><h4>Arrange the sidebar</h4><button class="btn" id="setArrange" type="button">Arrange sidebar…</button>
         <span>Move tabs up and down or into another group, and give them your own names and icons. Writing, Journal and the rest of Plus stay where they are. This syncs to your other devices.</span></div></section>
     <section class="set-group"><h3>Experimental</h3>
@@ -273,6 +278,15 @@
   </div>
 </div>
 <div class="miniplayer" id="mini" hidden role="region" aria-label="Now playing"></div>
+<!-- iPhone: the tab bar along the bottom, and More (every other tab) -->
+<nav class="tabbar" id="tabBar" aria-label="Tabs" hidden></nav>
+<div class="overlay more-sheet" id="moreSheet" hidden><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="moreTitle"><div class="ms-grab" aria-hidden="true"></div><div id="moreBody"></div></div></div>
+<!-- Jump to anything: ⌘K on a Mac or an iPad keyboard; on iPhone it's the box at the top of More -->
+<div class="overlay jump" id="jumpPanel" hidden><div class="jump-box" role="dialog" aria-modal="true" aria-label="Jump to anything">
+  <div class="jump-in"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input id="jumpQ" type="text" placeholder="Jump to a tab, a writer, a story or a setting" autocomplete="off" spellcheck="false" aria-label="Jump to anything" aria-controls="jumpList"><kbd class="jump-kbd">esc</kbd></div>
+  <div class="jump-list" id="jumpList" role="listbox"></div>
+  <div class="jump-foot"><span>↑ ↓ move</span><span>↩ open</span><span>esc close</span><span class="jump-tip">Also finds settings: try “dark”</span></div>
+</div></div>
 <script src="app.js"></script>
 </body>
 </html>

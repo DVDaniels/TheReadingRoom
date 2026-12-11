@@ -121,6 +121,7 @@
   const listOfFolder = id => S.lists.find(l => l.folder_id === id) || null;
   const LIST_MARK = '<span class="listmark" title="A followed list: feeds that join it are added for you" aria-label="Followed list"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h12M8 12h12M8 18h7"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg></span>';
   const DAY = 864e5;
+  let TABS_LAID = []; // the sidebar's groups and tabs as last drawn: [[group, [{ view, label, count, icon }]]] (tab bar, More, Jump)
 
   // ------------------------------------------------------------ iPhone and iPad
   // On iOS the page gets html.ios. On a phone-sized screen it shows one of three screens at a time:
@@ -413,6 +414,7 @@
     if (S.view === 'recent') list = [...list].sort((a, b) => (b.read_at || '').localeCompare(a.read_at || ''));
     else if (usesUnreadFilter()) list = collapseDuplicates(list);
     else S.also = new Map();
+    if (S.view === 'today' && lighterOn()) list = lighterSort(list);
     return list;
   }
   const unreadIn = view => S.items.filter(i => !i.read && inScope(i, view) && !(mutesApply(view) && isMuted(i)) && !isFolded(i, view)).length;
@@ -504,6 +506,8 @@
     };
     const plusBadge = plusLive() ? '<span class="wr-plus grp-plus" title="Writing, your site, your Journal, Tumblr, uploading to Flickr and Chat are part of The Reading Room Plus">Plus</span>' : '';
     const laid = navArrange(defs);
+    TABS_LAID = laid.map(([g, clusters]) => [g, clusters.flatMap(c => c.items).filter(it => it && it.view && !it.sub && !hid.has(it.view))]);
+    paintTabBar();
     if (ARR.on) { paintArrange(laid, plusBadge); return; }
     $('views').innerHTML = laid.map(([g, clusters]) => group(g, navGroupName(g), clusters.flatMap(c => c.items), g === 'write' ? plusBadge : '')).join('<hr class="nav-gap">');
     navRenames();
@@ -1039,14 +1043,14 @@
       : S.view === 'flickr' ? `<span class="sun tb-sun" aria-hidden="true">${ICONS.flickr}</span>Flickr`
       : S.view === 'site' ? `<span class="sun" aria-hidden="true">${siteIcon()}</span>${esc(siteTabName())}`
       : esc(viewName());
-    if ($('clock')) $('clock').hidden = S.view !== 'today';
+    if ($('clock')) $('clock').hidden = S.view !== 'today' || !bigClock();
     if (S.view === 'today') paintGoalChip();
     const a = S.lastRefresh ? ago(S.lastRefresh) : '';
     const when = S.refreshing ? (S.rTotal ? `Checking feeds… ${S.rDone} of ${S.rTotal}` : 'Checking feeds…') : S.lastRefresh ? (a === 'now' ? 'Checked just now' : `Checked ${a} ago`) : 'Not checked yet';
     const lead = S.view === 'saved' ? `${toGetTo().length} to get to · ${S.items.filter(i => i.saved && isDone(i)).length} done`
       : S.view === 'recent' ? `${S.items.filter(i => i.read_at).length} read recently`
       : S.view === 'annotated' ? `${S.highlights.length} ${S.highlights.length === 1 ? 'highlight' : 'highlights'} in ${new Set(S.highlights.map(h => h.item_id)).size} stories`
-      : S.view === 'today' ? `${unreadIn('today')} unread from the last 24 hours`
+      : S.view === 'today' ? (welcomeOn() ? welcomeSub() : bigClock() ? `${unreadIn('today')} unread from the last 24 hours` : `${new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })} · ${unreadIn('today')} unread`)
       : S.view === 'discover' ? discoverSub()
       : S.view === 'trending' ? `What your feeds are writing about ${trDays() === 1 ? 'today' : 'this week'}${trFolder() ? ` in ${folderById(trFolder())?.name || ''}` : ''}`
       : S.view === 'people' ? `${unreadIn('people')} unread from people you read`
@@ -1087,11 +1091,12 @@
     $('fUnread').textContent = onVid ? 'Unwatched' : 'Unread';
     $('fAll').textContent = onVid ? 'All videos' : 'All';
     if (onVid !== ($('seg').firstElementChild === $('fUnread'))) $('seg').insertBefore(onVid ? $('fUnread') : $('fAll'), $('seg').firstElementChild);
-    $('markAll').textContent = onVid ? 'Mark all watched' : 'Mark all read';
+    { const t = onVid ? 'Mark all watched' : 'Mark all read'; const b = $('markAll'); b.title = t; b.setAttribute('aria-label', t); b.dataset.moreLabel = t; }
     if (!onMail) $('q').placeholder = onVid ? 'Search videos' : 'Search stories';
     $('seg').hidden = !usesUnreadFilter();
     $('markAll').hidden = !usesUnreadFilter();
     $('refresh').querySelector('.lbl').textContent = S.refreshing ? 'Refreshing…' : 'Refresh';
+    paintTidy();
     paintHeadExtra();
     paintMoreBtn();
     paintRefreshBar();
@@ -1279,9 +1284,9 @@
     </article>`;
   }
   function homeHtml(list) {
-    const brief = briefHtml();
+    const brief = welcomeHtml() + goodHtml() + briefHtml();
     const rest = list.filter(i => !briefShown.has(i.id));
-    if (!rest.length && !brief && !waitingHtml()) { const [t, d] = emptyText(); return `<div class="empty"><strong>${t}</strong><span>${d}</span></div>`; }
+    if (!rest.length && !brief && !waitingHtml()) { const [t, d] = emptyText(); return stopHtml() || `<div class="empty"><strong>${t}</strong><span>${d}</span></div>`; }
     const groups = new Map();
     for (const it of rest) {
       const fid = feedById(it.feed_id)?.folder_id;
@@ -1302,7 +1307,7 @@
         <div class="h-grid">${shown.map(cardHtml).join('')}</div>
       </section>`;
     }).join('');
-    return brief + waitingHtml() + sections;
+    return brief + waitingHtml() + sections + stopHtml();
   }
 
   // ---- Photo of the day from Flickr Explore (David, Dec 2), when your Flickr account is connected. Explore's top
@@ -1558,12 +1563,12 @@
     if (isHome()) { $('list').innerHTML = homeHtml(visible()); return; }
     if (isPeopleHome()) { $('list').innerHTML = peopleHomeHtml(visible()); return; }
     const all = visible(), list = all.slice(0, S.shown);
-    const brief = S.view === 'email' ? mailBarHtml() : S.view === 'videos' ? myChannelsHtml() + (S.q || S.vchan ? '' : findChannelsHtml() + starterChannelsHtml() + sharedChannelsHtml()) : briefHtml() + waitingHtml();
+    const brief = S.view === 'email' ? mailBarHtml() : S.view === 'videos' ? myChannelsHtml() + (S.q || S.vchan ? '' : findChannelsHtml() + starterChannelsHtml() + sharedChannelsHtml()) : welcomeHtml() + goodHtml() + briefHtml() + waitingHtml();
     const older = S.view === 'email' ? '' : olderHtml(new Set(all.map(i => i.id)));
     if (!list.length) {
       const [t, d] = emptyText();
       // Read later keeps its pills above an empty label, so you can always get back to All
-      $('list').innerHTML = (S.view === 'saved' && S.items.some(i => i.saved) ? laterBarHtml() : '') + everywhereHtml() + brief + (older || !t ? '' : `<div class="empty"><strong>${t}</strong><span>${d}</span>${S.view === 'saved' && S.laterF ? '<button class="btn" data-laterf="" style="margin-top:8px">Show all of Read later</button>' : ''}</div>`) + older + (S.view === 'email' ? mailOlderHtml() : '');
+      $('list').innerHTML = (S.view === 'saved' && S.items.some(i => i.saved) ? laterBarHtml() : '') + everywhereHtml() + brief + (S.view === 'today' && stopHtml() ? stopHtml() : older || !t ? '' : `<div class="empty"><strong>${t}</strong><span>${d}</span>${S.view === 'saved' && S.laterF ? '<button class="btn" data-laterf="" style="margin-top:8px">Show all of Read later</button>' : ''}</div>`) + older + (S.view === 'email' ? mailOlderHtml() : '');
       return;
     }
     if (S.view === 'email') {
@@ -1581,6 +1586,7 @@
     }
     out += '</div>';
     if (all.length > list.length) out += `<button class="btn more" id="more">Show ${Math.min(60, all.length - list.length)} more</button>`;
+    else out += stopHtml();
     $('list').innerHTML = out + older;
   }
   // One story in a list. In Read later it also gets a checkbox (done) and its labels.
@@ -1891,6 +1897,7 @@
     const el = $('firstRun'); if (el) el.remove();
     document.body.classList.remove('fr-on');
     if (view) selectView(view);
+    if (!MYDAY_APP && !store.get('startPicked')) setTimeout(() => openStart(true), 500);
   }
   async function openFirstRun(step = 'welcome') {
     if ($('firstRun')) return;
@@ -7429,7 +7436,7 @@
     if (cmd && e.shiftKey && code === 'KeyJ') return go('spam');
     if (cmd && e.ctrlKey && code === 'KeyA') return go('archive');
     if (cmd && !e.shiftKey && (code === 'Backspace' || code === 'Delete')) return go('delete');
-    if (cmd && e.altKey && code === 'KeyF') { e.preventDefault(); $('q').focus(); return; }
+    if (cmd && e.altKey && code === 'KeyF') { e.preventDefault(); openQ(); return; }
     if (IOS && cmd && !e.shiftKey && code === 'KeyR') return go('reply');
     if (IOS && cmd && !e.shiftKey && code === 'KeyN') { e.preventDefault(); openMailCompose(); return; }
     if (cmd && !e.shiftKey && !e.altKey && code === 'KeyA' && S.view === 'email') { e.preventDefault(); for (const i of visible().slice(0, S.shown)) MAIL.sel.add(i.id); renderList(); }
@@ -12005,9 +12012,10 @@
     if (shared) parts.push(shared);
     if (liked) parts.push(liked);
     if (reacts) parts.push(reacts);
-    if (!parts.length && !like) { el.hidden = true; el.innerHTML = ''; return; }
+    const ty = thanksEndHtml(it);
+    if (!parts.length && !like && !ty) { el.hidden = true; el.innerHTML = ''; return; }
     el.hidden = false;
-    el.innerHTML = `${parts.length || SOC.cmOpen === it.id ? '<h2>The conversation</h2>' : ''}${parts.join('')}${like ? `<div class="nb-acts r-talk-acts">${like}<button class="linkish" data-talk="nbrbox" data-id="${esc(it.id)}">${replyLbl(it.id)}</button>${repostBtn(it)}${cm}</div>${cmtsHtml(it)}<div class="n-box" data-box="nb:${esc(it.id)}"></div>` : ''}`;
+    el.innerHTML = ty + `${parts.length || SOC.cmOpen === it.id ? '<h2>The conversation</h2>' : ''}${parts.join('')}${like ? `<div class="nb-acts r-talk-acts">${like}<button class="linkish" data-talk="nbrbox" data-id="${esc(it.id)}">${replyLbl(it.id)}</button>${repostBtn(it)}${cm}</div>${cmtsHtml(it)}<div class="n-box" data-box="nb:${esc(it.id)}"></div>` : ''}`;
   }
 
   async function loadArticle(it, refetch = false) {
@@ -13592,7 +13600,7 @@
     $('clockTime').innerHTML = parts.map(p => p.type === 'second' ? `<span class="sec">${p.value}</span>`
       : p.type === 'dayPeriod' ? `<span class="ampm">${p.value}</span>` : esc(p.value)).join('');
     $('clockDate').textContent = now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
-    $('clock').hidden = S.view !== 'today';
+    $('clock').hidden = S.view !== 'today' || !bigClock();
   }
   tick(); setInterval(tick, 1000);
   // ---- weather under the date (Open-Meteo, for the town you choose)
@@ -18936,6 +18944,457 @@
   $('rulesBtn').onclick = openRules;
   $('checkupBtn').onclick = openCheckup;
   $('yearBtn').onclick = () => openYear();
+
+  // ------------------------------------------------------------ Easier and more modern (David, Dec 11)
+  // Tidier headers: the title and one line under it, then round buttons. Search opens from its button, the
+  // All / Unread / Free to read filter is one menu, Mark all read is a check. The big clock on Today is a setting.
+  function bigClock() { try { return store.get('bigClock') === '1'; } catch { return false; } }
+  function placeWeather() {
+    // without the big clock, the weather (and the reading goal) sit after the line under the title
+    const big = bigClock(), head = $('viewSub')?.parentElement, wx = $('wx'), goal = $('goalChip');
+    if (!head || !wx) return;
+    if (big && wx.parentElement !== $('clock')) { $('clock').append(wx, goal); }
+    if (!big && wx.parentElement === $('clock')) {
+      let line = $('headLine'); if (!line) { line = document.createElement('div'); line.id = 'headLine'; line.className = 'head-line'; $('viewSub').after(line); }
+      line.append(wx, goal);
+    }
+    const line = $('headLine'); if (line) line.hidden = big || S.view !== 'today';
+  }
+  function openQ() {
+    const tools = $('q').closest('.tools'); tools.classList.add('q-keep'); paintTidy(); $('q').focus(); $('q').select();
+  }
+  function paintTidy() {
+    const tools = $('q').closest('.tools'); if (!tools) return;
+    const onMail = S.view === 'email' && !!MAIL.account;
+    const open = onMail || !!$('q').value || tools.classList.contains('q-keep');
+    tools.classList.toggle('q-open', open);
+    $('qBtn').hidden = open;
+    $('qBtn').title = $('q').placeholder + ' (⌥⌘F)'; $('qBtn').setAttribute('aria-label', $('q').placeholder);
+    const pill = $('segPill'), vid = S.view === 'videos';
+    pill.hidden = $('seg').hidden;
+    const free = S.freeOnly && !$('fFree').hidden;
+    $('segPillT').textContent = (S.unreadOnly ? (vid ? 'Unwatched' : 'Unread') : (vid ? 'All videos' : 'All')) + (free ? ' · Free to read' : '');
+    pill.classList.toggle('on', S.unreadOnly || free);
+    if (pill.hidden) closeSegMenu();
+    document.body.classList.toggle('big-clock', bigClock());
+    placeWeather();
+  }
+  // the filter menu lives on the page itself: the pinned bar clips anything that hangs below it
+  function closeSegMenu() { const m = $('segMenu'); if (m) m.hidden = true; $('segPill')?.setAttribute('aria-expanded', 'false'); }
+  function openSegMenu() {
+    let m = $('segMenu');
+    if (!m) { m = document.createElement('div'); m.id = 'segMenu'; m.className = 'seg-menu'; m.setAttribute('role', 'menu'); document.body.append(m); }
+    const opts = [...$('seg').querySelectorAll('button')].filter(b => !b.hidden);
+    m.innerHTML = opts.map(b => `<button type="button" role="menuitemcheckbox" data-segf="${b.id}" aria-checked="${b.getAttribute('aria-pressed') === 'true'}"${b.id === 'fFree' ? ' class="seg-free"' : ''}>${esc(b.textContent)}</button>`).join('');
+    m.hidden = false;
+    const r = $('segPill').getBoundingClientRect();
+    m.style.left = Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8)) + 'px'; m.style.top = (r.bottom + 6) + 'px';
+    $('segPill').setAttribute('aria-expanded', 'true');
+    m.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
+  }
+  $('segPill').onclick = e => { e.stopPropagation(); if ($('segMenu') && !$('segMenu').hidden) closeSegMenu(); else openSegMenu(); };
+  document.addEventListener('click', e => {
+    const b = e.target.closest?.('[data-segf]');
+    if (b) { $(b.dataset.segf).click(); closeSegMenu(); return; }
+    if (!e.target.closest?.('#segMenu, #segPill')) closeSegMenu();
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('segMenu') && !$('segMenu').hidden) { e.stopPropagation(); closeSegMenu(); $('segPill').focus(); } }, true);
+  window.addEventListener('resize', closeSegMenu);
+  $('main').addEventListener('scroll', closeSegMenu, { passive: true });
+  $('setClock').checked = bigClock();
+  $('setClock').onchange = () => { store.set('bigClock', $('setClock').checked ? '1' : ''); tick(); renderHead(); };
+
+  // ---- iPhone: a tab bar along the bottom (Today, People, Café, Search and More), instead of going back to a long list.
+  // The four tabs are yours to choose in More › Edit (S.prefs.tabBar, synced). More holds every other tab, your
+  // feeds and folders (the sidebar screen), Settings, and Jump to anything.
+  const TB_DEFAULT = ['today', 'people', 'talk', 'search'];
+  const TB_MORE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/></svg>';
+  const TB_FEEDS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 19.5a.5.5 0 1 0 0-.01M5 11a8 8 0 0 1 8 8M5 4a15 15 0 0 1 15 15"/></svg>';
+  const TB_GEAR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg>';
+  const tbAll = () => TABS_LAID.flatMap(([, items]) => items);
+  const tbFind = v => tbAll().find(it => it.view === v);
+  const tbLabel = it => navName(it.view) || it.label;
+  const tbIcon = it => navIcon(navL().icons?.[it.view]) || it.icon || '<span class="tb-dot"></span>';
+  function tbViews() {
+    const have = new Set(tbAll().map(it => it.view)), out = [];
+    for (const v of [...(Array.isArray(S.prefs.tabBar) ? S.prefs.tabBar : []), ...TB_DEFAULT, ...have]) {
+      if (out.length >= 4) break;
+      if (have.has(v) && !out.includes(v)) out.push(v);
+    }
+    return out;
+  }
+  let TBE = { edit: false, pick: '' };
+  function paintTabBar() {
+    const bar = $('tabBar'); if (!bar) return;
+    const on = isPhone() && !MYDAY_APP;
+    bar.hidden = !on; document.body.classList.toggle('has-tabbar', on);
+    if (!on) return;
+    const views = tbViews(), here = String(S.view), moreOpen = !$('moreSheet').hidden || document.body.dataset.screen === 'feeds';
+    const inBar = views.includes(here) && !moreOpen;
+    bar.classList.toggle('tb-editing', TBE.edit);
+    bar.innerHTML = views.map((v, i) => {
+      const it = tbFind(v), n = Number(it.count) || 0;
+      return `<button type="button" data-tb="${esc(v)}" data-tb-i="${i}" aria-current="${inBar && here === v}">${tbIcon(it)}<span class="tb-name">${esc(tbLabel(it))}</span>${n ? `<i class="tb-n">${fmtCount(n)}</i>` : ''}</button>`;
+    }).join('') + `<button type="button" data-tb="more" aria-current="${!inBar}" aria-haspopup="dialog">${TB_MORE}<span class="tb-name">More</span></button>`;
+  }
+  $('tabBar').addEventListener('click', e => {
+    const b = e.target.closest('[data-tb]'); if (!b) return;
+    const v = b.dataset.tb;
+    if (TBE.edit && TBE.pick && v !== 'more') { // put the picked tab in this place
+      const views = tbViews(), i = Number(b.dataset.tbI), was = views.indexOf(TBE.pick);
+      if (was >= 0) views[was] = views[i];
+      views[i] = TBE.pick; S.prefs.tabBar = views; savePrefs(); TBE.pick = '';
+      paintTabBar(); paintMore(); return;
+    }
+    if (v === 'more') { if ($('moreSheet').hidden) openMore(); else closeMore(); return; }
+    closeMore();
+    if (String(S.view) === v && document.body.dataset.screen === 'list') { $('main').scrollTo({ top: 0, behavior: 'smooth' }); return; }
+    if (S.readerId) closeReader(true);
+    selectView(v); setScreen('list');
+  });
+  function openMore() { TBE.edit = false; TBE.pick = ''; hidePops(); paintMore(); $('moreSheet').hidden = false; paintTabBar(); }
+  function closeMore() { if ($('moreSheet').hidden) return; $('moreSheet').hidden = true; TBE.edit = false; TBE.pick = ''; paintTabBar(); }
+  function paintMore() {
+    const bar = new Set(tbViews());
+    const tile = (attrs, icon, name, n, on) => `<button type="button" class="ms-tile${on ? ' picked' : ''}" ${attrs}><span class="ms-ic">${icon}</span><span class="ms-name">${esc(name)}</span>${n ? `<i class="tb-n">${fmtCount(n)}</i>` : ''}</button>`;
+    const groups = TABS_LAID.map(([g, items]) => {
+      const left = TBE.edit ? items : items.filter(it => !bar.has(it.view));
+      if (!left.length) return '';
+      return `<h4>${esc(navGroupName(g))}${g === 'write' && plusLive() ? ' · Plus' : ''}</h4><div class="ms-grid">${left.map(it => tile(`data-ms="${esc(it.view)}"`, tbIcon(it), tbLabel(it), Number(it.count) || 0, TBE.edit && TBE.pick === it.view)).join('')}</div>`;
+    }).join('');
+    $('moreBody').innerHTML = `<div class="ms-head"><h3 id="moreTitle">${TBE.edit ? 'Choose your tabs' : 'More'}</h3><button class="linkish" type="button" data-ms-edit>${TBE.edit ? 'Done' : 'Edit'}</button></div>
+      ${TBE.edit ? `<p class="ms-hint">${TBE.pick ? `Now tap the place in the bar below where ${esc(tbLabel(tbFind(TBE.pick)))} should go.` : 'Tap a tab here, then tap the place in the bar below where it should go.'}</p>`
+        : `<button type="button" class="ms-jump" data-ms-jump><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>Jump to a tab, a writer, a story or a setting</button>`}
+      ${groups}
+      ${TBE.edit ? '<button class="linkish ms-reset" type="button" data-ms-reset>Use the original tabs</button>' : `<h4>Yours</h4><div class="ms-grid">${tile('data-ms-feeds', TB_FEEDS, 'Feeds and folders', unreadIn('all'))}${tile('data-ms-settings', TB_GEAR, 'Settings', 0)}</div>`}`;
+  }
+  $('moreSheet').addEventListener('click', e => {
+    if (e.target.id === 'moreSheet') { closeMore(); return; }
+    if (e.target.closest('[data-ms-edit]')) { TBE.edit = !TBE.edit; TBE.pick = ''; paintMore(); paintTabBar(); return; }
+    if (e.target.closest('[data-ms-reset]')) { delete S.prefs.tabBar; savePrefs(); TBE.pick = ''; paintMore(); paintTabBar(); return; }
+    if (e.target.closest('[data-ms-jump]')) { closeMore(); openJump(); return; }
+    if (e.target.closest('[data-ms-feeds]')) { closeMore(); if (S.readerId) closeReader(true); setScreen('feeds'); paintTabBar(); return; }
+    if (e.target.closest('[data-ms-settings]')) { closeMore(); $('settingsBtn').click(); return; }
+    const t = e.target.closest('[data-ms]'); if (!t) return;
+    if (TBE.edit) { TBE.pick = TBE.pick === t.dataset.ms ? '' : t.dataset.ms; paintMore(); return; }
+    closeMore(); if (S.readerId) closeReader(true); selectView(t.dataset.ms); setScreen('list'); paintTabBar();
+  });
+  // drag the sheet's handle down (or tap outside) to close it
+  { let y0 = null; const sh = $('moreSheet');
+    sh.addEventListener('touchstart', e => { y0 = e.target.closest('.ms-grab, .ms-head') ? e.touches[0].clientY : null; }, { passive: true });
+    sh.addEventListener('touchend', e => { if (y0 != null && e.changedTouches[0].clientY - y0 > 60) closeMore(); y0 = null; }, { passive: true }); }
+  phoneSize.addEventListener('change', () => { closeMore(); paintTabBar(); });
+  new MutationObserver(() => paintTabBar()).observe(document.body, { attributes: true, attributeFilter: ['data-screen'] });
+
+  // ---- Jump to anything: ⌘K (Mac, iPad with a keyboard) or More › the box at the top (iPhone). One box finds tabs,
+  // writers you follow, stories, and things to do, settings included.
+  const JP = { sel: 0, rows: [] };
+  const jpThemes = [['light', 'Light'], ['dark', 'Dark'], ['sepia', 'Sepia'], ['midnight', 'Midnight'], ['auto', 'System']];
+  function jumpActions() {
+    const mac = !IOS, have = new Set(tbAll().map(it => it.view));
+    const a = [
+      ['Follow a blog…', 'add feed subscribe new site rss', () => openAdd(), mac ? '⌘N' : ''],
+      ['New folder…', 'folder', () => openNewFolder(), mac ? '⇧⌘N' : ''],
+      ['Refresh all feeds', 'check update reload', () => refresh(), mac ? '⌘R' : ''],
+      usesUnreadFilter() ? ['Mark everything here read', 'mark all read clear', () => $('markAll').click(), ''] : null,
+      have.has('write') ? ['Write a blog post', 'new post writing note', () => selectView('write'), ''] : null,
+      ['Settings', 'preferences options', () => $('settingsBtn').click(), ''],
+      ['Arrange the sidebar', 'move rename tabs icons order', () => { $('arrangeBtn')?.click(); }, ''],
+      ['Choose what you see…', 'start simple just reading everything hide tabs sidebar', () => openStart(false), ''],
+      [glassOn() ? 'Turn off the glass look' : 'Turn on the glass look', 'glass look panels appearance modern', () => { store.set('glass', glassOn() ? '0' : ''); applyGlass(); }, ''],
+      ...jpThemes.map(([k, n]) => [`Appearance: ${n}`, `theme look ${k === 'auto' ? 'system automatic' : k} mode colors`, () => { typePrefs.theme = k; applyType(); status(`Appearance: ${n}.`); }, '']),
+      [bigClock() ? 'Hide the big clock on Today' : 'Show the big clock on Today', 'clock time date today', () => { store.set('bigClock', bigClock() ? '' : '1'); $('setClock').checked = bigClock(); tick(); renderHead(); }, ''],
+      mac && !isPhone() ? ['Show only icons in the sidebar', 'slim sidebar compact', () => $('railToggle').click(), '⌃⌘S'] : null,
+      ['Import a list of feeds (OPML)…', 'import opml', () => importOpml(), ''],
+      ['Export your feeds (OPML)…', 'export opml backup', () => exportOpml(), ''],
+      ['How The Reading Room works', 'help guide introduction', () => selectView('guide'), '']];
+    return a.filter(Boolean);
+  }
+  function jumpRows(q) {
+    q = q.trim().toLowerCase();
+    const has = (...xs) => !q || xs.some(x => String(x || '').toLowerCase().includes(q));
+    const rows = [];
+    const tabs = tbAll().filter(it => has(tbLabel(it), it.view));
+    if (S.feeds.length && has('all stories', 'everything')) tabs.push({ view: 'all', label: 'All stories', icon: ICONS.all || TB_FEEDS, count: unreadIn('all') });
+    for (const it of tabs.slice(0, q ? 6 : 5)) rows.push({ g: 'Go to', ic: tbIcon(it), t: tbLabel(it), sub: Number(it.count) ? `${fmtCount(it.count)} new` : '', run: () => { if (S.readerId) closeReader(true); selectView(it.view); if (isPhone()) setScreen('list'); } });
+    if (q) {
+      const feeds = S.feeds.filter(f => !isEmailFeed(f) && !isJobFeed(f) && has(f.title, f.url, f.site)).slice(0, 4);
+      for (const f of feeds) { const n = unreadIn(f.id); rows.push({ g: 'Writers and feeds', av: f, t: f.title, sub: `${bareHost(hostOfU(isWeb(f.site) ? f.site : f.url))}${n ? ` · ${n} new` : ''}`, run: () => { if (S.readerId) closeReader(true); selectView(String(f.id)); if (isPhone()) setScreen('list'); } }); }
+      const stories = S.items.filter(i => !isEmailItem(i) && has(headline(i))).sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))).slice(0, 4);
+      for (const i of stories) rows.push({ g: 'Stories', ic: ICONS.edition, t: headline(i), sub: `${srcLabel(i)} · ${ago(i.date)}`, run: () => openReader(i.id) });
+    }
+    for (const [t, k, run, kbd] of jumpActions().filter(([t, k]) => has(t, k)).slice(0, q ? 6 : 4)) rows.push({ g: 'Do', ic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>', t, kbd, run });
+    return rows;
+  }
+  function paintJump() {
+    const q = $('jumpQ').value;
+    JP.rows = jumpRows(q); JP.sel = Math.min(JP.sel, Math.max(0, JP.rows.length - 1));
+    let g = '', h = '';
+    JP.rows.forEach((r, i) => {
+      if (r.g !== g) { g = r.g; h += `<h5>${esc(g)}</h5>`; }
+      const lead = r.av ? `<span class="fav jp-av" style="background:hsl(${hueFor(r.av.url)} 45% 42%)">${esc((r.av.title || '?').trim()[0] || '?')}</span>` : `<span class="jp-ic">${r.ic || ''}</span>`;
+      h += `<button type="button" class="jp-row" role="option" data-jp="${i}" aria-selected="${i === JP.sel}">${lead}<span class="jp-t"><b>${esc(r.t)}</b>${r.sub ? `<small>${esc(r.sub)}</small>` : ''}</span>${r.kbd ? `<kbd>${esc(r.kbd)}</kbd>` : i === JP.sel && !IOS ? '<kbd>↩</kbd>' : ''}</button>`;
+    });
+    $('jumpList').innerHTML = h || `<p class="jp-none">Nothing called “${esc(q.trim())}”. <button type="button" class="linkish" data-jp-search>Search for it</button></p>`;
+    $('jumpList').querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+  }
+  function openJump() {
+    hidePops(); closeMore();
+    $('jumpQ').value = ''; JP.sel = 0; paintJump();
+    $('jumpPanel').hidden = false; $('jumpQ').focus();
+  }
+  function closeJump() { $('jumpPanel').hidden = true; }
+  function runJump(i) { const r = JP.rows[i]; if (!r) return; closeJump(); r.run(); }
+  $('jumpQ').addEventListener('input', () => { JP.sel = 0; paintJump(); });
+  $('jumpQ').addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const n = JP.rows.length; if (!n) return; JP.sel = (JP.sel + (e.key === 'ArrowDown' ? 1 : n - 1)) % n; paintJump(); }
+    else if (e.key === 'Enter') { e.preventDefault(); runJump(JP.sel); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeJump(); }
+  });
+  $('jumpList').addEventListener('click', e => {
+    if (e.target.closest('[data-jp-search]')) { const q = $('jumpQ').value.trim(); closeJump(); if (S.readerId) closeReader(true); selectView('search'); if (isPhone()) setScreen('list'); if (q) searchAll(q); return; }
+    const b = e.target.closest('[data-jp]'); if (b) runJump(Number(b.dataset.jp));
+  });
+  $('jumpList').addEventListener('mousemove', e => { const b = e.target.closest('[data-jp]'); if (b && Number(b.dataset.jp) !== JP.sel) { JP.sel = Number(b.dataset.jp); $('jumpList').querySelectorAll('[data-jp]').forEach(x => x.setAttribute('aria-selected', String(x === b))); } });
+  $('jumpPanel').addEventListener('mousedown', e => { if (e.target.id === 'jumpPanel') closeJump(); });
+  document.addEventListener('keydown', e => {
+    if (e.defaultPrevented || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.code !== 'KeyK') return;
+    if (e.target.closest?.('[contenteditable="true"]')) return; // the editors use ⌘K for a link
+    e.preventDefault();
+    if ($('jumpPanel').hidden) openJump(); else closeJump();
+  });
+
+  // ---- Glass look (Mac and iPad; on by default, Settings › Appearance turns it off for this device)
+  const glassOn = () => store.get('glass') !== '0';
+  function applyGlass() { document.body.classList.toggle('glass', glassOn() && !MYDAY_APP); $('setGlass').checked = glassOn(); }
+  $('setGlass').onchange = () => { store.set('glass', $('setGlass').checked ? '' : '0'); applyGlass(); };
+  applyGlass();
+
+  // ---- Start simple: "What do you want to see?" after the first-run writer picks, and any time from Settings.
+  // Each choice is a set of hidden tabs (S.prefs.hiddenViews, the same switches as Settings › Show in the sidebar).
+  const START_ALL = OPTIONAL_VIEWS.map(([v]) => v);
+  const START_SETS = [
+    ['reading', 'Just reading', 'Blogs and the people who write them, and the Café where they answer each other.', ['Today', 'People', 'Café', 'Search', 'Discover', 'Read later'], []],
+    ['more', 'Reading and more', 'Adds videos, a morning front page, what’s trending and your books.', ['+ Videos', '+ Morning Edition', '+ Trending', '+ Books'], ['videos', 'edition', 'trending', 'books']],
+    ['all', 'Everything', 'Email, My Day, Help Wanted, and the Plus tools for writing on your own site.', ['+ Email', '+ My Day', '+ Help Wanted', '+ Writing (Plus)'], START_ALL]];
+  const startHidden = key => { const shown = new Set(START_SETS.find(x => x[0] === key)[4]); return START_ALL.filter(v => !shown.has(v)); };
+  function startNow() {
+    const h = hiddenViews();
+    return (START_SETS.find(([k]) => { const want = new Set(startHidden(k)); return want.size === START_ALL.filter(v => h.has(v)).length && [...want].every(v => h.has(v)); }) || [''])[0];
+  }
+  let startPick = '';
+  function openStart(first) {
+    startPick = startNow() || (first ? 'reading' : '');
+    let el = $('startPanel');
+    if (!el) { el = document.createElement('div'); el.id = 'startPanel'; el.className = 'overlay start-panel'; document.body.append(el); }
+    el.dataset.first = first ? '1' : '';
+    paintStart(); el.hidden = false;
+    el.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
+  }
+  function paintStart() {
+    const el = $('startPanel'), first = el.dataset.first === '1';
+    el.innerHTML = `<div class="sheet start-sheet" role="dialog" aria-modal="true" aria-labelledby="startTitle">
+      <h2 id="startTitle">What do you want to see?</h2>
+      <p class="start-lede">Pick a starting point. Every part is still one switch away in Settings.</p>
+      <div class="start-opts" role="radiogroup" aria-label="What to show">${START_SETS.map(([k, t, d, chips]) => `<button type="button" class="start-opt" role="radio" data-start="${k}" aria-checked="${startPick === k}">
+        <span class="start-rd" aria-hidden="true"></span><b>${esc(t)}</b><span class="start-d">${esc(d)}</span><span class="start-chips">${chips.map(c => `<i>${esc(c)}</i>`).join('')}</span></button>`).join('')}</div>
+      <div class="start-foot"><span>${first ? 'You can come back to this in Settings.' : 'Your feeds and everything you saved stay as they are.'}</span>
+        ${first ? '' : '<button class="btn" type="button" data-start-x>Cancel</button>'}<button class="btn primary" type="button" data-start-go${startPick ? '' : ' disabled'}>${first ? 'Start reading' : 'Use this'}</button></div></div>`;
+  }
+  function closeStart() { const el = $('startPanel'); if (el) el.hidden = true; }
+  document.addEventListener('click', e => {
+    const el = $('startPanel'); if (!el || el.hidden || !el.contains(e.target)) return;
+    const o = e.target.closest('[data-start]');
+    if (o) { startPick = o.dataset.start; paintStart(); el.querySelector(`[data-start="${startPick}"]`)?.focus({ preventScroll: true }); return; }
+    if (e.target.closest('[data-start-x]') || (e.target === el && el.dataset.first !== '1')) { closeStart(); return; }
+    if (e.target.closest('[data-start-go]') && startPick) {
+      S.prefs.hiddenViews = startHidden(startPick); savePrefs(); store.set('startPicked', '1');
+      closeStart();
+      if (hiddenViews().has(String(S.view))) selectView('today');
+      renderRail(); renderHead(); paintShowSettings();
+      status(`${START_SETS.find(x => x[0] === startPick)[1]}. Change it any time in Settings.`);
+    }
+  });
+  document.addEventListener('keydown', e => {
+    const el = $('startPanel'); if (!el || el.hidden) return;
+    if (e.key === 'Escape' && el.dataset.first !== '1') { e.stopPropagation(); closeStart(); }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault(); const i = Math.max(0, START_SETS.findIndex(x => x[0] === startPick)), n = START_SETS.length;
+      startPick = START_SETS[(i + (e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : n - 1)) % n][0]; paintStart(); el.querySelector(`[data-start="${startPick}"]`)?.focus();
+    }
+  }, true);
+  $('setStart').onclick = () => { closeSettings(); openStart(false); };
+
+  // ------------------------------------------------------------ A positive place to visit (David, Dec 11)
+  // 6 Something good today: a card on Today with happy posts, picked on this device by their words (nothing is sent
+  //   anywhere), and a "Lighter today" switch that moves heavy news to the bottom of Today.
+  // 7 Say thanks: a short note to the writer from the reader, by the way they like to hear from readers.
+  // 8 A good place to stop: when nothing new is left on Today, say so, and what you read.
+  // 9 Welcome back: after two days or more away, the people you read most first, and no unread counts in the sidebar.
+  const GOOD_RE = /\b(garden|gardening|tomato(es)?|harvest|bloom(ing|ed)?|flowers?|sunrise|sunset|northern lights|aurora|rainbow|finished|first (time|marathon|10k|5k|book|novel)|finally|celebrat\w*|birthday|anniversary|wedding|married|new baby|grandchild\w*|puppy|kitten|thank(s| you|ful)|grateful|gratitude|joy(ful)?|happy|happiness|delight\w*|lovely|beautiful|wonderful|kindness|kind words|neighbou?rs?|friends?hip|recipe|baking|baked|bread|hike|hiking|walk(ed|ing)? in|trip to|vacation|holiday|back to writing|i'?m back|small wins?|good news|proud|made my day|music|painting|sketch\w*|photos? from|knit\w*|quilt\w*|volunteer\w*)\b/i;
+  const HEAVY_RE = /\b(died|dies|death|dead|killed|killing|murder\w*|shooting|shot dead|war|wars|invasion|bomb\w*|attack(s|ed)?|terror\w*|massacre|genocide|cancer|tumou?r|diagnos\w*|grief|grieving|funeral|obituary|suicide|overdose|abuse\w*|assault\w*|crash(ed)?|disaster|earthquake|flood(s|ing)?|wildfires?|hurricane|layoffs?|laid off|recession|crisis|collapse\w*|scandal|indict\w*|lawsuit|impeach\w*|election|trump|outrage\w*|riot\w*|protest(s|ers)?|pandemic|outbreak)\b/i;
+  const itWords = it => `${it.title || ''} ${it.summary || ''}`;
+  const isHeavy = it => HEAVY_RE.test(itWords(it));
+  const isGood = it => !isHeavy(it) && GOOD_RE.test(itWords(it));
+  const lighterOn = () => store.get('lighter') === '1';
+  function lighterSort(list) {
+    const light = [], heavy = [];
+    for (const it of list) (isHeavy(it) ? heavy : light).push(it);
+    S.heavyMoved = heavy.length;
+    return light.concat(heavy);
+  }
+  function goodHtml() {
+    if (S.view !== 'today' || S.q) return '';
+    const sw = `<div class="gd-swrow"><button type="button" class="gd-sw" data-good="lighter" role="switch" aria-checked="${lighterOn()}" title="Move news about wars, deaths, disasters and politics to the bottom of Today">
+      <span class="gd-tg" aria-hidden="true"></span>Lighter today${lighterOn() && S.heavyMoved ? `<span class="gd-swn"> · ${S.heavyMoved} heavy ${S.heavyMoved === 1 ? 'post' : 'posts'} moved down</span>` : ''}</button></div>`;
+    if (store.get('goodHidden') === new Date().toDateString() || welcomeOn()) return sw;
+    const pool = S.items.filter(i => inScope(i, 'today') && !isMuted(i) && isGood(i)).sort((a, b) => (!!a.read - !!b.read) || String(b.date).localeCompare(String(a.date)));
+    const seen = new Set(), picks = [];
+    for (const it of pool) { if (seen.has(it.feed_id)) continue; seen.add(it.feed_id); picks.push(it); if (picks.length === 4) break; }
+    if (!picks.length) return sw;
+    const [top, ...more] = picks, f = feedById(top.feed_id);
+    const mins = Math.max(1, Math.round(String(top.summary || '').split(/\s+/).length / 40));
+    return sw + `<section class="gd-card" aria-label="Something good today">
+      <div class="gd-k">${GD_SUN} Something good today</div>
+      <button type="button" class="gd-x" data-good="hide" title="Hide for today" aria-label="Hide Something good for today">×</button>
+      <button type="button" class="gd-h" data-good-open="${esc(top.id)}">${esc(gdTitle(top, isPhone() ? 100 : 150))}</button>
+      ${top.title && top.summary ? `<p class="gd-p">${esc(gdCut(top.summary, 180))}</p>` : ''}
+      <div class="gd-who">${nbFace(f, 'nb-av sm')}<span>${esc(srcLabel(top))} · ${ago(top.date)}</span></div>
+      ${more.length ? `<div class="gd-row">${more.slice(0, 3).map(it => `<button type="button" class="gd-mini" data-good-open="${esc(it.id)}">${nbFace(feedById(it.feed_id), 'nb-av md')}<span><b>${esc(gdTitle(it, 90))}</b><small>${esc(srcLabel(it))}</small></span></button>`).join('')}</div>` : ''}
+    </section>`;
+  }
+  const gdCut = (t, n) => { t = String(t || '').trim(); return t.length > n ? t.slice(0, n).replace(/\s+\S*$/, '') + '…' : t; };
+  // A post with a title shows it; a short note shows its own words, in quotes
+  const gdTitle = (it, n = 150) => it.title ? headline(it) : `“${gdCut(it.summary || headline(it), n)}”`;
+  const GD_SUN = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
+  const GD_HEART = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>';
+  document.addEventListener('click', e => {
+    const o = e.target.closest('[data-good-open]');
+    if (o) { const it = item(o.dataset.goodOpen); if (it) openReader(it.id); return; }
+    const b = e.target.closest('[data-good]'); if (!b) return;
+    if (b.dataset.good === 'hide') { store.set('goodHidden', new Date().toDateString()); renderList(); }
+    if (b.dataset.good === 'lighter') { store.set('lighter', lighterOn() ? '0' : '1'); renderList(); }
+  });
+
+  // ---- 8 A good place to stop
+  function readToday() {
+    const day = new Date().toDateString();
+    return S.items.filter(i => i.read_at && new Date(i.read_at).toDateString() === day && !isEmailItem(i));
+  }
+  function stopHtml() {
+    if (S.view !== 'today' || S.q || unreadIn('today') > 0) return '';
+    const read = readToday(), people = [...new Set(read.map(i => i.feed_id))].map(feedById).filter(Boolean);
+    const words = read.length
+      ? `You read ${read.length} ${read.length === 1 ? 'post' : 'posts'} from ${people.length} ${people.length === 1 ? 'person' : 'people'} today. Nothing else is waiting, so this is a good place to stop.`
+      : 'Nothing new is waiting, so this is a good place to stop.';
+    return `<section class="gp-stop" aria-label="That’s everything new">
+      <div class="gp-sun" aria-hidden="true">${GD_SUN.replace(/14/g, '30')}</div>
+      <h2>That’s everything new</h2>
+      <p>${words}</p>
+      ${people.length ? `<div class="gp-faces">${people.slice(0, 6).map(f => nbFace(f, 'nb-av md')).join('')}</div>` : ''}
+      <div class="gp-acts"><button type="button" class="btn" data-gp="note">Write a short note</button><button type="button" class="btn" data-gp="find">Find someone new</button></div>
+      <p class="gp-later">New posts will wait here for you.</p>
+    </section>`;
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-gp]'); if (!b) return;
+    if (b.dataset.gp === 'find') selectView('discover');
+    if (b.dataset.gp === 'note') { selectView('talk'); setTimeout(() => document.querySelector('#list .n-form textarea')?.focus(), 200); }
+  });
+
+  // ---- 7 Say thanks
+  const THANKS = ['This made my day', 'Thanks for writing this', 'I learned something here', 'I’m glad you’re still blogging'];
+  function thanksWeek() {
+    let l = []; try { l = JSON.parse(store.get('thanks') || '[]'); } catch {}
+    const wk = Date.now() - 7 * DAY;
+    return l.filter(x => x.at > wk);
+  }
+  function thanksOk(it) { return !!it && !isEmailItem(it) && !socialKind(it.link) && isWeb(it.link); }
+  // A heart at the end of the post, where you've just finished reading it (the reader's top bar is full)
+  function thanksEndHtml(it) {
+    if (!thanksOk(it)) return '';
+    const f = feedById(it.feed_id), who = (it.byline || f?.title || '').split(/[ ,]/)[0];
+    return `<div class="ty-end"><button type="button" class="ty-endb" data-ty-open>${GD_HEART}<span>Say thanks${who ? ` to ${esc(who)}` : ''}</span></button></div>`;
+  }
+  async function openThanks() {
+    const it = item(S.readerId); if (!thanksOk(it)) return;
+    const f = feedById(it.feed_id), who = (it.byline || f?.title || 'the writer').split(/[ ,]/)[0] || 'them';
+    const wk = thanksWeek().length;
+    const el = sheet('thanksSheet', `<div class="ty-top">${nbFace(f, 'nb-av md')}<div><h2>Thank ${esc(who)} for this post</h2>
+        <p class="note" id="tyHow">Finding how ${esc(f?.title || 'they')} likes to hear from readers…</p></div></div>
+      <div class="ty-chips" role="radiogroup" aria-label="Your note">${THANKS.map((t, n) => `<button type="button" class="ty-chip" role="radio" aria-checked="${n === 0}" data-ty="${esc(t)}">${esc(t)}</button>`).join('')}
+        <button type="button" class="ty-chip" role="radio" aria-checked="false" data-ty="">+ Write your own</button></div>
+      <textarea id="tyText" rows="3" hidden placeholder="Write a few words to ${esc(who)}"></textarea>
+      <div class="row sheet-foot"><span class="ty-count">${wk ? `You’ve thanked ${wk} ${wk === 1 ? 'writer' : 'writers'} this week ${GD_HEART}` : ''}</span>
+        <button class="btn" type="button" id="tyCancel">Cancel</button><button class="btn primary" type="button" id="tySend" disabled>Send thanks</button></div>`, 'Say thanks');
+    el.classList.add('ty-sheet');
+    let way = null;
+    const text = () => { const on = el.querySelector('.ty-chip[aria-checked="true"]'); return on?.dataset.ty ? on.dataset.ty : $('tyText').value.trim(); };
+    el.querySelector('.ty-chips').onclick = e => {
+      const c = e.target.closest('.ty-chip'); if (!c) return;
+      el.querySelectorAll('.ty-chip').forEach(x => x.setAttribute('aria-checked', x === c));
+      $('tyText').hidden = !!c.dataset.ty; if (!c.dataset.ty) $('tyText').focus();
+    };
+    $('tyCancel').onclick = () => { el.hidden = true; };
+    $('tySend').onclick = async () => {
+      const t = text(); if (!t || !way) return;
+      el.hidden = true;
+      const l = thanksWeek(); l.push({ at: Date.now(), feed: it.feed_id }); store.set('thanks', JSON.stringify(l.slice(-200)));
+      const body = `${t}\n\n—\nAbout “${headline(it)}”\n${it.link}`;
+      if (way.kind === 'mail' && MAIL.account) return openMailCompose({ to: way.to, subject: `Thank you for “${headline(it)}”`, body });
+      if (way.kind === 'mail') { try { await invoke('open_external', { url: `mailto:${way.to}?subject=${encodeURIComponent(`Thank you for “${headline(it)}”`)}&body=${encodeURIComponent(body)}` }); } catch (err) { status(msg(err), true); } return; }
+      let copied = false; try { await navigator.clipboard.writeText(t); copied = true; } catch {}
+      openWeb(way.url);
+      status(copied ? 'Your note is copied. Paste it into the comment box.' : `Copying didn’t work. Your note: ${t}`);
+    };
+    try {
+      let o = await invoke('reply_options', { itemId: it.id });
+      const addr = o.email && plainAddress(o.email.address);
+      way = o.comments ? { kind: 'web', url: o.comments, say: 'It goes to the comments on the post. Your note is copied for you to paste.' }
+        : addr ? { kind: 'mail', to: addr, say: `It goes by email to ${addr}.` }
+        : o.contact ? { kind: 'web', url: o.contact, say: 'It opens their contact page with your note copied.' } : null;
+    } catch {}
+    if (el.hidden) return;
+    $('tyHow').textContent = way ? way.say : `${f?.title || 'This writer'} doesn’t list a way to reach them on this post.`;
+    $('tySend').disabled = !way;
+  }
+  document.addEventListener('click', e => { if (e.target.closest('[data-ty-open]')) openThanks(); });
+
+  // ---- 9 Welcome back
+  const WB = { away: 0, on: false };
+  (() => {
+    const last = +store.get('wbSeen') || 0, now = Date.now();
+    if (last && now - last >= 2 * DAY && store.get('welcomeOff') !== '1') { WB.away = Math.floor((now - last) / DAY); WB.on = true; }
+    store.set('wbSeen', String(now));
+    setInterval(() => { if (!document.hidden) store.set('wbSeen', String(Date.now())); }, 5 * 60e3);
+    document.addEventListener('visibilitychange', () => { store.set('wbSeen', String(Date.now())); });
+  })();
+  const welcomeOn = () => WB.on && !MYDAY_APP;
+  const welcomeSub = () => `Welcome back. You were away ${WB.away} days.`;
+  function welcomeEnd() { WB.on = false; document.body.classList.remove('welcome'); renderRail(); renderHead(); renderList(); }
+  function welcomeHtml() {
+    if (!welcomeOn() || S.view !== 'today' || S.q) return '';
+    const reads = new Map();
+    for (const i of S.items) if (i.read_at) reads.set(i.feed_id, (reads.get(i.feed_id) || 0) + 1);
+    const fresh = S.items.filter(i => !i.read && inScope(i, 'today') && !isMuted(i));
+    const best = new Map();
+    for (const i of fresh) if (!best.has(i.feed_id) || String(i.date) > String(best.get(i.feed_id).date)) best.set(i.feed_id, i);
+    const top = [...best.values()].sort((a, b) => (reads.get(b.feed_id) || 0) - (reads.get(a.feed_id) || 0)).slice(0, 3);
+    const waiting = S.items.filter(i => !i.read && inScope(i, 'all') && !isMuted(i)).length;
+    return `<section class="gd-card wb-card" aria-label="While you were away">
+      <div class="gd-k">${GD_SUN} While you were away</div>
+      <button type="button" class="gd-x" data-wb="end" title="Back to the usual Today" aria-label="Close">×</button>
+      <div class="gd-h">${top.length ? `${top.length === 1 ? 'Someone' : top.length === 2 ? 'Two people' : 'Three people'} you read most wrote something new.` : 'Nothing piled up. Here’s what’s new today.'}</div>
+      ${top.length ? `<div class="gd-row">${top.map(it => `<button type="button" class="gd-mini" data-good-open="${esc(it.id)}">${nbFace(feedById(it.feed_id), 'nb-av md')}<span><b>${esc(feedById(it.feed_id)?.title || srcLabel(it))}</b><small>${esc(gdTitle(it, 80))}</small></span></button>`).join('')}</div>` : ''}
+      <p class="gd-p wb-p">Older posts are set aside, not counted.${waiting ? ` <button type="button" class="linkish" data-wb="all">See all ${waiting}</button> any time.` : ''}</p>
+    </section>`;
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-wb]'); if (!b) return;
+    if (b.dataset.wb === 'all') { welcomeEnd(); selectView('all'); return; }
+    welcomeEnd();
+  });
+  if (welcomeOn()) document.body.classList.add('welcome');
 
   // A thin line under the top bar once stories are scrolling beneath it.
   const scrollerOf = () => (isSplit() ? $('listView') : $('main'));
