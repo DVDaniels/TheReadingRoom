@@ -414,6 +414,7 @@
     if (S.view === 'recent') list = [...list].sort((a, b) => (b.read_at || '').localeCompare(a.read_at || ''));
     else if (usesUnreadFilter()) list = collapseDuplicates(list);
     else S.also = new Map();
+    if (S.view === 'today' && lighterOn()) list = lighterSort(list);
     return list;
   }
   const unreadIn = view => S.items.filter(i => !i.read && inScope(i, view) && !(mutesApply(view) && isMuted(i)) && !isFolded(i, view)).length;
@@ -1049,7 +1050,7 @@
     const lead = S.view === 'saved' ? `${toGetTo().length} to get to · ${S.items.filter(i => i.saved && isDone(i)).length} done`
       : S.view === 'recent' ? `${S.items.filter(i => i.read_at).length} read recently`
       : S.view === 'annotated' ? `${S.highlights.length} ${S.highlights.length === 1 ? 'highlight' : 'highlights'} in ${new Set(S.highlights.map(h => h.item_id)).size} stories`
-      : S.view === 'today' ? (bigClock() ? `${unreadIn('today')} unread from the last 24 hours` : `${new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })} · ${unreadIn('today')} unread`)
+      : S.view === 'today' ? (welcomeOn() ? welcomeSub() : bigClock() ? `${unreadIn('today')} unread from the last 24 hours` : `${new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })} · ${unreadIn('today')} unread`)
       : S.view === 'discover' ? discoverSub()
       : S.view === 'trending' ? `What your feeds are writing about ${trDays() === 1 ? 'today' : 'this week'}${trFolder() ? ` in ${folderById(trFolder())?.name || ''}` : ''}`
       : S.view === 'people' ? `${unreadIn('people')} unread from people you read`
@@ -1283,9 +1284,9 @@
     </article>`;
   }
   function homeHtml(list) {
-    const brief = briefHtml();
+    const brief = welcomeHtml() + goodHtml() + briefHtml();
     const rest = list.filter(i => !briefShown.has(i.id));
-    if (!rest.length && !brief && !waitingHtml()) { const [t, d] = emptyText(); return `<div class="empty"><strong>${t}</strong><span>${d}</span></div>`; }
+    if (!rest.length && !brief && !waitingHtml()) { const [t, d] = emptyText(); return stopHtml() || `<div class="empty"><strong>${t}</strong><span>${d}</span></div>`; }
     const groups = new Map();
     for (const it of rest) {
       const fid = feedById(it.feed_id)?.folder_id;
@@ -1306,7 +1307,7 @@
         <div class="h-grid">${shown.map(cardHtml).join('')}</div>
       </section>`;
     }).join('');
-    return brief + waitingHtml() + sections;
+    return brief + waitingHtml() + sections + stopHtml();
   }
 
   // ---- Photo of the day from Flickr Explore (David, Dec 2), when your Flickr account is connected. Explore's top
@@ -1562,12 +1563,12 @@
     if (isHome()) { $('list').innerHTML = homeHtml(visible()); return; }
     if (isPeopleHome()) { $('list').innerHTML = peopleHomeHtml(visible()); return; }
     const all = visible(), list = all.slice(0, S.shown);
-    const brief = S.view === 'email' ? mailBarHtml() : S.view === 'videos' ? myChannelsHtml() + (S.q || S.vchan ? '' : findChannelsHtml() + starterChannelsHtml() + sharedChannelsHtml()) : briefHtml() + waitingHtml();
+    const brief = S.view === 'email' ? mailBarHtml() : S.view === 'videos' ? myChannelsHtml() + (S.q || S.vchan ? '' : findChannelsHtml() + starterChannelsHtml() + sharedChannelsHtml()) : welcomeHtml() + goodHtml() + briefHtml() + waitingHtml();
     const older = S.view === 'email' ? '' : olderHtml(new Set(all.map(i => i.id)));
     if (!list.length) {
       const [t, d] = emptyText();
       // Read later keeps its pills above an empty label, so you can always get back to All
-      $('list').innerHTML = (S.view === 'saved' && S.items.some(i => i.saved) ? laterBarHtml() : '') + everywhereHtml() + brief + (older || !t ? '' : `<div class="empty"><strong>${t}</strong><span>${d}</span>${S.view === 'saved' && S.laterF ? '<button class="btn" data-laterf="" style="margin-top:8px">Show all of Read later</button>' : ''}</div>`) + older + (S.view === 'email' ? mailOlderHtml() : '');
+      $('list').innerHTML = (S.view === 'saved' && S.items.some(i => i.saved) ? laterBarHtml() : '') + everywhereHtml() + brief + (S.view === 'today' && stopHtml() ? stopHtml() : older || !t ? '' : `<div class="empty"><strong>${t}</strong><span>${d}</span>${S.view === 'saved' && S.laterF ? '<button class="btn" data-laterf="" style="margin-top:8px">Show all of Read later</button>' : ''}</div>`) + older + (S.view === 'email' ? mailOlderHtml() : '');
       return;
     }
     if (S.view === 'email') {
@@ -1585,6 +1586,7 @@
     }
     out += '</div>';
     if (all.length > list.length) out += `<button class="btn more" id="more">Show ${Math.min(60, all.length - list.length)} more</button>`;
+    else out += stopHtml();
     $('list').innerHTML = out + older;
   }
   // One story in a list. In Read later it also gets a checkbox (done) and its labels.
@@ -12010,9 +12012,10 @@
     if (shared) parts.push(shared);
     if (liked) parts.push(liked);
     if (reacts) parts.push(reacts);
-    if (!parts.length && !like) { el.hidden = true; el.innerHTML = ''; return; }
+    const ty = thanksEndHtml(it);
+    if (!parts.length && !like && !ty) { el.hidden = true; el.innerHTML = ''; return; }
     el.hidden = false;
-    el.innerHTML = `${parts.length || SOC.cmOpen === it.id ? '<h2>The conversation</h2>' : ''}${parts.join('')}${like ? `<div class="nb-acts r-talk-acts">${like}<button class="linkish" data-talk="nbrbox" data-id="${esc(it.id)}">${replyLbl(it.id)}</button>${repostBtn(it)}${cm}</div>${cmtsHtml(it)}<div class="n-box" data-box="nb:${esc(it.id)}"></div>` : ''}`;
+    el.innerHTML = ty + `${parts.length || SOC.cmOpen === it.id ? '<h2>The conversation</h2>' : ''}${parts.join('')}${like ? `<div class="nb-acts r-talk-acts">${like}<button class="linkish" data-talk="nbrbox" data-id="${esc(it.id)}">${replyLbl(it.id)}</button>${repostBtn(it)}${cm}</div>${cmtsHtml(it)}<div class="n-box" data-box="nb:${esc(it.id)}"></div>` : ''}`;
   }
 
   async function loadArticle(it, refetch = false) {
@@ -19221,6 +19224,177 @@
     }
   }, true);
   $('setStart').onclick = () => { closeSettings(); openStart(false); };
+
+  // ------------------------------------------------------------ A positive place to visit (David, Dec 11)
+  // 6 Something good today: a card on Today with happy posts, picked on this device by their words (nothing is sent
+  //   anywhere), and a "Lighter today" switch that moves heavy news to the bottom of Today.
+  // 7 Say thanks: a short note to the writer from the reader, by the way they like to hear from readers.
+  // 8 A good place to stop: when nothing new is left on Today, say so, and what you read.
+  // 9 Welcome back: after two days or more away, the people you read most first, and no unread counts in the sidebar.
+  const GOOD_RE = /\b(garden|gardening|tomato(es)?|harvest|bloom(ing|ed)?|flowers?|sunrise|sunset|northern lights|aurora|rainbow|finished|first (time|marathon|10k|5k|book|novel)|finally|celebrat\w*|birthday|anniversary|wedding|married|new baby|grandchild\w*|puppy|kitten|thank(s| you|ful)|grateful|gratitude|joy(ful)?|happy|happiness|delight\w*|lovely|beautiful|wonderful|kindness|kind words|neighbou?rs?|friends?hip|recipe|baking|baked|bread|hike|hiking|walk(ed|ing)? in|trip to|vacation|holiday|back to writing|i'?m back|small wins?|good news|proud|made my day|music|painting|sketch\w*|photos? from|knit\w*|quilt\w*|volunteer\w*)\b/i;
+  const HEAVY_RE = /\b(died|dies|death|dead|killed|killing|murder\w*|shooting|shot dead|war|wars|invasion|bomb\w*|attack(s|ed)?|terror\w*|massacre|genocide|cancer|tumou?r|diagnos\w*|grief|grieving|funeral|obituary|suicide|overdose|abuse\w*|assault\w*|crash(ed)?|disaster|earthquake|flood(s|ing)?|wildfires?|hurricane|layoffs?|laid off|recession|crisis|collapse\w*|scandal|indict\w*|lawsuit|impeach\w*|election|trump|outrage\w*|riot\w*|protest(s|ers)?|pandemic|outbreak)\b/i;
+  const itWords = it => `${it.title || ''} ${it.summary || ''}`;
+  const isHeavy = it => HEAVY_RE.test(itWords(it));
+  const isGood = it => !isHeavy(it) && GOOD_RE.test(itWords(it));
+  const lighterOn = () => store.get('lighter') === '1';
+  function lighterSort(list) {
+    const light = [], heavy = [];
+    for (const it of list) (isHeavy(it) ? heavy : light).push(it);
+    S.heavyMoved = heavy.length;
+    return light.concat(heavy);
+  }
+  function goodHtml() {
+    if (S.view !== 'today' || S.q) return '';
+    const sw = `<div class="gd-swrow"><button type="button" class="gd-sw" data-good="lighter" role="switch" aria-checked="${lighterOn()}" title="Move news about wars, deaths, disasters and politics to the bottom of Today">
+      <span class="gd-tg" aria-hidden="true"></span>Lighter today${lighterOn() && S.heavyMoved ? `<span class="gd-swn"> · ${S.heavyMoved} heavy ${S.heavyMoved === 1 ? 'post' : 'posts'} moved down</span>` : ''}</button></div>`;
+    if (store.get('goodHidden') === new Date().toDateString() || welcomeOn()) return sw;
+    const pool = S.items.filter(i => inScope(i, 'today') && !isMuted(i) && isGood(i)).sort((a, b) => (!!a.read - !!b.read) || String(b.date).localeCompare(String(a.date)));
+    const seen = new Set(), picks = [];
+    for (const it of pool) { if (seen.has(it.feed_id)) continue; seen.add(it.feed_id); picks.push(it); if (picks.length === 4) break; }
+    if (!picks.length) return sw;
+    const [top, ...more] = picks, f = feedById(top.feed_id);
+    const mins = Math.max(1, Math.round(String(top.summary || '').split(/\s+/).length / 40));
+    return sw + `<section class="gd-card" aria-label="Something good today">
+      <div class="gd-k">${GD_SUN} Something good today</div>
+      <button type="button" class="gd-x" data-good="hide" title="Hide for today" aria-label="Hide Something good for today">×</button>
+      <button type="button" class="gd-h" data-good-open="${esc(top.id)}">${esc(gdTitle(top, isPhone() ? 100 : 150))}</button>
+      ${top.title && top.summary ? `<p class="gd-p">${esc(gdCut(top.summary, 180))}</p>` : ''}
+      <div class="gd-who">${nbFace(f, 'nb-av sm')}<span>${esc(srcLabel(top))} · ${ago(top.date)}</span></div>
+      ${more.length ? `<div class="gd-row">${more.slice(0, 3).map(it => `<button type="button" class="gd-mini" data-good-open="${esc(it.id)}">${nbFace(feedById(it.feed_id), 'nb-av md')}<span><b>${esc(gdTitle(it, 90))}</b><small>${esc(srcLabel(it))}</small></span></button>`).join('')}</div>` : ''}
+    </section>`;
+  }
+  const gdCut = (t, n) => { t = String(t || '').trim(); return t.length > n ? t.slice(0, n).replace(/\s+\S*$/, '') + '…' : t; };
+  // A post with a title shows it; a short note shows its own words, in quotes
+  const gdTitle = (it, n = 150) => it.title ? headline(it) : `“${gdCut(it.summary || headline(it), n)}”`;
+  const GD_SUN = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
+  const GD_HEART = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>';
+  document.addEventListener('click', e => {
+    const o = e.target.closest('[data-good-open]');
+    if (o) { const it = item(o.dataset.goodOpen); if (it) openReader(it.id); return; }
+    const b = e.target.closest('[data-good]'); if (!b) return;
+    if (b.dataset.good === 'hide') { store.set('goodHidden', new Date().toDateString()); renderList(); }
+    if (b.dataset.good === 'lighter') { store.set('lighter', lighterOn() ? '0' : '1'); renderList(); }
+  });
+
+  // ---- 8 A good place to stop
+  function readToday() {
+    const day = new Date().toDateString();
+    return S.items.filter(i => i.read_at && new Date(i.read_at).toDateString() === day && !isEmailItem(i));
+  }
+  function stopHtml() {
+    if (S.view !== 'today' || S.q || unreadIn('today') > 0) return '';
+    const read = readToday(), people = [...new Set(read.map(i => i.feed_id))].map(feedById).filter(Boolean);
+    const words = read.length
+      ? `You read ${read.length} ${read.length === 1 ? 'post' : 'posts'} from ${people.length} ${people.length === 1 ? 'person' : 'people'} today. Nothing else is waiting, so this is a good place to stop.`
+      : 'Nothing new is waiting, so this is a good place to stop.';
+    return `<section class="gp-stop" aria-label="That’s everything new">
+      <div class="gp-sun" aria-hidden="true">${GD_SUN.replace(/14/g, '30')}</div>
+      <h2>That’s everything new</h2>
+      <p>${words}</p>
+      ${people.length ? `<div class="gp-faces">${people.slice(0, 6).map(f => nbFace(f, 'nb-av md')).join('')}</div>` : ''}
+      <div class="gp-acts"><button type="button" class="btn" data-gp="note">Write a short note</button><button type="button" class="btn" data-gp="find">Find someone new</button></div>
+      <p class="gp-later">New posts will wait here for you.</p>
+    </section>`;
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-gp]'); if (!b) return;
+    if (b.dataset.gp === 'find') selectView('discover');
+    if (b.dataset.gp === 'note') { selectView('talk'); setTimeout(() => document.querySelector('#list .n-form textarea')?.focus(), 200); }
+  });
+
+  // ---- 7 Say thanks
+  const THANKS = ['This made my day', 'Thanks for writing this', 'I learned something here', 'I’m glad you’re still blogging'];
+  function thanksWeek() {
+    let l = []; try { l = JSON.parse(store.get('thanks') || '[]'); } catch {}
+    const wk = Date.now() - 7 * DAY;
+    return l.filter(x => x.at > wk);
+  }
+  function thanksOk(it) { return !!it && !isEmailItem(it) && !socialKind(it.link) && isWeb(it.link); }
+  // A heart at the end of the post, where you've just finished reading it (the reader's top bar is full)
+  function thanksEndHtml(it) {
+    if (!thanksOk(it)) return '';
+    const f = feedById(it.feed_id), who = (it.byline || f?.title || '').split(/[ ,]/)[0];
+    return `<div class="ty-end"><button type="button" class="ty-endb" data-ty-open>${GD_HEART}<span>Say thanks${who ? ` to ${esc(who)}` : ''}</span></button></div>`;
+  }
+  async function openThanks() {
+    const it = item(S.readerId); if (!thanksOk(it)) return;
+    const f = feedById(it.feed_id), who = (it.byline || f?.title || 'the writer').split(/[ ,]/)[0] || 'them';
+    const wk = thanksWeek().length;
+    const el = sheet('thanksSheet', `<div class="ty-top">${nbFace(f, 'nb-av md')}<div><h2>Thank ${esc(who)} for this post</h2>
+        <p class="note" id="tyHow">Finding how ${esc(f?.title || 'they')} likes to hear from readers…</p></div></div>
+      <div class="ty-chips" role="radiogroup" aria-label="Your note">${THANKS.map((t, n) => `<button type="button" class="ty-chip" role="radio" aria-checked="${n === 0}" data-ty="${esc(t)}">${esc(t)}</button>`).join('')}
+        <button type="button" class="ty-chip" role="radio" aria-checked="false" data-ty="">+ Write your own</button></div>
+      <textarea id="tyText" rows="3" hidden placeholder="Write a few words to ${esc(who)}"></textarea>
+      <div class="row sheet-foot"><span class="ty-count">${wk ? `You’ve thanked ${wk} ${wk === 1 ? 'writer' : 'writers'} this week ${GD_HEART}` : ''}</span>
+        <button class="btn" type="button" id="tyCancel">Cancel</button><button class="btn primary" type="button" id="tySend" disabled>Send thanks</button></div>`, 'Say thanks');
+    el.classList.add('ty-sheet');
+    let way = null;
+    const text = () => { const on = el.querySelector('.ty-chip[aria-checked="true"]'); return on?.dataset.ty ? on.dataset.ty : $('tyText').value.trim(); };
+    el.querySelector('.ty-chips').onclick = e => {
+      const c = e.target.closest('.ty-chip'); if (!c) return;
+      el.querySelectorAll('.ty-chip').forEach(x => x.setAttribute('aria-checked', x === c));
+      $('tyText').hidden = !!c.dataset.ty; if (!c.dataset.ty) $('tyText').focus();
+    };
+    $('tyCancel').onclick = () => { el.hidden = true; };
+    $('tySend').onclick = async () => {
+      const t = text(); if (!t || !way) return;
+      el.hidden = true;
+      const l = thanksWeek(); l.push({ at: Date.now(), feed: it.feed_id }); store.set('thanks', JSON.stringify(l.slice(-200)));
+      const body = `${t}\n\n—\nAbout “${headline(it)}”\n${it.link}`;
+      if (way.kind === 'mail' && MAIL.account) return openMailCompose({ to: way.to, subject: `Thank you for “${headline(it)}”`, body });
+      if (way.kind === 'mail') { try { await invoke('open_external', { url: `mailto:${way.to}?subject=${encodeURIComponent(`Thank you for “${headline(it)}”`)}&body=${encodeURIComponent(body)}` }); } catch (err) { status(msg(err), true); } return; }
+      let copied = false; try { await navigator.clipboard.writeText(t); copied = true; } catch {}
+      openWeb(way.url);
+      status(copied ? 'Your note is copied. Paste it into the comment box.' : `Copying didn’t work. Your note: ${t}`);
+    };
+    try {
+      let o = await invoke('reply_options', { itemId: it.id });
+      const addr = o.email && plainAddress(o.email.address);
+      way = o.comments ? { kind: 'web', url: o.comments, say: 'It goes to the comments on the post. Your note is copied for you to paste.' }
+        : addr ? { kind: 'mail', to: addr, say: `It goes by email to ${addr}.` }
+        : o.contact ? { kind: 'web', url: o.contact, say: 'It opens their contact page with your note copied.' } : null;
+    } catch {}
+    if (el.hidden) return;
+    $('tyHow').textContent = way ? way.say : `${f?.title || 'This writer'} doesn’t list a way to reach them on this post.`;
+    $('tySend').disabled = !way;
+  }
+  document.addEventListener('click', e => { if (e.target.closest('[data-ty-open]')) openThanks(); });
+
+  // ---- 9 Welcome back
+  const WB = { away: 0, on: false };
+  (() => {
+    const last = +store.get('wbSeen') || 0, now = Date.now();
+    if (last && now - last >= 2 * DAY && store.get('welcomeOff') !== '1') { WB.away = Math.floor((now - last) / DAY); WB.on = true; }
+    store.set('wbSeen', String(now));
+    setInterval(() => { if (!document.hidden) store.set('wbSeen', String(Date.now())); }, 5 * 60e3);
+    document.addEventListener('visibilitychange', () => { store.set('wbSeen', String(Date.now())); });
+  })();
+  const welcomeOn = () => WB.on && !MYDAY_APP;
+  const welcomeSub = () => `Welcome back. You were away ${WB.away} days.`;
+  function welcomeEnd() { WB.on = false; document.body.classList.remove('welcome'); renderRail(); renderHead(); renderList(); }
+  function welcomeHtml() {
+    if (!welcomeOn() || S.view !== 'today' || S.q) return '';
+    const reads = new Map();
+    for (const i of S.items) if (i.read_at) reads.set(i.feed_id, (reads.get(i.feed_id) || 0) + 1);
+    const fresh = S.items.filter(i => !i.read && inScope(i, 'today') && !isMuted(i));
+    const best = new Map();
+    for (const i of fresh) if (!best.has(i.feed_id) || String(i.date) > String(best.get(i.feed_id).date)) best.set(i.feed_id, i);
+    const top = [...best.values()].sort((a, b) => (reads.get(b.feed_id) || 0) - (reads.get(a.feed_id) || 0)).slice(0, 3);
+    const waiting = S.items.filter(i => !i.read && inScope(i, 'all') && !isMuted(i)).length;
+    return `<section class="gd-card wb-card" aria-label="While you were away">
+      <div class="gd-k">${GD_SUN} While you were away</div>
+      <button type="button" class="gd-x" data-wb="end" title="Back to the usual Today" aria-label="Close">×</button>
+      <div class="gd-h">${top.length ? `${top.length === 1 ? 'Someone' : top.length === 2 ? 'Two people' : 'Three people'} you read most wrote something new.` : 'Nothing piled up. Here’s what’s new today.'}</div>
+      ${top.length ? `<div class="gd-row">${top.map(it => `<button type="button" class="gd-mini" data-good-open="${esc(it.id)}">${nbFace(feedById(it.feed_id), 'nb-av md')}<span><b>${esc(feedById(it.feed_id)?.title || srcLabel(it))}</b><small>${esc(gdTitle(it, 80))}</small></span></button>`).join('')}</div>` : ''}
+      <p class="gd-p wb-p">Older posts are set aside, not counted.${waiting ? ` <button type="button" class="linkish" data-wb="all">See all ${waiting}</button> any time.` : ''}</p>
+    </section>`;
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-wb]'); if (!b) return;
+    if (b.dataset.wb === 'all') { welcomeEnd(); selectView('all'); return; }
+    welcomeEnd();
+  });
+  if (welcomeOn()) document.body.classList.add('welcome');
 
   // A thin line under the top bar once stories are scrolling beneath it.
   const scrollerOf = () => (isSplit() ? $('listView') : $('main'));
