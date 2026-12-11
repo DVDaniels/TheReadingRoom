@@ -1895,6 +1895,7 @@
     const el = $('firstRun'); if (el) el.remove();
     document.body.classList.remove('fr-on');
     if (view) selectView(view);
+    if (!MYDAY_APP && !store.get('startPicked')) setTimeout(() => openStart(true), 500);
   }
   async function openFirstRun(step = 'welcome') {
     if ($('firstRun')) return;
@@ -19096,6 +19097,8 @@
       have.has('write') ? ['Write a blog post', 'new post writing note', () => selectView('write'), ''] : null,
       ['Settings', 'preferences options', () => $('settingsBtn').click(), ''],
       ['Arrange the sidebar', 'move rename tabs icons order', () => { $('arrangeBtn')?.click(); }, ''],
+      ['Choose what you see…', 'start simple just reading everything hide tabs sidebar', () => openStart(false), ''],
+      [glassOn() ? 'Turn off the glass look' : 'Turn on the glass look', 'glass look panels appearance modern', () => { store.set('glass', glassOn() ? '0' : ''); applyGlass(); }, ''],
       ...jpThemes.map(([k, n]) => [`Appearance: ${n}`, `theme look ${k === 'auto' ? 'system automatic' : k} mode colors`, () => { typePrefs.theme = k; applyType(); status(`Appearance: ${n}.`); }, '']),
       [bigClock() ? 'Hide the big clock on Today' : 'Show the big clock on Today', 'clock time date today', () => { store.set('bigClock', bigClock() ? '' : '1'); $('setClock').checked = bigClock(); tick(); renderHead(); }, ''],
       mac && !isPhone() ? ['Show only icons in the sidebar', 'slim sidebar compact', () => $('railToggle').click(), '⌃⌘S'] : null,
@@ -19157,6 +19160,67 @@
     e.preventDefault();
     if ($('jumpPanel').hidden) openJump(); else closeJump();
   });
+
+  // ---- Glass look (Mac and iPad; on by default, Settings › Appearance turns it off for this device)
+  const glassOn = () => store.get('glass') !== '0';
+  function applyGlass() { document.body.classList.toggle('glass', glassOn() && !MYDAY_APP); $('setGlass').checked = glassOn(); }
+  $('setGlass').onchange = () => { store.set('glass', $('setGlass').checked ? '' : '0'); applyGlass(); };
+  applyGlass();
+
+  // ---- Start simple: "What do you want to see?" after the first-run writer picks, and any time from Settings.
+  // Each choice is a set of hidden tabs (S.prefs.hiddenViews, the same switches as Settings › Show in the sidebar).
+  const START_ALL = OPTIONAL_VIEWS.map(([v]) => v);
+  const START_SETS = [
+    ['reading', 'Just reading', 'Blogs and the people who write them, and the Café where they answer each other.', ['Today', 'People', 'Café', 'Search', 'Discover', 'Read later'], []],
+    ['more', 'Reading and more', 'Adds videos, a morning front page, what’s trending and your books.', ['+ Videos', '+ Morning Edition', '+ Trending', '+ Books'], ['videos', 'edition', 'trending', 'books']],
+    ['all', 'Everything', 'Email, My Day, Help Wanted, and the Plus tools for writing on your own site.', ['+ Email', '+ My Day', '+ Help Wanted', '+ Writing (Plus)'], START_ALL]];
+  const startHidden = key => { const shown = new Set(START_SETS.find(x => x[0] === key)[4]); return START_ALL.filter(v => !shown.has(v)); };
+  function startNow() {
+    const h = hiddenViews();
+    return (START_SETS.find(([k]) => { const want = new Set(startHidden(k)); return want.size === START_ALL.filter(v => h.has(v)).length && [...want].every(v => h.has(v)); }) || [''])[0];
+  }
+  let startPick = '';
+  function openStart(first) {
+    startPick = startNow() || (first ? 'reading' : '');
+    let el = $('startPanel');
+    if (!el) { el = document.createElement('div'); el.id = 'startPanel'; el.className = 'overlay start-panel'; document.body.append(el); }
+    el.dataset.first = first ? '1' : '';
+    paintStart(); el.hidden = false;
+    el.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
+  }
+  function paintStart() {
+    const el = $('startPanel'), first = el.dataset.first === '1';
+    el.innerHTML = `<div class="sheet start-sheet" role="dialog" aria-modal="true" aria-labelledby="startTitle">
+      <h2 id="startTitle">What do you want to see?</h2>
+      <p class="start-lede">Pick a starting point. Every part is still one switch away in Settings.</p>
+      <div class="start-opts" role="radiogroup" aria-label="What to show">${START_SETS.map(([k, t, d, chips]) => `<button type="button" class="start-opt" role="radio" data-start="${k}" aria-checked="${startPick === k}">
+        <span class="start-rd" aria-hidden="true"></span><b>${esc(t)}</b><span class="start-d">${esc(d)}</span><span class="start-chips">${chips.map(c => `<i>${esc(c)}</i>`).join('')}</span></button>`).join('')}</div>
+      <div class="start-foot"><span>${first ? 'You can come back to this in Settings.' : 'Your feeds and everything you saved stay as they are.'}</span>
+        ${first ? '' : '<button class="btn" type="button" data-start-x>Cancel</button>'}<button class="btn primary" type="button" data-start-go${startPick ? '' : ' disabled'}>${first ? 'Start reading' : 'Use this'}</button></div></div>`;
+  }
+  function closeStart() { const el = $('startPanel'); if (el) el.hidden = true; }
+  document.addEventListener('click', e => {
+    const el = $('startPanel'); if (!el || el.hidden || !el.contains(e.target)) return;
+    const o = e.target.closest('[data-start]');
+    if (o) { startPick = o.dataset.start; paintStart(); el.querySelector(`[data-start="${startPick}"]`)?.focus({ preventScroll: true }); return; }
+    if (e.target.closest('[data-start-x]') || (e.target === el && el.dataset.first !== '1')) { closeStart(); return; }
+    if (e.target.closest('[data-start-go]') && startPick) {
+      S.prefs.hiddenViews = startHidden(startPick); savePrefs(); store.set('startPicked', '1');
+      closeStart();
+      if (hiddenViews().has(String(S.view))) selectView('today');
+      renderRail(); renderHead(); paintShowSettings();
+      status(`${START_SETS.find(x => x[0] === startPick)[1]}. Change it any time in Settings.`);
+    }
+  });
+  document.addEventListener('keydown', e => {
+    const el = $('startPanel'); if (!el || el.hidden) return;
+    if (e.key === 'Escape' && el.dataset.first !== '1') { e.stopPropagation(); closeStart(); }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault(); const i = Math.max(0, START_SETS.findIndex(x => x[0] === startPick)), n = START_SETS.length;
+      startPick = START_SETS[(i + (e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : n - 1)) % n][0]; paintStart(); el.querySelector(`[data-start="${startPick}"]`)?.focus();
+    }
+  }, true);
+  $('setStart').onclick = () => { closeSettings(); openStart(false); };
 
   // A thin line under the top bar once stories are scrolling beneath it.
   const scrollerOf = () => (isSplit() ? $('listView') : $('main'));

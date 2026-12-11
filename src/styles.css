@@ -5928,3 +5928,54 @@ html.ios .jump-foot, html.ios .jump-kbd { display: none; }
 @media (max-width: 760px) { .jump { padding: calc(env(safe-area-inset-top) + 12px) 10px 0; } .jump-box { max-height: 72vh; } .jp-row { padding: 10px 16px; font-size: 16px; } }
 .set-check { display: flex; align-items: center; gap: 8px; font-size: 14px; }
 .seg-menu button:focus { outline: none; } .seg-menu button:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+
+/* ------------------------------------------------------------ Glass look (Dec 11): on Mac and iPad, the sidebar and the
+   page float as rounded panels over a soft tint of the theme's accent; the tab you're on is a solid pill.
+   Settings › Appearance › Glass look turns it off (body.glass). Not on iPhone or the narrow Mac layout. */
+@media (min-width: 761px) {
+  body.glass { background: radial-gradient(1200px 800px at 0% 0%, color-mix(in srgb, var(--accent) 16%, var(--bg)), var(--bg) 62%),
+    linear-gradient(160deg, var(--bg), color-mix(in srgb, var(--accent) 7%, var(--bg))); background-attachment: fixed; }
+  body.glass .app { background: transparent; }
+  body.glass .rail { margin: 10px 0 10px 10px; border: 0; border-radius: 22px; padding-left: 14px; padding-right: 14px;
+    background: color-mix(in srgb, var(--surface) 58%, transparent); -webkit-backdrop-filter: blur(30px) saturate(1.7); backdrop-filter: blur(30px) saturate(1.7);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--line) 70%, transparent), 0 18px 40px -26px rgba(0, 0, 0, .4); }
+  body.glass main { margin: 10px; border-radius: 22px; background: var(--bg); box-shadow: 0 0 0 1px var(--line), 0 18px 40px -26px rgba(0, 0, 0, .35); }
+  body.glass .nav button { border-radius: 11px; }
+  body.glass .nav button:hover { background: color-mix(in srgb, var(--surface) 70%, transparent); }
+  body.glass .nav button[aria-current="true"], body.glass .nav button[aria-current="true"]:hover { background: var(--accent); color: var(--on-accent, var(--surface)); }
+  body.glass .nav button[aria-current="true"] .count, body.glass .nav button[aria-current="true"] .navicon,
+  body.glass .nav button[aria-current="true"] .name { color: inherit; }
+  body.glass .btn, body.glass .tools .search, body.glass #showAdd { border-radius: 999px; }
+  body.glass .brief { border-radius: 26px; }
+  body.glass .story.sel { border-radius: 14px; }
+}
+html.ios body.glass .rail { padding-top: calc(var(--top) - 10px); }
+
+/* Start simple: What do you want to see? */
+.start-panel { z-index: 80; }
+.start-sheet { width: min(780px, 100%); padding: 28px 30px; border-radius: 22px; }
+.start-sheet h2 { font-family: var(--font-read); font-size: 30px; margin: 0; letter-spacing: var(--tight); }
+.start-lede { color: var(--muted); margin: 6px 0 20px; font-size: 14.5px; }
+.start-opts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.start-opt { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; padding: 16px; border-radius: 16px;
+  border: 1.5px solid var(--line); background: var(--surface); color: var(--ink); font-size: 15.5px; cursor: pointer; }
+.start-opt b { font-weight: 600; padding-right: 26px; }
+.start-opt[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.start-rd { position: absolute; top: 16px; right: 16px; width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid var(--line); box-sizing: border-box; }
+.start-opt[aria-checked="true"] .start-rd { border: 6px solid var(--accent); }
+.start-d { color: var(--muted); font-size: 13px; line-height: 1.4; margin-bottom: 8px; }
+.start-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.start-chips i { font-style: normal; font-size: 12px; padding: 3px 9px; border-radius: 999px; background: var(--bg); border: 1px solid var(--line); }
+.start-opt[aria-checked="true"] .start-chips i { background: var(--surface); }
+.start-foot { display: flex; align-items: center; gap: 10px; margin-top: 22px; font-size: 13px; color: var(--muted); }
+.start-foot > span { flex: 1; }
+.start-foot .btn { border-radius: 999px; }
+.start-foot .btn.primary { padding: 10px 22px; font-weight: 600; }
+@media (max-width: 760px) {
+  .start-panel { place-items: end stretch; padding: 0; }
+  .start-sheet { width: 100%; max-width: none; border-radius: 24px 24px 0 0; padding: 22px 20px calc(env(safe-area-inset-bottom) + 20px); max-height: calc(100% - 40px); }
+  .start-sheet h2 { font-size: 26px; }
+  .start-opts { grid-template-columns: 1fr; }
+  .start-foot { flex-wrap: wrap; } .start-foot > span { flex-basis: 100%; text-align: center; order: 3; }
+  .start-foot .btn { flex: 1; text-align: center; justify-content: center; }
+}
