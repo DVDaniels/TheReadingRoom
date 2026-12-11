@@ -5900,8 +5900,8 @@ body.mail-phonebar #list { padding-bottom: 80px; }
 
 /* Notes as notebooks, like Notes on the Mac (David, Dec 11): notebooks | pages | the page; narrower windows hide the notebooks
    behind "‹ Notebooks"; an iPhone shows one column at a time */
-.ag-nb3 { display: grid; grid-template-columns: 220px 310px minmax(0, 1fr); min-height: 74vh; border: 1px solid var(--ag-rule); border-radius: 18px; overflow: hidden; background: var(--ag-bg); margin-top: 4px; }
-.ag-nb3.bookv { grid-template-columns: 220px minmax(0, 1fr); }
+.ag-nb3 { display: grid; grid-template-columns: 320px minmax(0, 1fr); min-height: 74vh; border: 1px solid var(--ag-rule); border-radius: 18px; overflow: hidden; background: var(--ag-bg); margin-top: 4px; }
+.ag-nb3.bookv { grid-template-columns: minmax(0, 1fr); }
 .ag-nbp { background: var(--ag-tile); border-right: 1px solid var(--ag-rule); padding: 16px 10px 20px; display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .ag-nbh { font: 750 calc(15px * var(--dpz, 1)) var(--font-ui); margin: 2px 10px 10px; color: var(--ag-ink); }
 .ag-nbs { font: 700 calc(11px * var(--dpz, 1)) var(--font-ui); letter-spacing: .08em; text-transform: uppercase; color: var(--ag-faint); margin: 16px 10px 6px; }
@@ -5982,14 +5982,7 @@ h3.ag-nh { margin: 0 0 10px; }
 .ag-ncols { display: flex; gap: 10px; padding: 8px 12px 12px; }
 .ag-ncols button { width: 28px; height: 28px; border-radius: 50% !important; background: var(--c) !important; padding: 0 !important; }
 .ag-ncols button[aria-current] { box-shadow: 0 0 0 2px var(--ag-bg, #fff), 0 0 0 4px var(--c); }
-@media (max-width: 1099px) {
-  .ag-nb3, .ag-nb3.bookv { grid-template-columns: 290px minmax(0, 1fr); }
-  .ag-nb3.bookv { grid-template-columns: minmax(0, 1fr); }
-  .ag-nb3:not(.pane-books) > .ag-nbp { display: none; }
-  .ag-nb3.pane-books > .ag-nlp, .ag-nb3.bookv.pane-books > .ag-nbookv { display: none; }
-  .ag-nback.b-books { display: inline-flex !important; }
-  .ag-nb3.pane-books > .ag-nbp { border-right: 1px solid var(--ag-rule); }
-}
+@media (max-width: 1099px) { .ag-nb3 { grid-template-columns: 280px minmax(0, 1fr); } .ag-ntb:not(.wide) span { display: none; } }
 @media (max-width: 699px) {
   .ag-nb3, .ag-nb3.bookv { grid-template-columns: minmax(0, 1fr); border: 0; border-radius: 0; margin: 0 -6px; min-height: 60vh; background: transparent; }
   .ag-nb3 > * { display: none !important; }
@@ -6010,11 +6003,26 @@ h3.ag-nh { margin: 0 0 10px; }
   .ag-ned .ag-nh { font-size: calc(24px * var(--dpz, 1)) !important; }
   .ag-ned .ag-nbody { min-height: 46vh; }
 }
-@media (max-width: 1099px) {
-  .ag-nlh { flex-wrap: wrap; row-gap: 2px; }
-  .ag-nlh .ag-nback.b-books { flex: 0 0 100%; justify-content: flex-start; }
-  .ag-nlh h3 { flex: 1 1 50%; }
-  .ag-ntb:not(.wide) span { display: none; }
-}
 .ag-nback, .ag-ntb { white-space: nowrap; }
 @media (max-width: 699px) { .ag-ntb.wide { padding: 0 9px !important; } }
+
+/* the notebooks under Notes in the My Day sidebar (David, Dec 11), and the notebook picker everywhere else */
+body.app-myday .md-sub { display: flex; flex-direction: column; gap: 1px; margin: 2px 0 8px 19px; padding-left: 4px; border-left: 1.5px solid color-mix(in srgb, var(--muted) 28%, transparent); }
+body.app-myday.rail-slim .md-sub { display: none; }
+.md-nb, .ag-npk { display: flex !important; align-items: center; gap: 8px; width: 100%; padding: 6px 8px !important; border-radius: 9px !important; background: transparent !important; color: inherit !important; font: 500 13.5px var(--font-ui) !important; text-align: left; }
+.md-nb:hover, .ag-npk:hover { background: var(--bg) !important; }
+.md-nb.on { background: var(--accent-soft) !important; color: var(--accent) !important; font-weight: 650 !important; }
+.md-nb .ag-nbn, .ag-npk .ag-nbn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.md-nb em, .ag-npk em { font-style: normal; color: var(--muted); font-size: 12px; }
+.md-nb .ag-nbi, .ag-npk .ag-nbi { width: 16px; height: 16px; color: var(--muted); }
+.md-nb .ag-nbdot, .ag-npk .ag-nbdot { width: 10px; height: 10px; margin: 0 3px; }
+.md-nb.add, .ag-npk.add { color: var(--accent) !important; }
+.md-nb.add .ag-nbi, .ag-npk.add .ag-nbi { color: var(--accent); }
+.ag-npick { display: flex; flex-direction: column; min-width: 240px; padding: 0 4px 4px; }
+.ag-npk.on { font-weight: 700 !important; }
+.ag-npbtn { display: inline-flex !important; align-items: center; gap: 8px; max-width: 100%; padding: 4px 8px !important; margin-left: -8px; border-radius: 10px !important; background: transparent !important; color: var(--ag-ink) !important; font: inherit !important; }
+.ag-npbtn:hover { background: var(--ag-tile2) !important; }
+.ag-npbtn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-npbtn .ag-nbdot { width: 12px; height: 12px; margin: 0; }
+.ag-ncar { width: 16px; height: 16px; color: var(--ag-faint); flex: none; }
+.ag-nlp .ag-nrev { margin: 22px 18px 0; padding: 0; }

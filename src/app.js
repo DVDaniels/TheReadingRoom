@@ -14806,6 +14806,27 @@
         : `${plArea(`${f}="t" data-id="${esc(x.id)}" maxlength="200"`, x.t, 'Title', 'Page title').replace('class="dp-in', 'class="ag-nh dp-in')}
       <textarea class="dp-in dp-grow ag-note-b ag-nbody" rows="14" ${f}="b" data-id="${esc(x.id)}" maxlength="20000" placeholder="Write anything" aria-label="Page">${esc(x.b || '')}</textarea>`}</section>`;
   }
+  // David, Dec 11: "Can the sidebar in notebooks be moved to under Notes? Notebooks looks like another app inside an app."
+  // In the My Day app on a wide window the notebooks sit in the app's own sidebar, under Notes. Anywhere else (iPhone,
+  // The Reading Room, a slim sidebar) the notebook's name at the top of the list is a button that opens the list of notebooks.
+  const ntSide = () => MYDAY_APP && innerWidth > 760 && !document.body.classList.contains('rail-slim');
+  function ntBookEntries(cls) {
+    const cur = ntCur(), q = (DP.ntQ || '').trim(), n = c => ntItems(c).length;
+    const ic = d => `<i class="ag-nbi">${ntSvg(d)}</i>`;
+    const bk = (id, icon, name, cnt) => `<button type="button" class="${cls}${cur === id && !q ? ' on' : ''}" data-ntbook="${esc(id)}"${cur === id ? ' aria-current="true"' : ''}>${icon}<span class="ag-nbn">${esc(name)}</span><em>${cnt}</em></button>`;
+    return `${bk('all', ic(NT_IC.all), 'All pages', n('all'))}${bk('pin', ic(NT_IC.pin), 'Pinned', n('pin'))}
+      ${ntBooks().map(b => bk(b.id, ntDot(b.c), b.n, n(b.id))).join('')}
+      ${tmOn() ? bk('team', ic(NT_IC.team), TM.st?.name || 'Team', TM.pages ? TM.pages.length : '') : ''}
+      ${bk('trash', ic(NT_IC.trash), 'Recently deleted', n('trash'))}
+      <button type="button" class="${cls} add" data-ntact="newbook">${ic('<path d="M12 5v14M5 12h14"/>')}<span class="ag-nbn">New notebook</span></button>
+      ${tmOn() ? '' : `<button type="button" class="${cls} add" data-ntact="setup">${ic(NT_IC.team)}<span class="ag-nbn">Share pages with a team</span></button>`}`;
+  }
+  function ntPicker(anchor) {
+    const menu = $('replyMenu');
+    menu.innerHTML = `<p class="menu-head">Notebooks</p><div class="ag-npick">${ntBookEntries('ag-npk')}</div>`;
+    placeMenu(menu, anchor);
+    menu.onclick = ev => { const b = ev.target.closest('[data-ntbook],[data-ntact]'); if (!b) return; menu.hidden = true; menu.onclick = null; ntGo(b); };
+  }
   function plNotesHtml() {
     if (!TM.asked) tmStatus().then(st => { if (st?.on || st?.error) mdRefresh(); });
     ntPurge();
@@ -14820,19 +14841,13 @@
     if (pane === 'page' && !sel && !wide) DP.ntPane = 'list';
     const rev = S.prefs.notesRev, since = rev ? Math.floor((Date.now() - new Date(rev + 'T00:00')) / DAY) : null, due = since == null ? plNotes().length > 0 : since > 92;
     const fmt = k => new Date(k + 'T00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
-    const n = c => ntItems(c).length;
-    const bk = (id, icon, name, cnt, extra = '') => `<button type="button" class="ag-nbk${cur === id && !q ? ' on' : ''}" data-ntbook="${esc(id)}"${cur === id ? ' aria-current="true"' : ''}>${icon}<span class="ag-nbn">${esc(name)}</span>${extra}<em>${cnt}</em></button>`;
+    const side = ntSide();
     const writers = team ? [...new Set((TM.pages || []).map(x => x.by).filter(Boolean))].filter(w => w !== tmMe()) : [];
-    const books = `<nav class="ag-nbp" aria-label="Notebooks"><p class="ag-nbh">Notebooks</p>
-        ${bk('all', `<i class="ag-nbi">${ntSvg(NT_IC.all)}</i>`, 'All pages', n('all'))}${bk('pin', `<i class="ag-nbi">${ntSvg(NT_IC.pin)}</i>`, 'Pinned', n('pin'))}
-        <p class="ag-nbs">Mine</p>${ntBooks().map(b => bk(b.id, ntDot(b.c), b.n, n(b.id))).join('')}
-        <button type="button" class="ag-nbadd" data-ntact="newbook">+ New notebook</button>
-        <p class="ag-nbs">Shared</p>${tmOn() ? bk('team', `<i class="ag-nbi">${ntSvg(NT_IC.team)}</i>`, TM.st?.name || 'Team', TM.pages ? TM.pages.length : '') : '<button type="button" class="ag-nbadd" data-tm="setup">+ Share pages with a team</button>'}
-        <div class="ag-nbsep"></div>${bk('trash', `<i class="ag-nbi">${ntSvg(NT_IC.trash)}</i>`, 'Recently deleted', n('trash'))}
-        <p class="ag-nrev${due ? ' due' : ''}">${rev ? `Looked over ${esc(fmt(rev))}${since > 92 ? ', more than a quarter ago' : ''}.` : 'Look your pages over at least once a quarter.'} <button type="button" class="b-link" data-pl="ntrev">I looked them over today</button></p></nav>`;
+    const revLine = `<p class="ag-nrev${due ? ' due' : ''}">${rev ? `Looked over ${esc(fmt(rev))}${since > 92 ? ', more than a quarter ago' : ''}.` : 'Look your pages over at least once a quarter.'} <button type="button" class="b-link" data-pl="ntrev">I looked them over today</button></p>`;
     const bookMenu = cur !== 'all' && cur !== 'pin' && cur !== 'trash';
-    const head = `<div class="ag-nlh"><button type="button" class="ag-nback b-books" data-ntback="books">${ntSvg(NT_IC.back)}Notebooks</button>
-        <h3>${cur === 'team' ? `<i class="ag-nbi">${ntSvg(NT_IC.team)}</i>` : ntBooks().some(b => b.id === cur) ? ntDot(ntBooks().find(b => b.id === cur).c) : ''}<span>${esc(q ? 'Search' : ntBookName(cur))}</span></h3>
+    const curIc = cur === 'team' ? `<i class="ag-nbi">${ntSvg(NT_IC.team)}</i>` : ntBooks().some(b => b.id === cur) ? ntDot(ntBooks().find(b => b.id === cur).c) : `<i class="ag-nbi">${ntSvg(NT_IC[cur] || NT_IC.all)}</i>`;
+    const head = `<div class="ag-nlh">
+        ${side ? `<h3>${curIc}<span>${esc(q ? 'Search' : ntBookName(cur))}</span></h3>` : `<h3><button type="button" class="ag-npbtn" data-ntact="picker" aria-haspopup="menu" title="Notebooks">${curIc}<span>${esc(q ? 'Search' : ntBookName(cur))}</span><svg class="ag-ncar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></h3>`}
         ${cur === 'trash' ? '' : `<button type="button" class="ag-nic" data-ntact="book" title="Read as a notebook" aria-label="Read as a notebook, one page at a time">${ntSvg(NT_IC.book)}</button>`}
         ${bookMenu || cur === 'all' || cur === 'pin' ? `<button type="button" class="ag-nic" data-ntact="bookmenu" title="Notebook options" aria-label="Notebook options">${ntSvg(NT_IC.more)}</button>` : ''}
         ${cur === 'trash' ? '' : `<button type="button" class="ag-nic new" data-ntnew title="New page" aria-label="New page">${ntSvg(NT_IC.new)}</button>`}</div>
@@ -14847,13 +14862,13 @@
         return `<article class="ag-box ag-note" data-ntid="${esc(x.id)}"><div class="ag-note-top">${plArea(`${f}="t" data-id="${esc(x.id)}" maxlength="200"`, x.t, 'Untitled page', 'Page title')}
           <span class="ag-note-at">${esc(ntWhenLbl(ntWhen(x)))}</span></div>
           <textarea class="dp-in dp-grow ag-note-b" rows="8" ${f}="b" data-id="${esc(x.id)}" maxlength="20000" placeholder="Write anything" aria-label="Notes">${esc(x.b || '')}</textarea></article>`; };
-      return `<div class="ag ag-notes${team ? ' ag-teamv' : ''}"><div class="ag-nb3 bookv pane-${DP.ntPane === 'books' ? 'books' : 'list'}">${books}
-        <section class="ag-nbookv"><div class="ag-nlh"><button type="button" class="ag-nback b-books" data-ntback="books">${ntSvg(NT_IC.back)}Notebooks</button><h3><span>${esc(ntBookName(cur))}</span></h3>
+      return `<div class="ag ag-notes${team ? ' ag-teamv' : ''}"><div class="ag-nb3 bookv">
+        <section class="ag-nbookv"><div class="ag-nlh"><h3>${curIc}<span>${esc(ntBookName(cur))}</span></h3>
           <button type="button" class="ag-tbtn" data-tm="mode" data-v="list">Show the list</button></div>${ntBookHtml(DP.ntBookItems, page)}</section></div></div>`;
     }
-    return `<div class="ag ag-notes${team ? ' ag-teamv' : ''}"><div class="ag-nb3 pane-${DP.ntPane || 'list'}">${books}
+    return `<div class="ag ag-notes${team ? ' ag-teamv' : ''}"><div class="ag-nb3 pane-${DP.ntPane === 'page' ? 'page' : 'list'}">
       <section class="ag-nlp">${head}<div id="ntRows">${ntRowsHtml(cur, sel)}</div>
-        ${!q && ntSortMine() && cur !== 'all' && cur !== 'pin' && cur !== 'trash' && list.length > 1 ? `<p class="ag-hint ag-nhint">${IOS ? 'Touch and drag' : 'Drag'} ⠿ to put the pages in your own order.</p>` : ''}</section>
+        ${!q && ntSortMine() && cur !== 'all' && cur !== 'pin' && cur !== 'trash' && list.length > 1 ? `<p class="ag-hint ag-nhint">${IOS ? 'Touch and drag' : 'Drag'} ⠿ to put the pages in your own order.</p>` : ''}${revLine}</section>
       ${ntEditorHtml(sel, cur)}</div></div>`;
   }
   // new page in the notebook you're in (from All pages or Pinned: in your first notebook)
@@ -14918,8 +14933,17 @@
     if (go) { store.set('ntBook', b.id); DP.ntSel = null; DP.ntPane = 'list'; DP.ntQ = ''; mdRender(); }
     return b;
   }
+  function ntGo(t) {
+    if (t.dataset.ntact === 'newbook') { ntNewBook(); return; }
+    if (t.dataset.ntact === 'setup') { tmSetup(); return; }
+    if (t.dataset.ntbook) { if (TM.dirty.size) tmSaveNow(); store.set('ntBook', t.dataset.ntbook); DP.ntQ = ''; DP.ntPane = 'list'; DP.ntSel = null; DP.ntPage = 0; if (t.dataset.ntbook === 'team') { tmStatus(true); tmLoad(true); } mdRender(); }
+  }
   document.addEventListener('click', e => {
-    const t = e.target.closest?.('[data-ntbook],[data-ntopen],[data-ntback],[data-ntnew],[data-ntact]'); if (!t || !t.closest('.ag-notes')) return;
+    const t = e.target.closest?.('[data-ntbook],[data-ntopen],[data-ntback],[data-ntnew],[data-ntact]'); if (!t) return;
+    if (t.closest('#mdNav')) { ntGo(t); return; }
+    if (!t.closest('.ag-notes')) return;
+    if (t.dataset.ntact === 'picker') { ntPicker(t); return; }
+    if (t.dataset.ntact === 'setup') { tmSetup(); return; }
     if (t.dataset.ntbook) { if (TM.dirty.size) tmSaveNow(); store.set('ntBook', t.dataset.ntbook); DP.ntQ = ''; DP.ntPane = 'list'; DP.ntSel = null; DP.ntPage = 0; if (t.dataset.ntbook === 'team') { tmStatus(true); tmLoad(true); } mdRender(); return; }
     if (t.dataset.ntopen) { if (DP.ntNoOpen && Date.now() - DP.ntNoOpen < 400) return; if (TM.dirty.size) tmSaveNow(); const [src, id] = t.dataset.ntopen.split(':'); DP.ntSel = { src, id }; DP.ntPane = 'page'; mdRender(); if (innerWidth < 700) $('main')?.scrollTo?.(0, 0); return; }
     if (t.dataset.ntback) { DP.ntPane = t.dataset.ntback; mdRender(); return; }
@@ -16932,7 +16956,7 @@
       foot.addEventListener('click', e => { if (e.target.closest('[data-mdapp="mdset"]')) openMydaySettings(); });
     }
     const t = plTab();
-    nav.innerHTML = PL_TABS.map(([k, l]) => `<button type="button" data-tab="${k}"${k === t ? ' aria-current="true"' : ''}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MD_NAV_ICONS[k] || ''}</svg><span class="name">${l}</span></button>`).join('');
+    nav.innerHTML = PL_TABS.map(([k, l]) => `<button type="button" data-tab="${k}"${k === t ? ' aria-current="true"' : ''}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MD_NAV_ICONS[k] || ''}</svg><span class="name">${l}</span></button>${k === 'notes' && t === 'notes' ? `<div class="md-sub" role="group" aria-label="Notebooks">${ntBookEntries('md-nb')}</div>` : ''}`).join('');
   }
   // the box you're typing in, told apart by what it's for (most have no id), so a redraw can put you back in it
   function mdFocusKey() {
