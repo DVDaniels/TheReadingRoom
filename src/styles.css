@@ -5831,3 +5831,100 @@ body.mail-phonebar #list { padding-bottom: 80px; }
 .mail-bulk { flex-wrap: nowrap; }
 .mail-bulk b { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .mail-bulk .btn { flex-shrink: 0; }
+
+/* ------------------------------------------------------------ Easier and more modern (Dec 11)
+   Tidier headers: round buttons, search behind its button, the filter as one menu, the big clock as a setting. */
+.btn.round { border-radius: 999px; }
+.tools { position: relative; align-items: center; }
+.tools .btn.icon-only.round { width: var(--ctl-h); height: var(--ctl-h); padding: 0; display: inline-grid; place-items: center; }
+.tools:not(.q-open) #q { display: none; }
+.tools.q-open #q { flex: 1 1 260px; max-width: 420px; border-radius: 999px; padding-left: 14px; }
+.q-btn[hidden] { display: none !important; }
+.seg-pill { height: var(--ctl-h); display: inline-flex; align-items: center; gap: 6px; padding: 0 14px; font-size: 14px; }
+.seg-pill.on { background: var(--accent-soft); color: var(--accent); border-color: transparent; font-weight: 600; }
+.seg-pill[hidden] { display: none !important; }
+.tools .seg { display: none; }
+.seg-menu { position: fixed; z-index: 70; display: flex; flex-direction: column; min-width: 190px; padding: 6px; gap: 2px; background: var(--surface);
+  border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 16px 40px -12px rgba(0, 0, 0, .3); }
+.seg-menu[hidden] { display: none; }
+.seg-menu button { border: 0; border-radius: 9px; text-align: left; padding: 9px 12px; font-size: 14px; background: none; color: var(--ink); }
+.seg-menu button:hover { background: var(--bg); }
+.seg-menu button[aria-checked="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.seg-menu button[aria-checked="true"]::before { content: "✓ "; }
+.seg-menu .seg-free { margin-top: 4px; border-top: 1px solid var(--line); border-radius: 0 0 9px 9px; }
+html.ios .seg-menu button { padding: 12px 14px; font-size: 16px; }
+/* the date, weather and reading goal on one line under the title when the big clock is off */
+body:not(.big-clock) .titleblock #viewSub { display: inline; }
+.head-line { display: inline-flex; align-items: center; gap: 10px; margin-left: 4px; vertical-align: baseline; font-size: 13px; }
+.head-line::before { content: "·"; color: var(--muted); }
+.head-line[hidden] { display: none; }
+.head .head-acts .btn.icon-only { border-radius: 999px; width: var(--ctl-h); padding: 0; display: inline-grid; place-items: center; }
+.head-line .wx { font-size: 13px; padding: 0; border: 0; background: none; color: var(--muted); }
+.head-line .wx b { color: var(--ink); font-weight: 600; }
+.head-line .wx .wx-add { color: var(--accent); }
+
+/* iPhone: the tab bar along the bottom */
+.tabbar { position: fixed; z-index: 65; left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom) + 10px); height: 62px; border-radius: 31px;
+  display: flex; justify-content: space-around; align-items: center; padding: 0 6px;
+  background: color-mix(in srgb, var(--surface) 78%, transparent); -webkit-backdrop-filter: blur(22px) saturate(1.6); backdrop-filter: blur(22px) saturate(1.6);
+  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent); box-shadow: 0 10px 30px -12px rgba(0, 0, 0, .35); }
+.tabbar[hidden] { display: none; }
+.tabbar button { position: relative; flex: 1; min-width: 0; height: 52px; border: 0; background: none; border-radius: 26px; color: var(--muted);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 10.5px; font-weight: 500; padding: 0 2px; }
+.tabbar button svg { width: 23px; height: 23px; }
+.tabbar .tb-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tabbar button[aria-current="true"] { color: var(--accent); background: var(--accent-soft); }
+.tb-n { position: absolute; top: 3px; left: calc(50% + 6px); min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; box-sizing: border-box;
+  background: var(--accent); color: var(--on-accent, #fff); font: 600 10px/17px var(--font-ui); font-style: normal; text-align: center; }
+.tb-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; margin: 7px; }
+.tabbar.tb-editing button:not([data-tb="more"]) { outline: 2px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: -4px; }
+body.has-tabbar #toFeeds { visibility: hidden; }
+html.ios body.has-tabbar main, html.ios body.has-tabbar .rail { padding-bottom: calc(env(safe-area-inset-bottom) + 96px); }
+html.ios body.has-tabbar[data-screen="reader"] .tabbar { display: none; }
+html.ios body.has-tabbar .miniplayer { bottom: calc(env(safe-area-inset-bottom) + 82px); }
+
+/* More: every other tab, as tiles */
+.more-sheet { place-items: end stretch; padding: 0; z-index: 60; }
+.more-sheet .sheet { width: 100%; max-width: none; max-height: calc(100% - 64px); border-radius: 24px 24px 0 0; border-bottom: 0; margin: 0;
+  padding: 10px 18px calc(env(safe-area-inset-bottom) + 92px); box-sizing: border-box; }
+.ms-grab { width: 38px; height: 5px; border-radius: 3px; background: var(--line); margin: 0 auto 10px; }
+.ms-head { display: flex; align-items: baseline; justify-content: space-between; }
+.ms-head h3 { font-family: var(--font-read); font-size: 24px; margin: 0; }
+.ms-head .linkish { font-size: 16px; font-weight: 500; }
+.ms-hint { color: var(--muted); font-size: 14px; margin: 6px 0 2px; }
+.ms-jump { display: flex; align-items: center; gap: 8px; width: 100%; margin: 12px 0 4px; padding: 11px 14px; border-radius: 12px; border: 1px solid var(--line);
+  background: var(--bg); color: var(--muted); font-size: 15px; text-align: left; }
+.more-sheet h4 { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 18px 0 8px; }
+.ms-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 8px; }
+.ms-tile { position: relative; border: 0; background: none; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 0; color: var(--ink); font-size: 12px; }
+.ms-ic { width: 56px; height: 56px; border-radius: 16px; display: grid; place-items: center; background: var(--bg); border: 1px solid var(--line); color: var(--accent); }
+.ms-ic svg { width: 24px; height: 24px; }
+.ms-name { max-width: 100%; text-align: center; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.ms-tile .tb-n { top: -4px; left: auto; right: calc(50% - 34px); }
+.ms-tile.picked .ms-ic { background: var(--accent); color: var(--on-accent, #fff); border-color: var(--accent); }
+.ms-reset { display: block; margin: 22px auto 0; font-size: 15px; }
+
+/* Jump to anything */
+.jump { place-items: start center; padding-top: 12vh; background: rgba(10, 14, 20, .32); }
+.jump-box { width: min(640px, 100%); max-height: 70vh; display: flex; flex-direction: column; background: var(--surface); border-radius: 18px; overflow: hidden;
+  box-shadow: 0 30px 80px -20px rgba(0, 0, 0, .5), 0 0 0 1px var(--line); }
+.jump-in { display: flex; align-items: center; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--line); color: var(--muted); }
+.jump-in input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font: 400 19px var(--font-ui); color: var(--ink); padding: 2px 0; }
+.jump kbd, .jp-row kbd { font: 500 11px var(--font-mono); color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; white-space: nowrap; }
+.jump-list { overflow-y: auto; padding-bottom: 8px; }
+.jump-list h5 { font-size: 10.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 12px 18px 4px; }
+.jp-row { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; background: none; padding: 8px 18px; text-align: left; color: var(--ink); font-size: 14.5px; }
+.jp-row[aria-selected="true"] { background: var(--accent-soft); }
+.jp-ic { width: 30px; height: 30px; flex: none; border-radius: 8px; display: grid; place-items: center; background: var(--bg); border: 1px solid var(--line); color: var(--accent); box-sizing: border-box; }
+.jp-ic svg { width: 17px; height: 17px; }
+.jp-av { width: 30px; height: 30px; flex: none; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 600; font-size: 14px; }
+.jp-t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.jp-t b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jp-t small { color: var(--muted); font-size: 12px; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jp-none { padding: 18px; color: var(--muted); margin: 0; }
+.jump-foot { display: flex; gap: 16px; padding: 10px 18px; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--muted); }
+.jump-foot .jump-tip { margin-left: auto; }
+html.ios .jump-foot, html.ios .jump-kbd { display: none; }
+@media (max-width: 760px) { .jump { padding: calc(env(safe-area-inset-top) + 12px) 10px 0; } .jump-box { max-height: 72vh; } .jp-row { padding: 10px 16px; font-size: 16px; } }
+.set-check { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.seg-menu button:focus { outline: none; } .seg-menu button:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }

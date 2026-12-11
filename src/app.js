@@ -121,6 +121,7 @@
   const listOfFolder = id => S.lists.find(l => l.folder_id === id) || null;
   const LIST_MARK = '<span class="listmark" title="A followed list: feeds that join it are added for you" aria-label="Followed list"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h12M8 12h12M8 18h7"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg></span>';
   const DAY = 864e5;
+  let TABS_LAID = []; // the sidebar's groups and tabs as last drawn: [[group, [{ view, label, count, icon }]]] (tab bar, More, Jump)
 
   // ------------------------------------------------------------ iPhone and iPad
   // On iOS the page gets html.ios. On a phone-sized screen it shows one of three screens at a time:
@@ -504,6 +505,8 @@
     };
     const plusBadge = plusLive() ? '<span class="wr-plus grp-plus" title="Writing, your site, your Journal, Tumblr, uploading to Flickr and Chat are part of The Reading Room Plus">Plus</span>' : '';
     const laid = navArrange(defs);
+    TABS_LAID = laid.map(([g, clusters]) => [g, clusters.flatMap(c => c.items).filter(it => it && it.view && !it.sub && !hid.has(it.view))]);
+    paintTabBar();
     if (ARR.on) { paintArrange(laid, plusBadge); return; }
     $('views').innerHTML = laid.map(([g, clusters]) => group(g, navGroupName(g), clusters.flatMap(c => c.items), g === 'write' ? plusBadge : '')).join('<hr class="nav-gap">');
     navRenames();
@@ -1039,14 +1042,14 @@
       : S.view === 'flickr' ? `<span class="sun tb-sun" aria-hidden="true">${ICONS.flickr}</span>Flickr`
       : S.view === 'site' ? `<span class="sun" aria-hidden="true">${siteIcon()}</span>${esc(siteTabName())}`
       : esc(viewName());
-    if ($('clock')) $('clock').hidden = S.view !== 'today';
+    if ($('clock')) $('clock').hidden = S.view !== 'today' || !bigClock();
     if (S.view === 'today') paintGoalChip();
     const a = S.lastRefresh ? ago(S.lastRefresh) : '';
     const when = S.refreshing ? (S.rTotal ? `Checking feeds… ${S.rDone} of ${S.rTotal}` : 'Checking feeds…') : S.lastRefresh ? (a === 'now' ? 'Checked just now' : `Checked ${a} ago`) : 'Not checked yet';
     const lead = S.view === 'saved' ? `${toGetTo().length} to get to · ${S.items.filter(i => i.saved && isDone(i)).length} done`
       : S.view === 'recent' ? `${S.items.filter(i => i.read_at).length} read recently`
       : S.view === 'annotated' ? `${S.highlights.length} ${S.highlights.length === 1 ? 'highlight' : 'highlights'} in ${new Set(S.highlights.map(h => h.item_id)).size} stories`
-      : S.view === 'today' ? `${unreadIn('today')} unread from the last 24 hours`
+      : S.view === 'today' ? (bigClock() ? `${unreadIn('today')} unread from the last 24 hours` : `${new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })} · ${unreadIn('today')} unread`)
       : S.view === 'discover' ? discoverSub()
       : S.view === 'trending' ? `What your feeds are writing about ${trDays() === 1 ? 'today' : 'this week'}${trFolder() ? ` in ${folderById(trFolder())?.name || ''}` : ''}`
       : S.view === 'people' ? `${unreadIn('people')} unread from people you read`
@@ -1087,11 +1090,12 @@
     $('fUnread').textContent = onVid ? 'Unwatched' : 'Unread';
     $('fAll').textContent = onVid ? 'All videos' : 'All';
     if (onVid !== ($('seg').firstElementChild === $('fUnread'))) $('seg').insertBefore(onVid ? $('fUnread') : $('fAll'), $('seg').firstElementChild);
-    $('markAll').textContent = onVid ? 'Mark all watched' : 'Mark all read';
+    { const t = onVid ? 'Mark all watched' : 'Mark all read'; const b = $('markAll'); b.title = t; b.setAttribute('aria-label', t); b.dataset.moreLabel = t; }
     if (!onMail) $('q').placeholder = onVid ? 'Search videos' : 'Search stories';
     $('seg').hidden = !usesUnreadFilter();
     $('markAll').hidden = !usesUnreadFilter();
     $('refresh').querySelector('.lbl').textContent = S.refreshing ? 'Refreshing…' : 'Refresh';
+    paintTidy();
     paintHeadExtra();
     paintMoreBtn();
     paintRefreshBar();
@@ -7429,7 +7433,7 @@
     if (cmd && e.shiftKey && code === 'KeyJ') return go('spam');
     if (cmd && e.ctrlKey && code === 'KeyA') return go('archive');
     if (cmd && !e.shiftKey && (code === 'Backspace' || code === 'Delete')) return go('delete');
-    if (cmd && e.altKey && code === 'KeyF') { e.preventDefault(); $('q').focus(); return; }
+    if (cmd && e.altKey && code === 'KeyF') { e.preventDefault(); openQ(); return; }
     if (IOS && cmd && !e.shiftKey && code === 'KeyR') return go('reply');
     if (IOS && cmd && !e.shiftKey && code === 'KeyN') { e.preventDefault(); openMailCompose(); return; }
     if (cmd && !e.shiftKey && !e.altKey && code === 'KeyA' && S.view === 'email') { e.preventDefault(); for (const i of visible().slice(0, S.shown)) MAIL.sel.add(i.id); renderList(); }
@@ -13592,7 +13596,7 @@
     $('clockTime').innerHTML = parts.map(p => p.type === 'second' ? `<span class="sec">${p.value}</span>`
       : p.type === 'dayPeriod' ? `<span class="ampm">${p.value}</span>` : esc(p.value)).join('');
     $('clockDate').textContent = now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
-    $('clock').hidden = S.view !== 'today';
+    $('clock').hidden = S.view !== 'today' || !bigClock();
   }
   tick(); setInterval(tick, 1000);
   // ---- weather under the date (Open-Meteo, for the town you choose)
@@ -18936,6 +18940,223 @@
   $('rulesBtn').onclick = openRules;
   $('checkupBtn').onclick = openCheckup;
   $('yearBtn').onclick = () => openYear();
+
+  // ------------------------------------------------------------ Easier and more modern (David, Dec 11)
+  // Tidier headers: the title and one line under it, then round buttons. Search opens from its button, the
+  // All / Unread / Free to read filter is one menu, Mark all read is a check. The big clock on Today is a setting.
+  function bigClock() { try { return store.get('bigClock') === '1'; } catch { return false; } }
+  function placeWeather() {
+    // without the big clock, the weather (and the reading goal) sit after the line under the title
+    const big = bigClock(), head = $('viewSub')?.parentElement, wx = $('wx'), goal = $('goalChip');
+    if (!head || !wx) return;
+    if (big && wx.parentElement !== $('clock')) { $('clock').append(wx, goal); }
+    if (!big && wx.parentElement === $('clock')) {
+      let line = $('headLine'); if (!line) { line = document.createElement('div'); line.id = 'headLine'; line.className = 'head-line'; $('viewSub').after(line); }
+      line.append(wx, goal);
+    }
+    const line = $('headLine'); if (line) line.hidden = big || S.view !== 'today';
+  }
+  function openQ() {
+    const tools = $('q').closest('.tools'); tools.classList.add('q-keep'); paintTidy(); $('q').focus(); $('q').select();
+  }
+  function paintTidy() {
+    const tools = $('q').closest('.tools'); if (!tools) return;
+    const onMail = S.view === 'email' && !!MAIL.account;
+    const open = onMail || !!$('q').value || tools.classList.contains('q-keep');
+    tools.classList.toggle('q-open', open);
+    $('qBtn').hidden = open;
+    $('qBtn').title = $('q').placeholder + ' (⌥⌘F)'; $('qBtn').setAttribute('aria-label', $('q').placeholder);
+    const pill = $('segPill'), vid = S.view === 'videos';
+    pill.hidden = $('seg').hidden;
+    const free = S.freeOnly && !$('fFree').hidden;
+    $('segPillT').textContent = (S.unreadOnly ? (vid ? 'Unwatched' : 'Unread') : (vid ? 'All videos' : 'All')) + (free ? ' · Free to read' : '');
+    pill.classList.toggle('on', S.unreadOnly || free);
+    if (pill.hidden) closeSegMenu();
+    document.body.classList.toggle('big-clock', bigClock());
+    placeWeather();
+  }
+  // the filter menu lives on the page itself: the pinned bar clips anything that hangs below it
+  function closeSegMenu() { const m = $('segMenu'); if (m) m.hidden = true; $('segPill')?.setAttribute('aria-expanded', 'false'); }
+  function openSegMenu() {
+    let m = $('segMenu');
+    if (!m) { m = document.createElement('div'); m.id = 'segMenu'; m.className = 'seg-menu'; m.setAttribute('role', 'menu'); document.body.append(m); }
+    const opts = [...$('seg').querySelectorAll('button')].filter(b => !b.hidden);
+    m.innerHTML = opts.map(b => `<button type="button" role="menuitemcheckbox" data-segf="${b.id}" aria-checked="${b.getAttribute('aria-pressed') === 'true'}"${b.id === 'fFree' ? ' class="seg-free"' : ''}>${esc(b.textContent)}</button>`).join('');
+    m.hidden = false;
+    const r = $('segPill').getBoundingClientRect();
+    m.style.left = Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8)) + 'px'; m.style.top = (r.bottom + 6) + 'px';
+    $('segPill').setAttribute('aria-expanded', 'true');
+    m.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
+  }
+  $('segPill').onclick = e => { e.stopPropagation(); if ($('segMenu') && !$('segMenu').hidden) closeSegMenu(); else openSegMenu(); };
+  document.addEventListener('click', e => {
+    const b = e.target.closest?.('[data-segf]');
+    if (b) { $(b.dataset.segf).click(); closeSegMenu(); return; }
+    if (!e.target.closest?.('#segMenu, #segPill')) closeSegMenu();
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('segMenu') && !$('segMenu').hidden) { e.stopPropagation(); closeSegMenu(); $('segPill').focus(); } }, true);
+  window.addEventListener('resize', closeSegMenu);
+  $('main').addEventListener('scroll', closeSegMenu, { passive: true });
+  $('setClock').checked = bigClock();
+  $('setClock').onchange = () => { store.set('bigClock', $('setClock').checked ? '1' : ''); tick(); renderHead(); };
+
+  // ---- iPhone: a tab bar along the bottom (Today, People, Café, Search and More), instead of going back to a long list.
+  // The four tabs are yours to choose in More › Edit (S.prefs.tabBar, synced). More holds every other tab, your
+  // feeds and folders (the sidebar screen), Settings, and Jump to anything.
+  const TB_DEFAULT = ['today', 'people', 'talk', 'search'];
+  const TB_MORE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/></svg>';
+  const TB_FEEDS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 19.5a.5.5 0 1 0 0-.01M5 11a8 8 0 0 1 8 8M5 4a15 15 0 0 1 15 15"/></svg>';
+  const TB_GEAR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg>';
+  const tbAll = () => TABS_LAID.flatMap(([, items]) => items);
+  const tbFind = v => tbAll().find(it => it.view === v);
+  const tbLabel = it => navName(it.view) || it.label;
+  const tbIcon = it => navIcon(navL().icons?.[it.view]) || it.icon || '<span class="tb-dot"></span>';
+  function tbViews() {
+    const have = new Set(tbAll().map(it => it.view)), out = [];
+    for (const v of [...(Array.isArray(S.prefs.tabBar) ? S.prefs.tabBar : []), ...TB_DEFAULT, ...have]) {
+      if (out.length >= 4) break;
+      if (have.has(v) && !out.includes(v)) out.push(v);
+    }
+    return out;
+  }
+  let TBE = { edit: false, pick: '' };
+  function paintTabBar() {
+    const bar = $('tabBar'); if (!bar) return;
+    const on = isPhone() && !MYDAY_APP;
+    bar.hidden = !on; document.body.classList.toggle('has-tabbar', on);
+    if (!on) return;
+    const views = tbViews(), here = String(S.view), moreOpen = !$('moreSheet').hidden || document.body.dataset.screen === 'feeds';
+    const inBar = views.includes(here) && !moreOpen;
+    bar.classList.toggle('tb-editing', TBE.edit);
+    bar.innerHTML = views.map((v, i) => {
+      const it = tbFind(v), n = Number(it.count) || 0;
+      return `<button type="button" data-tb="${esc(v)}" data-tb-i="${i}" aria-current="${inBar && here === v}">${tbIcon(it)}<span class="tb-name">${esc(tbLabel(it))}</span>${n ? `<i class="tb-n">${fmtCount(n)}</i>` : ''}</button>`;
+    }).join('') + `<button type="button" data-tb="more" aria-current="${!inBar}" aria-haspopup="dialog">${TB_MORE}<span class="tb-name">More</span></button>`;
+  }
+  $('tabBar').addEventListener('click', e => {
+    const b = e.target.closest('[data-tb]'); if (!b) return;
+    const v = b.dataset.tb;
+    if (TBE.edit && TBE.pick && v !== 'more') { // put the picked tab in this place
+      const views = tbViews(), i = Number(b.dataset.tbI), was = views.indexOf(TBE.pick);
+      if (was >= 0) views[was] = views[i];
+      views[i] = TBE.pick; S.prefs.tabBar = views; savePrefs(); TBE.pick = '';
+      paintTabBar(); paintMore(); return;
+    }
+    if (v === 'more') { if ($('moreSheet').hidden) openMore(); else closeMore(); return; }
+    closeMore();
+    if (String(S.view) === v && document.body.dataset.screen === 'list') { $('main').scrollTo({ top: 0, behavior: 'smooth' }); return; }
+    if (S.readerId) closeReader(true);
+    selectView(v); setScreen('list');
+  });
+  function openMore() { TBE.edit = false; TBE.pick = ''; hidePops(); paintMore(); $('moreSheet').hidden = false; paintTabBar(); }
+  function closeMore() { if ($('moreSheet').hidden) return; $('moreSheet').hidden = true; TBE.edit = false; TBE.pick = ''; paintTabBar(); }
+  function paintMore() {
+    const bar = new Set(tbViews());
+    const tile = (attrs, icon, name, n, on) => `<button type="button" class="ms-tile${on ? ' picked' : ''}" ${attrs}><span class="ms-ic">${icon}</span><span class="ms-name">${esc(name)}</span>${n ? `<i class="tb-n">${fmtCount(n)}</i>` : ''}</button>`;
+    const groups = TABS_LAID.map(([g, items]) => {
+      const left = TBE.edit ? items : items.filter(it => !bar.has(it.view));
+      if (!left.length) return '';
+      return `<h4>${esc(navGroupName(g))}${g === 'write' && plusLive() ? ' · Plus' : ''}</h4><div class="ms-grid">${left.map(it => tile(`data-ms="${esc(it.view)}"`, tbIcon(it), tbLabel(it), Number(it.count) || 0, TBE.edit && TBE.pick === it.view)).join('')}</div>`;
+    }).join('');
+    $('moreBody').innerHTML = `<div class="ms-head"><h3 id="moreTitle">${TBE.edit ? 'Choose your tabs' : 'More'}</h3><button class="linkish" type="button" data-ms-edit>${TBE.edit ? 'Done' : 'Edit'}</button></div>
+      ${TBE.edit ? `<p class="ms-hint">${TBE.pick ? `Now tap the place in the bar below where ${esc(tbLabel(tbFind(TBE.pick)))} should go.` : 'Tap a tab here, then tap the place in the bar below where it should go.'}</p>`
+        : `<button type="button" class="ms-jump" data-ms-jump><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>Jump to a tab, a writer, a story or a setting</button>`}
+      ${groups}
+      ${TBE.edit ? '<button class="linkish ms-reset" type="button" data-ms-reset>Use the original tabs</button>' : `<h4>Yours</h4><div class="ms-grid">${tile('data-ms-feeds', TB_FEEDS, 'Feeds and folders', unreadIn('all'))}${tile('data-ms-settings', TB_GEAR, 'Settings', 0)}</div>`}`;
+  }
+  $('moreSheet').addEventListener('click', e => {
+    if (e.target.id === 'moreSheet') { closeMore(); return; }
+    if (e.target.closest('[data-ms-edit]')) { TBE.edit = !TBE.edit; TBE.pick = ''; paintMore(); paintTabBar(); return; }
+    if (e.target.closest('[data-ms-reset]')) { delete S.prefs.tabBar; savePrefs(); TBE.pick = ''; paintMore(); paintTabBar(); return; }
+    if (e.target.closest('[data-ms-jump]')) { closeMore(); openJump(); return; }
+    if (e.target.closest('[data-ms-feeds]')) { closeMore(); if (S.readerId) closeReader(true); setScreen('feeds'); paintTabBar(); return; }
+    if (e.target.closest('[data-ms-settings]')) { closeMore(); $('settingsBtn').click(); return; }
+    const t = e.target.closest('[data-ms]'); if (!t) return;
+    if (TBE.edit) { TBE.pick = TBE.pick === t.dataset.ms ? '' : t.dataset.ms; paintMore(); return; }
+    closeMore(); if (S.readerId) closeReader(true); selectView(t.dataset.ms); setScreen('list'); paintTabBar();
+  });
+  // drag the sheet's handle down (or tap outside) to close it
+  { let y0 = null; const sh = $('moreSheet');
+    sh.addEventListener('touchstart', e => { y0 = e.target.closest('.ms-grab, .ms-head') ? e.touches[0].clientY : null; }, { passive: true });
+    sh.addEventListener('touchend', e => { if (y0 != null && e.changedTouches[0].clientY - y0 > 60) closeMore(); y0 = null; }, { passive: true }); }
+  phoneSize.addEventListener('change', () => { closeMore(); paintTabBar(); });
+  new MutationObserver(() => paintTabBar()).observe(document.body, { attributes: true, attributeFilter: ['data-screen'] });
+
+  // ---- Jump to anything: ⌘K (Mac, iPad with a keyboard) or More › the box at the top (iPhone). One box finds tabs,
+  // writers you follow, stories, and things to do, settings included.
+  const JP = { sel: 0, rows: [] };
+  const jpThemes = [['light', 'Light'], ['dark', 'Dark'], ['sepia', 'Sepia'], ['midnight', 'Midnight'], ['auto', 'System']];
+  function jumpActions() {
+    const mac = !IOS, have = new Set(tbAll().map(it => it.view));
+    const a = [
+      ['Follow a blog…', 'add feed subscribe new site rss', () => openAdd(), mac ? '⌘N' : ''],
+      ['New folder…', 'folder', () => openNewFolder(), mac ? '⇧⌘N' : ''],
+      ['Refresh all feeds', 'check update reload', () => refresh(), mac ? '⌘R' : ''],
+      usesUnreadFilter() ? ['Mark everything here read', 'mark all read clear', () => $('markAll').click(), ''] : null,
+      have.has('write') ? ['Write a blog post', 'new post writing note', () => selectView('write'), ''] : null,
+      ['Settings', 'preferences options', () => $('settingsBtn').click(), ''],
+      ['Arrange the sidebar', 'move rename tabs icons order', () => { $('arrangeBtn')?.click(); }, ''],
+      ...jpThemes.map(([k, n]) => [`Appearance: ${n}`, `theme look ${k === 'auto' ? 'system automatic' : k} mode colors`, () => { typePrefs.theme = k; applyType(); status(`Appearance: ${n}.`); }, '']),
+      [bigClock() ? 'Hide the big clock on Today' : 'Show the big clock on Today', 'clock time date today', () => { store.set('bigClock', bigClock() ? '' : '1'); $('setClock').checked = bigClock(); tick(); renderHead(); }, ''],
+      mac && !isPhone() ? ['Show only icons in the sidebar', 'slim sidebar compact', () => $('railToggle').click(), '⌃⌘S'] : null,
+      ['Import a list of feeds (OPML)…', 'import opml', () => importOpml(), ''],
+      ['Export your feeds (OPML)…', 'export opml backup', () => exportOpml(), ''],
+      ['How The Reading Room works', 'help guide introduction', () => selectView('guide'), '']];
+    return a.filter(Boolean);
+  }
+  function jumpRows(q) {
+    q = q.trim().toLowerCase();
+    const has = (...xs) => !q || xs.some(x => String(x || '').toLowerCase().includes(q));
+    const rows = [];
+    const tabs = tbAll().filter(it => has(tbLabel(it), it.view));
+    if (S.feeds.length && has('all stories', 'everything')) tabs.push({ view: 'all', label: 'All stories', icon: ICONS.all || TB_FEEDS, count: unreadIn('all') });
+    for (const it of tabs.slice(0, q ? 6 : 5)) rows.push({ g: 'Go to', ic: tbIcon(it), t: tbLabel(it), sub: Number(it.count) ? `${fmtCount(it.count)} new` : '', run: () => { if (S.readerId) closeReader(true); selectView(it.view); if (isPhone()) setScreen('list'); } });
+    if (q) {
+      const feeds = S.feeds.filter(f => !isEmailFeed(f) && !isJobFeed(f) && has(f.title, f.url, f.site)).slice(0, 4);
+      for (const f of feeds) { const n = unreadIn(f.id); rows.push({ g: 'Writers and feeds', av: f, t: f.title, sub: `${bareHost(hostOfU(isWeb(f.site) ? f.site : f.url))}${n ? ` · ${n} new` : ''}`, run: () => { if (S.readerId) closeReader(true); selectView(String(f.id)); if (isPhone()) setScreen('list'); } }); }
+      const stories = S.items.filter(i => !isEmailItem(i) && has(headline(i))).sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))).slice(0, 4);
+      for (const i of stories) rows.push({ g: 'Stories', ic: ICONS.edition, t: headline(i), sub: `${srcLabel(i)} · ${ago(i.date)}`, run: () => openReader(i.id) });
+    }
+    for (const [t, k, run, kbd] of jumpActions().filter(([t, k]) => has(t, k)).slice(0, q ? 6 : 4)) rows.push({ g: 'Do', ic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>', t, kbd, run });
+    return rows;
+  }
+  function paintJump() {
+    const q = $('jumpQ').value;
+    JP.rows = jumpRows(q); JP.sel = Math.min(JP.sel, Math.max(0, JP.rows.length - 1));
+    let g = '', h = '';
+    JP.rows.forEach((r, i) => {
+      if (r.g !== g) { g = r.g; h += `<h5>${esc(g)}</h5>`; }
+      const lead = r.av ? `<span class="fav jp-av" style="background:hsl(${hueFor(r.av.url)} 45% 42%)">${esc((r.av.title || '?').trim()[0] || '?')}</span>` : `<span class="jp-ic">${r.ic || ''}</span>`;
+      h += `<button type="button" class="jp-row" role="option" data-jp="${i}" aria-selected="${i === JP.sel}">${lead}<span class="jp-t"><b>${esc(r.t)}</b>${r.sub ? `<small>${esc(r.sub)}</small>` : ''}</span>${r.kbd ? `<kbd>${esc(r.kbd)}</kbd>` : i === JP.sel && !IOS ? '<kbd>↩</kbd>' : ''}</button>`;
+    });
+    $('jumpList').innerHTML = h || `<p class="jp-none">Nothing called “${esc(q.trim())}”. <button type="button" class="linkish" data-jp-search>Search for it</button></p>`;
+    $('jumpList').querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+  }
+  function openJump() {
+    hidePops(); closeMore();
+    $('jumpQ').value = ''; JP.sel = 0; paintJump();
+    $('jumpPanel').hidden = false; $('jumpQ').focus();
+  }
+  function closeJump() { $('jumpPanel').hidden = true; }
+  function runJump(i) { const r = JP.rows[i]; if (!r) return; closeJump(); r.run(); }
+  $('jumpQ').addEventListener('input', () => { JP.sel = 0; paintJump(); });
+  $('jumpQ').addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const n = JP.rows.length; if (!n) return; JP.sel = (JP.sel + (e.key === 'ArrowDown' ? 1 : n - 1)) % n; paintJump(); }
+    else if (e.key === 'Enter') { e.preventDefault(); runJump(JP.sel); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeJump(); }
+  });
+  $('jumpList').addEventListener('click', e => {
+    if (e.target.closest('[data-jp-search]')) { const q = $('jumpQ').value.trim(); closeJump(); if (S.readerId) closeReader(true); selectView('search'); if (isPhone()) setScreen('list'); if (q) searchAll(q); return; }
+    const b = e.target.closest('[data-jp]'); if (b) runJump(Number(b.dataset.jp));
+  });
+  $('jumpList').addEventListener('mousemove', e => { const b = e.target.closest('[data-jp]'); if (b && Number(b.dataset.jp) !== JP.sel) { JP.sel = Number(b.dataset.jp); $('jumpList').querySelectorAll('[data-jp]').forEach(x => x.setAttribute('aria-selected', String(x === b))); } });
+  $('jumpPanel').addEventListener('mousedown', e => { if (e.target.id === 'jumpPanel') closeJump(); });
+  document.addEventListener('keydown', e => {
+    if (e.defaultPrevented || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.code !== 'KeyK') return;
+    if (e.target.closest?.('[contenteditable="true"]')) return; // the editors use ⌘K for a link
+    e.preventDefault();
+    if ($('jumpPanel').hidden) openJump(); else closeJump();
+  });
 
   // A thin line under the top bar once stories are scrolling beneath it.
   const scrollerOf = () => (isSplit() ? $('listView') : $('main'));
