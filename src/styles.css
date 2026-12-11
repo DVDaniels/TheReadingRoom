@@ -6026,3 +6026,14 @@ body.app-myday.rail-slim .md-sub { display: none; }
 .ag-npbtn .ag-nbdot { width: 12px; height: 12px; margin: 0; }
 .ag-ncar { width: 16px; height: 16px; color: var(--ag-faint); flex: none; }
 .ag-nlp .ag-nrev { margin: 22px 18px 0; padding: 0; }
+
+/* the notebook menu on a touch screen: bigger rows to tap (David, Dec 11) */
+@media (pointer: coarse) {
+  .ag-npmenu .ag-npick { min-width: min(300px, calc(100vw - 32px)); padding: 2px 6px 8px; gap: 2px; }
+  .ag-npmenu .ag-npk { min-height: 50px; padding: 12px 14px !important; gap: 12px; font-size: 17px !important; border-radius: 12px !important; }
+  .ag-npmenu .ag-npk em { font-size: 15px; }
+  .ag-npmenu .ag-npk .ag-nbi { width: 20px; height: 20px; }
+  .ag-npmenu .ag-npk .ag-nbdot { width: 13px; height: 13px; margin: 0 3.5px; }
+  .ag-npmenu .ag-npk.on { background: var(--ag-tile2, rgba(0,0,0,.06)) !important; }
+  .ag-npmenu .menu-head { font-size: 13px; padding: 10px 16px 6px; }
+}

@@ -14830,11 +14830,24 @@
       <button type="button" class="${cls} add" data-ntact="newbook">${ic('<path d="M12 5v14M5 12h14"/>')}<span class="ag-nbn">New notebook</span></button>
       ${tmOn() ? '' : `<button type="button" class="${cls} add" data-ntact="setup" title="Share a notebook with your team">${ic(NT_IC.team)}<span class="ag-nbn">Share with a team</span></button>`}`;
   }
+  // the notebook menu (David, Dec 11: "needs to be slightly bigger since it is touch. Also a double tap should close
+  // the menu"): bigger rows on a touch screen; tapping the notebook name again, tapping outside, or a double tap closes it
+  let ntPickWas = false;
+  document.addEventListener('pointerdown', e => { if (e.target.closest?.('[data-ntact="picker"]')) ntPickWas = !$('replyMenu').hidden && $('replyMenu').dataset.from === 'ntpick'; }, true);
   function ntPicker(anchor) {
     const menu = $('replyMenu');
+    if (ntPickWas) { ntPickWas = false; menu.hidden = true; menu.onclick = null; delete menu.dataset.from; return; }
     menu.innerHTML = `<p class="menu-head">Notebooks</p><div class="ag-npick">${ntBookEntries('ag-npk')}</div>`;
+    menu.dataset.from = 'ntpick'; menu.classList.add('ag-npmenu');
     placeMenu(menu, anchor);
-    menu.onclick = ev => { const b = ev.target.closest('[data-ntbook],[data-ntact]'); if (!b) return; menu.hidden = true; menu.onclick = null; ntGo(b); };
+    let last = 0;
+    const close = () => { menu.hidden = true; menu.onclick = null; menu.ondblclick = null; delete menu.dataset.from; menu.classList.remove('ag-npmenu'); };
+    menu.ondblclick = close;
+    menu.onclick = ev => {
+      const b = ev.target.closest('[data-ntbook],[data-ntact]');
+      if (!b) { const now = Date.now(); if (now - last < 400) close(); last = now; return; }
+      close(); ntGo(b);
+    };
   }
   function plNotesHtml() {
     if (!TM.asked) tmStatus().then(st => { if (st?.on || st?.error) mdRefresh(); });
