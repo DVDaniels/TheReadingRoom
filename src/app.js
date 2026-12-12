@@ -1451,7 +1451,7 @@
         <span class="b-ptitle">${esc(vid.title)}</span></button>` : '';
     const peopleHtml = (peopleShown.length || vid) ? `<div class="b-people"><h3 class="b-sub">From people you read</h3><div class="b-pgrid">${peopleShown.map(i => {
         const f = feedById(i.feed_id);
-        return `<button class="b-person" data-open="${esc(i.id)}">
+        return `<button class="b-person${isWeb(i.image) ? ' b-haspic' : ''}" data-open="${esc(i.id)}">${isWeb(i.image) ? `<span class="b-vpic"><img src="${esc(i.image)}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>` : ''}
           <span class="b-pwho"><span class="fav" style="background:hsl(${hueFor(f?.url || '')} 45% 42%)">${esc((f?.title || '?').trim()[0] || '?')}</span>${esc(f?.title || '')}<time>${esc(ago(i.date))}</time></span>
           <span class="b-ptitle">${esc(i.title)}</span>
           ${i.summary ? `<span class="b-psum">${esc(i.summary)}</span>` : ''}</button>`;
@@ -8863,7 +8863,7 @@
       fresh.length ? `${fresh.length} new in the Neighborhood` : ''].filter(Boolean).join(' · ');
     const tile = ({ i, k }) => {
       const sum = (i.summary || '').trim(), short = isShort(i);
-      return `<button type="button" class="cf-t" data-open="${esc(i.id)}"><span class="cf-who">${nbFace(nbWho(i), 'nb-av sm')}<b>${nbName(i)}</b><time>${esc(fmtWhen(i.date))}</time></span>
+      return `<button type="button" class="cf-t${isWeb(i.image) ? ' cf-haspic' : ''}" data-open="${esc(i.id)}">${isWeb(i.image) ? `<span class="cf-pic"><img src="${esc(i.image)}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>` : ''}<span class="cf-who">${nbFace(nbWho(i), 'nb-av sm')}<b>${nbName(i)}</b><time>${esc(fmtWhen(i.date))}</time></span>
         ${k ? `<span class="cf-k">${esc(k)}</span>` : ''}${short ? `<span class="cf-note">${esc(gdCut(sum, 150))}</span>` : `<span class="cf-title">${esc(headline(i))}</span>${sum ? `<span class="cf-sum">${esc(gdCut(sum, 110))}</span>` : ''}`}</button>`;
     };
     return `<section class="cf-new" aria-label="New in the Café"><div class="cf-head"><div><span class="ux-k">New in the Café</span>${counts ? `<p>${counts}</p>` : ''}</div>
@@ -19310,7 +19310,7 @@
       <button type="button" class="gd-h" data-good-open="${esc(top.id)}">${esc(gdTitle(top, isPhone() ? 100 : 150))}</button>
       ${top.title && top.summary ? `<p class="gd-p">${esc(gdCut(top.summary, 180))}</p>` : ''}
       <div class="gd-who">${nbFace(f, 'nb-av sm')}<span>${esc(srcLabel(top))} · ${ago(top.date)}</span></div>
-      ${more.length ? `<div class="gd-row">${more.slice(0, 3).map(it => `<button type="button" class="gd-mini" data-good-open="${esc(it.id)}">${nbFace(feedById(it.feed_id), 'nb-av md')}<span><b>${esc(gdTitle(it, 90))}</b><small>${esc(srcLabel(it))}</small></span></button>`).join('')}</div>` : ''}
+      ${more.length ? `<div class="gd-row">${more.slice(0, 3).map(it => `<button type="button" class="gd-mini${isWeb(it.image) ? ' gd-haspic' : ''}" data-good-open="${esc(it.id)}">${isWeb(it.image) ? `<img class="gd-pic" src="${esc(it.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : nbFace(feedById(it.feed_id), 'nb-av md')}<span><b>${esc(gdTitle(it, 90))}</b><small>${esc(srcLabel(it))}</small></span></button>`).join('')}</div>` : ''}
     </section>`;
   }
   const gdCut = (t, n) => { t = String(t || '').trim(); return t.length > n ? t.slice(0, n).replace(/\s+\S*$/, '') + '…' : t; };
@@ -19435,7 +19435,7 @@
       <div class="gd-k">${GD_SUN} While you were away</div>
       <button type="button" class="gd-x" data-wb="end" title="Back to the usual Today" aria-label="Close">×</button>
       <div class="gd-h">${top.length ? `${top.length === 1 ? 'Someone' : top.length === 2 ? 'Two people' : 'Three people'} you read most wrote something new.` : 'Nothing piled up. Here’s what’s new today.'}</div>
-      ${top.length ? `<div class="gd-row">${top.map(it => `<button type="button" class="gd-mini" data-good-open="${esc(it.id)}">${nbFace(feedById(it.feed_id), 'nb-av md')}<span><b>${esc(feedById(it.feed_id)?.title || srcLabel(it))}</b><small>${esc(gdTitle(it, 80))}</small></span></button>`).join('')}</div>` : ''}
+      ${top.length ? `<div class="gd-row">${top.map(it => `<button type="button" class="gd-mini${isWeb(it.image) ? ' gd-haspic' : ''}" data-good-open="${esc(it.id)}">${isWeb(it.image) ? `<img class="gd-pic" src="${esc(it.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : nbFace(feedById(it.feed_id), 'nb-av md')}<span><b>${esc(feedById(it.feed_id)?.title || srcLabel(it))}</b><small>${esc(gdTitle(it, 80))}</small></span></button>`).join('')}</div>` : ''}
       <p class="gd-p wb-p">Older posts are set aside, not counted.${waiting ? ` <button type="button" class="linkish" data-wb="all">See all ${waiting}</button> any time.` : ''}</p>
     </section>`;
   }
@@ -19472,26 +19472,27 @@
     const unread = fresh.filter(i => !i.read), people = new Set(unread.map(i => i.feed_id));
     const pics = unread.filter(i => isWeb(i.image)).length, notes = unread.filter(i => !i.title).length;
     const tiles = [];
+    const uxPic = it => it && isWeb(it.image) ? `<span class="ux-pic"><img src="${esc(it.image)}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>` : '';
     // A conversation: a post today with answers from other blogs you read
     const roots = new Map();
     for (const i of fresh) { const r = threadRoot(i, x); if ((x.answers.get(r.id) || []).length) roots.set(r.id, r); }
     const conv = [...roots.values()].sort((a, b) => (x.answers.get(b.id).length - x.answers.get(a.id).length))[0];
     if (conv) {
       const who = [nbWho(conv), ...x.answers.get(conv.id).map(nbWho)].filter((f, n, a) => f && a.indexOf(f) === n);
-      tiles.push(`<button type="button" class="ux-t" data-ux-open="${esc(conv.id)}"><span class="ux-k">A conversation</span><b>${who.length} blogs are talking about “${esc(gdCut(headline(conv), 60))}”</b>
+      tiles.push(`<button type="button" class="ux-t${isWeb(conv.image) ? ' ux-haspic' : ''}" data-ux-open="${esc(conv.id)}">${uxPic(conv)}<span class="ux-k">A conversation</span><b>${who.length} blogs are talking about “${esc(gdCut(headline(conv), 60))}”</b>
         <p>${esc(firstName(who[0]))} started it. ${esc(andList(who.slice(1).map(firstName)))} answered.</p>${UX_FACES(who)}</button>`);
     }
     // Back after a quiet spell
     const back = fresh.find(i => x.back.get(i.id));
     if (back) {
       const m = x.back.get(back.id), f = nbWho(back);
-      tiles.push(`<button type="button" class="ux-t" data-ux-open="${esc(back.id)}"><span class="ux-k">Back after ${m} months</span><b>${esc(f?.title || srcLabel(back))} is writing again</b>
+      tiles.push(`<button type="button" class="ux-t${isWeb(back.image) ? ' ux-haspic' : ''}" data-ux-open="${esc(back.id)}">${uxPic(back)}<span class="ux-k">Back after ${m} months</span><b>${esc(f?.title || srcLabel(back))} is writing again</b>
         <p>“${esc(gdCut(gdTitle(back, 80).replace(/^“|”$/g, ''), 80))}”</p>${UX_FACES([f])}</button>`);
     }
     // Most talked about today
     const talked = fresh.filter(i => i.comments > 0).sort((a, b) => b.comments - a.comments)[0];
     if (talked && talked.comments >= 3) {
-      tiles.push(`<button type="button" class="ux-t" data-ux-open="${esc(talked.id)}"><span class="ux-k">Most talked about</span><b>${esc(gdTitle(talked, 70))}</b>
+      tiles.push(`<button type="button" class="ux-t${isWeb(talked.image) ? ' ux-haspic' : ''}" data-ux-open="${esc(talked.id)}">${uxPic(talked)}<span class="ux-k">Most talked about</span><b>${esc(gdTitle(talked, 70))}</b>
         <p>${esc(srcLabel(talked))} · ${talked.comments} comments, the most today</p>${UX_FACES([nbWho(talked)])}</button>`);
     }
     // Quiet lately: people you read who haven't posted in a month or more (but within the year)

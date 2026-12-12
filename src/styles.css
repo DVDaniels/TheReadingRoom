@@ -6180,3 +6180,14 @@ body.welcome .nav .count, body.welcome .tb-n { visibility: hidden; }
 .cf-title { font-family: var(--font-read); font-size: 16.5px; font-weight: 600; line-height: 1.3; }
 .cf-sum { font-size: 13.5px; color: var(--muted); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 @media (max-width: 760px) { .cf-grid, .cf-grid.n2 { grid-template-columns: minmax(0, 1fr); } .cf-new { padding: 16px; } .cf-head { flex-wrap: wrap; } }
+
+/* Featured images on the people and Café tiles (David, Dec 12) */
+.b-person.b-haspic { padding: 0 0 12px; overflow: hidden; }
+.b-person.b-haspic > :not(.b-vpic) { padding-left: 14px; padding-right: 14px; }
+.cf-t.cf-haspic { padding-top: 0; overflow: hidden; }
+.cf-pic { display: block; margin: 0 -14px 4px; aspect-ratio: 16 / 9; max-height: 150px; overflow: hidden; background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.cf-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ux-t.ux-haspic { padding-top: 0; overflow: hidden; }
+.ux-pic { display: block; margin: 0 -16px 12px; aspect-ratio: 16 / 9; max-height: 150px; overflow: hidden; background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.ux-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.gd-pic { width: 64px; height: 48px; flex: none; border-radius: 9px; object-fit: cover; display: block; }
