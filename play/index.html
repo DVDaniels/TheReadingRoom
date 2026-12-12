@@ -59,7 +59,17 @@
         if (typeof d.info.currentTime === 'number') time = d.info.currentTime;
         if (typeof d.info.playerState === 'number') state = d.info.playerState;
         if (d.event === 'onStateChange' && typeof d.info === 'number') state = d.info;
-        window.parent.postMessage({ rr: 'yt', v: id, t: time, state: state }, '*');
+        // a video its owner won't let play outside YouTube (101, 150) or one that's gone (100): the app's music
+        // player skips to the next song
+        var error = d.event === 'onError' && typeof d.info === 'number' ? d.info : 0;
+        window.parent.postMessage({ rr: 'yt', v: id, t: time, state: state, error: error }, '*');
+      });
+      // The app's music player: play, pause and back-to-the-start buttons. Only these three are passed on.
+      var allowed = { playVideo: 1, pauseVideo: 1, seekTo: 1 };
+      window.addEventListener('message', function (e) {
+        if (e.source !== window.parent || !e.data || e.data.rr !== 'cmd' || !allowed[e.data.func]) return;
+        var args = Array.isArray(e.data.args) ? e.data.args.slice(0, 2) : [];
+        try { f.contentWindow.postMessage(JSON.stringify({ event: 'command', func: e.data.func, args: args }), yt); } catch (x) {}
       });
     })();
   </script>
