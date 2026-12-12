@@ -316,7 +316,7 @@ html[data-theme="sepia"] #viewTitle .sun { color: #D99A00; }
 .prose h1, .prose h2, .prose h3, .prose h4 { font-family: var(--font-read); font-weight: 600; letter-spacing: var(--tight-sm); line-height: 1.25; margin-top: 1.6em; margin-bottom: 0; }
 .prose h2 { font-size: 26px; } .prose h3 { font-size: 22px; } .prose h4 { font-size: 19px; }
 .prose a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
-.prose img, .prose picture, .prose video { max-width: 100%; height: auto; border-radius: 6px; display: block; }
+.prose img, .prose picture, .prose video { max-width: 100%; height: auto; border-radius: 6px; display: block; margin-inline: auto; }
 .prose figure { margin-left: 0; margin-right: 0; }
 .prose figcaption { font-family: var(--font-ui); font-size: 13px; color: var(--muted); margin-top: 6px; }
 .prose blockquote { border-left: 3px solid var(--accent); margin-left: 0; padding-left: 18px; color: var(--muted); font-style: italic; }
@@ -427,7 +427,7 @@ html[data-theme="sepia"] #viewTitle .sun { color: #D99A00; }
   .story { padding: 11px 12px; margin: 0 -12px; gap: 14px; border-radius: 8px; }
   .story.sel { box-shadow: none; padding-left: 12px; background: var(--accent-soft); border-top-color: transparent; }
   .story.sel + .story { border-top-color: transparent; }
-  .thumb { width: 104px; aspect-ratio: 1; }
+  .thumb { width: 84px; aspect-ratio: 1; }
   .title { font-size: 17px; }
   .summary { font-size: 14px; -webkit-line-clamp: 2; }
   .r-title { font-size: 42px; }
@@ -1850,7 +1850,9 @@ html.ios .rail .nav button.grp { padding: 12px 10px 4px 4px; font-size: 15px; }
 .ed-pic { display: block; width: 100%; object-fit: cover; background: var(--line); border-radius: 4px; }
 .ed-tile { display: grid; place-items: center; background: linear-gradient(145deg, hsl(var(--h) 46% 46%), hsl(var(--h) 50% 32%)); }
 .ed-tile span { font: 600 40px var(--font-read); color: rgba(255, 255, 255, .92); }
-.ed-hero { aspect-ratio: 16 / 9; margin: 0 0 12px; }
+.ed-hero { aspect-ratio: 16 / 9; max-height: min(560px, 62vh); margin: 0 0 12px; }
+/* no newsroom column: the lead story takes the full width instead of leaving the right third empty */
+.ed-front:not(:has(> .ed-news)) { grid-template-columns: minmax(0, 1fr); }
 .ed-wide { aspect-ratio: 3 / 2; margin: 0 0 10px; }
 .ed-sq { flex: none; width: 76px; height: 76px; border-radius: 6px; }
 .ed-sq.ed-tile span { font-size: 28px; }
@@ -3835,7 +3837,10 @@ html[data-skin="midnight"] .brief .b-jnudge { background: var(--mn-raise); }
 /* Today: photo of the day from Flickr Explore (Dec 2) */
 .brief .b-potd { position: relative; margin: 14px 0 6px; border-radius: 14px; overflow: hidden; background: var(--card, #111); }
 .brief .b-potd-pic { display: block; width: 100%; padding: 0; border: 0; background: #000; cursor: zoom-in; }
-.brief .b-potd-pic { position: relative; overflow: hidden; height: min(420px, 62vw); }
+.brief .b-potd-pic { position: relative; overflow: hidden; aspect-ratio: var(--potd-ar, 1.5); max-height: min(600px, 72vh); }
+/* fitPotd (app.js): when the tile's shape is close to the photo's, the photo fills it (a light, centred trim);
+   when it isn't (a tall photo, a short window), the whole photo shows on a blurred copy of itself */
+.brief .b-potd.fill .b-potd-pic img { object-fit: cover; }
 /* The whole photo, centred, at every size (David, Dec 12: crops were off on some screens); a soft blurred copy fills the edges */
 .brief .b-potd-pic img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; max-height: none; object-fit: contain; object-position: 50% 50%; }
 .brief .b-potd-bg { position: absolute; inset: -24px; background: center / cover no-repeat; filter: blur(22px) brightness(.7); transform: scale(1.1); }
@@ -3874,8 +3879,8 @@ html.ios body.jn-focus .journal .jn-ebar { padding-top: max(14px, env(safe-area-
 /* Photo of the day leads Today (David, Dec 2): on a wide window it fills the right side where the lead story was,
    with its caption over the bottom of the photo, and the stories start right away on the left */
 @media (min-width: 1280px) {
-  body.home .brief > .b-potd { grid-area: lead; align-self: stretch; min-height: 420px; margin: 0; background: #000; }
-  body.home .brief > .b-potd .b-potd-pic { position: absolute; inset: 0; height: 100%; }
+  body.home .brief > .b-potd { grid-area: lead; align-self: stretch; min-height: var(--potd-min, 420px); max-height: var(--potd-max, none); margin: 0; background: #000; }
+  body.home .brief > .b-potd .b-potd-pic { position: absolute; inset: 0; height: 100%; aspect-ratio: auto; max-height: none; }
   body.home .brief > .b-potd .b-potd-pic img { width: 100%; height: 100%; max-height: none; }
   body.home .brief > .b-potd figcaption { position: absolute; inset: auto 0 0 0; padding: 56px 20px 18px; color: #fff; pointer-events: none;
     background: linear-gradient(to top, rgba(0, 0, 0, .72), rgba(0, 0, 0, .35) 60%, transparent); }
@@ -6157,7 +6162,7 @@ body.welcome .nav .count, body.welcome .tb-n { visibility: hidden; }
 /* Latest video beside the people's posts on Today (David, Dec 12) */
 .b-vid { padding: 0 0 12px; overflow: hidden; }
 .b-vid .b-pwho, .b-vid .b-ptitle { padding: 0 14px; }
-.b-vpic { position: relative; display: block; aspect-ratio: 16 / 9; max-height: 150px; width: 100%; background: #111; overflow: hidden; }
+.b-vpic { position: relative; display: block; width: 100%; aspect-ratio: 16 / 10; max-height: 230px; background: #111; overflow: hidden; }
 .b-vpic img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .b-vplay { position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: 46px; height: 46px; border-radius: 50%; background: #000a; color: #fff; display: grid; place-items: center; font-size: 17px; padding-left: 3px; box-sizing: border-box; }
 
@@ -6226,3 +6231,7 @@ body.welcome .nav .count, body.welcome .tb-n { visibility: hidden; }
 .head.has-hs.hs-row .hs-btns .btn { white-space: nowrap; }
 .head.has-hs.hs-row .hs-box { flex: 1 1 0; min-width: 110px; }
 .head.has-hs .hs-box input { width: 100%; }
+
+/* Featured pictures (David, Dec 12: "check featured image sizes everywhere"): a cropped picture keeps the upper middle,
+   where faces, signs and skylines usually are, instead of the exact centre */
+.thumb, .p-img, .nb-pic, .trp-pic, .cf-pic, .ux-pic, .b-hl-img, .gd-pic, .ed-pic, .un-big, .b-haspic img { object-position: 50% 38%; }

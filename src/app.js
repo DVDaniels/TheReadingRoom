@@ -1345,6 +1345,20 @@
       ${jnHere() ? '<button class="b-potd-j" type="button" data-potd="journal" title="Start a journal entry with this photo">+ Journal</button>' : ''}
       <button class="b-potd-x" type="button" data-potd="hide" title="Hide for today" aria-label="Hide the photo of the day for today">×</button></figure>`;
   }
+  // Photo of the day sizing (David, Dec 12: "featured images ... should all look good and make sense"):
+  // the tile takes the photo's own shape, up to 30% taller on the wide Today layout where it sits beside the
+  // stories; the photo fills it when the shapes are close and shows whole on a blurred copy when they aren't
+  function fitPotd(fig) {
+    const img = fig && fig.querySelector('.b-potd-pic img'); if (!img || !img.naturalWidth) return;
+    const ar = img.naturalWidth / img.naturalHeight, w = fig.clientWidth || 1;
+    fig.style.setProperty('--potd-ar', ar.toFixed(3));
+    fig.style.setProperty('--potd-min', Math.min(w / ar, 640) + 'px');
+    fig.style.setProperty('--potd-max', Math.max(Math.min(w * 1.3 / ar, 720), Math.min(w / ar, 640)) + 'px');
+    requestAnimationFrame(() => { const pic = fig.querySelector('.b-potd-pic'); const box = pic.clientWidth / Math.max(1, pic.clientHeight);
+      const r = ar / box; fig.classList.toggle('fill', r <= 1.32 && r >= 1 / 1.12); });
+  }
+  const POTD_RO = typeof ResizeObserver === 'function' ? new ResizeObserver(es => es.forEach(e => fitPotd(e.target))) : null;
+  document.addEventListener('load', e => { const fig = e.target.closest?.('.b-potd'); if (fig && e.target.matches('.b-potd-pic img')) { fitPotd(fig); POTD_RO?.observe(fig); } }, true);
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-potd]'); if (!b) return;
     let kept = null; try { kept = JSON.parse(store.get('flPotd') || 'null'); } catch {}
