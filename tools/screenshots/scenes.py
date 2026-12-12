@@ -304,3 +304,60 @@ def notebook():  # weeknotes: an open notebook, a pen and a cup
 
 if __name__ == '__main__':
     for f in [mountains, sea, city, autumn, snow, fog, harbor, library, postcards, quilt, meetup, market, balloons, notebook]: f()
+
+def sanfrancisco():  # photo of the day: the city and the bridge at golden hour (Dec 12: "something livelier")
+    global W, H, Y, X
+    W0, H0 = W, H; W, H = 1500, 1200; Y = np.arange(H)[:, None].astype(float); X = np.arange(W)[None, :].astype(float)
+    hor = 760
+    img = grad([(0, '#1d2a5e'), (.25, '#5a4c8e'), (.48, '#e9806a'), (.6, '#ffc06e'), (hor / H, '#ffe2a0'), (hor / H + .0001, '#3d5f8a'), (1, '#16304e')], h=H, w=W)
+    glow(img, 1060, 640, 70, '#ffe6b0', 1.4, core='#fff3d4')
+    # Marin hills behind, left
+    hl = np.where(X[0] < 920, ridge(81, 600, 40, 140, w=W) + (X[0] / 920) ** 2.2 * 170, 2000)
+    m = (np.clip((Y - hl[None, :]) / 2 + .5, 0, 1) * (Y <= hor))[..., None]
+    img[:] = img * (1 - m) + c('#6b4a6e') * m
+    im, d = draw(img); rng = np.random.default_rng(82)
+    # the city, right of centre
+    sky = []
+    x = 820
+    while x < W:
+        w = rng.uniform(26, 60); h = rng.uniform(40, 190) * (1.2 if 1000 < x < 1300 else .8)
+        sky.append((x, w, h)); x += w + rng.uniform(0, 4)
+    for x, w, h in sky:
+        d.rectangle([x, hor - h, x + w, hor], fill=(52, 44, 78))
+        for wy in np.arange(hor - h + 8, hor - 6, 11):
+            for wx in np.arange(x + 5, x + w - 6, 9):
+                if rng.random() < .3: d.rectangle([wx, wy, wx + 4, wy + 5], fill=(255, 206, 120))
+    # Transamerica pyramid and Salesforce tower
+    d.polygon([(1150, hor), (1205, hor), (1177.5, hor - 330)], fill=(64, 54, 92)); d.rectangle([1170, hor - 360, 1185, hor - 300], fill=(64, 54, 92))
+    d.rounded_rectangle([1260, hor - 360, 1320, hor + 5], 28, fill=(58, 50, 88))
+    for wy in range(hor - 330, hor - 10, 14): d.line([(1266, wy), (1314, wy)], fill=(120, 96, 130), width=2)
+    # Coit Tower on its hill
+    d.pieslice([880, hor - 70, 1040, hor + 70], 180, 360, fill=(60, 52, 84)); d.rectangle([952, hor - 150, 968, hor - 50], fill=(230, 214, 200))
+    # water: sun path
+    for k in range(300):
+        y = hor + 4 + k * 1.4; xx = 1060 + rng.normal(0, 16 + k * .3); w = rng.uniform(10, 90) * max(.25, 1 - k / 400)
+        d.line([(xx - w / 2, y), (xx + w / 2, y)], fill=(255, 200, 120), width=2)
+    for _ in range(160):
+        y = rng.uniform(hor + 10, H); xx = rng.uniform(0, W); w = rng.uniform(20, 110)
+        d.line([(xx, y), (xx + w, y)], fill=(80, 116, 160), width=2)
+    # the Golden Gate Bridge, foreground left: two towers, deck, cables
+    red = (196, 64, 40); deck = 820
+    def tower(tx, top, s):
+        d.rectangle([tx - 22 * s, top, tx - 10 * s, deck + 120], fill=red); d.rectangle([tx + 10 * s, top, tx + 22 * s, deck + 120], fill=red)
+        for f in (0.05, .35, .6, .82): d.rectangle([tx - 22 * s, top + (deck - top) * f, tx + 22 * s, top + (deck - top) * f + 10 * s], fill=red)
+    t1, t2 = 170, 690; top1, top2 = 300, 420
+    tower(t1, top1, 1.0); tower(t2, top2, .8)
+    def cable(xa, ya, xb, yb, sag):
+        pts = [(xa + (xb - xa) * t, ya + (yb - ya) * t + sag * 4 * t * (1 - t)) for t in np.linspace(0, 1, 60)]
+        d.line(pts, fill=red, width=5)
+        for k in range(1, 59, 2):
+            px, py = pts[k]; dy = deck - 4
+            if py < dy: d.line([(px, py), (px, dy)], fill=(176, 58, 38), width=1)
+    cable(t1, top1 + 6, t2, top2 + 6, 330); cable(-200, deck - 10, t1, top1 + 6, -60); cable(t2, top2 + 6, 820, deck - 6, -30)
+    d.polygon([(-10, deck - 6), (840, deck - 14), (840, deck), (-10, deck + 14)], fill=(150, 46, 30))
+    img = np.array(im, float)
+    # a low fog bank rolling in under the bridge
+    fogm = (0.55 * np.exp(-((Y - 790) / 40) ** 2) * np.clip((780 - X) / 500, 0, 1))[..., None]
+    img = img * (1 - fogm) + c('#fbe6dc') * fogm
+    save(img, 'sanfrancisco')
+    W, H = W0, H0; Y = np.arange(H)[:, None].astype(float); X = np.arange(W)[None, :].astype(float)
