@@ -16860,7 +16860,7 @@
   }
   function trendTileHtml() {
     if (hiddenViews().has('trending')) return '';
-    const days = trDays(), t = trendCompute(days, ''), top = t.list.slice(0, 5);
+    const days = trDays(), t = trendCompute(days, ''), top = t.list.slice(0, 3);
     const when = days === 1 ? 'today' : 'this week';
     const seg = `<div class="seg tr-seg" role="group" aria-label="How far back"><button type="button" data-trdays="1" aria-pressed="${days === 1}">Today</button><button type="button" data-trdays="7" aria-pressed="${days === 7}">This week</button></div>`;
     const head = `<div class="tr-tile-h"><h3 class="b-sub"><button class="tr-tile-go" type="button" data-view-go="trending" title="Open Trending: every topic your feeds share">Trending in your feeds</button></h3>${seg}<button class="b-link" type="button" data-view-go="trending">${t.list.length > top.length ? `See all ${t.list.length}` : 'Open Trending'}</button></div>`;
