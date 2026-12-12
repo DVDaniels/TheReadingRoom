@@ -1284,7 +1284,7 @@
     </article>`;
   }
   function homeHtml(list) {
-    const brief = welcomeHtml() + briefHtml() + glanceHtml() + goodHtml() + goodWebHtml();
+    const brief = welcomeHtml() + briefHtml() + cafeNewHtml() + glanceHtml() + goodHtml() + goodWebHtml();
     const rest = list.filter(i => !briefShown.has(i.id));
     if (!rest.length && !brief && !waitingHtml()) { const [t, d] = emptyText(); return stopHtml() || `<div class="empty"><strong>${t}</strong><span>${d}</span></div>`; }
     const groups = new Map();
@@ -1572,7 +1572,7 @@
     if (isHome()) { $('list').innerHTML = homeHtml(visible()); return; }
     if (isPeopleHome()) { $('list').innerHTML = peopleHomeHtml(visible()); return; }
     const all = visible(), list = all.slice(0, S.shown);
-    const brief = S.view === 'email' ? mailBarHtml() : S.view === 'videos' ? myChannelsHtml() + (S.q || S.vchan ? '' : findChannelsHtml() + starterChannelsHtml() + sharedChannelsHtml()) : welcomeHtml() + briefHtml() + glanceHtml() + goodHtml() + goodWebHtml() + waitingHtml();
+    const brief = S.view === 'email' ? mailBarHtml() : S.view === 'videos' ? myChannelsHtml() + (S.q || S.vchan ? '' : findChannelsHtml() + starterChannelsHtml() + sharedChannelsHtml()) : welcomeHtml() + briefHtml() + cafeNewHtml() + glanceHtml() + goodHtml() + goodWebHtml() + waitingHtml();
     const older = S.view === 'email' ? '' : olderHtml(new Set(all.map(i => i.id)));
     if (!list.length) {
       const [t, d] = emptyText();
@@ -8847,6 +8847,31 @@
         <div class="nb-acts"><button class="linkish" data-talk="open" data-url="${esc(r.url)}">Your reply</button></div></div></article>`;
     }).join('') + (list.length > (SOC.myRepShown || 20) ? `<button class="btn nb-more" data-talk="myrepmore">Show more</button>` : '');
   }
+
+  // ---- What's new in the Café, as a section on Today (David, Dec 12): answers to you first, then new notes
+  function cafeNewHtml() {
+    if (S.view !== 'today' || S.q || hiddenViews().has('talk') || store.get('cafeNewHidden') === new Date().toDateString()) return '';
+    const fresh = nbUnread();
+    const answers = myReplies().flatMap(r => answersTo(r).filter(i => !i.read).map(i => ({ i, r })));
+    const ansIds = new Set(answers.map(a => a.i.id));
+    const notes = fresh.filter(i => !ansIds.has(i.id)).sort((a, b) => (briefShown.has(a.id) - briefShown.has(b.id)) || (isShort(b) - isShort(a)) || b.date.localeCompare(a.date)); // ones not already above first
+    const you = newYou();
+    const picks = [...answers.map(a => ({ i: a.i, k: `Answered your reply to ${a.r.title || hostOfU(a.r.to)}` })), ...notes.map(i => ({ i, k: '' }))].slice(0, 3);
+    if (!picks.length && !you) return '';
+    for (const p of picks) briefShown.add(p.i.id);
+    const counts = [answers.length ? `${answers.length} ${answers.length === 1 ? 'answer' : 'answers'} to you` : '', you ? `${you} new on Mastodon and Bluesky` : '',
+      fresh.length ? `${fresh.length} new in the Neighborhood` : ''].filter(Boolean).join(' · ');
+    const tile = ({ i, k }) => {
+      const sum = (i.summary || '').trim(), short = isShort(i);
+      return `<button type="button" class="cf-t" data-open="${esc(i.id)}"><span class="cf-who">${nbFace(nbWho(i), 'nb-av sm')}<b>${nbName(i)}</b><time>${esc(fmtWhen(i.date))}</time></span>
+        ${k ? `<span class="cf-k">${esc(k)}</span>` : ''}${short ? `<span class="cf-note">${esc(gdCut(sum, 150))}</span>` : `<span class="cf-title">${esc(headline(i))}</span>${sum ? `<span class="cf-sum">${esc(gdCut(sum, 110))}</span>` : ''}`}</button>`;
+    };
+    return `<section class="cf-new" aria-label="New in the Café"><div class="cf-head"><div><span class="ux-k">New in the Café</span>${counts ? `<p>${counts}</p>` : ''}</div>
+      <button class="btn round cf-go" type="button" data-view="talk">Open the Café</button>
+      <button type="button" class="gd-x" data-cafe-hide title="Hide for today" aria-label="Hide New in the Café for today">×</button></div>
+      ${picks.length ? `<div class="cf-grid n${picks.length}">${picks.map(tile).join('')}</div>` : ''}</section>`;
+  }
+  document.addEventListener('click', e => { if (e.target.closest('[data-cafe-hide]')) { store.set('cafeNewHidden', new Date().toDateString()); renderList(); } });
 
   // ---- Unread in the Neighborhood (for the count on Conversations) and Mark all as read
   function nbUnread() {
