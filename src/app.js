@@ -1284,7 +1284,7 @@
     </article>`;
   }
   function homeHtml(list) {
-    const brief = welcomeHtml() + glanceHtml() + goodHtml() + briefHtml() + goodWebHtml();
+    const brief = welcomeHtml() + briefHtml() + glanceHtml() + goodHtml() + goodWebHtml();
     const rest = list.filter(i => !briefShown.has(i.id));
     if (!rest.length && !brief && !waitingHtml()) { const [t, d] = emptyText(); return stopHtml() || `<div class="empty"><strong>${t}</strong><span>${d}</span></div>`; }
     const groups = new Map();
@@ -1330,7 +1330,6 @@
       }
       return '';
     }
-    if (gwOn()) return ''; // it leads The good web today instead
     const p = kept.photo;
     return `<figure class="b-potd"><button class="b-potd-pic" type="button" data-potd="open" title="Open the photo">
         <img src="${esc(p.big || p.img)}" alt="${esc(p.title || 'Photo of the day')}" loading="lazy" referrerpolicy="no-referrer"></button>
@@ -1564,7 +1563,7 @@
     if (isHome()) { $('list').innerHTML = homeHtml(visible()); return; }
     if (isPeopleHome()) { $('list').innerHTML = peopleHomeHtml(visible()); return; }
     const all = visible(), list = all.slice(0, S.shown);
-    const brief = S.view === 'email' ? mailBarHtml() : S.view === 'videos' ? myChannelsHtml() + (S.q || S.vchan ? '' : findChannelsHtml() + starterChannelsHtml() + sharedChannelsHtml()) : welcomeHtml() + glanceHtml() + goodHtml() + briefHtml() + goodWebHtml() + waitingHtml();
+    const brief = S.view === 'email' ? mailBarHtml() : S.view === 'videos' ? myChannelsHtml() + (S.q || S.vchan ? '' : findChannelsHtml() + starterChannelsHtml() + sharedChannelsHtml()) : welcomeHtml() + briefHtml() + glanceHtml() + goodHtml() + goodWebHtml() + waitingHtml();
     const older = S.view === 'email' ? '' : olderHtml(new Set(all.map(i => i.id)));
     if (!list.length) {
       const [t, d] = emptyText();
@@ -19588,6 +19587,7 @@
     if (!gwOn()) return '';
     const items = gwData();
     let flickr = null; try { const k = JSON.parse(store.get('flPotd') || 'null'); if (k?.day === new Date().toDateString() && SOC.accounts?.flickr && !hiddenViews().has('flickr') && store.get('potdHidden') !== new Date().toDateString()) flickr = k.photo; } catch {}
+    if (store.get('briefHidden') !== new Date().toDateString()) flickr = null; // the photo leads the morning card instead (David, Dec 12)
     const wander = nbIndex().writers[0];
     if (!items.length && !flickr && !wander) return '';
     const pic = (cls, img, src, title, text, attrs) => `<button type="button" class="ux-c pic ${cls}" ${attrs} style="background-image:url('${esc(img).replace(/'/g, '%27')}')"><span class="ux-src">${esc(src)}</span><b>${esc(title)}</b>${text ? `<small>${esc(text)}</small>` : ''}</button>`;
