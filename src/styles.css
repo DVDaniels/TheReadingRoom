@@ -6211,3 +6211,5 @@ body.welcome .nav .count, body.welcome .tb-n { visibility: hidden; }
 .hs-btns { display: flex; gap: 8px; }
 .hs-btns .btn { font-size: 12.5px; padding: 5px 12px; }
 .ux-top .ux-more { margin-left: auto; font-size: 13px; }
+.ux-k.ux-lively { display: inline-flex; align-items: center; gap: 5px; color: #C2551C; }
+.ux-k.ux-lively svg { width: 13px; height: 13px; }

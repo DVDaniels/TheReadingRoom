@@ -19488,30 +19488,24 @@
   function threadRoot(it, x) { let r = it; for (let k = 0; k < 4 && x.replyTo.get(r.id); k++) r = x.replyTo.get(r.id); return r; }
 
   // ---- 1 Today at a glance
-  // Top conversations (David, Dec 12; was "Today at a glance"): where the people you read are answering each
-  // other, biggest first, then the posts with the most comments. Last three days.
+  // Top conversations (David, Dec 12; was "Today at a glance"): the posts the Café flags as Lively or Loved
+  // (more than 7 replies or 50 likes; busyTag), most talked about first. Last three days.
   function glanceHtml() {
     if (S.view !== 'today' || S.q || store.get('glanceOff') === '1') return '';
-    const x = nbIndex(), recent = S.items.filter(i => Date.now() - Date.parse(i.date) < 3 * DAY && !isMuted(i) && !isEmailItem(i));
-    const uxPic = it => it && isWeb(it.image) ? `<span class="ux-pic"><img src="${esc(it.image)}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>` : '';
-    const roots = new Map();
-    for (const i of recent) { const r = threadRoot(i, x); if ((x.answers.get(r.id) || []).length) roots.set(r.id, r); }
-    const convs = [...roots.values()].sort((a, b) => (x.answers.get(b.id).length - x.answers.get(a.id).length) || b.date.localeCompare(a.date)).slice(0, 3);
-    const tiles = convs.map(c => {
-      const ans = x.answers.get(c.id), who = [nbWho(c), ...ans.map(nbWho)].filter((f, n, a) => f && a.indexOf(f) === n);
-      const last = ans.reduce((m, a) => a.date > m ? a.date : m, c.date);
-      return `<button type="button" class="ux-t${isWeb(c.image) ? ' ux-haspic' : ''}" data-ux-open="${esc(c.id)}">${uxPic(c)}<span class="ux-k">${who.length} blogs · last answer ${esc(fmtWhen(last))}</span><b>${esc(gdCut(headline(c), 80))}</b>
-        <p>${esc(firstName(who[0]))} started it. ${esc(andList(who.slice(1).map(firstName)))} answered.</p>${UX_FACES(who)}</button>`;
+    const x = nbIndex(), uxPic = it => it && isWeb(it.image) ? `<span class="ux-pic"><img src="${esc(it.image)}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>` : '';
+    const talk = i => { const w = isWeb(i.link) ? WM.get(i.link) : null; return { r: (i.comments > 0 ? i.comments : 0) + (w?.reply || 0) + (x.answers.get(i.id) || []).length, l: w?.like || 0 }; };
+    const lively = S.items.filter(i => Date.now() - Date.parse(i.date) < 3 * DAY && !isMuted(i) && !isEmailItem(i))
+      .map(i => ({ i, ...talk(i) })).filter(t => t.r > BUSY_REPLIES || t.l > BUSY_LIKES)
+      .sort((a, b) => (b.r + b.l / 6) - (a.r + a.l / 6)).slice(0, 3);
+    if (!lively.length) return '';
+    const tiles = lively.map(({ i, r, l }) => {
+      const ans = (x.answers.get(i.id) || []).map(nbWho), who = [nbWho(i), ...ans].filter((f, n, a) => f && a.indexOf(f) === n);
+      const label = r > BUSY_REPLIES && l > BUSY_LIKES ? `Lively · ${r} replies · ${l} likes` : r > BUSY_REPLIES ? `Lively · ${r} replies` : `Loved · ${l} likes`;
+      return `<button type="button" class="ux-t${isWeb(i.image) ? ' ux-haspic' : ''}" data-ux-open="${esc(i.id)}">${uxPic(i)}<span class="ux-k ux-lively">${NB_FLAME}${esc(label)}</span><b>${esc(gdTitle(i, 80))}</b>
+        <p>${who.length > 1 ? `${esc(firstName(who[0]))} started it. ${esc(andList(who.slice(1).map(firstName)))} answered on their blogs.` : esc(srcLabel(i))}</p>${UX_FACES(who)}</button>`;
     });
-    const talked = recent.filter(i => i.comments >= 3 && !roots.has(i.id)).sort((a, b) => b.comments - a.comments);
-    for (const t of talked) {
-      if (tiles.length >= 3) break;
-      tiles.push(`<button type="button" class="ux-t${isWeb(t.image) ? ' ux-haspic' : ''}" data-ux-open="${esc(t.id)}">${uxPic(t)}<span class="ux-k">${t.comments} comments</span><b>${esc(gdTitle(t, 80))}</b>
-        <p>${esc(srcLabel(t))}</p>${UX_FACES([nbWho(t)])}</button>`);
-    }
-    if (!tiles.length) return '';
     return `<section class="ux-glance" aria-label="Top conversations">
-      <div class="ux-top"><span class="ux-big">Top conversations</span><span class="ux-sub">Where the people you read are talking</span>
+      <div class="ux-top"><span class="ux-big">Top conversations</span><span class="ux-sub">The lively ones in the Café</span>
         <button class="b-link ux-more" type="button" data-view="talk">More in the Café</button></div>
       <div class="ux-grid n${tiles.length}">${tiles.join('')}</div>
     </section>`;
