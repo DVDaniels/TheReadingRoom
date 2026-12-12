@@ -3835,7 +3835,10 @@ html[data-skin="midnight"] .brief .b-jnudge { background: var(--mn-raise); }
 /* Today: photo of the day from Flickr Explore (Dec 2) */
 .brief .b-potd { position: relative; margin: 14px 0 6px; border-radius: 14px; overflow: hidden; background: var(--card, #111); }
 .brief .b-potd-pic { display: block; width: 100%; padding: 0; border: 0; background: #000; cursor: zoom-in; }
-.brief .b-potd-pic img { display: block; width: 100%; max-height: 420px; object-fit: cover; }
+.brief .b-potd-pic { position: relative; overflow: hidden; height: min(420px, 62vw); }
+/* The whole photo, centred, at every size (David, Dec 12: crops were off on some screens); a soft blurred copy fills the edges */
+.brief .b-potd-pic img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; max-height: none; object-fit: contain; object-position: 50% 50%; }
+.brief .b-potd-bg { position: absolute; inset: -24px; background: center / cover no-repeat; filter: blur(22px) brightness(.7); transform: scale(1.1); }
 .brief .b-potd figcaption { display: flex; flex-direction: column; gap: 2px; padding: 10px 14px 12px; }
 .brief .b-potd-k { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 .brief .b-potd figcaption b { font-family: var(--font-read); font-size: 18px; }
@@ -3873,7 +3876,7 @@ html.ios body.jn-focus .journal .jn-ebar { padding-top: max(14px, env(safe-area-
 @media (min-width: 1280px) {
   body.home .brief > .b-potd { grid-area: lead; align-self: stretch; min-height: 420px; margin: 0; background: #000; }
   body.home .brief > .b-potd .b-potd-pic { position: absolute; inset: 0; height: 100%; }
-  body.home .brief > .b-potd .b-potd-pic img { width: 100%; height: 100%; max-height: none; object-fit: cover; }
+  body.home .brief > .b-potd .b-potd-pic img { width: 100%; height: 100%; max-height: none; }
   body.home .brief > .b-potd figcaption { position: absolute; inset: auto 0 0 0; padding: 56px 20px 18px; color: #fff; pointer-events: none;
     background: linear-gradient(to top, rgba(0, 0, 0, .72), rgba(0, 0, 0, .35) 60%, transparent); }
   body.home .brief > .b-potd figcaption > * { pointer-events: auto; }

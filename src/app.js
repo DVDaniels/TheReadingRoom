@@ -1340,7 +1340,7 @@
     }
     const p = kept.photo;
     return `<figure class="b-potd"><button class="b-potd-pic" type="button" data-potd="open" title="Open the photo">
-        <img src="${esc(p.big || p.img)}" alt="${esc(p.title || 'Photo of the day')}" loading="lazy" referrerpolicy="no-referrer"></button>
+        <span class="b-potd-bg" aria-hidden="true" style="background-image:url('${esc(p.big || p.img)}')"></span><img src="${esc(p.big || p.img)}" alt="${esc(p.title || 'Photo of the day')}" loading="lazy" referrerpolicy="no-referrer"></button>
       <figcaption><span class="b-potd-k">Photo of the day · Flickr Explore</span><b>${esc(p.title || 'Untitled')}</b><span>by <button class="linkish" type="button" data-potd="person">${esc(p.name || 'a Flickr photographer')}</button></span></figcaption>
       ${jnHere() ? '<button class="b-potd-j" type="button" data-potd="journal" title="Start a journal entry with this photo">+ Journal</button>' : ''}
       <button class="b-potd-x" type="button" data-potd="hide" title="Hide for today" aria-label="Hide the photo of the day for today">×</button></figure>`;
