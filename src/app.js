@@ -1374,7 +1374,7 @@
     const potd = potdHtml();
     const pick = personLead || own[0] || withPic[0] || unread[0];
     const lead = potd ? null : pick;
-    const peopleShown = people.filter(i => i !== pick).slice(0, 3); // one row
+    const peopleShown = people.filter(i => i !== pick && !(videosOn() && isVideoItem(i))).slice(0, 3); // videos get their own tile // one row
     const seen = new Set([pick?.feed_id]);
     const more = potd && pick ? [pick] : [];
     const want = isHome() ? 4 : 3;
@@ -1440,13 +1440,22 @@
       const readWeek = S.items.filter(i => i.read_at && Date.now() - Date.parse(i.read_at) < 7 * DAY && isWeb(i.link) && !isEmailItem(i)).length;
       if (readWeek >= 3) statsHtml += `<p class="b-stats">${readWeek} posts read this week. <button class="b-link" data-roundup>Make a roundup</button> to pass the best ones on.</p>`;
     }
-    const peopleHtml = peopleShown.length ? `<div class="b-people"><h3 class="b-sub">From people you read</h3><div class="b-pgrid">${peopleShown.map(i => {
+    // Your latest video sits with the people's posts (David, Dec 12): newest unread first, else the newest
+    const vids = videosOn() ? S.items.filter(i => isVideoItem(i) && !isMuted(i) && !peopleShown.includes(i) && Date.now() - Date.parse(i.date) < 14 * DAY).sort((a, b) => b.date.localeCompare(a.date)) : [];
+    const vid = vids.find(i => !i.read) || vids[0];
+    if (vid) briefShown.add(vid.id);
+    const vidPic = vid ? (isWeb(vid.image) ? vid.image : ytId(vid.link) ? `https://i.ytimg.com/vi/${ytId(vid.link)}/hqdefault.jpg` : '') : '';
+    const vidHtml = vid ? `<button class="b-person b-vid" data-open="${esc(vid.id)}" title="Play “${esc(vid.title)}”">
+        <span class="b-vpic">${vidPic ? `<img src="${esc(vidPic)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}<span class="b-vplay" aria-hidden="true">▶</span></span>
+        <span class="b-pwho">Latest video · ${esc(feedById(vid.feed_id)?.title || srcLabel(vid))}<time>${esc(ago(vid.date))}</time></span>
+        <span class="b-ptitle">${esc(vid.title)}</span></button>` : '';
+    const peopleHtml = (peopleShown.length || vid) ? `<div class="b-people"><h3 class="b-sub">From people you read</h3><div class="b-pgrid">${peopleShown.map(i => {
         const f = feedById(i.feed_id);
         return `<button class="b-person" data-open="${esc(i.id)}">
           <span class="b-pwho"><span class="fav" style="background:hsl(${hueFor(f?.url || '')} 45% 42%)">${esc((f?.title || '?').trim()[0] || '?')}</span>${esc(f?.title || '')}<time>${esc(ago(i.date))}</time></span>
           <span class="b-ptitle">${esc(i.title)}</span>
           ${i.summary ? `<span class="b-psum">${esc(i.summary)}</span>` : ''}</button>`;
-      }).join('')}</div></div>` : '';
+      }).join('')}${vidHtml}</div></div>` : '';
     return `<section class="brief" aria-label="Today’s briefing">
       <div class="b-top"><h2>${esc(greeting())}</h2><p class="b-date">${esc(date)}</p>
         <button class="brief-x" id="briefClose" type="button" aria-label="Hide the briefing for today" title="Hide for today">×</button></div>
