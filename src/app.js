@@ -1288,7 +1288,7 @@
   function todayTopHtml() {
     briefShown = new Set();
     const brief = briefHtml();
-    const good = goodHtml(), conv = glanceHtml(), cafe = cafeNewHtml(), welcome = welcomeHtml(); // who gets first pick
+    const good = goodHtml(), conv = convHtml(), cafe = cafeNewHtml(), welcome = welcomeHtml(); // who gets first pick
     return welcome + brief + cafe + conv + good + goodWebHtml();
   }
   function homeHtml(list) {
@@ -19035,9 +19035,12 @@
   // Search with I'm feeling lucky in the middle of Today's header (David, Dec 12; wide windows only)
   function paintHeadSearch() {
     const f = $('headSearch'); if (!f) return;
-    const on = S.view === 'today' && !S.q && !bigClock() && innerWidth > 1000;
-    f.hidden = !on; f.closest('.head')?.classList.toggle('has-hs', on);
+    const head = f.closest('.head'), w = head?.clientWidth || innerWidth;
+    // wide header: in the middle of the top row; medium: on the row with the buttons; narrow (iPhone): the Search tab
+    const on = S.view === 'today' && !S.q && !bigClock() && w >= 760;
+    f.hidden = !on; head?.classList.toggle('has-hs', on); head?.classList.toggle('hs-row', on && w < 1060);
   }
+  if (window.ResizeObserver && $('headSearch')) new ResizeObserver(() => paintHeadSearch()).observe($('headSearch').closest('.head'));
   $('headSearch')?.addEventListener('submit', e => { e.preventDefault(); const q = $('hsQ').value.trim(); if (q.length > 1) { $('hsQ').value = ''; searchAll(q); } });
   $('hsLucky')?.addEventListener('click', async () => {
     const q = $('hsQ').value.trim(), b = $('hsLucky');
@@ -19502,7 +19505,7 @@
   // ---- 1 Today at a glance
   // Top conversations (David, Dec 12; was "Today at a glance"): the posts the Café flags as Lively or Loved
   // (more than 7 replies or 50 likes; busyTag), most talked about first. Last three days.
-  function glanceHtml() {
+  function convHtml() { // named apart from My Day's glanceHtml (a clash made this show twice)
     if (S.view !== 'today' || S.q || store.get('glanceOff') === '1') return '';
     const x = nbIndex(), uxPic = it => it && isWeb(it.image) ? `<span class="ux-pic"><img src="${esc(it.image)}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>` : '';
     const talk = i => { const w = isWeb(i.link) ? WM.get(i.link) : null; return { r: (i.comments > 0 ? i.comments : 0) + (w?.reply || 0) + (x.answers.get(i.id) || []).length, l: w?.like || 0 }; };
