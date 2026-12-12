@@ -1430,7 +1430,7 @@
     const mineHtml = myPost && Date.now() - Date.parse(myPost.date) < 45 * DAY ? `<div class="b-mine">
         <span class="b-later-k">Latest on ${esc(mine.title)} · ${esc(ago(myPost.date))}${ago(myPost.date) === 'now' ? '' : ' ago'}</span>
         <button class="b-link b-oldest" data-open="${esc(myPost.id)}">${esc(myPost.title)}</button></div>` : '';
-    const inBriefHtml = inBrief.length ? `<div class="b-brief">${inBrief.map(i => `<button class="b-hl" data-open="${esc(i.id)}">
+    const inBriefHtml = inBrief.length ? `<div class="b-brief">${inBrief.map(i => `<button class="b-hl${isWeb(i.image) ? ' b-hl-pic' : ''}" data-open="${esc(i.id)}">${isWeb(i.image) ? `<img class="b-hl-img" src="${esc(i.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}
         <span class="b-hl-src">${src(i)} <time>${esc(ago(i.date))}</time></span><span class="b-hl-t">${esc(headline(i))}</span></button>`).join('')}</div>` : '';
     // No counting how much you read: only the passages you kept
     let statsHtml = '';

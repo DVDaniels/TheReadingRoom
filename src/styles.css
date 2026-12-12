@@ -6191,3 +6191,7 @@ body.welcome .nav .count, body.welcome .tb-n { visibility: hidden; }
 .ux-pic { display: block; margin: 0 -16px 12px; aspect-ratio: 16 / 9; max-height: 150px; overflow: hidden; background: color-mix(in srgb, var(--ink) 6%, transparent); }
 .ux-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .gd-pic { width: 64px; height: 48px; flex: none; border-radius: 9px; object-fit: cover; display: block; }
+/* small featured images in the morning card's headline list (David, Dec 12) */
+.b-hl.b-hl-pic { display: grid; grid-template-columns: minmax(0, 1fr) 72px; column-gap: 14px; align-items: center; }
+.b-hl.b-hl-pic > span { grid-column: 1; }
+.b-hl-img { grid-column: 2; grid-row: 1 / span 2; width: 72px; height: 54px; border-radius: 8px; object-fit: cover; display: block; }
