@@ -6242,3 +6242,42 @@ body.welcome .nav .count, body.welcome .tb-n { visibility: hidden; }
 .nb-picb.pfit { display: block; border-radius: 12px; }
 .b-vpic .b-vplay { z-index: 2; }
 .b-pgrid > [hidden] { display: none !important; }
+/* Music (Mac, Dec 12): Videos › Music and the corner player playing it as a playlist. YouTube wants its player at
+   least 200 px tall, so the music player is 356 px wide (16:9 → 200 px). */
+#seg #fMusic[hidden] { display: none; }
+.mc-music { position: absolute; right: 35px; top: 5px; width: 26px; height: 26px; display: grid; place-items: center; border: 0; border-radius: 50%; background: rgba(0,0,0,.55); color: #fff; font-size: 14px; line-height: 1; padding: 0; cursor: pointer; opacity: 0; transition: opacity .15s; }
+.mychan:hover .mc-music, .mc-music:focus-visible, .mc-music[aria-pressed="true"] { opacity: 1; }
+.mc-music[aria-pressed="true"] { background: var(--accent); color: var(--surface); }
+.mu-bar { display: flex; gap: 8px; margin: 0 0 16px; }
+.upnext .mu-h { margin: 6px 0 6px; font-family: var(--serif, Georgia, serif); font-size: 1.9rem; line-height: 1.15; }
+.upnext .mu-p { margin: 0 0 16px; color: var(--muted); line-height: 1.5; max-width: 36em; }
+.upnext .mu-acts { display: flex; gap: 10px; margin: 0 0 20px; }
+.mu-list li.on button { background: var(--accent-soft); border-radius: 10px; }
+.mu-list li button { position: relative; }
+.mu-now { margin-left: auto; color: var(--accent); font-size: 18px; padding: 0 8px; align-self: center; }
+.miniplayer.is-music { width: 356px; }
+.miniplayer.is-music .mp-row { padding: 8px 6px 2px 14px; }
+.miniplayer.is-music .mp-title { display: flex; flex-direction: column; gap: 1px; }
+.miniplayer.is-music .mp-title b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.miniplayer.is-music .mp-title small { color: var(--muted); font-weight: 400; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mp-ctl { display: flex; justify-content: center; align-items: center; gap: 6px; padding: 2px 0 10px; cursor: grab; }
+.mp-ctl .icon svg { width: 18px; height: 18px; }
+.miniplayer .icon[aria-pressed="true"] { color: var(--accent); }
+.mp-ctl .mp-pp { width: 42px; height: 42px; border-radius: 50%; background: var(--accent); color: var(--surface); display: grid; place-items: center; border: 0; }
+.mp-ctl .mp-pp svg { width: 18px; height: 18px; }
+.mp-q { border-top: 1px solid var(--line); max-height: 260px; overflow-y: auto; }
+.mp-qh { display: flex; justify-content: space-between; margin: 0; padding: 10px 14px 4px; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.mp-q ol { list-style: none; margin: 0; padding: 2px 6px 8px; }
+.mp-q li button { display: flex; gap: 10px; align-items: center; width: 100%; padding: 5px 8px; border: 0; background: none; color: inherit; text-align: left; border-radius: 8px; cursor: pointer; }
+.mp-q li button:hover { background: var(--accent-soft); }
+.mp-q img { width: 64px; height: 36px; border-radius: 6px; object-fit: cover; flex: none; background: var(--line); }
+.mp-q span { display: flex; flex-direction: column; min-width: 0; font-size: 13px; }
+.mp-q b, .mp-q small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mp-q small { color: var(--muted); font-size: 12px; }
+.reader-empty .upnext .mu-acts { flex-direction: row; max-width: none; }
+.upnext .mu-acts .btn, .mu-bar .btn { width: auto; flex: none; display: inline-flex; align-items: center; gap: 6px; }
+.upnext .un-list.mu-list { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.upnext .mu-list button { grid-template-columns: 96px minmax(0, 1fr) auto; align-items: center; padding: 6px; border-radius: 10px; }
+.upnext .mu-list button:hover { background: var(--accent-soft); }
+.upnext .mu-list img, .upnext .mu-list .un-noimg { width: 96px; border-radius: 6px; }
+.miniplayer.is-music .mp-title, .miniplayer.is-music .mp-title:hover { text-decoration: none; color: inherit; }
