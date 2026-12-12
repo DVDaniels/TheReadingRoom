@@ -1,6 +1,6 @@
 """Runs the app's interface in a browser with a pretend Rust side, and takes pictures of it.
 usage: python3 shoot.py <name> <steps-js> [--w 430 --h 932 --dark]"""
-import json, sys, shutil, pathlib, argparse
+import json, sys, shutil, pathlib, argparse, os
 from playwright.sync_api import sync_playwright
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import data
@@ -21,7 +21,7 @@ const answers = {
   site_categories: () => window.__SITE && window.__SITE.cats, site_posts: a => window.__SITE ? (window.__SITE[a.status] || []) : [], blog_stats: () => window.__SITE && window.__SITE.stats, social_conversations: () => null, site_accounts: () => [],
   weather_now: () => ({ temp: 58, code: 1, place: 'Fort Mill' }), sync_status: () => ({}), mail_account: () => null,
   discover_get: () => null, get_article: a => (window.__INBOX && window.__INBOX.html[a && a.itemId]) ? { html: window.__INBOX.html[a.itemId], byline: '' } : ({ html: %s, byline: 'Ben Harlow' }),
-  email_meta_all: () => (window.__INBOX ? window.__INBOX.meta : {}), email_folders: () => (window.__INBOX ? window.__INBOX.folders : []), email_ids: () => [], wm_counts: () => ({}), email_account: () => window.__MAIL || null, email_check: () => ({ added: 0 }), reply_options: () => ({ email: { address: 'ben@benharlow.net' }, comments: 'https://benharlow.net/keep-a-blogroll/#comments', webmention: true }), lists_get: () => [],
+  email_meta_all: () => (window.__INBOX ? window.__INBOX.meta : {}), email_folders: () => (window.__INBOX ? window.__INBOX.folders : []), email_ids: () => [], wm_counts: () => ({}), email_account: () => window.__MAIL || null, email_check: () => ({ added: 0 }), good_web: () => [{kind:'nasa',source:'NASA · Astronomy Picture of the Day',title:'Auroras over a frozen lake',text:'A short note from an astronomer about what you are seeing, and why the sky turns green before it turns pink.',image:'https://pics.test/aurora.jpg',url:'https://apod.nasa.gov/apod/ap261211.html'},{kind:'wikipedia',source:'Wikipedia · Today’s featured article',title:'Public library',text:'A public library is a library, most often a lending library, that is accessible by the general public and is usually founded from public sources.',image:'',url:'https://en.wikipedia.org/wiki/Public_library'},{kind:'wikiimage',source:'Wikimedia Commons · Picture of the day',title:'Fog over the river at dawn',text:'',image:'https://pics.test/fog.jpg',url:'https://commons.wikimedia.org/'},{kind:'met',source:'The Met · Open Access',title:'Harbor at Sunset',text:'Unknown artist, 1874',image:'https://pics.test/harbor.jpg',url:'https://www.metmuseum.org/'}], person_blogroll: () => [{url:'https://emilycarter.blog/'},{url:'https://jaketurner.ink/'},{url:'https://a.example/'}], reply_options: () => ({ email: { address: 'ben@benharlow.net' }, comments: 'https://benharlow.net/keep-a-blogroll/#comments', webmention: true }), lists_get: () => [],
 };
 window.__TAURI__ = {
   core: { invoke: async (cmd, args) => { window.__LOG.push(cmd); const f = answers[cmd]; if (f) return f(args); return null; },
@@ -65,6 +65,7 @@ def run(name, steps, w, h, dark, platform, scale, mail=False, site=False, inbox=
             ctx.add_init_script('localStorage.setItem("mailKind", "people");')
         if site:
             ctx.add_init_script('window.__WRD = %s; localStorage.setItem("wrFolded", "1");' % json.dumps(data.WR_DRAFT))
+        if os.environ.get("INIT"): ctx.add_init_script(os.environ["INIT"])
         pg = ctx.new_page()
         pg.clock.set_fixed_time(data.NOW)
         errs = []
@@ -75,6 +76,7 @@ def run(name, steps, w, h, dark, platform, scale, mail=False, site=False, inbox=
             pg.evaluate("async () => { const sleep = ms => new Promise(r => setTimeout(r, ms)); %s }" % steps)
         pg.wait_for_timeout(700)
         pg.screenshot(path=str(OUT / f'{name}.png'))
+        print('log:', pg.evaluate('window.__OUT || null'))
         print('errors:', errs[:5])
         print('calls:', sorted(set(pg.evaluate('window.__LOG'))))
         b.close()
