@@ -19488,48 +19488,32 @@
   function threadRoot(it, x) { let r = it; for (let k = 0; k < 4 && x.replyTo.get(r.id); k++) r = x.replyTo.get(r.id); return r; }
 
   // ---- 1 Today at a glance
+  // Top conversations (David, Dec 12; was "Today at a glance"): where the people you read are answering each
+  // other, biggest first, then the posts with the most comments. Last three days.
   function glanceHtml() {
     if (S.view !== 'today' || S.q || store.get('glanceOff') === '1') return '';
-    const x = nbIndex(), fresh = S.items.filter(i => inScope(i, 'today') && !isMuted(i));
-    const unread = fresh.filter(i => !i.read), people = new Set(unread.map(i => i.feed_id));
-    const pics = unread.filter(i => isWeb(i.image)).length, notes = unread.filter(i => !i.title).length;
-    const tiles = [];
+    const x = nbIndex(), recent = S.items.filter(i => Date.now() - Date.parse(i.date) < 3 * DAY && !isMuted(i) && !isEmailItem(i));
     const uxPic = it => it && isWeb(it.image) ? `<span class="ux-pic"><img src="${esc(it.image)}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>` : '';
-    // A conversation: a post today with answers from other blogs you read
     const roots = new Map();
-    for (const i of fresh) { const r = threadRoot(i, x); if ((x.answers.get(r.id) || []).length) roots.set(r.id, r); }
-    const conv = [...roots.values()].sort((a, b) => (x.answers.get(b.id).length - x.answers.get(a.id).length))[0];
-    if (conv) {
-      const who = [nbWho(conv), ...x.answers.get(conv.id).map(nbWho)].filter((f, n, a) => f && a.indexOf(f) === n);
-      tiles.push(`<button type="button" class="ux-t${isWeb(conv.image) ? ' ux-haspic' : ''}" data-ux-open="${esc(conv.id)}">${uxPic(conv)}<span class="ux-k">A conversation</span><b>${who.length} blogs are talking about “${esc(gdCut(headline(conv), 60))}”</b>
-        <p>${esc(firstName(who[0]))} started it. ${esc(andList(who.slice(1).map(firstName)))} answered.</p>${UX_FACES(who)}</button>`);
+    for (const i of recent) { const r = threadRoot(i, x); if ((x.answers.get(r.id) || []).length) roots.set(r.id, r); }
+    const convs = [...roots.values()].sort((a, b) => (x.answers.get(b.id).length - x.answers.get(a.id).length) || b.date.localeCompare(a.date)).slice(0, 3);
+    const tiles = convs.map(c => {
+      const ans = x.answers.get(c.id), who = [nbWho(c), ...ans.map(nbWho)].filter((f, n, a) => f && a.indexOf(f) === n);
+      const last = ans.reduce((m, a) => a.date > m ? a.date : m, c.date);
+      return `<button type="button" class="ux-t${isWeb(c.image) ? ' ux-haspic' : ''}" data-ux-open="${esc(c.id)}">${uxPic(c)}<span class="ux-k">${who.length} blogs · last answer ${esc(fmtWhen(last))}</span><b>${esc(gdCut(headline(c), 80))}</b>
+        <p>${esc(firstName(who[0]))} started it. ${esc(andList(who.slice(1).map(firstName)))} answered.</p>${UX_FACES(who)}</button>`;
+    });
+    const talked = recent.filter(i => i.comments >= 3 && !roots.has(i.id)).sort((a, b) => b.comments - a.comments);
+    for (const t of talked) {
+      if (tiles.length >= 3) break;
+      tiles.push(`<button type="button" class="ux-t${isWeb(t.image) ? ' ux-haspic' : ''}" data-ux-open="${esc(t.id)}">${uxPic(t)}<span class="ux-k">${t.comments} comments</span><b>${esc(gdTitle(t, 80))}</b>
+        <p>${esc(srcLabel(t))}</p>${UX_FACES([nbWho(t)])}</button>`);
     }
-    // Back after a quiet spell
-    const back = fresh.find(i => x.back.get(i.id));
-    if (back) {
-      const m = x.back.get(back.id), f = nbWho(back);
-      tiles.push(`<button type="button" class="ux-t${isWeb(back.image) ? ' ux-haspic' : ''}" data-ux-open="${esc(back.id)}">${uxPic(back)}<span class="ux-k">Back after ${m} months</span><b>${esc(f?.title || srcLabel(back))} is writing again</b>
-        <p>“${esc(gdCut(gdTitle(back, 80).replace(/^“|”$/g, ''), 80))}”</p>${UX_FACES([f])}</button>`);
-    }
-    // Most talked about today
-    const talked = fresh.filter(i => i.comments > 0).sort((a, b) => b.comments - a.comments)[0];
-    if (talked && talked.comments >= 3) {
-      tiles.push(`<button type="button" class="ux-t${isWeb(talked.image) ? ' ux-haspic' : ''}" data-ux-open="${esc(talked.id)}">${uxPic(talked)}<span class="ux-k">Most talked about</span><b>${esc(gdTitle(talked, 70))}</b>
-        <p>${esc(srcLabel(talked))} · ${talked.comments} comments, the most today</p>${UX_FACES([nbWho(talked)])}</button>`);
-    }
-    // Quiet lately: people you read who haven't posted in a month or more (but within the year)
-    const quiet = S.feeds.filter(f => kindOf(f) === 'person' && !isOwn(f.id) && !isSocialFeed(f) && !isEmailFeed(f) && f.latest && Date.now() - Date.parse(f.latest) > 30 * DAY && Date.now() - Date.parse(f.latest) < 365 * DAY);
-    if (quiet.length) {
-      tiles.push(`<button type="button" class="ux-t" data-view="people"><span class="ux-k">Quiet lately</span><b>${quiet.length === 1 ? `${esc(quiet[0].title)} hasn’t posted in a month` : `${quiet.length} people haven’t posted in a month`}</b>
-        <p>${quiet.length === 1 ? 'A short note might be welcome.' : `${esc(andList(quiet.slice(0, 3).map(firstName)))}${quiet.length > 3 ? ' and more' : ''}. A short note might be welcome.`}</p>${UX_FACES(quiet)}</button>`);
-    }
-    const q = quoteToday();
-    const parts = [`${unread.length} new ${unread.length === 1 ? 'post' : 'posts'} from ${people.size} ${people.size === 1 ? 'person' : 'people'}`];
-    const sub = [pics ? `${pics} with pictures` : '', notes ? `${notes} short ${notes === 1 ? 'note' : 'notes'}` : ''].filter(Boolean).join(' · ');
-    return `<section class="ux-glance" aria-label="Today at a glance">
-      ${unread.length ? `<div class="ux-top"><span class="ux-big">${parts[0]}</span>${sub ? `<span class="ux-sub">${sub}</span>` : ''}</div>` : ''}
-      ${tiles.length ? `<div class="ux-grid n${Math.min(tiles.length, 4)}">${tiles.slice(0, 4).join('')}</div>` : ''}
-      ${q && !$('headQuote') ? `<div class="ux-q"><span class="ux-k">Quote of the day</span><i>“${esc(q.t)}”</i><span class="ux-qby">${q.mine ? 'From a post you highlighted' + (q.by ? ' · ' + esc(q.by) : '') : esc(q.by)}</span></div>` : ''}
+    if (!tiles.length) return '';
+    return `<section class="ux-glance" aria-label="Top conversations">
+      <div class="ux-top"><span class="ux-big">Top conversations</span><span class="ux-sub">Where the people you read are talking</span>
+        <button class="b-link ux-more" type="button" data-view="talk">More in the Café</button></div>
+      <div class="ux-grid n${tiles.length}">${tiles.join('')}</div>
     </section>`;
   }
   document.addEventListener('click', e => {

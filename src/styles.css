@@ -6210,3 +6210,4 @@ body.welcome .nav .count, body.welcome .tb-n { visibility: hidden; }
 .hs-box input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font: inherit; font-size: 14px; color: var(--ink); }
 .hs-btns { display: flex; gap: 8px; }
 .hs-btns .btn { font-size: 12.5px; padding: 5px 12px; }
+.ux-top .ux-more { margin-left: auto; font-size: 13px; }
