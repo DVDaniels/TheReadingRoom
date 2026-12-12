@@ -1283,8 +1283,16 @@
       </div>
     </article>`;
   }
+  // Today's sections, worked out in order so a post shows up in only one of them (David, Dec 12): the morning card
+  // first, then New in the Café, Top conversations, Something good and While you were away skip what's already shown.
+  function todayTopHtml() {
+    briefShown = new Set();
+    const brief = briefHtml();
+    const good = goodHtml(), conv = glanceHtml(), cafe = cafeNewHtml(), welcome = welcomeHtml(); // who gets first pick
+    return welcome + brief + cafe + conv + good + goodWebHtml();
+  }
   function homeHtml(list) {
-    const brief = welcomeHtml() + briefHtml() + cafeNewHtml() + glanceHtml() + goodHtml() + goodWebHtml();
+    const brief = todayTopHtml();
     const rest = list.filter(i => !briefShown.has(i.id));
     if (!rest.length && !brief && !waitingHtml()) { const [t, d] = emptyText(); return stopHtml() || `<div class="empty"><strong>${t}</strong><span>${d}</span></div>`; }
     const groups = new Map();
@@ -1572,7 +1580,7 @@
     if (isHome()) { $('list').innerHTML = homeHtml(visible()); return; }
     if (isPeopleHome()) { $('list').innerHTML = peopleHomeHtml(visible()); return; }
     const all = visible(), list = all.slice(0, S.shown);
-    const brief = S.view === 'email' ? mailBarHtml() : S.view === 'videos' ? myChannelsHtml() + (S.q || S.vchan ? '' : findChannelsHtml() + starterChannelsHtml() + sharedChannelsHtml()) : welcomeHtml() + briefHtml() + cafeNewHtml() + glanceHtml() + goodHtml() + goodWebHtml() + waitingHtml();
+    const brief = S.view === 'email' ? mailBarHtml() : S.view === 'videos' ? myChannelsHtml() + (S.q || S.vchan ? '' : findChannelsHtml() + starterChannelsHtml() + sharedChannelsHtml()) : todayTopHtml() + waitingHtml();
     const older = S.view === 'email' ? '' : olderHtml(new Set(all.map(i => i.id)));
     if (!list.length) {
       const [t, d] = emptyText();
@@ -1588,8 +1596,10 @@
     if (S.view === 'saved') { $('list').innerHTML = laterBarHtml() + laterListHtml(all, list) + older; return; }
     let out = everywhereHtml() + brief, lastDay = '';
     const groupBy = S.view === 'recent' ? i => dayLabel(i.read_at) : i => dayLabel(i.date);
-    const th = S.view === 'recent' || S.view === 'annotated' ? new Map() : threadsIn(list), inThread = new Set();
-    for (const it of list) {
+    // On Today, posts already shown in the sections above don't repeat in the list (David, Dec 12)
+    const listed = S.view === 'today' && !S.q ? list.filter(i => !briefShown.has(i.id)) : list;
+    const th = S.view === 'recent' || S.view === 'annotated' ? new Map() : threadsIn(listed), inThread = new Set();
+    for (const it of listed) {
       if (inThread.has(it.id)) continue;
       const day = groupBy(it);
       if (day !== lastDay) { if (lastDay) out += '</div>'; out += `<div class="daygroup"><h3>${esc(day)}</h3>`; lastDay = day; }
@@ -8854,9 +8864,9 @@
     const fresh = nbUnread();
     const answers = myReplies().flatMap(r => answersTo(r).filter(i => !i.read).map(i => ({ i, r })));
     const ansIds = new Set(answers.map(a => a.i.id));
-    const notes = fresh.filter(i => !ansIds.has(i.id)).sort((a, b) => (briefShown.has(a.id) - briefShown.has(b.id)) || (isShort(b) - isShort(a)) || b.date.localeCompare(a.date)); // ones not already above first
+    const notes = fresh.filter(i => !ansIds.has(i.id) && !briefShown.has(i.id)).sort((a, b) => (isShort(b) - isShort(a)) || b.date.localeCompare(a.date));
     const you = newYou();
-    const picks = [...answers.map(a => ({ i: a.i, k: `Answered your reply to ${a.r.title || hostOfU(a.r.to)}` })), ...notes.map(i => ({ i, k: '' }))].slice(0, 3);
+    const picks = [...answers.filter(a => !briefShown.has(a.i.id)).map(a => ({ i: a.i, k: `Answered your reply to ${a.r.title || hostOfU(a.r.to)}` })), ...notes.map(i => ({ i, k: '' }))].slice(0, 3);
     if (!picks.length && !you) return '';
     for (const p of picks) briefShown.add(p.i.id);
     const counts = [answers.length ? `${answers.length} ${answers.length === 1 ? 'answer' : 'answers'} to you` : '', you ? `${you} new on Mastodon and Bluesky` : '',
@@ -19320,10 +19330,11 @@
     const sw = `<div class="gd-swrow"><button type="button" class="gd-sw" data-good="lighter" role="switch" aria-checked="${lighterOn()}" title="Move news about wars, deaths, disasters and politics to the bottom of Today">
       <span class="gd-tg" aria-hidden="true"></span>Lighter today${lighterOn() && S.heavyMoved ? `<span class="gd-swn"> · ${S.heavyMoved} heavy ${S.heavyMoved === 1 ? 'post' : 'posts'} moved down</span>` : ''}</button></div>`;
     if (store.get('goodHidden') === new Date().toDateString() || welcomeOn()) return sw;
-    const pool = S.items.filter(i => inScope(i, 'today') && !isMuted(i) && isGood(i)).sort((a, b) => (!!a.read - !!b.read) || String(b.date).localeCompare(String(a.date)));
+    const pool = S.items.filter(i => inScope(i, 'today') && !isMuted(i) && isGood(i) && !briefShown.has(i.id)).sort((a, b) => (!!a.read - !!b.read) || String(b.date).localeCompare(String(a.date)));
     const seen = new Set(), picks = [];
     for (const it of pool) { if (seen.has(it.feed_id)) continue; seen.add(it.feed_id); picks.push(it); if (picks.length === 4) break; }
     if (!picks.length) return sw;
+    for (const p of picks) briefShown.add(p.id);
     const [top, ...more] = picks, f = feedById(top.feed_id);
     const mins = Math.max(1, Math.round(String(top.summary || '').split(/\s+/).length / 40));
     return sw + `<section class="gd-card" aria-label="Something good today">
@@ -19448,10 +19459,11 @@
     if (!welcomeOn() || S.view !== 'today' || S.q) return '';
     const reads = new Map();
     for (const i of S.items) if (i.read_at) reads.set(i.feed_id, (reads.get(i.feed_id) || 0) + 1);
-    const fresh = S.items.filter(i => !i.read && inScope(i, 'today') && !isMuted(i));
+    const fresh = S.items.filter(i => !i.read && inScope(i, 'today') && !isMuted(i) && !briefShown.has(i.id));
     const best = new Map();
     for (const i of fresh) if (!best.has(i.feed_id) || String(i.date) > String(best.get(i.feed_id).date)) best.set(i.feed_id, i);
     const top = [...best.values()].sort((a, b) => (reads.get(b.feed_id) || 0) - (reads.get(a.feed_id) || 0)).slice(0, 3);
+    for (const t of top) briefShown.add(t.id);
     const waiting = S.items.filter(i => !i.read && inScope(i, 'all') && !isMuted(i)).length;
     return `<section class="gd-card wb-card" aria-label="While you were away">
       <div class="gd-k">${GD_SUN} While you were away</div>
@@ -19494,10 +19506,11 @@
     if (S.view !== 'today' || S.q || store.get('glanceOff') === '1') return '';
     const x = nbIndex(), uxPic = it => it && isWeb(it.image) ? `<span class="ux-pic"><img src="${esc(it.image)}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>` : '';
     const talk = i => { const w = isWeb(i.link) ? WM.get(i.link) : null; return { r: (i.comments > 0 ? i.comments : 0) + (w?.reply || 0) + (x.answers.get(i.id) || []).length, l: w?.like || 0 }; };
-    const lively = S.items.filter(i => Date.now() - Date.parse(i.date) < 3 * DAY && !isMuted(i) && !isEmailItem(i))
+    const lively = S.items.filter(i => Date.now() - Date.parse(i.date) < 3 * DAY && !isMuted(i) && !isEmailItem(i) && !briefShown.has(i.id))
       .map(i => ({ i, ...talk(i) })).filter(t => t.r > BUSY_REPLIES || t.l > BUSY_LIKES)
       .sort((a, b) => (b.r + b.l / 6) - (a.r + a.l / 6)).slice(0, 3);
     if (!lively.length) return '';
+    for (const t of lively) briefShown.add(t.i.id);
     const tiles = lively.map(({ i, r, l }) => {
       const ans = (x.answers.get(i.id) || []).map(nbWho), who = [nbWho(i), ...ans].filter((f, n, a) => f && a.indexOf(f) === n);
       const label = r > BUSY_REPLIES && l > BUSY_LIKES ? `Lively · ${r} replies · ${l} likes` : r > BUSY_REPLIES ? `Lively · ${r} replies` : `Loved · ${l} likes`;
