@@ -393,7 +393,8 @@
     if (foldsIn(S.view)) { const F = folds(); list = list.filter(i => !F.hidden.has(i.id)); }
     S.hiddenMuted = 0;
     if (mutesApply()) { const before = list.length; list = list.filter(i => !isMuted(i)); S.hiddenMuted = before - list.length; }
-    if (S.unreadOnly && usesUnreadFilter()) list = list.filter(i => !i.read || S.keep.has(i.id));
+    if (musicOn()) list = list.filter(isMusicItem);
+    else if (S.unreadOnly && usesUnreadFilter()) list = list.filter(i => !i.read || S.keep.has(i.id));
     if (S.freeOnly && usesUnreadFilter() && S.view !== 'email' && S.view !== 'videos') list = list.filter(i => !paywall(i) || S.keep.has(i.id));
     if (S.view === 'videos' && S.vchan) list = list.filter(i => String(i.feed_id) === String(S.vchan));
     if (S.q) { const q = S.q.toLowerCase(); list = list.filter(i => (i.title + ' ' + i.summary + ' ' + (i.byline || '')).toLowerCase().includes(q)); }
@@ -1050,6 +1051,7 @@
       : S.view === 'discover' ? discoverSub()
       : S.view === 'trending' ? `What your feeds are writing about ${trDays() === 1 ? 'today' : 'this week'}${trFolder() ? ` in ${folderById(trFolder())?.name || ''}` : ''}`
       : S.view === 'people' ? `${unreadIn('people')} unread from people you read`
+      : S.view === 'videos' && musicOn() ? (() => { const n = S.items.filter(isMusicItem).length, c = musicChannels().filter(u => S.feeds.some(f => f.url === u)).length; return c ? `${n} ${n === 1 ? 'song' : 'songs'} from ${c} music ${c === 1 ? 'channel' : 'channels'}` : 'Tap ♪ on a channel to add its videos here'; })()
       : S.view === 'videos' ? (S.vchan && feedById(S.vchan) ? `${S.items.filter(i => !i.read && isVideoItem(i) && String(i.feed_id) === String(S.vchan)).length} unwatched from ${feedById(S.vchan).title}` : `${unreadIn('videos')} unwatched from the channels you follow`)
       : S.view === 'guide' ? 'A five-minute introduction to RSS and this app'
       : S.view === 'search' ? (SR.q ? `Everything about “${SR.q}”` : 'What you follow, blogs, personal sites, the news and what people are saying')
@@ -1076,13 +1078,15 @@
     $('viewSub').textContent = ['discover', 'search', 'trending', 'guide', 'talk', 'chat', 'books', 'edition', 'email', 'myday', 'write', 'site', 'tumblr', 'flickr', 'journal'].includes(S.view) ? lead : S.view === 'jobs' ? `${lead} · ${when}` : `${lead}${muted} · ${when}`;
     paintTalkHead();
     syncWide();
-    $('fAll').setAttribute('aria-pressed', String(!S.unreadOnly));
-    $('fUnread').setAttribute('aria-pressed', String(S.unreadOnly));
+    $('fAll').setAttribute('aria-pressed', String(!S.unreadOnly && !musicOn()));
+    $('fUnread').setAttribute('aria-pressed', String(S.unreadOnly && !musicOn()));
+    $('fMusic').setAttribute('aria-pressed', String(musicOn()));
     $('fFree').setAttribute('aria-pressed', String(!!S.freeOnly));
     const onVid = S.view === 'videos';
     { const t = $('readerEmptyT'); if (t) t.textContent = onVid ? 'Pick a video to watch it here' : onMail ? 'Pick an email to read it here' : 'Pick a story to read it here'; }
     paintUpNext();
     $('fFree').hidden = onMail || onVid; // nothing to pay for in Videos
+    $('fMusic').hidden = !onVid || IOS; // music playlists are a Mac thing (David, Dec 12)
     // Videos speaks of watching: Unwatched first, then All; Mark all watched
     $('fUnread').textContent = onVid ? 'Unwatched' : 'Unread';
     $('fAll').textContent = onVid ? 'All videos' : 'All';
@@ -1184,6 +1188,7 @@
     if (S.q) return ['No matches', 'Try a different word, or clear the search.'];
     if (S.view === 'email' && ['drafts', 'later'].includes(mailFolder())) return ['', ''];
     if (S.view === 'email') return MAIL.account ? (S.unreadOnly ? ['No unread email', 'Switch to “All” to see email you’ve read, or press Refresh.'] : ['No email yet', 'Press Refresh to check your inbox.']) : ['', ''];
+    if (S.view === 'videos' && musicOn()) return ['No music yet', 'Tap ♪ on any of Your channels above to mark it as music. Its videos show up here, ready to play one after another.'];
     if (S.view === 'videos') return S.vchan && S.unreadOnly ? ['You’ve watched everything from this channel', 'Switch to “All videos” to see them again.'] : S.unreadOnly && S.items.some(isVideoItem) ? ['You’ve watched everything', 'Switch to “All videos” to see the ones you’ve watched.'] : ['No videos yet', 'Follow a channel to start with above, or paste any YouTube channel’s address, or a link to one of its videos, into Add feed. Channels the people you read share show up above too.'];
     if (S.view === 'saved') return S.laterF === 'done' ? ['Nothing done yet', 'Check off a story you’ve finished and it moves here.'] : S.laterF && S.items.some(i => i.saved) ? ['Nothing here', S.laterF === 'week' ? 'You haven’t saved anything this week.' : `Nothing to get to is labeled ${laterName(S.laterF)}.`] : ['Nothing saved yet', 'Press the bookmark on any story to keep it here.'];
     if (S.view === 'recent') return ['Nothing read yet', 'Stories you open show up here, newest first.'];
@@ -1558,7 +1563,7 @@
     if (isHome()) { $('list').innerHTML = homeHtml(visible()); return; }
     if (isPeopleHome()) { $('list').innerHTML = peopleHomeHtml(visible()); return; }
     const all = visible(), list = all.slice(0, S.shown);
-    const brief = S.view === 'email' ? mailBarHtml() : S.view === 'videos' ? myChannelsHtml() + (S.q || S.vchan ? '' : findChannelsHtml() + starterChannelsHtml() + sharedChannelsHtml()) : briefHtml() + waitingHtml();
+    const brief = S.view === 'email' ? mailBarHtml() : S.view === 'videos' ? (musicOn() && musicList().length ? `<div class="mu-bar"><button class="btn primary" type="button" data-music="all">▶ Play all</button><button class="btn" type="button" data-music="shuffle">⤮ Shuffle</button></div>` : '') + myChannelsHtml() + (S.q || S.vchan || musicOn() ? '' : findChannelsHtml() + starterChannelsHtml() + sharedChannelsHtml()) : briefHtml() + waitingHtml();
     const older = S.view === 'email' ? '' : olderHtml(new Set(all.map(i => i.id)));
     if (!list.length) {
       const [t, d] = emptyText();
@@ -4301,6 +4306,19 @@
   }
   // Your channels: every channel with videos here, favorites (starred) first. Tap one to see only its videos.
   const favChannels = () => Array.isArray(S.prefs.favChannels) ? S.prefs.favChannels : [];
+  // ---- Music (Mac, David, Dec 12): channels you mark with ♪ make up Videos › Music, which plays as a playlist in
+  // the corner player while you read. Kept in prefs (S.prefs.musicChannels: feed addresses), so it syncs.
+  function musicChannels() { return Array.isArray(S.prefs.musicChannels) ? S.prefs.musicChannels : []; }
+  function musicOn() { return S.view === 'videos' && !!S.music && !IOS; }
+  function isMusicItem(i) { if (!ytId(i.link)) return false; const f = feedById(i.feed_id); return !!f && musicChannels().includes(f.url); }
+  function toggleMusicChannel(url) {
+    const list = musicChannels(), on = list.includes(url);
+    S.prefs.musicChannels = on ? list.filter(u => u !== url) : [...list, url];
+    savePrefs();
+    const f = S.feeds.find(x => x.url === url);
+    status(on ? `${f?.title || 'That channel'} is out of Music.` : `${f?.title || 'That channel'} is in Music. Videos › Music plays its videos one after another.`);
+    renderHead(); renderList();
+  }
   function myChannelsHtml() {
     const by = new Map(); // feed id → { f, latest item, unwatched }
     for (const i of S.items) {
@@ -4311,17 +4329,18 @@
       if (!i.read) c.n++;
       by.set(f.id, c);
     }
-    if (by.size < 2 && !S.vchan) return '';
+    if (by.size < 2 && !S.vchan && !musicOn()) return '';
     const favs = favChannels(), rank = c => { const k = favs.indexOf(c.f.url); return k < 0 ? 1e6 : k; };
     const list = [...by.values()].sort((a, b) => rank(a) - rank(b) || (b.latest.date || '').localeCompare(a.latest.date || ''));
     const pic = c => { const id = ytId(c.latest.link || ''); const src = isWeb(c.latest.image) ? c.latest.image : id ? `https://i.ytimg.com/vi/${id}/mqdefault.jpg` : '';
       return src ? `<img src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span class="mc-letter" style="--h:${tileFor(c.f).split('|')[0]}">${esc((c.f.title || '?').trim()[0] || '?')}</span>`; };
+    const mus = c => musicChannels().includes(c.f.url);
     const tile = c => { const fav = favs.includes(c.f.url), on = String(S.vchan) === String(c.f.id);
       return `<div class="mychan${on ? ' on' : ''}${fav ? ' is-fav' : ''}"><button class="mc-pick" type="button" data-vchan="${esc(c.f.id)}" title="${on ? 'Show every channel' : `Show only ${esc(c.f.title)}`}" aria-pressed="${on}">
         <span class="mc-pic">${pic(c)}${c.n ? `<span class="mc-n">${c.n}</span>` : ''}</span><span class="mc-name">${esc(c.f.title)}</span></button>
-        <button class="mc-star" type="button" data-vfav="${esc(c.f.url)}" title="${fav ? 'Remove from favorites' : 'Favorite: keep this channel first'}" aria-label="${fav ? `Remove ${esc(c.f.title)} from favorites` : `Favorite ${esc(c.f.title)}`}" aria-pressed="${fav}">${fav ? '★' : '☆'}</button></div>`; };
+        <button class="mc-star" type="button" data-vfav="${esc(c.f.url)}" title="${fav ? 'Remove from favorites' : 'Favorite: keep this channel first'}" aria-label="${fav ? `Remove ${esc(c.f.title)} from favorites` : `Favorite ${esc(c.f.title)}`}" aria-pressed="${fav}">${fav ? '★' : '☆'}</button>${IOS ? '' : `<button class="mc-music" type="button" data-vmusic="${esc(c.f.url)}" title="${mus(c) ? 'Not music: take it out of Music' : 'This is music: add its videos to Music'}" aria-label="${mus(c) ? `Take ${esc(c.f.title)} out of Music` : `Add ${esc(c.f.title)} to Music`}" aria-pressed="${mus(c)}">♪</button>`}</div>`; };
     const cur = S.vchan && feedById(S.vchan);
-    return `<section class="mychans"><div class="mc-head"><h3>Your channels</h3><span class="note" title="${esc(CUES.favchan)}">${favs.length ? 'Your favorites come first.' : 'Tap ☆ to make a channel a favorite. Favorites come first.'}</span>${cur ? `<button class="linkish" type="button" data-vchan="">Show every channel</button>` : ''}</div>
+    return `<section class="mychans"><div class="mc-head"><h3>Your channels</h3><span class="note" title="${esc(CUES.favchan)}">${musicOn() ? 'Tap ♪ on a channel to put its videos in Music, or to take them out.' : favs.length ? 'Your favorites come first.' : 'Tap ☆ to make a channel a favorite. Favorites come first.'}</span>${cur ? `<button class="linkish" type="button" data-vchan="">Show every channel</button>` : ''}</div>
       <div class="mc-row">${list.map(tile).join('')}</div></section>`;
   }
   // Favorite channels also sit in the sidebar under Videos: one tap opens Videos showing just that channel
@@ -4419,6 +4438,7 @@
     const p = e.target.closest('[data-vplay]'); if (p) { e.preventDefault(); playShared(p.dataset.vplay, p.dataset.vtitle); return; }
     const pt = e.target.closest('[data-ptplay]'); if (pt) { e.preventDefault(); playPeerTube(pt.dataset.ptplay, pt.dataset.vtitle); return; }
     const st = e.target.closest('[data-vfav]'); if (st) { e.preventDefault(); toggleFavChannel(st.dataset.vfav); return; }
+    const mu = e.target.closest('[data-vmusic]'); if (mu) { e.preventDefault(); toggleMusicChannel(mu.dataset.vmusic); return; }
     const ch = e.target.closest('[data-vchan]'); if (ch) { e.preventDefault(); const v = ch.dataset.vchan; S.vchan = v && String(S.vchan) !== v ? v : null; S.shown = 60; renderRail(); renderHead(); renderList(); $('listView').scrollTo({ top: 0 }); }
   });
 
@@ -4664,12 +4684,19 @@
   // player can't be moved without starting over, so readingroomapp.com/play tells the app how far along it is
   // and the corner copy starts from there. A video file or an episode moves over as it is, still playing.
   // Video files can also go to picture in picture, and on the Mac any video can go to its own floating window.
-  const MINI = { kind: null, item: null, title: '', v: null, t: 0, url: null, el: null };
+  const MINI = { kind: null, item: null, title: '', v: null, t: 0, url: null, el: null, queue: null, done: false };
   window.addEventListener('message', e => {
     if (e.origin !== 'https://readingroomapp.com' || !e.data || e.data.rr !== 'yt') return;
     const f = [...document.querySelectorAll('iframe')].find(x => x.contentWindow === e.source); if (!f) return;
     f._t = Number(e.data.t) || 0; f._on = e.data.state === 1; f._v = String(e.data.v || '');
     if (f._on && MINI.kind && !$('mini').contains(f)) closeMini(); // one thing plays at a time
+    if (MINI.queue && $('mini').contains(f) && f._v === MINI.v) {
+      paintMiniPlay(f._on);
+      if (e.data.state === 0 && !MINI.done) { MINI.done = true; musicStep(1, true); } // ended: the next song
+      else if (e.data.error && !MINI.done) { // its owner doesn't let it play outside YouTube (101, 150) or it's gone
+        MINI.done = true; status(`Skipped “${MINI.title}”: it only plays on YouTube itself.`); musicStep(1, true);
+      }
+    }
   });
   const pipOk = v => !!v && v.tagName === 'VIDEO' && (document.pictureInPictureEnabled
     || (typeof v.webkitSupportsPresentationMode === 'function' && v.webkitSupportsPresentationMode('picture-in-picture')));
@@ -4679,7 +4706,7 @@
   }
   // the time to pick up a YouTube video from, if the mini player has it (and the mini player closes)
   function miniTime(v, itemId) {
-    if (MINI.kind !== 'yt' || MINI.v !== v || MINI.item !== itemId) return {};
+    if (MINI.kind !== 'yt' || MINI.queue || MINI.v !== v || MINI.item !== itemId) return {}; // music keeps its playlist going
     const f = $('mini').querySelector('iframe'), t = f && f._v === v ? f._t : MINI.t;
     closeMini();
     return { t, auto: 1 };
@@ -4702,9 +4729,14 @@
   };
   function openMini(o) {
     closeMini();
-    Object.assign(MINI, { t: 0, v: null, url: null, el: null, page: null }, o);
+    Object.assign(MINI, { t: 0, v: null, url: null, el: null, page: null, queue: null, done: false }, o);
     const box = $('mini'), vid = o.kind !== 'audio';
-    box.className = 'miniplayer ' + (vid ? 'is-video' : 'is-audio');
+    box.className = 'miniplayer ' + (vid ? 'is-video' : 'is-audio') + (o.queue ? ' is-music' : '');
+    if (o.queue) {
+      box.innerHTML = `<div class="mp-media"><div class="r-video">${ytPlayer(o.v, o.title, { t: o.t, auto: 1 })}</div></div>${musicRowHtml()}`;
+      miniCorner(box); box.hidden = false;
+      return;
+    }
     const btn = (k, label) => `<button type="button" class="icon" data-mini="${k}" aria-label="${esc(label)}" title="${esc(label)}">${MINI_ICONS[k]}</button>`;
     box.innerHTML = `<div class="mp-media"></div><div class="mp-row">
       <button type="button" class="mp-title linkish" data-mini="open" title="${esc(CUES.mini)}">${esc(o.title || 'Playing')}</button>
@@ -4724,7 +4756,7 @@
   (() => {
     const box = $('mini'); let d = null;
     box.addEventListener('pointerdown', e => {
-      if (!e.target.closest('.mp-row') || e.target.closest('button:not(.mp-title)') || e.button !== 0) return;
+      if (!e.target.closest('.mp-row, .mp-ctl') || e.target.closest('button:not(.mp-title)') || e.button !== 0) return;
       const r = box.getBoundingClientRect();
       d = { x: e.clientX, y: e.clientY, l: r.left, t: r.top, moved: false, id: e.pointerId };
     });
@@ -4747,15 +4779,101 @@
     window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end);
     box.addEventListener('click', e => { if (box.dataset.dragged) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
   })();
+  // ---- Music: the corner player plays Videos › Music as a playlist (Mac, David, Dec 12). YouTube's rules keep the
+  // picture showing (no sound-only or hidden player, at least 200 px tall), so the player is the video plus controls:
+  // shuffle, back, play/pause, next, repeat, and an Up next list. readingroomapp.com/play passes play/pause to the
+  // player and tells the app when a song ends or won't play, and the next one starts.
+  const MU_ICONS = {
+    shuffle: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h3c4 0 6 12 11 12h4"/><path d="M3 18h3c2 0 3-2 4-4M14 8c1-1 2-2 3-2h4"/><path d="m18 3 3 3-3 3M18 15l3 3-3 3"/></svg>',
+    prev: '<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M6 5v14" fill="none"/><path d="M19 5 9 12l10 7z"/></svg>',
+    next: '<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M18 5v14" fill="none"/><path d="M5 5l10 7-10 7z"/></svg>',
+    play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5l12 7-12 7z"/></svg>',
+    pause: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>',
+    repeat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11V9a3 3 0 0 1 3-3h13"/><path d="m17 3 3 3-3 3"/><path d="M20 13v2a3 3 0 0 1-3 3H4"/><path d="m7 21-3-3 3-3"/></svg>',
+    list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h11M4 12h11M4 18h7"/><path d="M18 13v7"/><circle cx="16.5" cy="20" r="1.8" fill="currentColor"/></svg>',
+  };
+  function musicList() { return S.items.filter(isMusicItem).sort((a, b) => (b.date || '').localeCompare(a.date || '')); }
+  const shuffled = a => { const x = a.slice(); for (let i = x.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [x[i], x[j]] = [x[j], x[i]]; } return x; };
+  // Play all (start = null), a song (start = its id), or Shuffle
+  function playMusic(start, shuffle) {
+    const orig = musicList().map(i => i.id); if (!orig.length) return;
+    let ids = orig;
+    if (shuffle) { ids = shuffled(orig); if (start) ids = [start, ...ids.filter(x => x !== start)]; }
+    const q = { ids, orig, i: start ? Math.max(0, ids.indexOf(start)) : 0, shuffle: !!shuffle, repeat: !!MINI.queue?.repeat, open: !!MINI.queue?.open };
+    musicAt(q);
+  }
+  function musicAt(q) {
+    // a song that's gone from the list (its feed was removed) is passed over
+    while (q.i < q.ids.length && !item(q.ids[q.i])) q.ids.splice(q.i, 1);
+    const it = item(q.ids[q.i]); if (!it) { closeMini(); return; }
+    openMini({ kind: 'yt', v: ytId(it.link), title: headline(it), item: it.id, queue: q, page: `https://www.youtube.com/watch?v=${ytId(it.link)}` });
+    if (!it.read) mark(it.id, { read: true }); // played counts as watched
+    if (musicOn()) paintUpNext();
+  }
+  // dir 1: next, -1: back. At the end the list stops, or starts over with repeat on.
+  function musicStep(dir, auto) {
+    const q = MINI.queue; if (!q) return;
+    let i = q.i + dir;
+    if (i >= q.ids.length) { if (!q.repeat) { if (auto) status('That’s the end of your music.'); MINI.done = false; return; } i = 0; }
+    if (i < 0) i = 0;
+    musicAt({ ...q, i });
+  }
+  function musicCmd(func, args = []) {
+    const f = $('mini').querySelector('iframe');
+    try { f?.contentWindow?.postMessage({ rr: 'cmd', func, args }, 'https://readingroomapp.com'); } catch {}
+  }
+  function paintMiniPlay(on) { const b = $('mini').querySelector('[data-mini="pp"]'); if (b && b.dataset.on !== String(on)) { b.dataset.on = String(on); b.innerHTML = on ? MU_ICONS.pause : MU_ICONS.play; b.title = b.ariaLabel = on ? 'Pause' : 'Play'; } }
+  function musicRowHtml() {
+    const q = MINI.queue, it = item(MINI.item), who = it ? feedById(it.feed_id)?.title || '' : '';
+    const btn = (k, label, icon, on) => `<button type="button" class="icon${on ? ' on' : ''}" data-mini="${k}" aria-label="${esc(label)}" title="${esc(label)}"${on !== undefined ? ` aria-pressed="${!!on}"` : ''}>${icon}</button>`;
+    const rest = q.ids.slice(q.i + 1).map(item).filter(Boolean), more = q.repeat && !rest.length ? q.ids.slice(0, q.i).map(item).filter(Boolean) : rest;
+    const pic = i => isWeb(i.image) ? i.image : `https://i.ytimg.com/vi/${ytId(i.link)}/mqdefault.jpg`;
+    return `<div class="mp-row"><button type="button" class="mp-title linkish" data-mini="open" title="Open Videos › Music"><b>${esc(MINI.title)}</b><small>${esc(who)} · ${q.i + 1} of ${q.ids.length}</small></button>
+      ${btn('upnext', q.open ? 'Hide Up next' : 'Up next', MU_ICONS.list, q.open)}${btn('close', 'Stop', MINI_ICONS.close)}</div>
+      <div class="mp-ctl">${btn('shuffle', q.shuffle ? 'Shuffle is on' : 'Shuffle', MU_ICONS.shuffle, q.shuffle)}${btn('prev', 'Back', MU_ICONS.prev)}<button type="button" class="icon mp-pp" data-mini="pp" data-on="true" aria-label="Pause" title="Pause">${MU_ICONS.pause}</button>${btn('next', 'Next song', MU_ICONS.next)}${btn('repeat', q.repeat ? 'Repeat is on' : 'Repeat', MU_ICONS.repeat, q.repeat)}</div>
+      ${q.open ? `<div class="mp-q"><p class="mp-qh"><span>Up next</span><span>${more.length ? `${more.length} ${more.length === 1 ? 'song' : 'songs'}` : 'Nothing after this one'}</span></p>${more.length ? `<ol>${more.slice(0, 30).map(i => `<li><button type="button" data-mini="jump" data-id="${esc(i.id)}"><img src="${esc(pic(i))}" alt="" loading="lazy" referrerpolicy="no-referrer"><span><b>${esc(headline(i))}</b><small>${esc(feedById(i.feed_id)?.title || '')}</small></span></button></li>`).join('')}</ol>` : ''}</div>` : ''}`;
+  }
+  function paintMusicRow() {
+    const box = $('mini'); if (!MINI.queue) return;
+    box.querySelectorAll('.mp-row, .mp-ctl, .mp-q').forEach(x => x.remove());
+    box.insertAdjacentHTML('beforeend', musicRowHtml());
+    const f = box.querySelector('iframe'); paintMiniPlay(f ? f._on !== false : true);
+  }
+  // the music controls; true when handled
+  function musicClick(k, b) {
+    const q = MINI.queue;
+    if (k === 'pp') { const f = $('mini').querySelector('iframe'), on = b.dataset.on === 'true'; musicCmd(on ? 'pauseVideo' : 'playVideo'); paintMiniPlay(!on); if (f) f._on = !on; return true; }
+    if (k === 'next') { musicStep(1); return true; }
+    if (k === 'prev') { const f = $('mini').querySelector('iframe'); if (f && f._t > 4) musicCmd('seekTo', [0, true]); else musicStep(-1); return true; }
+    if (k === 'shuffle') {
+      const cur = q.ids[q.i];
+      if (q.shuffle) { q.ids = q.orig.filter(x => q.ids.includes(x)); q.i = Math.max(0, q.ids.indexOf(cur)); q.shuffle = false; }
+      else { q.ids = [cur, ...shuffled(q.ids.filter(x => x !== cur))]; q.i = 0; q.shuffle = true; }
+      paintMusicRow(); return true;
+    }
+    if (k === 'repeat') { q.repeat = !q.repeat; paintMusicRow(); return true; }
+    if (k === 'upnext') { q.open = !q.open; paintMusicRow(); return true; }
+    if (k === 'jump') { const i = q.ids.indexOf(b.dataset.id); if (i >= 0) musicAt({ ...q, i }); return true; }
+    if (k === 'open') { S.music = true; selectView('videos'); return true; }
+    return false;
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-music]'); if (!b) return;
+    e.preventDefault();
+    const k = b.dataset.music;
+    if (k === 'all') playMusic(null, false); else if (k === 'shuffle') playMusic(null, true); else playMusic(k, !!MINI.queue?.shuffle);
+  });
   function closeMini() {
     if (!MINI.kind) return;
     if (MINI.el) { MINI.el.pause(); }
     const box = $('mini'); box.innerHTML = ''; box.hidden = true;
-    Object.assign(MINI, { kind: null, item: null, title: '', v: null, t: 0, url: null, el: null, page: null });
+    Object.assign(MINI, { kind: null, item: null, title: '', v: null, t: 0, url: null, el: null, page: null, queue: null, done: false });
+    if (musicOn()) paintUpNext();
   }
   $('mini').addEventListener('click', e => {
     const b = e.target.closest('[data-mini]'); if (!b) return;
     const k = b.dataset.mini;
+    if (MINI.queue && musicClick(k, b)) return;
     if (k === 'close') closeMini();
     else if (k === 'pip' && MINI.el) pip(MINI.el);
     else if (k === 'open') { if (item(MINI.item)) openReader(MINI.item); else if (isWeb(MINI.page)) invoke('open_external', { url: MINI.page }).catch(() => {}); else status('That story is no longer in your list.', true); }
@@ -11911,12 +12029,26 @@
   function paintUpNext() {
     const box = $('readerEmpty'); if (!box) return;
     let up = box.querySelector('.upnext');
+    const pic = i => isWeb(i.image) ? i.image : ytId(i.link) ? `https://i.ytimg.com/vi/${ytId(i.link)}/hqdefault.jpg` : '';
+    const chan = i => feedById(i.feed_id)?.title || '';
+    if (musicOn()) {
+      // Videos › Music: Play all and Shuffle, and the songs, newest first; tap one to start the list there
+      const songs = musicList();
+      box.classList.toggle('has-upnext', true);
+      if (!up) { up = document.createElement('div'); up.className = 'upnext'; box.appendChild(up); }
+      const playing = MINI.queue ? MINI.v : null, chans = new Set(songs.map(i => i.feed_id)).size;
+      up.innerHTML = `<p class="un-k">♪ Music · ${chans} ${chans === 1 ? 'channel' : 'channels'} · ${songs.length} ${songs.length === 1 ? 'song' : 'songs'}</p>
+        <h3 class="mu-h">Your music videos</h3>
+        <p class="mu-p">From the channels you marked with ♪. They play one after another in the small player in the corner, which keeps going while you read anywhere in the app.</p>
+        ${songs.length ? `<div class="mu-acts"><button class="btn primary" type="button" data-music="all">▶ Play all</button><button class="btn" type="button" data-music="shuffle">⤮ Shuffle</button></div>
+        <ol class="un-list mu-list">${songs.slice(0, 60).map(i => `<li${ytId(i.link) === playing ? ' class="on"' : ''}><button type="button" data-music="${esc(i.id)}" title="Play from here">${pic(i) ? `<img src="${esc(pic(i))}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<span class="un-noimg"></span>'}<span><b>${esc(headline(i))}</b><small>${esc(chan(i))} · ${esc(ago(i.date))}</small></span>${ytId(i.link) === playing ? '<span class="mu-now" aria-label="Playing">♪</span>' : ''}</button></li>`).join('')}</ol>`
+        : '<p class="un-hint">Tap ♪ on any of Your channels on the left to add its videos here.</p>'}`;
+      return;
+    }
     const list = S.view === 'videos' ? visible().filter(i => isVideoItem(i) && !i.read) : [];
     box.classList.toggle('has-upnext', list.length > 0);
     if (!list.length) { up?.remove(); return; }
     if (!up) { up = document.createElement('div'); up.className = 'upnext'; box.appendChild(up); }
-    const pic = i => isWeb(i.image) ? i.image : ytId(i.link) ? `https://i.ytimg.com/vi/${ytId(i.link)}/hqdefault.jpg` : '';
-    const chan = i => feedById(i.feed_id)?.title || '';
     const [first, ...rest] = list;
     up.innerHTML = `<p class="un-k">Up next · ${list.length} you haven’t watched</p>
       <button class="un-big" type="button" data-upnext="${esc(first.id)}" title="Watch “${esc(headline(first))}”">${pic(first) ? `<img src="${esc(pic(first))}" alt="" referrerpolicy="no-referrer">` : ''}<span class="un-play" aria-hidden="true">▶</span></button>
@@ -12970,8 +13102,9 @@
     } catch (e) { status(msg(e), true); }
   }
 
-  $('fAll').onclick = () => { S.unreadOnly = false; S.shown = 60; render(); };
-  $('fUnread').onclick = () => { S.unreadOnly = true; S.shown = 60; render(); };
+  $('fAll').onclick = () => { S.unreadOnly = false; S.music = false; S.shown = 60; render(); };
+  $('fUnread').onclick = () => { S.unreadOnly = true; S.music = false; S.shown = 60; render(); };
+  $('fMusic').onclick = () => { S.music = true; S.vchan = null; S.shown = 60; render(); $('listView').scrollTo({ top: 0 }); };
   S.freeOnly = store.get('freeOnly') === '1';
   $('fFree').onclick = () => { S.freeOnly = !S.freeOnly; store.set('freeOnly', S.freeOnly ? '1' : ''); S.shown = 60; render(); };
   let qt; $('q').addEventListener('input', e => { clearTimeout(qt); qt = setTimeout(() => { S.q = e.target.value.trim(); S.shown = 60; searchOlder(); renderList(); }, 150); });
