@@ -1357,6 +1357,31 @@
     requestAnimationFrame(() => { const pic = fig.querySelector('.b-potd-pic'); const box = pic.clientWidth / Math.max(1, pic.clientHeight);
       const r = ar / box; fig.classList.toggle('fill', r <= 1.32 && r >= 1 / 1.12); });
   }
+  // Featured pictures everywhere (David, Dec 12: "the picture fix may need to apply to all featured images"): when a
+  // picture's shape is far from its box (a tall photo in a wide tile, a wide one in a tall tile), show the whole
+  // picture, centred, on a blurred copy of itself instead of cutting most of it away
+  const PFIT_SEL = '.b-vpic > img, .cf-pic > img, .ux-pic > img, .trp-pic > img, .nb-picb > img.nb-pic';
+  function fitPic(img) {
+    const box = img.parentElement; if (!img.naturalWidth || !box) return;
+    const r = (img.naturalWidth / img.naturalHeight) / Math.max(.1, box.clientWidth / Math.max(1, box.clientHeight));
+    const whole = r > 1.45 || r < .8;
+    box.classList.toggle('pfit', whole);
+    if (whole) box.style.setProperty('--pfit', `url("${(img.currentSrc || img.src).replace(/"/g, '%22')}")`);
+  }
+  const PFIT_RO = typeof ResizeObserver === 'function' ? new ResizeObserver(es => es.forEach(e => { const i = e.target.querySelector(':scope > img'); if (i) fitPic(i); })) : null;
+  document.addEventListener('load', e => { if (e.target.matches?.(PFIT_SEL)) { fitPic(e.target); PFIT_RO?.observe(e.target.parentElement); } }, true);
+  // The row of people's posts never ends in a gap (David, Dec 12, iMac): the last tile stretches over the empty
+  // places, and a second video that would sit alone on its own row stays out
+  function fillPgrid(g) {
+    const kids = [...g.children]; kids.forEach(k => { k.style.gridColumn = ''; k.hidden = false; });
+    const cols = getComputedStyle(g).gridTemplateColumns.split(' ').filter(Boolean).length; if (cols < 2) return;
+    let shown = kids.slice(); const vids = shown.filter(k => k.classList.contains('b-vid'));
+    if (shown.length % cols === 1 && shown.length > cols && vids.length > 1) { vids[vids.length - 1].hidden = true; shown = shown.filter(k => k !== vids[vids.length - 1]); }
+    const rem = shown.length % cols;
+    if (rem) shown[shown.length - 1].style.gridColumn = `span ${cols - rem + 1}`;
+  }
+  const PG_RO = typeof ResizeObserver === 'function' ? new ResizeObserver(es => es.forEach(e => fillPgrid(e.target))) : null;
+  new MutationObserver(() => document.querySelectorAll('.b-pgrid:not([data-fill])').forEach(g => { g.dataset.fill = '1'; fillPgrid(g); PG_RO?.observe(g); })).observe(document.body, { childList: true, subtree: true });
   const POTD_RO = typeof ResizeObserver === 'function' ? new ResizeObserver(es => es.forEach(e => fitPotd(e.target))) : null;
   document.addEventListener('load', e => { const fig = e.target.closest?.('.b-potd'); if (fig && e.target.matches('.b-potd-pic img')) { fitPotd(fig); POTD_RO?.observe(fig); } }, true);
   document.addEventListener('click', e => {
@@ -1465,12 +1490,17 @@
     // Your latest video sits with the people's posts (David, Dec 12): newest unread first, else the newest
     const vids = videosOn() ? S.items.filter(i => isVideoItem(i) && !isMuted(i) && !peopleShown.includes(i) && Date.now() - Date.parse(i.date) < 14 * DAY).sort((a, b) => b.date.localeCompare(a.date)) : [];
     const vid = vids.find(i => !i.read) || vids[0];
-    if (vid) briefShown.add(vid.id);
-    const vidPic = vid ? (isWeb(vid.image) ? vid.image : ytId(vid.link) ? `https://i.ytimg.com/vi/${ytId(vid.link)}/hqdefault.jpg` : '') : '';
-    const vidHtml = vid ? `<button class="b-person b-vid" data-open="${esc(vid.id)}" title="Play “${esc(vid.title)}”">
-        <span class="b-vpic">${vidPic ? `<img src="${esc(vidPic)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}<span class="b-vplay" aria-hidden="true">▶</span></span>
-        <span class="b-pwho">Latest video · ${esc(feedById(vid.feed_id)?.title || srcLabel(vid))}<time>${esc(ago(vid.date))}</time></span>
-        <span class="b-ptitle">${esc(vid.title)}</span></button>` : '';
+    // a second video when there is one (David, Dec 12: one video left the row half empty on the iMac); the last
+    // tile also stretches to the end of its row (CSS), so the row never ends in a gap
+    const vid2 = vid && (vids.find(i => i !== vid && !i.read) || vids.find(i => i !== vid));
+    const vList = [vid, vid2].filter(Boolean);
+    vList.forEach(v => briefShown.add(v.id));
+    const vTile = (v, k) => { const pic = isWeb(v.image) ? v.image : ytId(v.link) ? `https://i.ytimg.com/vi/${ytId(v.link)}/hqdefault.jpg` : '';
+      return `<button class="b-person b-vid" data-open="${esc(v.id)}" title="Play “${esc(v.title)}”">
+        <span class="b-vpic">${pic ? `<img src="${esc(pic)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}<span class="b-vplay" aria-hidden="true">▶</span></span>
+        <span class="b-pwho">${k ? 'Video' : 'Latest video'} · ${esc(feedById(v.feed_id)?.title || srcLabel(v))}<time>${esc(ago(v.date))}</time></span>
+        <span class="b-ptitle">${esc(v.title)}</span></button>`; };
+    const vidHtml = vList.map(vTile).join('');
     const peopleHtml = (peopleShown.length || vid) ? `<div class="b-people"><h3 class="b-sub">From people you read</h3><div class="b-pgrid">${peopleShown.map(i => {
         const f = feedById(i.feed_id);
         return `<button class="b-person${isWeb(i.image) ? ' b-haspic' : ''}" data-open="${esc(i.id)}">${isWeb(i.image) ? `<span class="b-vpic"><img src="${esc(i.image)}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>` : ''}
@@ -19042,7 +19072,8 @@
     const onMail = S.view === 'email' && !!MAIL.account;
     const open = onMail || !!$('q').value || tools.classList.contains('q-keep');
     tools.classList.toggle('q-open', open);
-    $('qBtn').hidden = open;
+    // Today has its own search at the top of the page (David, Dec 12: "remove that search altogether")
+    $('qBtn').hidden = open || S.view === 'today';
     $('qBtn').title = $('q').placeholder + ' (⌥⌘F)'; $('qBtn').setAttribute('aria-label', $('q').placeholder);
     const pill = $('segPill'), vid = S.view === 'videos';
     pill.hidden = $('seg').hidden;
@@ -19065,7 +19096,7 @@
     const on = S.view === 'today' && !S.q && !bigClock() && w >= 760;
     f.hidden = !on; head?.classList.toggle('has-hs', on); head?.classList.toggle('hs-row', on && w < 1060);
   }
-  if (window.ResizeObserver && $('headSearch')) new ResizeObserver(() => paintHeadSearch()).observe($('headSearch').closest('.head'));
+  if (window.ResizeObserver && $('headSearch')) new ResizeObserver(() => { paintHeadSearch(); paintHeadQuote(); }).observe($('headSearch').closest('.head'));
   $('headSearch')?.addEventListener('submit', e => { e.preventDefault(); const q = $('hsQ').value.trim(); if (q.length > 1) { $('hsQ').value = ''; searchAll(q); } });
   $('hsLucky')?.addEventListener('click', async () => {
     const q = $('hsQ').value.trim(), b = $('hsLucky');
@@ -19076,8 +19107,9 @@
   window.addEventListener('resize', () => paintHeadSearch());
   function paintHeadQuote() {
     const el = $('headQuote'); if (!el) return;
-    const hw = el.closest('.head')?.clientWidth || innerWidth; // no room beside the title in a narrow list column (reader open)
-    const q = S.view === 'today' && !S.q && !bigClock() && (hw >= 520 || innerWidth <= 760) && typeof quoteToday === 'function' ? quoteToday() : null;
+    // no room beside the title in a narrow list column (reader open); none on iPhone (David, Dec 12: too small, takes space)
+    const hw = el.closest('.head')?.clientWidth || innerWidth;
+    const q = S.view === 'today' && !S.q && !bigClock() && hw >= 520 && innerWidth > 760 && typeof quoteToday === 'function' ? quoteToday() : null;
     el.hidden = !q;
     if (!q) return;
     const by = q.mine ? 'From a post you highlighted' + (q.by ? ' · ' + q.by : '') : (q.by || '');

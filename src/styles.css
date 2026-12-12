@@ -6235,3 +6235,10 @@ body.welcome .nav .count, body.welcome .tb-n { visibility: hidden; }
 /* Featured pictures (David, Dec 12: "check featured image sizes everywhere"): a cropped picture keeps the upper middle,
    where faces, signs and skylines usually are, instead of the exact centre */
 .thumb, .p-img, .nb-pic, .trp-pic, .cf-pic, .ux-pic, .b-hl-img, .gd-pic, .ed-pic, .un-big, .b-haspic img { object-position: 50% 38%; }
+/* fitPic (app.js): the whole picture on a blurred copy of itself when its shape is far from its box */
+.pfit { position: relative; overflow: hidden; }
+.pfit::before { content: ""; position: absolute; inset: -24px; background: var(--pfit) center / cover no-repeat; filter: blur(20px) brightness(.78); transform: scale(1.08); }
+.pfit > img { position: relative; z-index: 1; object-fit: contain !important; object-position: 50% 50% !important; background: transparent !important; border-color: transparent !important; }
+.nb-picb.pfit { display: block; border-radius: 12px; }
+.b-vpic .b-vplay { z-index: 2; }
+.b-pgrid > [hidden] { display: none !important; }
