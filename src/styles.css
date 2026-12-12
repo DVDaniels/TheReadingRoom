@@ -1758,6 +1758,7 @@ body.rail-slim .nav button[aria-current="true"] .slim-ini { outline: 2px solid v
 .n-home .n-ini { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; flex: none; color: #fff; font-size: 14px; font-weight: 600; }
 .n-home b { display: block; font-size: 14px; }
 .n-home small { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; line-height: 1.4; }
+.n-home .n-rss-ic { background: #ee802f; }
 .n-also { margin: 14px 0 0 !important; font-size: 12.5px !important; }
 
 .n-title { margin-top: 14px; font-size: 16px; font-weight: 600; }
