@@ -7989,6 +7989,16 @@
   // out of the note to rewind the video and the note disappeared"). One per story, plus one for a new note; a photo
   // is kept only while the app is open.
   const NOTE_PH = new Map();
+  // RSS Club (David, Dec 12): a note can go in your site's RSS Club category instead of Notes, for posts only feed
+  // readers see. The switch shows only when your site already has an RSS Club category (slug rss-club); hiding those
+  // posts from the front page is your site's job (a plugin), so nobody sets anything up in the app.
+  let rssClubAsk = null;
+  const RSS_CLUB_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 11a8 8 0 0 1 8 8"/><path d="M5 5a14 14 0 0 1 14 14"/><circle cx="6" cy="18" r="1.3" fill="#fff"/></svg>';
+  function siteHasRssClub() {
+    if (WR.cats) return Promise.resolve(WR.cats.some(c => c.slug === 'rss-club'));
+    if (!rssClubAsk) rssClubAsk = invoke('site_categories').then(c => (c || []).some(x => x.slug === 'rss-club')).catch(() => { rssClubAsk = null; return false; });
+    return rssClubAsk;
+  }
   function openNote(it, give) {
     const wp = SOC.accounts.site; if (!wp) { openAccounts(); return; }
     const dkey = 'noteDraft:' + (it ? it.id : 'new');
@@ -8011,7 +8021,9 @@
       <div class="n-photo" id="nPhotoBox" hidden><img id="nPrev" alt=""><div><input class="n-field" id="nAlt" placeholder="Describe the photo for people who can’t see it" maxlength="1000"><button class="b-link" id="nPhotoX" type="button">Remove photo</button></div></div>
       ${postToChoice() ? `<div class="n-home n-pt">${postToHtml('data-npt', false)}</div>` : ''}
       <label class="n-home"${postToChoice() ? ' hidden' : ''}><input type="checkbox" id="nSite"${postToChoice() ? ' disabled' : ' checked'}><span class="slim-ini n-ini" style="background:hsl(${hueFor(wp.site)} 45% 42%)">${esc((wp.name || '?').trim()[0].toUpperCase())}</span>
-        <span><b>Post to ${esc(wp.site.replace(/^https?:\/\//, ''))}</b><small>As a note: without a title, its first words are used. It goes on your Notes page and in its feed.</small></span></label>
+        <span><b>Post to ${esc(wp.site.replace(/^https?:\/\//, ''))}</b><small id="nSiteSay">As a note: without a title, its first words are used. It goes on your Notes page and in its feed.</small></span></label>
+      <label class="n-home n-rss" id="nRssRow" hidden><input type="checkbox" id="nRss"><span class="n-ini n-rss-ic">${RSS_CLUB_ICON}</span>
+        <span><b>RSS Club</b><small>Only for people who read your feed. It goes in your RSS Club category, not on your front page or Notes page.</small></span></label>
       ${nets.length ? `<p class="n-also" id="nAlso">Also share a copy that links back to it</p>
       <div class="c-nets">${nets.map(n => `<label class="c-net"><input type="checkbox" value="${n}"${n === 'tumblr' ? '' : ' checked'}>${ICON_NET[n]}${NET[n]} <small>${esc(SOC.accounts[n].handle)}</small></label>`).join('')}</div>` : ''}
       <label class="c-net n-x"><input type="checkbox" id="nX"${store.get('noteX') === '1' ? ' checked' : ''}><span class="x-mark" aria-hidden="true">X</span>Then open X with a copy <small>you press Post there</small></label>
@@ -8026,6 +8038,17 @@
     const wirePt = () => el.querySelectorAll('[data-npt]').forEach(b => b.onclick = () => { npt = b.dataset.npt; store.set('postTo', npt); el.querySelector('.n-pt .post-to').outerHTML = postToHtml('data-npt', false); wirePt(); count(); });
     wirePt();
     const link = () => it ? it.link : ($('nLink').hidden ? '' : $('nLink').value.trim());
+    let rssOk = false, rssWere = null;
+    const rss = () => rssOk && toSite() && $('nRss').checked;
+    const siteSay = $('nSiteSay')?.textContent || '';
+    // RSS Club on: the copies start off (it's a secret for feed readers); off again: they come back as they were
+    const rssSet = on => {
+      const nets = [...el.querySelectorAll('.c-net input')];
+      if (on) { rssWere = nets.map(x => x.checked); nets.forEach(x => x.checked = false); }
+      else if (rssWere) { nets.forEach((x, i) => x.checked = rssWere[i]); rssWere = null; }
+      if ($('nSiteSay')) $('nSiteSay').textContent = on ? 'As an RSS Club note: only in your site’s feed. Feed readers see it; your front page and Notes page don’t.' : siteSay;
+      count();
+    };
     const count = () => {
       const n = [...text.value].length, picks = boxes();
       const room = Math.min(...picks.map(p => LIMIT[p] - (toSite() || link() ? (mastoLike(p) ? 25 : 40) : 0)), 99999);
@@ -8033,14 +8056,18 @@
       $('nRoom').textContent = !picks.length ? '' : toSite() ? (over ? 'Copies will be shortened, with the link to the full note' : `${room - n}`) : `${room - n}`;
       $('nRoom').classList.toggle('over', !toSite() && over);
       const home = toSite() || toTumblr();
-      $('nAlso').textContent = home ? 'Also share a copy that links back to it' : 'Post only to';
+      $('nAlso').textContent = rss() ? 'Copies are off, so it stays a secret for feed readers. You can still tick them.' : home ? 'Also share a copy that links back to it' : 'Post only to';
+      $('nPost').textContent = rss() ? 'Post to RSS Club' : 'Post';
       $('nDraft').hidden = !home;
+      $('nRssRow').hidden = !(rssOk && toSite());
       $('nPost').disabled = (!home && !picks.length && !$('nX').checked) || (!home && over) || (!text.value.trim() && !photo);
     };
     if (!nets.length) $('nAlso')?.remove();
     const also = $('nAlso'); if (!also) { const p = document.createElement('p'); p.id = 'nAlso'; p.hidden = true; el.querySelector('.n-home').after(p); }
     text.addEventListener('input', count); el.querySelectorAll('.c-net input, #nSite').forEach(x => x.addEventListener('change', count));
     $('nLink').addEventListener('input', count);
+    $('nRss').onchange = () => { rssSet($('nRss').checked); keep(); };
+    siteHasRssClub().then(ok => { rssOk = ok; if (ok && kept?.rss && !$('nRss').checked) { $('nRss').checked = true; rssSet(true); } count(); });
     $('nQuote')?.addEventListener('click', () => { text.value = `“${quote}”\n\n${text.value}`.trim() + (text.value ? '' : '\n\n'); text.focus(); count(); });
     $('nLinkBtn')?.addEventListener('click', () => { $('nLink').hidden = false; $('nLinkBtn').hidden = true; $('nLink').focus(); });
     $('nPhotoBtn').onclick = () => $('nPhoto').click();
@@ -8058,7 +8085,7 @@
     const say = (t, err) => { $('nNote').textContent = t; $('nNote').classList.toggle('err', !!err); };
     // Keep what's written as it's written, and bring it back next time
     const keep = () => {
-      const d = { title: $('nTitle').value, text: text.value, link: $('nLink').hidden ? '' : $('nLink').value, alt: $('nAlt').value };
+      const d = { title: $('nTitle').value, text: text.value, link: $('nLink').hidden ? '' : $('nLink').value, alt: $('nAlt').value, rss: $('nRss').checked };
       if (d.title.trim() || d.text.trim() || d.link.trim() || photo) store.set(dkey, JSON.stringify(d)); else store.set(dkey, '');
       if (photo) NOTE_PH.set(dkey, photo); else NOTE_PH.delete(dkey);
     };
@@ -8094,8 +8121,8 @@
       let home = '', onTumblrToo = false;
       try {
         if (toSite()) {
-          say(draft ? 'Saving the draft…' : `Posting to ${wp.site.replace(/^https?:\/\//, '')}…`);
-          const r = await invoke('site_note', { title: $('nTitle').value.trim(), text: words, link: link(), linkTitle: it ? headline(it) : '', photo, alt, draft, linkImage: it && isWeb(it.image) ? it.image : '', linkSite: it ? (srcLabel(it) || f?.title || '') : '' });
+          say(draft ? 'Saving the draft…' : `Posting to ${rss() ? 'RSS Club on ' : ''}${wp.site.replace(/^https?:\/\//, '')}…`);
+          const r = await invoke('site_note', { title: $('nTitle').value.trim(), text: words, link: link(), linkTitle: it ? headline(it) : '', photo, alt, draft, linkImage: it && isWeb(it.image) ? it.image : '', linkSite: it ? (srcLabel(it) || f?.title || '') : '', category: rss() ? 'rss-club' : null });
           if (draft && !toTumblr()) { forget(); el.hidden = true; status(`Saved as a draft on your site. Finish it in ${siteApp()} whenever you like.`); return; }
           home = r.url; forget();
         }
@@ -8134,7 +8161,7 @@
         const hostName = wp.site.replace(/^https?:\/\//, '');
         const xNote = toX ? ' X is open with your copy: press Post there.' : '';
         if (onTumblrToo) { status(`Posted to ${where.join(', ').replace(/, ([^,]*)$/, ' and $1')}.${shared.length ? ' Replies will show in Café.' : ''}${xNote}`); if (shared.length) setTimeout(() => { loadConversations(true); if (S.view === 'talk') renderList(); }, 4000); return; }
-        status(home ? `Posted to ${hostName}${shared.length ? `, then shared to ${shared.join(' and ')}` : ''}.${shared.length ? ' Replies will show in Café.' : ''}${xNote}` : shared.length ? `Posted to ${shared.join(' and ')}. Replies will show in Café.${xNote}` : xNote.trim());
+        status(home ? `Posted to ${rss() ? 'RSS Club on ' : ''}${hostName}${shared.length ? `, then shared to ${shared.join(' and ')}` : ''}.${shared.length ? ' Replies will show in Café.' : ''}${xNote}` : shared.length ? `Posted to ${shared.join(' and ')}. Replies will show in Café.${xNote}` : xNote.trim());
         if (shared.length) setTimeout(() => { loadConversations(true); if (S.view === 'talk') renderList(); }, 4000);
       } catch (err) { say(msg(err), true); $('nPost').disabled = $('nDraft').disabled = false; }
     };

@@ -2930,6 +2930,8 @@ pub async fn site_note(title: Option<String>, text: String, link: String, link_t
     let s = secret_get("wordpress").ok_or("Connect your site first.")?;
     let cat = match category.as_deref().map(str::trim) {
         Some("weeknotes") => site_category("weeknotes", "Weeknotes", "What happened, what I made and what I read each week.").await?,
+        // RSS Club: posts only feed readers see (your site's plugin keeps them off the front page)
+        Some("rss-club") => site_category("rss-club", "RSS Club", "Posts only for people who follow the feed.").await?,
         _ => notes_category().await?,
     };
     let mut html = note_html(&text);
