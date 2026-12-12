@@ -19015,6 +19015,14 @@
   function openQ() {
     const tools = $('q').closest('.tools'); tools.classList.add('q-keep'); paintTidy(); $('q').focus(); $('q').select();
   }
+  // The round magnifier opens the story search in its place (it had no click handler, so it did nothing: David, Dec 12).
+  // Leaving the box empty folds it back into the button.
+  $('qBtn').addEventListener('click', e => { e.stopPropagation(); openQ(); });
+  $('q').addEventListener('blur', () => setTimeout(() => {
+    if ($('q').value || document.activeElement === $('q')) return;
+    $('q').closest('.tools')?.classList.remove('q-keep'); paintTidy();
+  }, 200));
+  $('q').addEventListener('keydown', e => { if (e.key === 'Escape' && !$('q').value) $('q').blur(); });
   function paintTidy() {
     const tools = $('q').closest('.tools'); if (!tools) return;
     const onMail = S.view === 'email' && !!MAIL.account;
@@ -19054,7 +19062,8 @@
   window.addEventListener('resize', () => paintHeadSearch());
   function paintHeadQuote() {
     const el = $('headQuote'); if (!el) return;
-    const q = S.view === 'today' && !S.q && !bigClock() && typeof quoteToday === 'function' ? quoteToday() : null;
+    const hw = el.closest('.head')?.clientWidth || innerWidth; // no room beside the title in a narrow list column (reader open)
+    const q = S.view === 'today' && !S.q && !bigClock() && (hw >= 520 || innerWidth <= 760) && typeof quoteToday === 'function' ? quoteToday() : null;
     el.hidden = !q;
     if (!q) return;
     const by = q.mine ? 'From a post you highlighted' + (q.by ? ' · ' + q.by : '') : (q.by || '');
@@ -19653,26 +19662,46 @@
     const items = gwData();
     let flickr = null; try { const k = JSON.parse(store.get('flPotd') || 'null'); if (k?.day === new Date().toDateString() && SOC.accounts?.flickr && !hiddenViews().has('flickr') && store.get('potdHidden') !== new Date().toDateString()) flickr = k.photo; } catch {}
     if (store.get('briefHidden') !== new Date().toDateString()) flickr = null; // the photo leads the morning card instead (David, Dec 12)
-    const wander = nbIndex().writers[0];
-    if (!items.length && !flickr && !wander) return '';
-    const pic = (cls, img, src, title, text, attrs) => `<button type="button" class="ux-c pic ${cls}" ${attrs} style="background-image:url('${esc(img).replace(/'/g, '%27')}')"><span class="ux-src">${esc(src)}</span><b>${esc(title)}</b>${text ? `<small>${esc(text)}</small>` : ''}</button>`;
-    const card = (cls, icon, src, title, text, attrs) => `<button type="button" class="ux-c ${cls}" ${attrs}><span class="ux-ic" aria-hidden="true">${icon}</span><span class="ux-src">${esc(src)}</span><b>${esc(title)}</b>${text ? `<small>${esc(text)}</small>` : ''}</button>`;
+    const writers = nbIndex().writers.slice(0, 3);
+    if (!items.length && !flickr && !writers.length) return '';
+    // Four places, every one with a picture (David, Dec 12): a link without one borrows its page's own preview picture.
+    const tile = (src, title, text, img, icon, attrs) => {
+      const pic = isWeb(img) ? img : gwPic(attrs.match(/data-gw="([^"]+)"/)?.[1]);
+      return pic ? `<button type="button" class="ux-c pic" ${attrs} style="background-image:url('${esc(pic).replace(/'/g, '%27')}')"><span class="ux-src">${esc(src)}</span><b>${esc(title)}</b>${text ? `<small>${esc(text)}</small>` : ''}</button>`
+        : `<button type="button" class="ux-c" ${attrs}><span class="ux-ic" aria-hidden="true">${icon}</span><span class="ux-src">${esc(src)}</span><b>${esc(title)}</b>${text ? `<small>${esc(text)}</small>` : ''}</button>`;
+    };
     const tiles = [];
-    const nasa = items.find(i => i.kind === 'nasa');
-    if (flickr) tiles.push(pic('lead', flickr.big || flickr.img, 'Flickr Explore · Photo of the day', flickr.title || 'Untitled', flickr.name ? `by ${flickr.name}` : '', 'data-potd="open"'));
-    for (const i of [nasa, ...items.filter(i => i !== nasa)].filter(Boolean)) {
-      const lead = !tiles.length;
-      tiles.push(i.kind === 'wikipedia' && !isWeb(i.image) ? card('', '📖', i.source, i.title, i.text, `data-gw="${esc(i.url)}"`)
-        : i.kind === 'wikipedia' ? card('', '📖', i.source, i.title, gdCut(i.text, 110), `data-gw="${esc(i.url)}"`)
-        : pic(lead ? 'lead' : '', i.image, i.source, i.title, lead ? i.text : (i.kind === 'met' ? i.text : ''), `data-gw="${esc(i.url)}"`));
+    if (flickr) tiles.push(tile('Flickr Explore · Photo of the day', flickr.title || 'Untitled', flickr.name ? `by ${flickr.name}` : '', flickr.big || flickr.img, '📷', 'data-potd="open"'));
+    const order = { nasa: 0, wikiimage: 1, wikipedia: 2, met: 3 };
+    for (const i of [...items].sort((a, b) => (order[a.kind] ?? 9) - (order[b.kind] ?? 9)))
+      tiles.push(tile(i.source, i.title, i.kind === 'met' ? i.text : gdCut(i.text || '', 90), i.image, i.kind === 'wikipedia' ? '📖' : '✨', `data-gw="${esc(i.url)}"`));
+    for (const w of writers) {
+      if (tiles.length >= 4) break;
+      const by = [...w.by].map(id => feedById(id)?.title).filter(Boolean);
+      const who = by.length > 2 ? `${by.slice(0, 2).join(', ')} and ${by.length - 2} more` : andList(by);
+      tiles.push(tile('Wander · a site your writers link to', w.host, who ? `Linked by ${who}` : '', '', '🧭', `data-gw="https://${esc(w.host)}/"`));
     }
-    if (wander) {
-      const by = [...wander.by].map(id => feedById(id)).filter(Boolean);
-      tiles.push(card('', '🧭', 'Wander', `A site ${andList(by.slice(0, 2).map(firstName))}${by.length > 2 ? ' and others' : ''} link to`, wander.host, `data-gw="https://${esc(wander.host)}/"`));
-    }
+    const shown = tiles.slice(0, tiles.length >= 4 ? 4 : tiles.length >= 2 ? 2 : 1);
     return `<section class="ux-gw" aria-label="The good web today"><div class="ux-gwh"><div><span class="ux-k">Out on the good web today</span><h2>Places worth a visit</h2></div>
       <button type="button" class="gd-x" data-gw-hide title="Hide for today" aria-label="Hide the good web for today">×</button></div>
-      <div class="ux-pg n${Math.min(tiles.length, 5)}">${tiles.slice(0, 5).join('')}</div></section>`;
+      <div class="ux-pg n${shown.length}">${shown.join('')}</div></section>`;
+  }
+  // A page's own preview picture (og:image), looked up once and kept on this device.
+  const GWP = (() => { try { return JSON.parse(store.get('gwPics') || '{}'); } catch { return {}; } })();
+  const gwAskedPic = new Set();
+  function gwPic(url) {
+    if (!isWeb(url)) return '';
+    if (url in GWP) return GWP[url];
+    if (!gwAskedPic.has(url)) {
+      gwAskedPic.add(url);
+      tauriInvoke('page_card', { url }).then(c => {
+        GWP[url] = isWeb(c?.image) ? c.image : '';
+        const keys = Object.keys(GWP); if (keys.length > 60) delete GWP[keys[0]];
+        store.set('gwPics', JSON.stringify(GWP));
+        if (GWP[url] && S.view === 'today') renderList();
+      }).catch(() => { GWP[url] = ''; });
+    }
+    return '';
   }
   document.addEventListener('click', e => {
     if (e.target.closest('[data-gw-hide]')) { store.set('gwHidden', new Date().toDateString()); renderList(); return; }

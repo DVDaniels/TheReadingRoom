@@ -6113,11 +6113,14 @@ body.welcome .nav .count, body.welcome .tb-n { visibility: hidden; }
 .ux-row b { color: var(--ink); font-weight: 500; text-align: right; }
 .ux-acts { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
 .ux-acts .btn { border-radius: 999px; }
-.ux-gw { margin: 0 0 24px; grid-column: 1 / -1; }
+.ux-gw { margin: 0 0 24px; grid-column: 1 / -1; container-type: inline-size; }
 .ux-gwh { display: flex; align-items: flex-start; justify-content: space-between; position: relative; }
 .ux-gwh .gd-x { position: static; }
 .ux-gw h2 { font-family: var(--font-read); font-weight: 600; font-size: 26px; margin: 4px 0 14px; color: var(--ink); }
-.ux-pg { display: grid; grid-template-columns: 1.4fr 1fr 1fr; grid-auto-rows: 180px; gap: 12px; }
+.ux-pg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 200px; gap: 12px; }
+/* Four equal places side by side when there's room, two by two otherwise (David, Dec 12) */
+@container (min-width: 880px) { .ux-pg.n4 { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 240px; } }
+.ux-c:not(.pic) { background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 14%, var(--surface)), var(--surface)); }
 .ux-c { all: unset; box-sizing: border-box; cursor: pointer; position: relative; border-radius: 18px; overflow: hidden; background: var(--surface); border: 1px solid var(--line); display: flex; flex-direction: column; justify-content: flex-end; padding: 14px 16px; color: var(--ink); min-width: 0; }
 .ux-c:focus-visible { box-shadow: 0 0 0 3px var(--accent); }
 .ux-c.pic { color: #fff; border: 0; background-color: #222; background-size: cover; background-position: center; }
@@ -6135,18 +6138,11 @@ body.welcome .nav .count, body.welcome .tb-n { visibility: hidden; }
   .ux-big { font-size: 22px; }
   .ux-grid, .ux-grid.n2, .ux-grid.n3, .ux-grid.n4 { grid-template-columns: minmax(0, 1fr); }
   .ux-grid > :nth-child(n+3) { display: none; }
-  .ux-pg { grid-template-columns: 1fr 1fr; grid-auto-rows: auto; }
-  .ux-c { min-height: 160px; }
-  .ux-c.lead { grid-column: 1 / -1; grid-row: span 1; min-height: 220px; }
-  .ux-c.lead b { font-size: 20px; }
+  .ux-pg { grid-auto-rows: 170px; }
   .ux-c b { font-size: 15px; }
   .ux-gw h2 { font-size: 22px; }
 }
-.ux-pg.n4 > :last-child { grid-column: span 2; }
-.ux-pg.n3 { grid-template-columns: 1.4fr 1fr; }
-.ux-pg.n2 { grid-template-columns: 1fr 1fr; } .ux-pg.n2 .ux-c.lead, .ux-pg.n1 .ux-c.lead { grid-row: span 1; }
 .ux-pg.n1 { grid-template-columns: 1fr; grid-auto-rows: 240px; }
-@media (max-width: 760px) { .ux-pg.n4 > :last-child { grid-column: auto; } .ux-pg.n3, .ux-pg.n2 { grid-template-columns: 1fr 1fr; } .ux-pg.n4 > :nth-child(4), .ux-pg.n2 > :nth-child(2) { grid-column: 1 / -1; } }
 
 /* Quote of the day, small, top right across from Today (David, Dec 12) */
 .head .head-q { grid-column: 2; grid-row: 1; align-self: center; justify-self: end; max-width: 360px; margin: 0; padding: 2px 0 2px 14px; border-left: 2px solid color-mix(in srgb, var(--accent) 35%, transparent); text-align: left; }
@@ -6188,10 +6184,10 @@ body.welcome .nav .count, body.welcome .tb-n { visibility: hidden; }
 .b-person.b-haspic { padding: 0 0 12px; overflow: hidden; }
 .b-person.b-haspic > :not(.b-vpic) { padding-left: 14px; padding-right: 14px; }
 .cf-t.cf-haspic { padding-top: 0; overflow: hidden; }
-.cf-pic { display: block; margin: 0 -14px 4px; aspect-ratio: 16 / 9; max-height: 150px; overflow: hidden; background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.cf-pic { display: block; align-self: stretch; width: auto; margin: 0 -14px 4px; height: clamp(120px, 11vw, 190px); overflow: hidden; background: color-mix(in srgb, var(--ink) 6%, transparent); }
 .cf-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .ux-t.ux-haspic { padding-top: 0; overflow: hidden; }
-.ux-pic { display: block; margin: 0 -16px 12px; aspect-ratio: 16 / 9; max-height: 150px; overflow: hidden; background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.ux-pic { display: block; align-self: stretch; width: auto; margin: 0 -16px 12px; height: clamp(120px, 11vw, 190px); overflow: hidden; background: color-mix(in srgb, var(--ink) 6%, transparent); }
 .ux-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .gd-pic { width: 64px; height: 48px; flex: none; border-radius: 9px; object-fit: cover; display: block; }
 /* small featured images in the morning card's headline list (David, Dec 12) */
