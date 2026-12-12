@@ -12884,7 +12884,10 @@
     const qc = e.target.closest('[data-qcard]');
     if (qc) { const h = S.highlights.find(x => String(x.id) === qc.dataset.qcard); if (h) openQuoteCard(h.text, item(S.readerId)); return; }
     const j = e.target.closest('[data-jump]');
-    if (j) $('rBody').querySelector(`mark[data-h="${j.dataset.jump}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    if (j) { $('rBody').querySelector(`mark[data-h="${j.dataset.jump}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
+    // Read next (and any other story card in the reader): the page-wide click handler skips the reader, so open it here
+    const op = e.target.closest('#rReadNext [data-open]');
+    if (op) openReader(op.dataset.open);
   });
 
   // ------------------------------------------------------------ clicks
