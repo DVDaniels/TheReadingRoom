@@ -6195,3 +6195,5 @@ body.welcome .nav .count, body.welcome .tb-n { visibility: hidden; }
 .b-hl.b-hl-pic { display: grid; grid-template-columns: minmax(0, 1fr) 72px; column-gap: 14px; align-items: center; }
 .b-hl.b-hl-pic > span { grid-column: 1; }
 .b-hl-img { grid-column: 2; grid-row: 1 / span 2; width: 72px; height: 54px; border-radius: 8px; object-fit: cover; display: block; }
+.head .head-q .hq-jn { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 12.5px; color: var(--accent); }
+.head .head-q .hq-jn svg { width: 14px; height: 14px; }

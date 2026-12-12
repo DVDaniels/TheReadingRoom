@@ -19020,13 +19020,20 @@
     paintHeadQuote();
   }
   // Quote of the day, small, at the top right across from Today (David, Dec 12)
+  document.addEventListener('click', e => { if (e.target.closest('[data-hqjn]')) jnNew(); });
   function paintHeadQuote() {
     const el = $('headQuote'); if (!el) return;
     const q = S.view === 'today' && !S.q && !bigClock() && typeof quoteToday === 'function' ? quoteToday() : null;
     el.hidden = !q;
     if (!q) return;
     const by = q.mine ? 'From a post you highlighted' + (q.by ? ' · ' + q.by : '') : (q.by || '');
-    const html = `<blockquote>“${esc(q.t)}”</blockquote>${by ? `<figcaption>${esc(by)}</figcaption>` : ''}`;
+    // A small reminder to journal, until there's an entry for today (David, Dec 12)
+    let jn = '';
+    try { if (jnHere()) {
+      if (!JN.entries) { if (!JN.hqAsked) { JN.hqAsked = true; jnLoad().then(paintHeadQuote).catch(() => {}); } }
+      else if (!JN.entries.some(e => jnDay(e) === dayKey(new Date()))) jn = `<button class="linkish hq-jn" type="button" data-hqjn>${ICONS.journal}<span>Write in your journal today</span></button>`;
+    } } catch { setTimeout(paintHeadQuote, 0); } // the journal code isn't set up yet at start
+    const html = `<blockquote>“${esc(q.t)}”</blockquote>${by ? `<figcaption>${esc(by)}</figcaption>` : ''}${jn}`;
     if (el.innerHTML !== html) el.innerHTML = html;
   }
   // the filter menu lives on the page itself: the pinned bar clips anything that hangs below it
