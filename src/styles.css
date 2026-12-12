@@ -6144,3 +6144,13 @@ body.welcome .nav .count, body.welcome .tb-n { visibility: hidden; }
 .ux-pg.n2 { grid-template-columns: 1fr 1fr; } .ux-pg.n2 .ux-c.lead, .ux-pg.n1 .ux-c.lead { grid-row: span 1; }
 .ux-pg.n1 { grid-template-columns: 1fr; grid-auto-rows: 240px; }
 @media (max-width: 760px) { .ux-pg.n4 > :last-child { grid-column: auto; } .ux-pg.n3, .ux-pg.n2 { grid-template-columns: 1fr 1fr; } .ux-pg.n4 > :nth-child(4), .ux-pg.n2 > :nth-child(2) { grid-column: 1 / -1; } }
+
+/* Quote of the day, small, top right across from Today (David, Dec 12) */
+.head .head-q { grid-column: 2; grid-row: 1; align-self: center; justify-self: end; max-width: 360px; margin: 0; padding: 2px 0 2px 14px; border-left: 2px solid color-mix(in srgb, var(--accent) 35%, transparent); text-align: left; }
+.head .head-q[hidden] { display: none; }
+.head .head-q blockquote { margin: 0; font-family: var(--font-read); font-style: italic; font-size: 15px; line-height: 1.4; color: var(--ink); opacity: .82; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.head .head-q figcaption { margin-top: 3px; font-size: 12px; color: var(--muted); }
+@media (max-width: 760px) {
+  .head .head-q { grid-column: 1 / -1; grid-row: auto; justify-self: start; max-width: none; padding-left: 10px; }
+  .head .head-q blockquote { font-size: 14px; -webkit-line-clamp: 2; }
+}

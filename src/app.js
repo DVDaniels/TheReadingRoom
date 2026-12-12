@@ -18983,6 +18983,17 @@
     if (pill.hidden) closeSegMenu();
     document.body.classList.toggle('big-clock', bigClock());
     placeWeather();
+    paintHeadQuote();
+  }
+  // Quote of the day, small, at the top right across from Today (David, Dec 12)
+  function paintHeadQuote() {
+    const el = $('headQuote'); if (!el) return;
+    const q = S.view === 'today' && !S.q && !bigClock() && typeof quoteToday === 'function' ? quoteToday() : null;
+    el.hidden = !q;
+    if (!q) return;
+    const by = q.mine ? 'From a post you highlighted' + (q.by ? ' · ' + q.by : '') : (q.by || '');
+    const html = `<blockquote>“${esc(q.t)}”</blockquote>${by ? `<figcaption>${esc(by)}</figcaption>` : ''}`;
+    if (el.innerHTML !== html) el.innerHTML = html;
   }
   // the filter menu lives on the page itself: the pinned bar clips anything that hangs below it
   function closeSegMenu() { const m = $('segMenu'); if (m) m.hidden = true; $('segPill')?.setAttribute('aria-expanded', 'false'); }
@@ -19461,7 +19472,7 @@
     return `<section class="ux-glance" aria-label="Today at a glance">
       ${unread.length ? `<div class="ux-top"><span class="ux-big">${parts[0]}</span>${sub ? `<span class="ux-sub">${sub}</span>` : ''}</div>` : ''}
       ${tiles.length ? `<div class="ux-grid n${Math.min(tiles.length, 4)}">${tiles.slice(0, 4).join('')}</div>` : ''}
-      ${q ? `<div class="ux-q"><span class="ux-k">Quote of the day</span><i>“${esc(q.t)}”</i><span class="ux-qby">${q.mine ? 'From a post you highlighted' + (q.by ? ' · ' + esc(q.by) : '') : esc(q.by)}</span></div>` : ''}
+      ${q && !$('headQuote') ? `<div class="ux-q"><span class="ux-k">Quote of the day</span><i>“${esc(q.t)}”</i><span class="ux-qby">${q.mine ? 'From a post you highlighted' + (q.by ? ' · ' + esc(q.by) : '') : esc(q.by)}</span></div>` : ''}
     </section>`;
   }
   document.addEventListener('click', e => {
