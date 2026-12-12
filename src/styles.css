@@ -6197,3 +6197,16 @@ body.welcome .nav .count, body.welcome .tb-n { visibility: hidden; }
 .b-hl-img { grid-column: 2; grid-row: 1 / span 2; width: 72px; height: 54px; border-radius: 8px; object-fit: cover; display: block; }
 .head .head-q .hq-jn { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 12.5px; color: var(--accent); }
 .head .head-q .hq-jn svg { width: 14px; height: 14px; }
+
+/* Search with I'm feeling lucky in Today's header (David, Dec 12) */
+.head .head-s[hidden] { display: none; }
+.head.has-hs { grid-template-columns: auto minmax(0, 1fr) auto auto; }
+.head.has-hs .titleblock { grid-column: 1; }
+.head.has-hs .head-s { grid-column: 2; grid-row: 1; align-self: center; justify-self: center; width: min(100%, 520px); display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 0 12px; }
+.head.has-hs .head-q { grid-column: 3; }
+.head.has-hs .head-acts { grid-column: 4; }
+.hs-box { display: flex; align-items: center; gap: 8px; width: 100%; box-sizing: border-box; padding: 0 14px; height: 40px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface, #fff); color: var(--muted); }
+.hs-box:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+.hs-box input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font: inherit; font-size: 14px; color: var(--ink); }
+.hs-btns { display: flex; gap: 8px; }
+.hs-btns .btn { font-size: 12.5px; padding: 5px 12px; }

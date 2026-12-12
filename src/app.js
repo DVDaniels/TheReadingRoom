@@ -19018,9 +19018,24 @@
     document.body.classList.toggle('big-clock', bigClock());
     placeWeather();
     paintHeadQuote();
+    paintHeadSearch();
   }
   // Quote of the day, small, at the top right across from Today (David, Dec 12)
   document.addEventListener('click', e => { if (e.target.closest('[data-hqjn]')) jnNew(); });
+  // Search with I'm feeling lucky in the middle of Today's header (David, Dec 12; wide windows only)
+  function paintHeadSearch() {
+    const f = $('headSearch'); if (!f) return;
+    const on = S.view === 'today' && !S.q && !bigClock() && innerWidth > 1000;
+    f.hidden = !on; f.closest('.head')?.classList.toggle('has-hs', on);
+  }
+  $('headSearch')?.addEventListener('submit', e => { e.preventDefault(); const q = $('hsQ').value.trim(); if (q.length > 1) { $('hsQ').value = ''; searchAll(q); } });
+  $('hsLucky')?.addEventListener('click', async () => {
+    const q = $('hsQ').value.trim(), b = $('hsLucky');
+    b.disabled = true; b.textContent = 'Feeling lucky…';
+    try { await feelingLucky(q); } finally { b.disabled = false; b.textContent = 'I’m feeling lucky'; }
+    if (SR.luckyErr) selectView('search'); // the reason shows on the Search page
+  });
+  window.addEventListener('resize', () => paintHeadSearch());
   function paintHeadQuote() {
     const el = $('headQuote'); if (!el) return;
     const q = S.view === 'today' && !S.q && !bigClock() && typeof quoteToday === 'function' ? quoteToday() : null;
