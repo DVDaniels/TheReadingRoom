@@ -5864,7 +5864,8 @@ body:not(.big-clock) .titleblock #viewSub { display: inline; }
 .head-line .wx .wx-add { color: var(--accent); }
 
 /* iPhone: the tab bar along the bottom */
-.tabbar { position: fixed; z-index: 65; left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom) + 10px); height: 62px; border-radius: 31px;
+/* Floats like iOS 26's own bars, low over the home indicator (David, Dec 12: it sat too high) */
+.tabbar { position: fixed; z-index: 65; left: 14px; right: 14px; bottom: max(8px, calc(env(safe-area-inset-bottom) - 14px)); height: 60px; border-radius: 30px;
   display: flex; justify-content: space-around; align-items: center; padding: 0 6px;
   background: color-mix(in srgb, var(--surface) 78%, transparent); -webkit-backdrop-filter: blur(22px) saturate(1.6); backdrop-filter: blur(22px) saturate(1.6);
   border: 1px solid color-mix(in srgb, var(--line) 85%, transparent); box-shadow: 0 10px 30px -12px rgba(0, 0, 0, .35); }
@@ -5879,9 +5880,9 @@ body:not(.big-clock) .titleblock #viewSub { display: inline; }
 .tb-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; margin: 7px; }
 .tabbar.tb-editing button:not([data-tb="more"]) { outline: 2px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: -4px; }
 body.has-tabbar #toFeeds { visibility: hidden; }
-html.ios body.has-tabbar main, html.ios body.has-tabbar .rail { padding-bottom: calc(env(safe-area-inset-bottom) + 96px); }
+html.ios body.has-tabbar main, html.ios body.has-tabbar .rail { padding-bottom: calc(env(safe-area-inset-bottom) + 70px); }
 html.ios body.has-tabbar[data-screen="reader"] .tabbar { display: none; }
-html.ios body.has-tabbar .miniplayer { bottom: calc(env(safe-area-inset-bottom) + 82px); }
+html.ios body.has-tabbar .miniplayer { bottom: calc(env(safe-area-inset-bottom) + 56px); }
 
 /* More: every other tab, as tiles */
 .more-sheet { place-items: end stretch; padding: 0; z-index: 60; }
