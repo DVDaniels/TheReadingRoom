@@ -9601,7 +9601,13 @@
       if (!box.isConnected) return;
       const note = box.querySelector('.nb-rb-wm');
       if (wp && note) {
-        if (o?.webmention) {
+        // a post on Mastodon (or elsewhere on the fediverse): your site's ActivityPub plugin sends the reply into its thread
+        const fname = fediName(o?.fediverse);
+        if (o?.fediverse_thread) {
+          note.innerHTML = `<span class="nb-rb-yes">✓ Your reply will appear in the ${esc(fname)} thread</span>, where ${esc(f?.title || 'the writer')} and their readers see it (it can take a few minutes). It stays on ${esc(host)} too.`;
+        } else if (o?.fediverse && !o?.webmention) {
+          note.innerHTML = `This is a ${esc(fname)} post. Yours will stay on ${esc(host)}: with the ActivityPub plugin on your site, replies would appear in its thread.`;
+        } else if (o?.webmention) {
           note.innerHTML = `<span class="nb-rb-yes">✓ ${esc(theirHost)} shows replies from other sites.</span> Yours can appear under the post (they may approve it first).`;
         } else {
           note.innerHTML = vsite ? `${esc(vsite.name)} doesn’t take replies from other sites. Yours will stay on ${esc(host)}. To put the same words under the video, use Comment on ${esc(vsite.name)}.`
@@ -9634,8 +9640,12 @@
     };
   }
 
+  // Mastodon for a Mastodon-style address (server/@name/123), else the network in general
+  function fediName(u) { try { return /^\/@[^/]+\/\w+$/.test(new URL(u).pathname) ? 'Mastodon' : 'fediverse'; } catch { return 'fediverse'; } }
   // What happened to the Webmention the app sent after a reply or repost went up on your site
   function toldLine(r, who) {
+    // a reply your site sends into a Mastodon thread (the plugin's Reply block); a Webmention, if any, is a bonus
+    if (r?.thread) return `It will appear in the ${fediName(r.thread)} thread in a few minutes.${r.told === true ? ' Their site was told too.' : ''}`;
     const whose = /site$/i.test(who) ? who : `${who}’s site`;
     if (r?.told === true) return `${whose[0].toUpperCase()}${whose.slice(1)} was told, and may show it under the post (some approve replies first).`;
     if (r?.told === false && r.told_error) return `${whose[0].toUpperCase()}${whose.slice(1)} wasn’t told: ${r.told_error}`;

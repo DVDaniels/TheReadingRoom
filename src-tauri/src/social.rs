@@ -2487,6 +2487,8 @@ pub struct SiteNote {
     pub told: Option<bool>,
     /// Why the Webmention didn't go through, when it didn't
     pub told_error: String,
+    /// For a reply to a fediverse post: the post's address, when the note went with the ActivityPub Reply block
+    pub thread: Option<String>,
 }
 
 fn esc_html(s: &str) -> String {
@@ -2646,7 +2648,7 @@ fn image_block(line: &str) -> Option<String> {
 /// [words](https://…) links and bare addresses. Lines one under the other stay together (a line break); a blank
 /// line starts a new paragraph. A YouTube (or Vimeo, Spotify…) address on a line of its own becomes the player, and
 /// `![words](address)` on a line of its own a picture.
-fn note_html(text: &str) -> String {
+pub(crate) fn note_html(text: &str) -> String {
     static URL: OnceLock<regex::Regex> = OnceLock::new();
     let re = URL.get_or_init(|| regex::Regex::new(r#"https?://[^\s<>"]+[^\s<>".,;:!?)\]]"#).unwrap());
     static HEAD: OnceLock<regex::Regex> = OnceLock::new();
@@ -2933,6 +2935,15 @@ pub async fn site_note(title: Option<String>, text: String, link: String, link_t
         _ => notes_category().await?,
     };
     let mut html = note_html(&text);
+    let mut thread = None;
+    // a reply to a post on Mastodon (or elsewhere on the fediverse) starts with the ActivityPub plugin's Reply
+    // block, so your site sends it into that post's thread; the u-in-reply-to card and Webmention below still go out
+    if card_kind == CardKind::Reply && crate::fedi::home_federates().await {
+        if let Some(addr) = crate::fedi::post_address(client(), &link).await {
+            html = format!("{}\n\n{html}", crate::fedi::reply_block(&addr));
+            thread = Some(addr);
+        }
+    }
     let (mut media_id, mut image) = (0i64, String::new());
     if !photo.is_empty() {
         let bytes = photo_bytes(&photo)?;
@@ -3009,7 +3020,7 @@ pub async fn site_note(title: Option<String>, text: String, link: String, link_t
         post["featured_media"] = json!(media_id);
     }
     let p = wp(reqwest::Method::POST, "/wp/v2/posts", Some(post)).await?;
-    let mut out = SiteNote { url: st(&p, "link"), id: p["id"].as_i64().unwrap_or(0), image, ..Default::default() };
+    let mut out = SiteNote { url: st(&p, "link"), id: p["id"].as_i64().unwrap_or(0), image, thread, ..Default::default() };
     // a published reply or repost tells the post's site with a Webmention, as a like does
     // (if your site's own Webmention plugin sends one too, their site counts it once)
     if !draft && matches!(card_kind, CardKind::Reply | CardKind::Repost) && out.url.starts_with("http") {
