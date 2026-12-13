@@ -21,6 +21,7 @@ mod watch;
 mod share;
 mod email;
 mod webmention;
+mod fedi;
 mod review;
 mod appicon;
 mod youtube;
@@ -3813,11 +3814,19 @@ async fn reply_options(state: State<'_, Shared>, item_id: String) -> Result<repl
     if !link.starts_with("http") {
         return Err("This story has no web page to reply to.".into());
     }
-    let mut opts = reply::find(&state.client, &link, &feed_url).await;
+    let (mut opts, fedi, home_fedi) = tokio::join!(
+        reply::find(&state.client, &link, &feed_url),
+        fedi::post_address(&state.client, &link),
+        fedi::home_federates(),
+    );
     // Some sites name their Webmention address only in the server's Link header, not in the page
     if !opts.webmention {
         opts.webmention = webmention::discover(&state.client, &link).await.is_some();
     }
+    // a post on Mastodon (or elsewhere on the fediverse): a reply from your site lands in its thread when your
+    // site runs the ActivityPub plugin
+    opts.fediverse_thread = fedi.is_some() && home_fedi;
+    opts.fediverse = fedi;
     Ok(opts)
 }
 
