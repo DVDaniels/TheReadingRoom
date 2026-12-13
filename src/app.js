@@ -8468,6 +8468,7 @@
       ${p.text ? `<p class="t-note">${esc(p.text)}</p>` : ''}
       <div class="t-meta"><button class="t-count linkish" data-talk="thread" data-net="${p.network}" data-id="${esc(p.id)}">${p.replies ? `${p.replies} ${p.replies === 1 ? 'reply' : 'replies'}` : 'No replies yet'}${p.replies ? (open ? ' ▴' : ' ▾') : ''}</button>
         ${p.reposts ? `<span>${p.reposts} ${p.network === 'mastodon' ? (p.reposts === 1 ? 'boost' : 'boosts') : (p.reposts === 1 ? 'repost' : 'reposts')}</span>` : ''}${p.likes ? `<span>${p.likes} ${p.network === 'mastodon' ? (p.likes === 1 ? 'favorite' : 'favorites') : (p.likes === 1 ? 'like' : 'likes')}</span>` : ''}
+        <button class="linkish" data-talk="reply" data-net="${p.network}" data-id="${esc(p.id)}" data-cid="${esc(p.cid || '')}" data-root="${esc(p.id)}" data-rootcid="${esc(p.cid || '')}" data-handle="">Reply</button>
         <button class="linkish" data-talk="open" data-url="${esc(p.url)}">Open on ${NET[p.network]}</button></div>
       </div>${pic}</div>
       <div class="n-box" data-box="${esc(p.id)}"></div>
