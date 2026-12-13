@@ -27,6 +27,10 @@ pub struct Options {
     pub social: Vec<Link>,
     pub contact: Option<String>,
     pub webmention: bool,
+    /// The post's own address when it's on the fediverse (Mastodon and friends)
+    pub fediverse: Option<String>,
+    /// A reply posted to your site will show in that post's thread (your site runs the ActivityPub plugin)
+    pub fediverse_thread: bool,
 }
 
 fn re(cell: &'static OnceLock<Regex>, pat: &str) -> &'static Regex {
