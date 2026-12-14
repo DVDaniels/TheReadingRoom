@@ -5887,11 +5887,22 @@ body:not(.big-clock) .titleblock #viewSub { display: inline; }
 .tb-n { position: absolute; top: 3px; left: calc(50% + 6px); min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; box-sizing: border-box;
   background: var(--accent); color: var(--on-accent, #fff); font: 600 10px/17px var(--font-ui); font-style: normal; text-align: center; }
 .tb-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; margin: 7px; }
-.tabbar.tb-editing button:not([data-tb="more"]) { outline: 2px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: -4px; }
+.tabbar.tb-editing button:not([data-tbv="more"]) { outline: 2px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: -4px; }
 body.has-tabbar #toFeeds { visibility: hidden; }
 html.ios body.has-tabbar main, html.ios body.has-tabbar .rail { padding-bottom: calc(env(safe-area-inset-bottom) + 70px); }
 html.ios body.has-tabbar[data-screen="reader"] .tabbar { display: none; }
 html.ios body.has-tabbar .miniplayer { bottom: calc(env(safe-area-inset-bottom) + 56px); }
+/* A sheet (Trending, Settings, a note, any Done/Cancel sheet) covers the tab bar, like iOS's own sheets do: the bar steps
+   away while one is open, so it can't sit over the sheet's buttons (David, Dec 14: Trending's Done was under it).
+   The More sheet is the one that belongs with the bar. Sheets also keep clear of the notch and the home indicator. */
+body.has-tabbar:has(.overlay:not([hidden]):not(.more-sheet)) .tabbar { display: none; }
+html.ios .overlay:not(.more-sheet) { padding-top: max(16px, env(safe-area-inset-top)); padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+html.ios .overlay:not(.more-sheet) > .sheet { max-height: calc(100dvh - max(16px, env(safe-area-inset-top)) - max(16px, env(safe-area-inset-bottom))); }
+/* Bars that float at the bottom of a page (Read aloud, the audiobook player, Flickr's selection bar) sit above the tab bar */
+html.ios body.has-tabbar:not([data-screen="reader"]) .player { bottom: calc(env(safe-area-inset-bottom) + 64px); }
+html.ios body.has-tabbar:not([data-screen="reader"]) .abp { bottom: calc(env(safe-area-inset-bottom) + 62px); }
+html.ios body.has-tabbar:not([data-screen="reader"]):has(#player:not([hidden])) .abp { bottom: calc(env(safe-area-inset-bottom) + 140px); }
+html.ios body.has-tabbar:not([data-screen="reader"]) .flickr-tab .fl-selbar { bottom: calc(env(safe-area-inset-bottom) + 64px); }
 
 /* More: every other tab, as tiles */
 .more-sheet { place-items: end stretch; padding: 0; z-index: 60; }
