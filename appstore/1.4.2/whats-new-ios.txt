@@ -1,0 +1,14 @@
+My Day becomes a daily planner, Books gets a bookshelf, and Writing shows your formatting as you write.
+
+NEW
+• My Day is now a daily planner: your Big 3, your schedule and everything else on one page, with tasks from Reminders and events from Calendar. Drag an event to move it, or its bottom edge to change when it ends.
+• Plan more than the day: Goals for each year and why they matter, Projects with a due date and a progress bar, Rituals and habit streaks, a Weekly preview you can print, a Quarterly review, holidays on the Year page, and a Notes tab.
+• Arrange your sidebar: move tabs between Read, Explore and Library, rename them and pick new icons.
+• Books opens to a bookshelf with Reading now, Up next and Finished. Drag books between shelves and share one on your site, Bluesky or Mastodon. Free classics can be sent as the book itself.
+• Writing shows your formatting as you write. Paste Markdown and it comes in formatted, and your post reaches your site with real headings, lists and bold. Add pictures, embeds, a divider and Read more, with Undo and Check spelling.
+• In the Café: a Read next card at the end of a post, a heads-up when someone you follow updates their /now page, Questions you can answer, and quoted posts shown with the post they quote. Café › You gets a Flickr card when Flickr is connected.
+• Reblog the page I'm feeling lucky finds, right from Search.
+
+ALSO
+• Planner notes and settings stay the same on all your devices, and in the My Day app.
+• Many fixes from a full test pass.

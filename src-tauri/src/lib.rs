@@ -32,6 +32,7 @@ mod journal;
 mod mybooks;
 mod speech;
 mod spell;
+mod goodweb;
 
 use futures::stream::{self, StreamExt};
 use rusqlite::Connection;
@@ -96,7 +97,7 @@ struct RefreshProgress {
     total: usize,
 }
 
-type Shared = Arc<AppState>;
+pub(crate) type Shared = Arc<AppState>;
 // Commands that take the database lock run with #[tauri::command(async)], off the main thread (David, Dec 2: the
 // app locked up opening a story on Today). A plain #[tauri::command] runs on the main thread, so while a refresh or
 // a sync round held the database, opening a story (which marks it read) froze the whole window until they let go.
@@ -4326,6 +4327,7 @@ pub fn run() {
             social::people_likes,
             social::post_comments,
             person_blogroll,
+            goodweb::good_web,
             now_page,
             social::site_like,
             social::social_like,
