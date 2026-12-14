@@ -18,6 +18,7 @@
     <header class="site-header">
       <a class="brand" href="./"><img src="assets/img/icon.png" alt="" width="32" height="32">The Reading Room</a>
       <nav class="site-nav" aria-label="Main">
+        <a href="#today">Today</a>
         <a href="#features">Features</a>
         <a href="#new-to-rss">New to RSS?</a>
         <a href="myday/">My Day</a>
@@ -45,7 +46,32 @@
     </section>
 
     <div class="hero-shot wrap">
-      <img class="shot" src="assets/img/ipad-1.jpg" width="1800" height="1350" alt="The Reading Room on iPad, showing Conversations: the Neighborhood, with the faces of people who posted and a close friend’s new post">
+      <img class="shot" src="assets/img/today-mac.jpg" width="1800" height="1125" alt="Today in The Reading Room on the Mac: Good morning with the newest posts from people you read on the left, the Flickr photo of the day on the right, a short quote at the top and a search box with I’m feeling lucky">
+    </div>
+
+    <section class="devices wrap today-sec" id="today">
+      <div class="phones">
+        <img src="assets/img/today-iphone.jpg" width="780" height="1690" loading="lazy" alt="Today on iPhone: Good morning, the photo of the day and a quote, with the floating tab bar">
+        <img src="assets/img/today-cafe-iphone.jpg" width="780" height="1690" loading="lazy" alt="Further down Today on iPhone: New in the Café with notes from your neighborhood, and Something good today">
+      </div>
+      <div>
+        <p class="kicker">New in the beta</p>
+        <h2 class="h2">One page for your reading and your Café.</h2>
+        <p>Open the app and Today shows you what the people you read have been up to, and what they’re talking about.</p>
+        <ul class="trend-points">
+          <li><b>Good morning.</b> The newest posts from the people you read, with their pictures, beside Flickr’s photo of the day.</li>
+          <li><b>New in the Café.</b> Answers to your replies and new notes from your neighborhood.</li>
+          <li><b>Top conversations.</b> The posts people are talking about most in the Café, from the last three days.</li>
+          <li><b>From people you read.</b> Their latest posts and their latest video, in one grid.</li>
+          <li><b>Something good today.</b> A happy post to start with, and a Lighter today switch that moves heavy news down.</li>
+          <li><b>A quote, and a search box.</b> A short quote of the day, a nudge to write in your journal, and a search with I’m feeling lucky for finding someone new.</li>
+        </ul>
+        <p class="muted">Each post shows up only once on the page. Coming in the next update; try it now in the <a href="beta/">beta</a>.</p>
+      </div>
+    </section>
+
+    <div class="wrap today-wide">
+      <img class="shot" src="assets/img/today-cafe-mac.jpg" width="1800" height="1125" loading="lazy" alt="Today on the Mac, further down: New in the Café with three notes and pictures, then Top conversations with the liveliest posts in the Café">
     </div>
 
     <section class="tour wrap" id="tour">
@@ -83,7 +109,7 @@
           </div>
           <div class="feature">
             <h3>Read your way</h3>
-            <p>A clean reader that shows just the article, videos and all. Choose text size, line width, and light, sepia or dark. Listen to any story read aloud, or translate it into your language.</p>
+            <p>A clean reader that shows just the article, videos and all. Choose text size, line width, and light, sepia, dark or Midnight, and arrange the sidebar your way. Listen to any story read aloud, or translate it into your language.</p>
           </div>
           <div class="feature">
             <h3>Keep what matters</h3>
@@ -103,11 +129,11 @@
           </div>
           <div class="feature">
             <h3>Notes on your own site</h3>
-            <p>Post a quick thought, with a photo and a link, to your own WordPress site first. Then share copies to Mastodon and Bluesky that link back home. Turn a passage you highlight into a quote card, and post a weekly list of what you read.</p>
+            <p>Post a quick thought, with a photo and a link, to your own WordPress site first. Your formatting shows as you write, with pictures, embeds and a spelling check. Then share copies to Mastodon and Bluesky that link back home. Turn a passage you highlight into a quote card, and post a weekly list of what you read.</p>
           </div>
           <div class="feature">
             <h3>Books and audiobooks</h3>
-            <p>Free classics from Standard Ebooks, a page at a time, free audiobooks from LibriVox, and the EPUB and PDF books you own. Set a daily reading goal and keep a streak, if you’d like one.</p>
+            <p>Free classics from Standard Ebooks, a page at a time, free audiobooks from LibriVox, and the EPUB and PDF books you own, on a bookshelf: Reading now, Up next and Finished. Share a book on your site or send a free classic as the book itself. Set a daily reading goal and keep a streak, if you’d like one.</p>
           </div>
         </div>
       </div>
@@ -119,7 +145,7 @@
         <div class="feature-grid">
           <div class="feature">
             <h3>The Neighborhood</h3>
-            <p>The posts of the people you read, laid out like a social feed, with their faces. No account needed. “Since you were here” sums up what’s new.</p>
+            <p>The posts of the people you read, laid out like a social feed, with their faces. No account needed. “Since you were here” sums up what’s new, Read next waits at the end of a post, and Questions shows where writers are asking their readers something.</p>
           </div>
           <div class="feature">
             <h3>Conversations between blogs</h3>
@@ -127,7 +153,7 @@
           </div>
           <div class="feature">
             <h3>A page for each person</h3>
-            <p>Tap a face to see who they are in their own words, their posts, who they talk with, the blogs they link to and their blogroll.</p>
+            <p>Tap a face to see who they are in their own words, their posts, who they talk with, the blogs they link to and their blogroll. When they update their /now page, you’ll see it.</p>
           </div>
           <div class="feature">
             <h3>Like and reply</h3>
@@ -135,11 +161,11 @@
           </div>
           <div class="feature">
             <h3>Email, for writing back</h3>
-            <p>Before social media, people with websites found each other by email. Connect one address of your own, ideally on your own domain, and write to the people you read. Their answers land beside their posts.</p>
+            <p>Before social media, people with websites found each other by email. Connect one address of your own, ideally on your own domain, and write to the people you read. Their answers land beside their posts. It works like Mac Mail: flags, folders, Send Later and Undo Send, kept on your own mail server.</p>
           </div>
           <div class="feature">
             <h3>One search for everything</h3>
-            <p>One plain box: search once and see the posts you follow, blogs about it you could follow, pages on personal sites, the news, and what people are saying on Bluesky and Mastodon. Or press I’m feeling lucky for a post from someone new.</p>
+            <p>One plain box: search once and see the posts you follow, blogs about it you could follow, pages on personal sites, the news, and what people are saying on Bluesky and Mastodon. Or press I’m feeling lucky for a post from someone new, and reblog it to your site.</p>
           </div>
           <div class="feature">
             <h3>Search what people are saying</h3>
@@ -159,7 +185,7 @@
           </div>
           <div class="feature">
             <h3>Videos</h3>
-            <p>The YouTube channels you follow get a tab of their own, with channels the people you read keep sharing. Leave a story and its video keeps playing in a small player in the corner.</p>
+            <p>The YouTube channels you follow get a tab of their own, with channels the people you read keep sharing. Leave a story and its video keeps playing in a small player in the corner. On a Mac, Music plays your music channels as a playlist.</p>
           </div>
           <div class="feature">
             <h3>Save for offline</h3>
@@ -176,6 +202,14 @@
           <div class="feature">
             <h3>My Day, if you want it</h3>
             <p>A planner built in: a Big 3 for each day and week, your calendar and reminders, rituals, goals for the year and the projects that get you there. Turn it off and it’s simply your feed reader. It’s also its own app, <a href="myday/">My Day</a>, <a href="https://apps.apple.com/us/app/id6843383796">on the App Store</a>.</p>
+          </div>
+          <div class="feature">
+            <h3>Easy to get around</h3>
+            <p>On iPhone, a floating tab bar for Today, People, the Café and Search, with the rest a tap away in More. On the Mac, Command-K jumps to any tab, writer, story or setting.</p>
+          </div>
+          <div class="feature">
+            <h3>The good web today</h3>
+            <p>Places worth a visit, once a day: Wikipedia’s featured article, NASA’s picture of the day and a work of art from The Met.</p>
           </div>
           <div class="feature">
             <h3>Waiting for you</h3>
@@ -209,7 +243,6 @@
           <li><b>No AI in between.</b> Every topic shows who wrote about it, and you read their posts in full, side by side.</li>
           <li><b>Worked out on your device.</b> From the stories already there. Nothing about your reading is sent anywhere.</li>
         </ul>
-        <p class="muted">Coming in the next update. Try it now in the <a href="beta/">beta</a>.</p>
       </div>
       <figure class="trend-card" aria-label="An example of the Trending card on Today">
         <div class="tc-h"><span>Trending in your feeds</span><span class="tc-all">See all 14</span></div>
