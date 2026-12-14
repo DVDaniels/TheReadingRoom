@@ -17928,6 +17928,38 @@
     JN.open = null; JN.edit = false; JN.draft = null; JN.placeQ = ''; JN.placeFound = null;
   }
   function jnClose() { jnLeave(); jnPaint(); }
+  // ‹ and › on an open entry (David, Dec 14): step to the entry written before or after it without going back to the list.
+  // It moves through the same entries the list shows (journal, tags, search, starred), in time order whatever the sort,
+  // so ‹ is always earlier and › later. ← → on a Mac, or a swipe on iPhone and iPad, do the same.
+  function jnSiblings(e) {
+    if (!e?.id) return {};
+    let list = jnFiltered();
+    if (!list.some(x => x.id === e.id)) list = (JN.entries || []).filter(x => JN.jr === '*' || (x.journal || '') === JN.jr);
+    if (!list.some(x => x.id === e.id)) list = JN.entries || [];
+    list = [...list].sort((a, b) => jnDate(a) - jnDate(b) || String(a.id).localeCompare(String(b.id)));
+    const i = list.findIndex(x => x.id === e.id);
+    return { prev: list[i - 1] || null, next: list[i + 1] || null };
+  }
+  function jnGo(dir) {
+    const e = jnCurrent(); if (!e?.id || JN.focus) return;
+    const to = jnSiblings(e)[dir < 0 ? 'prev' : 'next']; if (!to) return;
+    jnLeave(); JN.open = to.id; JN.edit = false; JN.placeFound = null; jnPaint();
+    $('main').scrollTo({ top: 0 }); $('listView').scrollTo({ top: 0 });
+  }
+  function jnNavHtml(e) {
+    if (!e?.id) return '';
+    const { prev, next } = jnSiblings(e);
+    const lbl = x => x ? esc(jnShortDate(jnDate(x))) : '';
+    const btn = (x, dir) => `<button class="btn jn-step" type="button" data-jnstep="${dir}"${x ? '' : ' disabled'} title="${x ? `${dir < 0 ? 'Earlier' : 'Later'} entry, ${lbl(x)} (${dir < 0 ? '←' : '→'})` : dir < 0 ? 'This is the first entry' : 'This is the latest entry'}" aria-label="${dir < 0 ? 'Earlier entry' : 'Later entry'}${x ? `, ${lbl(x)}` : ''}">${dir < 0 ? `<span class="jn-chev">‹</span><span class="jn-stepd">${lbl(x) || 'Earlier'}</span>` : `<span class="jn-stepd">${lbl(x) || 'Later'}</span><span class="jn-chev">›</span>`}</button>`;
+    return `<span class="jn-nav" role="group" aria-label="Move between entries">${btn(prev, -1)}${btn(next, 1)}</span>`;
+  }
+  // the same two at the foot of the entry, for when you've read to the end (and on iPhone, where the top bar is full)
+  function jnNavFootHtml(e) {
+    if (!e?.id) return '';
+    const { prev, next } = jnSiblings(e); if (!prev && !next) return '';
+    const side = (x, dir) => x ? `<button class="jn-fstep${dir > 0 ? ' later' : ''}" type="button" data-jnstep="${dir}"><small>${dir < 0 ? '‹ Earlier' : 'Later ›'}</small><b>${esc(jnShortDate(jnDate(x)))}</b><span>${esc((t => t.title || t.rest.slice(0, 80))(jnTitle(x)))}</span></button>` : '<span></span>';
+    return `<nav class="jn-fnav" aria-label="Earlier and later entries">${side(prev, -1)}${side(next, 1)}</nav>`;
+  }
 
   // Focus: only the page you're writing on; the sidebar, bars, place and photos go away until Esc or "Leave focus".
   // The formatting bar fades in when the pointer moves and out again while you type.
@@ -18290,7 +18322,7 @@
       <div id="jnText" class="jn-text jn-read jn-rich" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Your entry" spellcheck="true" data-ph="What’s on your mind?">${jnMd(e.text)}</div>
       <div class="jn-linkrow" id="jnLinkRow" hidden><input class="n-field" id="jnLinkQ" type="url" placeholder="Paste a web address, then Return" autocomplete="off"></div></div>`;
     return `<div class="jn-entry" style="--jc:${esc(jnColor(e.journal))}">
-      <div class="jn-ebar"><button class="linkish jn-back" type="button" data-jn="back">← Journal</button>
+      <div class="jn-ebar"><button class="linkish jn-back" type="button" data-jn="back">← Journal</button>${jnNavHtml(e)}
         <span class="jn-saved" id="jnSaved" aria-live="polite"></span>
         <span class="jn-eacts">${JN.edit ? `<button class="btn" type="button" data-jn="done">Done</button>` : `<button class="btn" type="button" data-jn="edit">Edit</button>`}
           <button class="btn icon-only jn-focusbtn" type="button" data-jn="focus" aria-pressed="false" title="Focus: hide everything but the page (⇧⌘F)" aria-label="Focus"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/></svg></button>
@@ -18307,6 +18339,7 @@
         <datalist id="jnTagList">${jnTagCounts().map(([t]) => `<option value="${esc(t)}">`).join('')}</datalist>`
       : `<article class="jn-read" data-jn="edit" title="Click to write">${e.text.trim() ? jnMd(e.text) : '<p class="jn-none">Nothing written yet. Click to write.</p>'}</article>
         ${(e.tags || []).length ? `<p class="jn-tagline">${e.tags.map(t => `<button type="button" class="jn-tag" data-jntagf="${esc(t)}">${esc(t)}</button>`).join(' ')}</p>` : ''}`}
+      ${jnNavFootHtml(e)}
       <p class="jn-foot">${plural(words, 'word')}${e.source === 'dayone' ? ' · from Day One' : ''}${e.modified ? ` · changed ${esc(new Date(e.modified).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}` : ''}</p></div>`;
   }
   // ---- voice recordings (David, Dec 2): recorded here, kept with the entry and synced like photos, and turned into text by
@@ -18940,6 +18973,7 @@
     const stb = t.closest('[data-jnstat]'); if (stb) { JN.mode = stb.dataset.jnstat; JN.shown = 40; jnPaint(); return; }
     const mode = t.closest('[data-jnmode]'); if (mode) { JN.mode = mode.dataset.jnmode; JN.shown = 40; jnPaint(); return; }
     const open = t.closest('[data-jnopen]'); if (open && !(open.classList.contains('jn-full') && (t.closest('a') || window.getSelection()?.toString()))) { JN.open = open.dataset.jnopen; JN.edit = false; JN.placeFound = null; jnPaint(); $('main').scrollTo({ top: 0 }); $('listView').scrollTo({ top: 0 }); return; }
+    const step = t.closest('[data-jnstep]'); if (step) { jnGo(+step.dataset.jnstep); return; }
     const tpl = t.closest('[data-jntpl]'); if (tpl) { if (menu) menu.hidden = true; jnFromTemplate(tpl.dataset.jntpl); return; }
     const day = t.closest('[data-jnday]'); if (day) { JN.day = JN.day === day.dataset.jnday ? '' : day.dataset.jnday; jnPaint(); return; }
     const cal = t.closest('[data-jncal]'); if (cal) { const n = +cal.dataset.jncal, now = new Date(); if (!n) JN.cal = { y: now.getFullYear(), m: now.getMonth() }; else { const d = new Date(JN.cal.y, JN.cal.m + n, 1); JN.cal = { y: d.getFullYear(), m: d.getMonth() }; } jnPaint(); return; }
@@ -19017,8 +19051,22 @@
     if (ev.target.id === 'jnPlaceQ' && ev.key === 'Enter') { ev.preventDefault(); jnFindPlace(); }
     if (S.view === 'journal' && ev.target.id === 'jnText' && (ev.metaKey || ev.ctrlKey) && ['b', 'i'].includes(ev.key.toLowerCase())) { ev.preventDefault(); jnFormat(ev.key.toLowerCase()); }
     if (S.view === 'journal' && JN.open != null && jnCurrent() && (ev.metaKey || ev.ctrlKey) && ev.shiftKey && ev.key.toLowerCase() === 'f') { ev.preventDefault(); jnSetFocus(!JN.focus); return; }
+    if (S.view === 'journal' && JN.open && !JN.focus && ['ArrowLeft', 'ArrowRight'].includes(ev.key) && !(ev.metaKey || ev.ctrlKey || ev.altKey || ev.shiftKey)
+      && !ev.target.closest?.('input, textarea, select, [contenteditable="true"]') && !document.querySelector('.overlay:not([hidden])') && !window.getSelection()?.toString()) { ev.preventDefault(); jnGo(ev.key === 'ArrowLeft' ? -1 : 1); return; }
     if (S.view === 'journal' && ev.key === 'Escape' && JN.open != null && !document.querySelector('.overlay:not([hidden])')) { ev.preventDefault(); if (JN.focus) jnSetFocus(false); else jnClose(); }
   });
+  // on iPhone and iPad, swipe an entry left for the later one, right for the earlier one (not while writing in it)
+  let jnSw = null;
+  document.addEventListener('touchstart', e => {
+    jnSw = S.view === 'journal' && JN.open && !JN.edit && !JN.focus && e.touches.length === 1 && e.target.closest?.('.jn-entry') && !e.target.closest('input, textarea, [contenteditable="true"], .jn-photos, .jn-auds, .jn-emeta')
+      && e.touches[0].clientX > 28 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() } : null; // (the left edge is for going back)
+  }, { passive: true });
+  document.addEventListener('touchend', e => {
+    const g = jnSw; jnSw = null; if (!g || !e.changedTouches.length || window.getSelection()?.toString()) return;
+    const dx = e.changedTouches[0].clientX - g.x, dy = e.changedTouches[0].clientY - g.y;
+    if (Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.5 || Date.now() - g.t > 700) return;
+    jnGo(dx < 0 ? 1 : -1);
+  }, { passive: true });
   document.addEventListener('input', ev => {
     if (S.view !== 'journal') return;
     const t = ev.target, e = jnCurrent();
