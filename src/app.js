@@ -19348,12 +19348,14 @@
     bar.classList.toggle('tb-editing', TBE.edit);
     bar.innerHTML = views.map((v, i) => {
       const it = tbFind(v), n = Number(it.count) || 0;
-      return `<button type="button" data-tb="${esc(v)}" data-tb-i="${i}" aria-current="${inBar && here === v}">${tbIcon(it)}<span class="tb-name">${esc(tbLabel(it))}</span>${n ? `<i class="tb-n">${fmtCount(n)}</i>` : ''}</button>`;
-    }).join('') + `<button type="button" data-tb="more" aria-current="${!inBar}" aria-haspopup="dialog">${TB_MORE}<span class="tb-name">More</span></button>`;
+      return `<button type="button" data-tbv="${esc(v)}" data-tb-i="${i}" aria-current="${inBar && here === v}">${tbIcon(it)}<span class="tb-name">${esc(tbLabel(it))}</span>${n ? `<i class="tb-n">${fmtCount(n)}</i>` : ''}</button>`;
+    }).join('') + `<button type="button" data-tbv="more" aria-current="${!inBar}" aria-haspopup="dialog">${TB_MORE}<span class="tb-name">More</span></button>`;
   }
   $('tabBar').addEventListener('click', e => {
-    const b = e.target.closest('[data-tb]'); if (!b) return;
-    const v = b.dataset.tb;
+    // data-tbv, not data-tb: the Tumblr tab's buttons use data-tb, and its handler took data-tb="talk" (Café here)
+    // for its own "See all in Café", so Café opened on You › Tumblr (David, Dec 14)
+    const b = e.target.closest('[data-tbv]'); if (!b) return;
+    const v = b.dataset.tbv;
     if (TBE.edit && TBE.pick && v !== 'more') { // put the picked tab in this place
       const views = tbViews(), i = Number(b.dataset.tbI), was = views.indexOf(TBE.pick);
       if (was >= 0) views[was] = views[i];
