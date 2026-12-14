@@ -1,0 +1,13 @@
+Version 1.4.4 (test build). Two iPhone fixes, plus everything from 1.4.3.
+
+FIXED ON IPHONE
+- Café in the tab bar now opens on Everything. It used to open on You, then Tumblr.
+- Screens like Trending, Settings and Groups can be closed again: the tab bar steps out of the way while one is open, so the Done button isn't hidden under it.
+- Read aloud, the audiobook player and the Flickr selection bar sit above the tab bar.
+
+PLEASE TRY
+- Tap Café in the tab bar: it should open on Neighborhood, Everything.
+- Open Trending from Today and tap Done.
+- Open Settings from More and tap Done.
+
+Tell us what you find: readingroomapp.com/support
