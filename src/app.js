@@ -66,6 +66,7 @@
   // Discover's results (see the Discover section)
   const D = { report: null, running: false, done: 0, total: 0, open: new Set(), busy: new Set(), q: '', searching: false, res: null, added: new Map(), imgs: new Map(), small: null, smallErr: '', smallMore: false };
   const ICONS = {
+    learn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 9 12 4.5 21.5 9 12 13.5z"/><path d="M6.5 11v4.6c1.6 1.5 3.5 2.2 5.5 2.2s3.9-.7 5.5-2.2V11"/><path d="M21.5 9v5.5"/></svg>',
     gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
     inbox: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13h4l1.5 2.5h5L16 13h4"/><path d="M5.5 5h13L21 13v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5z"/></svg>',
     spam: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 3h7L21 8.5v7L15.5 21h-7L3 15.5v-7z"/><path d="M12 8v5M12 16.5v.01"/></svg>',
@@ -222,7 +223,7 @@
     return String(i.feed_id) === String(view);
   }
   // (Email's Sent, Archive, Trash and Spam always show everything: their emails come in read)
-  const usesUnreadFilter = () => !['saved', 'recent', 'annotated', 'discover', 'search', 'trending', 'guide', 'talk', 'jobs', 'books', 'edition', 'myday', 'write', 'site', 'tumblr', 'flickr', 'chat', 'journal'].includes(S.view) && !(S.view === 'email' && typeof mailFolder === 'function' && mailFolder() !== 'inbox');
+  const usesUnreadFilter = () => !['saved', 'recent', 'annotated', 'discover', 'search', 'trending', 'guide', 'talk', 'jobs', 'books', 'edition', 'myday', 'write', 'site', 'tumblr', 'flickr', 'chat', 'journal', 'learn'].includes(S.view) && !(S.view === 'email' && typeof mailFolder === 'function' && mailFolder() !== 'inbox');
   // ---- muted words: stories mentioning them stay out of sight (not in Read later or Annotated)
   let muteRe = null;
   function buildMutes() {
@@ -435,7 +436,7 @@
   let lastBadge = -1;
   // ---- Parts of the app people can take out of the sidebar (all shown until someone hides one; synced)
   const OPTIONAL_VIEWS = [['myday', 'My Day', 'Your daily planner: calendar, tasks, goals and a weekly review'], ['write', 'Writing', 'Notes, posts and Weeknotes for your own site'], ['site', 'Your site', 'Your WordPress, Micro.blog or Pika site: its posts, drafts and numbers'], ['tumblr', 'Tumblr', 'Write, queue and schedule on your Tumblr, and see who’s talking'], ['flickr', 'Flickr', 'Your contacts’ latest photos, your own photos, comments, and uploads'], ['edition', 'Morning Edition', 'Yesterday’s reading as a front page'], ['email', 'Email', 'Read and write back from one mailbox'],
-    ['videos', 'Videos', 'YouTube channels you follow and video podcasts, kept out of Today'], ['trending', 'Trending', 'Topics several of your feeds are writing about'], ['chat', 'Chat', 'Your private messages on Bluesky'], ['journal', 'Journal', 'Your private journal, like Day One'], ['jobs', 'Help Wanted', 'Job posts from the sites you follow'], ['books', 'Books', 'Your books and audiobooks']];
+    ['videos', 'Videos', 'YouTube channels you follow and video podcasts, kept out of Today'], ['trending', 'Trending', 'Topics several of your feeds are writing about'], ['chat', 'Chat', 'Your private messages on Bluesky'], ['journal', 'Journal', 'Your private journal, like Day One'], ['jobs', 'Help Wanted', 'Job posts from the sites you follow'], ['books', 'Books', 'Your books and audiobooks'], ['learn', 'Learn', 'Subjects you want to study: posts, books, notes and a few review cards a day']];
   const hiddenViews = () => new Set(S.prefs.hiddenViews || []);
   function showView(v, on) {
     const h = hiddenViews(); if (on) h.delete(v); else h.add(v);
@@ -503,6 +504,7 @@
         { view: 'jobs', label: 'Help Wanted', count: newJobs() || '', icon: ICONS.jobs }],
       library: [
         { view: 'books', label: 'Books', count: '', icon: ICONS.books },
+        { view: 'learn', label: 'Learn', count: lnOn() ? lnDueCount() || '' : '', icon: ICONS.learn },
         { view: 'saved', label: 'Read later', count: toGetTo().length, icon: ICONS.later },
         { view: 'annotated', label: 'Annotated', count: new Set(S.highlights.map(h => h.item_id)).size, icon: ICONS.notes },
         { view: 'recent', label: 'Recently read', count: '', icon: ICONS.recent }]
@@ -909,14 +911,15 @@
   // Full-window pages: Discover, the guide and Conversations always; Help Wanted until you open an ad,
   // then it sits beside the reader like any list, with Back to close the ad.
   function syncWide() {
-    document.body.classList.toggle('discover-view', ['discover', 'trending', 'guide', 'talk', 'books', 'chat'].includes(S.view) || ((S.view === 'jobs' || S.view === 'search' || S.view === 'edition' || S.view === 'myday' || S.view === 'write' || S.view === 'site' || S.view === 'tumblr' || S.view === 'flickr' || S.view === 'journal') && !S.readerId));
+    document.body.classList.toggle('discover-view', ['discover', 'trending', 'guide', 'talk', 'books', 'chat', 'learn'].includes(S.view) || ((S.view === 'jobs' || S.view === 'search' || S.view === 'edition' || S.view === 'myday' || S.view === 'write' || S.view === 'site' || S.view === 'tumblr' || S.view === 'flickr' || S.view === 'journal') && !S.readerId));
     // Writing uses My Day's width and panels
     document.body.classList.toggle('myday-view', S.view === 'myday' || S.view === 'write' || S.view === 'site' || S.view === 'tumblr' || S.view === 'flickr' || S.view === 'journal');
     document.body.classList.toggle('books-view', S.view === 'books');
     document.body.classList.toggle('jobs-view', S.view === 'jobs');
     // a post opened from Conversations takes the whole window; Back returns to the stream where you were
     // (Trending too: a story opened from it takes the whole window, with Back, instead of squeezing the page aside)
-    document.body.classList.toggle('talk-reading', (S.view === 'talk' || S.view === 'trending') && !!S.readerId);
+    document.body.classList.toggle('talk-reading', (S.view === 'talk' || S.view === 'trending' || S.view === 'learn') && !!S.readerId);
+    document.body.classList.toggle('learn-view', S.view === 'learn');
     document.body.classList.toggle('talk-view', S.view === 'talk');
     // Wide windows (David, Dec 1): the list can take the whole window, like a smaller window shows it;
     // opening a story still puts it beside the list, and closing it brings the full list back
@@ -1008,7 +1011,7 @@
       : '';
     // The refresh icon shows where it does something you'd want: the reading lists, Chat, Discover, Trending and Help Wanted.
     const r = $('refresh');
-    r.hidden = (v === 'email' && !!MAIL.account) || ['books', 'edition', 'search', 'guide', 'myday', 'write', 'site', 'tumblr', 'flickr', 'journal', 'talk'].includes(v);
+    r.hidden = (v === 'email' && !!MAIL.account) || ['books', 'edition', 'search', 'guide', 'myday', 'write', 'site', 'tumblr', 'flickr', 'journal', 'talk', 'learn'].includes(v);
     const busy = v === 'discover' ? !!D.running : v === 'chat' ? !!MSG.checking : S.refreshing;
     const say = v === 'chat' ? (MSG.checked || 'Check for new messages') : v === 'discover' ? 'Look again' : busy ? 'Refreshing…' : 'Refresh';
     r.title = say; r.setAttribute('aria-label', say); r.classList.toggle('spinning', busy); r.disabled = busy;
@@ -1042,6 +1045,7 @@
       : S.view === 'trending' ? `<span class="sun" aria-hidden="true">${ICONS.trending}</span>Trending`
       : S.view === 'chat' ? `<span class="sun" aria-hidden="true">${ICONS.chat}</span>Chat`
       : S.view === 'journal' ? `<span class="sun" aria-hidden="true">${ICONS.journal}</span>Journal`
+      : S.view === 'learn' ? `<span class="sun" aria-hidden="true">${ICONS.learn}</span>Learn`
       : S.view === 'tumblr' ? `<span class="sun tb-sun" aria-hidden="true">${ICONS.tumblr}</span>Tumblr`
       : S.view === 'flickr' ? `<span class="sun tb-sun" aria-hidden="true">${ICONS.flickr}</span>Flickr`
       : S.view === 'site' ? `<span class="sun" aria-hidden="true">${siteIcon()}</span>${esc(siteTabName())}`
@@ -1068,6 +1072,7 @@
       : S.view === 'tumblr' ? (SOC.accounts?.tumblr ? `${SOC.accounts.tumblr.blog}.tumblr.com: write, queue and schedule, and see who’s talking` : 'Work your Tumblr from here')
       : S.view === 'flickr' ? (SOC.accounts?.flickr ? (FL.sub ? `Flickr › ${(FL_SUBS.find(([k]) => k === FL.sub) || ['', ''])[1]}${FL.album ? ` › ${FL.album.title}` : ''}` : `${SOC.accounts.flickr.handle} on Flickr: your contacts’ photos, your photos and comments`) : 'Your Flickr, next to your reading')
       : S.view === 'journal' ? 'Private: only you can see it'
+      : S.view === 'learn' ? (LN().rv ? 'Today’s review' : LN().open && lnSub(LN().open) ? `Learn › ${lnSub(LN().open).name}` : 'What you’re studying, and a few cards a day so it sticks')
       : S.view === 'email' ? mailSub()
       : S.view === 'jobs' ? jobsSub()
       : S.view === 'chat' ? (MSG.open ? `With ${msgWho(msgChat(MSG.open))}` : 'Your private messages on Bluesky')
@@ -1081,7 +1086,7 @@
     $('q').placeholder = onMail ? 'Search email' : 'Search stories';
     $('mailCheck').disabled = !!MAIL.checking || S.refreshing; $('mailCheck').classList.toggle('spinning', !!MAIL.checking);
     { const b = $('hideViewBtn'); if (b) { b.hidden = !OPTIONAL_VIEWS.some(([v]) => v === S.view) || hiddenViews().has(S.view); b.dataset.moreLabel = `Hide ${OPTIONAL_VIEWS.find(([v]) => v === S.view)?.[1] || viewName()} from sidebar`; } }
-    $('viewSub').textContent = ['discover', 'search', 'trending', 'guide', 'talk', 'chat', 'books', 'edition', 'email', 'myday', 'write', 'site', 'tumblr', 'flickr', 'journal'].includes(S.view) ? lead : S.view === 'jobs' ? `${lead} · ${when}` : `${lead}${muted} · ${when}`;
+    $('viewSub').textContent = ['discover', 'search', 'trending', 'guide', 'talk', 'chat', 'books', 'edition', 'email', 'myday', 'write', 'site', 'tumblr', 'flickr', 'journal', 'learn'].includes(S.view) ? lead : S.view === 'jobs' ? `${lead} · ${when}` : `${lead}${muted} · ${when}`;
     paintTalkHead();
     syncWide();
     $('fAll').setAttribute('aria-pressed', String(!S.unreadOnly && !musicOn()));
@@ -1296,7 +1301,7 @@
     briefShown = new Set();
     const brief = briefHtml();
     const good = goodHtml(), conv = convHtml(), cafe = cafeNewHtml(), welcome = welcomeHtml(); // who gets first pick
-    return welcome + brief + cafe + conv + good + goodWebHtml();
+    return welcome + lnTodayHtml() + brief + cafe + conv + good + goodWebHtml();
   }
   function homeHtml(list) {
     const brief = todayTopHtml();
@@ -1631,6 +1636,7 @@
     // (it put the caret at the end of the entry on every key, David, Dec 4). Nothing a refresh brings changes the Journal.
     if (S.view === 'journal') { if (!jnTyping()) jnPaint(); return; }
     if (S.view === 'chat') { $('list').innerHTML = msgHtml(); return; }
+    if (S.view === 'learn') { if (!document.activeElement?.closest?.('#list textarea, #list input')) lnPaint(); return; }
     if (S.view === 'books') { $('list').innerHTML = booksHtml(); if (B.open) requestAnimationFrame(B.chapters && !B.loading ? layoutBook : () => bookGeom()); return; }
     if (isHome()) { $('list').innerHTML = homeHtml(visible()); return; }
     if (isPeopleHome()) { $('list').innerHTML = peopleHomeHtml(visible()); return; }
@@ -2029,7 +2035,7 @@
       if (!MYDAY_APP) setTimeout(scanSites, 4000);
       const oldMine = store.get('myFeed'); // earlier builds kept this on one device only
       if (oldMine && !('mine' in S.prefs)) { const f = feedById(oldMine); S.prefs.mine = oldMine === 'none' ? 'none' : f ? f.url : undefined; if (S.prefs.mine) savePrefs(); store.set('myFeed', ''); }
-      const valid = ['today', 'trending', 'chat', 'journal', 'myday', 'write', 'site', 'tumblr', 'flickr', 'edition', 'email', 'all', 'saved', 'annotated', 'recent', 'discover', 'search', 'people', 'guide', 'talk', 'jobs', 'books', 'videos'].includes(S.view) || folderOf(S.view) || feedById(S.view);
+      const valid = ['today', 'trending', 'chat', 'journal', 'myday', 'write', 'site', 'tumblr', 'flickr', 'edition', 'email', 'all', 'saved', 'annotated', 'recent', 'discover', 'search', 'people', 'guide', 'talk', 'jobs', 'books', 'videos', 'learn'].includes(S.view) || folderOf(S.view) || feedById(S.view);
       if (!valid) S.view = 'all';
       if (!loadedOnce && hiddenViews().has(S.view)) S.view = 'today';
       if (MYDAY_APP) S.view = 'myday';
@@ -2094,6 +2100,7 @@
     if ((S.view === 'write' || S.view === 'site') && String(was) !== String(S.view)) { try { wrLoad(); } catch {} } // drafts deleted or added in WordPress show up when you come back to Writing
     if (was === 'talk' && S.view !== 'talk') SOC.nbLeft = Date.now();
     if (S.view !== 'videos') S.vchan = null;
+    if (S.view === 'learn') { LN().open = null; LN().rv = null; LN().tab = 'reading'; LN().all = false; } // the tab opens on its home page
     if (S.view !== 'myday') { MD.mode = null; MD.step = 0; } // the channel picked in Videos is just for that visit
     // Back within half an hour is the same visit: "Since you were here" and the faces stay as they were
     if (S.view === 'talk' && was !== 'talk') { if (!SOC.nbLeft || Date.now() - SOC.nbLeft > 30 * 60e3) SOC.nbVisit = undefined; if (!SOC.keepPerson) SOC.person = null; SOC.keepPerson = false; }
@@ -12366,7 +12373,7 @@
     const it = item(id); if (!it) return;
     if (S.readerId && S.readerId !== id) toMini(); // what's playing keeps going in the corner
     if (!S.readerId && !isSplit()) listScroll = $('main').scrollTop;
-    if (!S.readerId && (S.view === 'talk' || S.view === 'trending')) talkScroll = [$('main').scrollTop, $('listView').scrollTop];
+    if (!S.readerId && (S.view === 'talk' || S.view === 'trending' || S.view === 'learn')) talkScroll = [$('main').scrollTop, $('listView').scrollTop];
     S.readerId = S.selId = id; S.keep.add(id);
     hidePops();
     $('listView').hidden = !isSplit(); $('reader').hidden = false; $('readerEmpty').hidden = true; syncWide();
@@ -12390,7 +12397,7 @@
     $('reader').hidden = true; $('listView').hidden = false; $('readerEmpty').hidden = false; syncWide(); paintUpNext();
     if (isPhone()) setScreen('list');
     if (!silent) { renderList(); if (!isSplit()) $('main').scrollTo({ top: listScroll }); }
-    if ((S.view === 'talk' || S.view === 'trending') && talkScroll) { const [m, l] = talkScroll; requestAnimationFrame(() => { $('main').scrollTop = m; $('listView').scrollTop = l; }); talkScroll = null; }
+    if ((S.view === 'talk' || S.view === 'trending' || S.view === 'learn') && talkScroll) { const [m, l] = talkScroll; requestAnimationFrame(() => { $('main').scrollTop = m; $('listView').scrollTop = l; }); talkScroll = null; }
   }
   let talkScroll = null;
 
@@ -13204,6 +13211,7 @@
     const menu = $('shareMenu');
     const ch = menu.querySelector('[data-share="chat"]'); if (ch) ch.hidden = !chatReady();
     applyDayOne(); // "Add to your Journal" shows when the Journal is on
+    const ln = menu.querySelector('[data-share="learn"]'); if (ln) ln.hidden = !lnOn();
     const tr = menu.querySelector('[data-share="translate"]'); if (tr) tr.hidden = String(it.id).startsWith('flickr-'); // a photo has nothing to translate
     placeNear(menu, anchor.getBoundingClientRect());
     const r = anchor.getBoundingClientRect(); // menus drop down, not up
@@ -13214,6 +13222,7 @@
     const it = shareItem; $('shareMenu').hidden = true; if (!it || !isWeb(it.link)) return;
     if (['dayone', 'note', 'bluesky', 'mastodon', 'email'].includes(kind) && String(it.id).startsWith('flickr-') && flViewOpen()) flViewClose(); // the sheet opens over the tab
     if (kind === 'dayone') { journalItem(it); return; }
+    if (kind === 'learn') { lnAddItem(it); return; }
     if (kind === 'note') { if (SOC.accounts.site) openNote(it); else { openAccounts().then(() => $('wpSite')?.focus()); status('Connect your site first, then write your note.'); } return; }
     if (kind === 'bluesky' || kind === 'mastodon') { openCompose(it, kind); return; }
     if (kind === 'chat') { openChatPicker({ link: it.link, title: headline(it) }); return; }
@@ -15418,6 +15427,7 @@
       <section class="ag-sec">${carryHtml}<h3 class="ag-lab">Big 3${setB3 ? `<em>${nB3} of ${setB3} done${nB3 && nB3 === setB3 ? ' 🎉' : ''}</em>` : ''}</h3><div class="ag-b3">${b3.map(card).join('')}</div>
         ${wkB3.length ? `<p class="ag-wk"><b>This week’s Big 3</b> ${wkB3.map(t => esc(t)).join(' · ')}</p>` : ''}</section>
       ${ritHtml}
+      ${isToday && !MYDAY_APP ? lnMyDayHtml() : ''}
       <section class="ag-sec dp-other"><h3 class="ag-lab">Everything else<em>${rem ? (remList() === '*' ? 'from Reminders' : `from “${esc(remList())}”`) : 'kept in the app'}</em></h3>
         ${other.map(row).join('')}
         <div class="dp-line ag-add"><span class="dp-mk" aria-hidden="true">+</span><input class="dp-in" type="text" maxlength="200" data-dp-in="task" enterkeyhint="done" placeholder="Add a task" aria-label="Add a task (press Return to add it)"></div>
@@ -20247,5 +20257,448 @@
   const markStuck = () => $('listTop').classList.toggle('stuck', scrollerOf().scrollTop > 4);
   $('main').addEventListener('scroll', markStuck, { passive: true });
   $('listView').addEventListener('scroll', markStuck, { passive: true });
+
+  // ------------------------------------------------------------ Learn (David, Dec 15)
+  // Subjects you want to learn or study. Each subject collects posts from your feeds (any post that mentions one of
+  // its words, and every post from the feeds you add to it), videos, stories you add from the Share menu and books
+  // from your shelf. Highlights from those posts and books become review cards: a few each day, with one word
+  // blanked out, coming back sooner or later depending on how well you knew them. Kept in S.prefs.learn, so it syncs:
+  //   { subjects: [{ id, name, words: [], feeds: [url], books: [slug], pins: [{ url, title }], c, at }],
+  //     cards: { key: { d: 'YYYY-MM-DD' due, i: days, w: blank } }, notes: [{ id, s, t, at }],
+  //     log: { 'YYYY-MM-DD': { c: cards, ok: knew, s: { subject: cards } } }, myday: false, newDay: { d, n } }
+  // Optional like My Day: Settings › Appearance, or Hide from sidebar. Functions only up here (no top-level const),
+  // so nothing in this section is touched before the file has run.
+  function LN() { return LN.s || (LN.s = { open: null, tab: 'reading', rv: null, all: false }); }
+  function lnOn() { return !MYDAY_APP && !hiddenViews().has('learn'); }
+  function lnData() {
+    const p = S.prefs.learn;
+    if (p && typeof p === 'object') { p.subjects ||= []; p.cards ||= {}; p.notes ||= []; p.log ||= {}; return p; }
+    return (S.prefs.learn = { subjects: [], cards: {}, notes: [], log: {} });
+  }
+  function lnSubs() { return lnData().subjects; }
+  function lnSub(id) { return lnSubs().find(s => s.id === id) || null; }
+  function lnColors() { return ['#9A3B26', '#B4232F', '#3B4BA8', '#2F6F4E', '#7A4FB0', '#A8661A', '#1F6F8B', '#5B6676']; }
+  function lnIcon(s = 18) { return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 9 12 4.5 21.5 9 12 13.5z"/><path d="M6.5 11v4.6c1.6 1.5 3.5 2.2 5.5 2.2s3.9-.7 5.5-2.2V11"/><path d="M21.5 9v5.5"/></svg>`; }
+  function lnSave() { savePrefs(); }
+  function lnToday() { return dayKey(); }
+  function lnPlus(k, n) { const d = new Date(k + 'T12:00:00'); d.setDate(d.getDate() + n); return dayKey(d); }
+
+  // ---- What belongs to a subject
+  function lnRe(s) {
+    const words = (s.words || []).map(w => w.trim()).filter(Boolean);
+    if (!words.length) return null;
+    const key = words.join('\n');
+    LN().re ||= new Map();
+    if (!LN().re.has(key)) {
+      const parts = words.map(w => {
+        const e = w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        return /^[\p{Script=Latin}\p{N}\s'’-]+$/u.test(w) ? `(?<![\\p{L}\\p{N}])${e}(?![\\p{L}\\p{N}])` : e; // Japanese, Chinese…: no spaces between words
+      });
+      LN().re.set(key, new RegExp(parts.join('|'), 'iu'));
+    }
+    return LN().re.get(key);
+  }
+  function lnHas(s, it) {
+    if (!it || isEmailItem(it)) return false;
+    if ((s.pins || []).some(p => p.url === it.link)) return true;
+    const f = feedById(it.feed_id);
+    if (f && (s.feeds || []).includes(f.url)) return true;
+    const re = lnRe(s);
+    return !!re && re.test(lnText(it));
+  }
+  // Why a post is here, in a few words
+  function lnWhy(s, it) {
+    if ((s.pins || []).some(p => p.url === it.link)) return 'added by you';
+    const f = feedById(it.feed_id);
+    if (f && (s.feeds || []).includes(f.url)) return 'from a feed you added';
+    const re = lnRe(s), m = re && lnText(it).match(re);
+    return m ? `mentions “${m[0]}”` : '';
+  }
+  function lnText(it) { const t = it.tags; return `${it.title || ''} ${it.summary || ''} ${Array.isArray(t) ? t.join(' ') : typeof t === 'string' ? t : ''}`; }
+  function lnItems(s) { return S.items.filter(it => lnHas(s, it)).sort((a, b) => (b.date || '').localeCompare(a.date || '')); }
+  function lnNew(s, list = lnItems(s)) { return list.filter(it => !it.read && !isVideoItem(it)); }
+  // Highlights from the subject's posts and books, as cards: { key, text, note, from, at, item | slug }
+  function lnHls(s) {
+    const out = [], ids = new Set(S.items.filter(it => lnHas(s, it)).map(it => it.id));
+    for (const h of S.highlights) if (ids.has(h.item_id) && (h.text || '').trim()) {
+      const it = item(h.item_id);
+      out.push({ key: 'h' + h.id, text: h.text, note: h.note || '', from: it ? `${srcLabel(it)} · ${headline(it)}` : '', at: h.created_at || '', item: h.item_id, sub: s.id });
+    }
+    for (const slug of s.books || []) {
+      const b = bookOf(slug); if (!b) continue;
+      for (const m of bookMarks(slug)) if ((m.text || '').trim()) out.push({ key: `b:${slug}:${m.id}`, text: m.text, note: m.note || '', from: b.title, at: m.at || '', slug, mark: m.id, sub: s.id });
+    }
+    return out.sort((a, b) => (b.at || '').localeCompare(a.at || ''));
+  }
+  function lnNotes(s) { return lnData().notes.filter(n => n.s === s.id).sort((a, b) => (b.at || '').localeCompare(a.at || '')); }
+
+  // ---- Review cards: one word of the highlight is the blank
+  function lnBlanks(text) {
+    const stop = new Set('the a an and or but of to in on at for with from by as is was were be been are it its this that these those he she they we you i his her him their them our your not no so than then there here what which who whom when where why how all any some more most other into over under about after before between through during without within also just only very can could would should will may might must do does did have has had one two out up down off like such each many much own same well even back still too'.split(' '));
+    const seen = new Set(), words = [];
+    for (const m of text.matchAll(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu)) {
+      const w = m[0].replace(/['’]s$/, ''), lw = w.toLowerCase();
+      if (w.length < 3 || stop.has(lw) || seen.has(lw)) continue;
+      seen.add(lw);
+      const score = (/^\p{Lu}/u.test(w) && m.index > 0 && !/[.!?]\s*$/.test(text.slice(0, m.index)) ? 6 : 0) + (/\p{N}/u.test(w) ? 5 : 0) + Math.min(w.length, 12);
+      words.push({ w, at: m.index, score });
+    }
+    return words.sort((a, b) => b.score - a.score || a.at - b.at).slice(0, 8);
+  }
+  // The text around the blank (long highlights are cut to the sentence or two that hold it)
+  function lnCloze(text, w, shown) {
+    let t = text.replace(/\s+/g, ' ').trim();
+    const at = w ? t.indexOf(w.w) : -1;
+    if (t.length > 320 && at >= 0) {
+      const a = Math.max(0, t.lastIndexOf('. ', Math.max(0, at - 140)) + 1), b = Math.min(t.length, (t.indexOf('. ', at + 120) + 1) || t.length);
+      t = (a > 0 ? '…' : '') + t.slice(a, b).trim() + (b < t.length ? '…' : '');
+    }
+    if (!w) return esc(t);
+    const i = t.indexOf(w.w); if (i < 0) return esc(t);
+    return esc(t.slice(0, i)) + `<span class="ln-blank${shown ? ' shown' : ''}">${shown ? esc(w.w) : '&nbsp;'}</span>` + esc(t.slice(i + w.w.length));
+  }
+  function lnCard(c) { const st = lnData().cards[c.key] || {}; const bl = lnBlanks(c.text); return { st, blank: bl.length ? bl[(st.w || 0) % bl.length] : null, n: bl.length }; }
+  function lnDue(s) {
+    const t = lnToday(), cards = lnData().cards;
+    const hl = lnHls(s);
+    return { old: hl.filter(c => cards[c.key] && cards[c.key].d <= t), fresh: hl.filter(c => !cards[c.key]) };
+  }
+  // Today's cards: everything due, plus a few new ones (5 a subject, 12 in all, a day)
+  function lnQueue(only) {
+    const L = lnData(), t = lnToday(), nd = L.newDay?.d === t ? L.newDay.n : 0;
+    let room = Math.max(0, 12 - nd);
+    const out = [];
+    for (const s of lnSubs()) {
+      if (only && s.id !== only) continue;
+      const d = lnDue(s); out.push(...d.old);
+      const take = Math.min(room, 5, d.fresh.length); out.push(...d.fresh.slice(-take).reverse()); room -= take; // oldest highlights first
+    }
+    return out.slice(0, 40);
+  }
+  function lnDueCount(only) { return lnSubs().length ? lnQueue(only).length : 0; }
+  function lnNext(st, g) {
+    const i = st.i || 0;
+    if (g === 'again') return 0;
+    if (g === 'almost') return Math.max(1, Math.round(i * 1.2)) + (i ? 0 : 1);
+    return i ? Math.max(i + 1, Math.round(i * 2.5)) : 3;
+  }
+  const lnWhen = n => n === 0 ? 'in a minute' : n === 1 ? 'tomorrow' : n < 14 ? `in ${n} days` : n < 60 ? `in ${Math.round(n / 7)} weeks` : `in ${Math.round(n / 30)} months`;
+
+  // ---- Days: what you did on each subject (posts read, highlights kept, notes written, cards reviewed)
+  function lnDays(s, from) {
+    const out = {}, add = (k, n = 1) => { if (k >= from) out[k] = (out[k] || 0) + n; };
+    const dk = iso => iso ? dayKey(new Date(iso)) : '';
+    for (const it of S.items) if (it.read_at && lnHas(s, it)) add(dk(it.read_at));
+    for (const c of lnHls(s)) add(dk(c.at));
+    for (const n of lnNotes(s)) add(dk(n.at));
+    for (const [k, v] of Object.entries(lnData().log)) if (v.s?.[s.id]) add(k, Math.ceil(v.s[s.id] / 3));
+    return out;
+  }
+  function lnWeekHtml(subs, title) {
+    const mon = addDays(new Date(), -((new Date().getDay() + 6) % 7)), keys = Array.from({ length: 7 }, (_, i) => dayKey(addDays(mon, i)));
+    const per = subs.map(s => ({ s, d: lnDays(s, keys[0]) }));
+    const tot = keys.map(k => per.reduce((n, p) => n + (p.d[k] || 0), 0)), max = Math.max(4, ...tot);
+    const bars = keys.map((k, i) => `<div class="ln-bar" title="${esc(new Date(k + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'long' }))}: ${tot[i]} ${tot[i] === 1 ? 'thing' : 'things'}">${per.map(p => p.d[k] ? `<i style="height:${Math.round(64 * p.d[k] / max)}px;background:${p.s.c}"></i>` : '').join('')}</div>`).join('');
+    const read = S.items.filter(it => it.read_at && it.read_at.slice(0, 10) >= keys[0] && subs.some(s => lnHas(s, it))).length;
+    const hls = subs.reduce((n, s) => n + lnHls(s).filter(c => c.at && dayKey(new Date(c.at)) >= keys[0]).length, 0);
+    const notes = lnData().notes.filter(n => subs.some(s => s.id === n.s) && dayKey(new Date(n.at)) >= keys[0]).length;
+    let c = 0, ok = 0; for (const [k, v] of Object.entries(lnData().log)) if (k >= keys[0]) { const one = subs.length === 1 ? (v.s?.[subs[0].id] || 0) : v.c || 0; c += one; ok += subs.length === 1 ? (v.k?.[subs[0].id] || 0) : v.ok || 0; }
+    return `<section class="ln-panel ln-week"><div class="ln-ph"><h3 class="ln-lbl">${esc(title || 'This week')}</h3>${subs.length > 1 ? `<span class="ln-keys">${subs.slice(0, 4).map(s => `<span><i style="background:${s.c}"></i>${esc(s.name)}</span>`).join('')}</span>` : ''}</div>
+      <div class="ln-bars">${bars}</div><div class="ln-days">${keys.map(k => `<span${k === lnToday() ? ' class="now"' : ''}>${new Date(k + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'narrow' })}</span>`).join('')}</div>
+      <div class="ln-nums"><span><b>${read}</b>${read === 1 ? 'post' : 'posts'} read</span><span><b>${hls}</b>${hls === 1 ? 'highlight' : 'highlights'}</span><span><b>${notes}</b>${notes === 1 ? 'note' : 'notes'}</span><span><b>${c ? Math.round(100 * ok / c) + '%' : '–'}</b>remembered</span></div></section>`;
+  }
+
+  // ---- Pieces
+  function lnCover(s, big) {
+    const letters = /^[\p{Script=Latin}\p{N}\s'’-]+$/u.test(s.name) ? s.name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('') : [...s.name].slice(0, 3).join('');
+    return `<span class="ln-cov${big ? ' big' : ''}" style="--c:${s.c}" aria-hidden="true">${esc(letters)}</span>`;
+  }
+  function lnBook(slug) {
+    const b = bookOf(slug); if (!b) return '';
+    const p = bookPos(slug), pct = p && p.of ? Math.round(100 * (p.ch + 1) / p.of) : 0, done = !!(S.prefs.finished || {})[slug];
+    return `<div class="ln-bk"><button class="cover" type="button" data-ln="book" data-slug="${esc(slug)}" aria-label="Open ${esc(b.title)}">${coverImg(b, true)}<span class="cv-fallback"><b>${esc(b.title)}</b><i>${esc(b.author)}</i></span></button>
+      <div><b class="ln-bt">${esc(b.title)}</b><p class="ln-sub">${esc(b.author)}${done ? ' · finished' : p ? ` · ${posWords(b, p)} · ${pct}%` : ' · not started'}</p>
+      ${p && !done ? `<div class="bk-prog"><span style="width:${pct}%"></span></div>` : ''}
+      <div class="ln-acts"><button class="btn${done ? '' : ' primary'}" type="button" data-ln="book" data-slug="${esc(slug)}">${done ? 'Open' : p ? 'Keep reading' : 'Start reading'}</button><span class="ln-sub">${bookMarks(slug).length} ${bookMarks(slug).length === 1 ? 'highlight' : 'highlights'}</span></div></div></div>`;
+  }
+  function lnStory(s, it, small) {
+    const f = feedById(it.feed_id);
+    return `<div class="ln-st${it.read ? ' read' : ''}">${nbFace(f, 'nb-av md')}<button class="ln-stb" type="button" data-open="${esc(it.id)}"><b>${esc(headline(it) || 'Untitled')}</b>
+      ${small || !it.summary ? '' : `<span class="ln-ex">${esc(it.summary.replace(/\s+/g, ' ').slice(0, 170))}</span>`}
+      <span class="ln-sub">${esc(srcLabel(it))} · ${esc(ago(it.date))}${s && lnWhy(s, it) ? ` · <em>${esc(lnWhy(s, it))}</em>` : ''}</span></button>
+      ${small ? '' : `<button class="ln-done" type="button" data-ln="studied" data-id="${esc(it.id)}" aria-pressed="${!!it.read}" title="${it.read ? 'Mark as not read yet' : 'Mark as read'}">${it.read ? '✓ Read' : 'Mark read'}</button>`}</div>`;
+  }
+  function lnVideos(list) {
+    return `<div class="ln-vids">${list.map(v => { const pic = isWeb(v.image) ? v.image : ytId(v.link) ? `https://i.ytimg.com/vi/${ytId(v.link)}/mqdefault.jpg` : '';
+      return `<button class="ln-vid" type="button" data-open="${esc(v.id)}" style="${pic ? `background-image:url('${esc(pic)}')` : ''}"><b>${esc(headline(v))}</b><em>${esc(srcLabel(v))}</em></button>`; }).join('')}</div>`;
+  }
+  function lnHlHtml(c, s) {
+    return `<div class="ln-q"><button type="button" data-ln="hlopen" data-key="${esc(c.key)}">${esc(c.text.length > 260 ? c.text.slice(0, 255) + '…' : c.text)}</button>
+      ${c.note ? `<p class="ln-qn">${esc(c.note)}</p>` : ''}<p class="ln-sub">${esc(c.from)}${lnData().cards[c.key] ? ' · in review' : ''}</p></div>`;
+  }
+
+  // ---- The Learn page
+  function lnPaint() {
+    const host = $('list');
+    if (LN().rv) { host.innerHTML = `<div class="ln">${lnReviewHtml()}</div>`; return; }
+    const s = LN().open && lnSub(LN().open);
+    if (LN().open && !s) LN().open = null;
+    host.innerHTML = `<div class="ln">${s ? lnSubjectHtml(s) : lnHomeHtml()}</div>`;
+  }
+  function lnHomeHtml() {
+    const subs = lnSubs();
+    if (!subs.length) return `<section class="ln-empty">${lnIcon(44)}<h2>What do you want to learn?</h2>
+      <p>Add a subject, like a language, a period of history or a craft. Posts that mention it collect here, with videos and books from your shelf. Your highlights turn into a few review cards a day, so what you read sticks.</p>
+      <div class="ln-ideas">${['Japanese', 'Roman history', 'Astronomy', 'Bookbinding', 'Photography', 'Gardening'].map(n => `<button class="ln-chip" type="button" data-ln="new" data-name="${esc(n)}">${esc(n)}</button>`).join('')}</div>
+      <button class="btn primary" type="button" data-ln="new">+ New subject</button></section>`;
+    const q = lnQueue(), first = q[0], fb = first && lnCard(first);
+    const per = subs.map(s => { const list = lnItems(s); return { s, list, fresh: lnNew(s, list), hl: lnHls(s), due: q.filter(c => c.sub === s.id).length }; });
+    const myday = lnData().myday !== false && myDayOn();
+    const top = `<div class="ln-top"><p class="ln-sub">${subs.length} ${subs.length === 1 ? 'subject' : 'subjects'} · ${q.length ? `${q.length} to review` : 'nothing to review'} · ${per.reduce((n, p) => n + p.fresh.length, 0)} new to read</p>
+      <div class="ln-acts">${myDayOn() ? `<button class="btn" type="button" data-ln="myday" aria-pressed="${myday}" title="A short Learn card on My Day’s Daily page">${myday ? '✓ ' : ''}Show in My Day</button>` : ''}<button class="btn primary" type="button" data-ln="new">+ New subject</button></div></div>`;
+    const rv = q.length ? `<section class="ln-rv"><h3 class="ln-lbl">Today’s review · ${q.length} ${q.length === 1 ? 'card' : 'cards'} · about ${Math.max(1, Math.round(q.length / 2.5))} min</h3>
+        <p class="ln-rq">${lnCloze(first.text, fb.blank, false)}</p>
+        <div class="ln-acts"><button class="btn primary" type="button" data-ln="review">Start review</button><span class="ln-sub">Made from your highlights</span></div>
+        <div class="ln-chips">${per.filter(p => p.due).map(p => `<button class="ln-chip" type="button" data-ln="review" data-s="${esc(p.s.id)}"><i style="background:${p.s.c}"></i>${esc(p.s.name)} · ${p.due}</button>`).join('')}</div></section>`
+      : `<section class="ln-rv"><h3 class="ln-lbl">Today’s review</h3><p class="ln-rq">${per.some(p => p.hl.length) ? 'All done for today. New cards come from what you highlight.' : 'Highlight a line in a post or book about one of your subjects, and it becomes a review card here.'}</p></section>`;
+    const cards = per.map(({ s, fresh, hl, due }) => {
+      const bk = (s.books || []).find(b => bookOf(b) && !(S.prefs.finished || {})[b]) || (s.books || []).find(b => bookOf(b));
+      const p = bk && bookPos(bk), pct = p && p.of ? Math.round(100 * (p.ch + 1) / p.of) : 0;
+      return `<button class="ln-card" type="button" data-ln="open" data-s="${esc(s.id)}">${lnCover(s)}<span class="ln-cb"><b class="ln-ct">${esc(s.name)}</b>
+        <span class="ln-sub">${fresh.length ? `<em>${fresh.length} new</em> · ` : ''}${hl.length} ${hl.length === 1 ? 'highlight' : 'highlights'}${(s.books || []).length ? ` · ${s.books.length} ${s.books.length === 1 ? 'book' : 'books'}` : ''}</span>
+        ${bk ? `<span class="ln-nx">Reading <b>${esc(bookOf(bk).title)}</b>${p ? ` · ${pct}%` : ''}</span>${p ? `<span class="bk-prog"><span style="width:${pct}%"></span></span>` : ''}` : fresh[0] ? `<span class="ln-nx">Next up <b>${esc(headline(fresh[0]))}</b></span>` : `<span class="ln-nx">${(s.words || []).length ? `Watching for ${esc(s.words.slice(0, 3).join(', '))}` : 'Add a few words to watch for'}</span>`}
+        <span class="ln-chips">${due ? `<span class="ln-chip due">${due} to review</span>` : '<span class="ln-chip">✓ Caught up</span>'}</span></span></button>`;
+    }).join('');
+    const news = per.flatMap(p => p.fresh.slice(0, 4).map(it => [p.s, it])).sort((a, b) => (b[1].date || '').localeCompare(a[1].date || '')).filter((x, i, a) => a.findIndex(y => y[1].id === x[1].id) === i).slice(0, 6);
+    return top + `<div class="ln-hero">${rv}${lnWeekHtml(subs)}</div>
+      <h3 class="ln-lbl">Your subjects</h3><div class="ln-grid">${cards}</div>
+      ${news.length ? `<h3 class="ln-lbl ln-gap">New in your subjects</h3><div class="ln-list">${news.map(([s, it]) => lnStory(s, it, true).replace('</button>', ` </button><span class="ln-chip"><i style="background:${s.c}"></i>${esc(s.name)}</span>`)).join('')}</div>` : ''}`;
+  }
+  function lnSubjectHtml(s) {
+    const list = lnItems(s), fresh = lnNew(s, list), hl = lnHls(s), notes = lnNotes(s), tab = LN().tab, due = lnQueue(s.id).length;
+    const since = s.at ? new Date(s.at).toLocaleDateString(undefined, { month: 'long', year: new Date(s.at).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' }) : '';
+    const srcs = [(s.words || []).length && `${s.words.length} ${s.words.length === 1 ? 'word' : 'words'}`, (s.feeds || []).length && `${s.feeds.length} ${s.feeds.length === 1 ? 'feed' : 'feeds'}`, (s.books || []).length && `${s.books.length} ${s.books.length === 1 ? 'book' : 'books'}`].filter(Boolean).join(', ');
+    const head = `<button class="linkish ln-back" type="button" data-ln="home">‹ Learn</button>
+      <div class="ln-shead">${lnCover(s, true)}<div class="ln-sh"><h2>${esc(s.name)}</h2><p class="ln-sub">${since ? `Since ${esc(since)} · ` : ''}${esc(srcs || 'no sources yet')}</p></div>
+      <div class="ln-acts"><button class="btn" type="button" data-ln="edit" data-s="${esc(s.id)}">Edit</button>${due ? `<button class="btn primary" type="button" data-ln="review" data-s="${esc(s.id)}">Review ${due}</button>` : ''}</div></div>
+      <div class="seg2 ln-tabs" role="tablist">${[['reading', 'Reading'], ['notes', `Notes${hl.length + notes.length ? ` (${hl.length + notes.length})` : ''}`], ['progress', 'Progress']].map(([k, t]) => `<button type="button" role="tab" data-ln="tab" data-t="${k}" aria-pressed="${tab === k}">${t}</button>`).join('')}</div>`;
+    if (tab === 'progress') return head + lnProgressHtml(s);
+    const notesHtml = `<section class="ln-panel"><div class="ln-ph"><h3 class="ln-lbl">Notes and highlights</h3></div>
+      <div class="ln-write"><textarea id="lnNote" rows="2" maxlength="4000" placeholder="Write a note about ${esc(s.name)}…"></textarea><button class="btn" type="button" data-ln="note" data-s="${esc(s.id)}">Save note</button></div>
+      ${[...notes.map(n => ({ n, at: n.at })), ...hl.map(c => ({ c, at: c.at }))].sort((a, b) => (b.at || '').localeCompare(a.at || '')).slice(0, tab === 'notes' ? 200 : 5).map(x => x.n
+        ? `<div class="ln-note"><p>${esc(x.n.t)}</p><p class="ln-sub">${esc(ago(x.n.at))} · <button class="linkish" type="button" data-ln="delnote" data-id="${esc(x.n.id)}">Delete</button></p></div>`
+        : lnHlHtml(x.c, s)).join('') || '<p class="ln-sub">Highlights you make in this subject’s posts and books show up here, and so do your notes.</p>'}
+      ${tab !== 'notes' && hl.length + notes.length > 5 ? `<button class="linkish" type="button" data-ln="tab" data-t="notes">See all ${hl.length + notes.length}</button>` : ''}</section>`;
+    if (tab === 'notes') return head + `<div class="ln-one">${notesHtml}</div>`;
+    const shown = LN().all ? fresh : fresh.slice(0, 8);
+    const saved = list.filter(it => it.saved && !isVideoItem(it) && !fresh.includes(it)).slice(0, 6);
+    const vids = list.filter(isVideoItem).slice(0, 4);
+    const left = `<h3 class="ln-lbl">New for this subject</h3>${shown.length ? `<div class="ln-list">${shown.map(it => lnStory(s, it)).join('')}</div>` : `<p class="ln-sub ln-none">Nothing new right now. ${(s.words || []).length ? 'Posts that mention its words show up here as your feeds bring them.' : 'Add a few words to watch for, or a feed, with Edit.'}</p>`}
+      ${fresh.length > shown.length ? `<button class="linkish" type="button" data-ln="all">Show all ${fresh.length}</button>` : ''}
+      ${saved.length ? `<h3 class="ln-lbl ln-gap">Saved for later</h3><div class="ln-list">${saved.map(it => lnStory(s, it)).join('')}</div>` : ''}
+      ${vids.length ? `<h3 class="ln-lbl ln-gap">Videos</h3>${lnVideos(vids)}` : ''}
+      ${(s.books || []).filter(bookOf).length ? `<h3 class="ln-lbl ln-gap">From your shelf</h3><div class="ln-books">${s.books.filter(bookOf).map(lnBook).join('')}</div>` : ''}`;
+    const watch = `<section class="ln-panel"><h3 class="ln-lbl">Collects posts about</h3>
+      <div class="ln-chips">${(s.words || []).map(w => `<span class="ln-chip">${esc(w)}<button type="button" data-ln="unword" data-s="${esc(s.id)}" data-w="${esc(w)}" aria-label="Stop watching for ${esc(w)}">×</button></span>`).join('')}
+        <form class="ln-addw" data-s="${esc(s.id)}"><input type="text" maxlength="40" placeholder="+ word" aria-label="Add a word to watch for" enterkeyhint="done"></form></div>
+      <p class="ln-sub">From all your feeds. Matching posts also stay in Today.</p>
+      ${(s.feeds || []).map(u => { const f = S.feeds.find(x => x.url === u); return `<div class="ln-src">${f ? nbFace(f, 'nb-av sm') : ''}<span>${esc(f?.title || u)}</span><em>every post</em><button class="linkish" type="button" data-ln="unfeed" data-s="${esc(s.id)}" data-u="${esc(u)}">Remove</button></div>`; }).join('')}
+      ${(s.pins || []).length ? `<p class="ln-sub">${s.pins.length} ${s.pins.length === 1 ? 'post' : 'posts'} you added from the Share menu</p>` : ''}</section>`;
+    return head + `<div class="ln-two"><div>${left}</div><div>${notesHtml}${watch}</div></div>`;
+  }
+  function lnProgressHtml(s) {
+    const start = s.at ? dayKey(new Date(s.at)) : lnPlus(lnToday(), -83);
+    const from = lnPlus(lnToday(), -83) > start ? lnPlus(lnToday(), -83) : start, days = lnDays(s, from);
+    const mon = addDays(new Date(from + 'T12:00:00'), -((new Date(from + 'T12:00:00').getDay() + 6) % 7));
+    const cells = []; for (let d = new Date(mon); dayKey(d) <= lnToday(); d = addDays(d, 1)) { const k = dayKey(d), n = k < from ? -1 : days[k] || 0; cells.push(`<i class="l${n < 0 ? 'x' : Math.min(3, n ? Math.ceil(n / 2) : 0)}" title="${esc(d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }))}${n > 0 ? `: ${n}` : ''}"></i>`); }
+    const list = lnItems(s), hl = lnHls(s);
+    let c = 0, ok = 0; for (const v of Object.values(lnData().log)) { c += v.s?.[s.id] || 0; ok += v.k?.[s.id] || 0; }
+    const rows = [['Posts read', list.filter(it => it.read).length], ['Videos', list.filter(isVideoItem).length], ['Highlights kept', hl.length], ['Notes written', lnNotes(s).length], ['Cards reviewed', c], ['Remembered', c ? Math.round(100 * ok / c) + '%' : '–']];
+    const books = (s.books || []).filter(bookOf).map(slug => { const p = bookPos(slug), done = (S.prefs.finished || {})[slug]; return `<p class="ln-ms">${esc(bookOf(slug).title)}: ${done ? 'finished' : p && p.of ? `${Math.round(100 * (p.ch + 1) / p.of)}% read` : 'not started'}</p>`; }).join('');
+    return `<div class="ln-two"><div>${lnWeekHtml([s], `This week in ${s.name}`)}
+      <section class="ln-panel"><h3 class="ln-lbl">${since(s)}</h3><div class="ln-heat">${cells.join('')}</div>
+      <p class="ln-sub">Each square is a day you read, highlighted, wrote or reviewed. There are no streaks to keep: miss a week and nothing is lost.</p></section></div>
+      <div><section class="ln-panel"><h3 class="ln-lbl">What you’ve done</h3>${rows.map(([k, v]) => `<div class="ln-row"><span>${k}</span><b>${v}</b></div>`).join('')}</section>
+      ${books ? `<section class="ln-panel"><h3 class="ln-lbl">Books</h3>${books}</section>` : ''}</div></div>`;
+    function since(x) { return x.at && start === from ? `Since ${new Date(x.at).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}` : 'The last 12 weeks'; }
+  }
+
+  // ---- Review
+  function lnStartReview(only) {
+    const q = lnQueue(only);
+    if (!q.length) { status('Nothing to review right now. New cards come from what you highlight.'); return; }
+    if (S.view !== 'learn') selectView('learn');
+    LN().rv = { q, i: 0, shown: false, done: 0, ok: 0, again: {}, only };
+    renderHead(); lnPaint(); $('main').scrollTo({ top: 0 });
+  }
+  function lnReviewHtml() {
+    const R = LN().rv, c = R.q[R.i];
+    if (!c) return `<div class="ln-rvw"><section class="ln-cardx ln-fin">${lnIcon(40)}<h2>That’s today’s review</h2><p>You went through ${R.done} ${R.done === 1 ? 'card' : 'cards'} and knew ${R.ok}. They come back when they’re due.</p><button class="btn primary" type="button" data-ln="rvdone">Back to Learn</button></section></div>`;
+    const s = lnSub(c.sub), k = lnCard(c), st = k.st;
+    const pips = R.q.length <= 24 ? `<div class="ln-pips">${R.q.map((_, i) => `<i class="${i < R.i ? 'on' : i === R.i ? 'now' : ''}"></i>`).join('')}</div>` : '';
+    return `<div class="ln-rvw"><div class="ln-rvh"><button class="linkish ln-back" type="button" data-ln="rvdone">‹ Learn</button><span class="ln-sub">${R.i + 1} of ${R.q.length}</span></div>
+      <section class="ln-cardx"><span class="ln-chip"><i style="background:${s?.c || 'var(--accent)'}"></i>${esc(s?.name || '')}</span>
+        <p class="ln-cq">${lnCloze(c.text, k.blank, R.shown)}</p>
+        ${R.shown ? `<div class="ln-ans"><p class="ln-sub">Your highlight · ${esc(c.from)}</p>${c.note ? `<p class="ln-note">${esc(c.note)}</p>` : ''}
+          <div class="ln-grade">${[['again', 'Again'], ['almost', 'Almost'], ['got', 'Got it']].map(([g, t]) => `<button class="btn${g === 'got' ? ' primary' : ''}" type="button" data-ln="grade" data-g="${g}">${t}<small>${lnWhen(lnNext(st, g))}</small></button>`).join('')}</div>
+          <p class="ln-tiny"><button class="linkish" type="button" data-ln="hlopen" data-key="${esc(c.key)}">Open where it’s from</button>${k.n > 1 ? ` · <button class="linkish" type="button" data-ln="reblank">Blank another word</button>` : ''} · <button class="linkish" type="button" data-ln="drop">Stop reviewing this one</button></p></div>`
+        : `<div class="ln-acts ln-mid"><button class="btn primary" type="button" data-ln="show">Show answer</button></div>
+          ${k.n > 1 ? '<p class="ln-tiny"><button class="linkish" type="button" data-ln="reblank">Blank another word</button></p>' : ''}`}</section>
+      ${pips}<p class="ln-sub ln-c">Cards come from your highlights in this subject’s posts and books. ${IOS ? '' : 'Space shows the answer; 1, 2 and 3 grade it.'}</p></div>`;
+  }
+  function lnGrade(g) {
+    const R = LN().rv, c = R?.q[R.i]; if (!c) return;
+    const L = lnData(), t = lnToday(), st = L.cards[c.key] || {}, fresh = !L.cards[c.key];
+    const n = lnNext(st, g);
+    L.cards[c.key] = { ...st, d: lnPlus(t, Math.max(n, 0)), i: n };
+    if (fresh) { L.newDay = L.newDay?.d === t ? { d: t, n: L.newDay.n + 1 } : { d: t, n: 1 }; }
+    const day = (L.log[t] ||= { c: 0, ok: 0, s: {}, k: {} }); day.s ||= {}; day.k ||= {};
+    day.c++; day.s[c.sub] = (day.s[c.sub] || 0) + 1;
+    if (g === 'got') { day.ok++; day.k[c.sub] = (day.k[c.sub] || 0) + 1; R.ok++; }
+    R.done++;
+    if (g === 'again' && (R.again[c.key] || 0) < 2) { R.again[c.key] = (R.again[c.key] || 0) + 1; R.q.push(c); }
+    for (const k of Object.keys(L.log)) if (k < lnPlus(t, -400)) delete L.log[k];
+    lnSave();
+    R.i++; R.shown = false; lnPaint(); renderRail();
+  }
+
+  // ---- New subject / Edit
+  function lnSheet(id, name) {
+    const s = id ? lnSub(id) : null;
+    const st = { name: s?.name || name || '', words: [...(s?.words || (name ? [name] : []))], feeds: new Set(s?.feeds || []), books: new Set(s?.books || []), c: s?.c || lnColors()[lnSubs().length % lnColors().length], myday: true };
+    const el = sheet('lnSheet', '', s ? `Edit ${s.name}` : 'New subject');
+    el.classList.add('ln-sheet');
+    const matches = () => { const tmp = { words: st.words, feeds: [...st.feeds] }; return S.items.filter(it => lnHas(tmp, it) && Date.now() - Date.parse(it.date) < 31 * DAY).length; };
+    const feedsByMatch = () => {
+      const tmp = { words: st.words }, n = new Map();
+      if (st.words.length) for (const it of S.items) if (lnHas(tmp, it)) { const f = feedById(it.feed_id); if (f) n.set(f.url, (n.get(f.url) || 0) + 1); }
+      return S.feeds.filter(f => !isEmailFeed(f) && !isJobFeed(f) && (n.get(f.url) || st.feeds.has(f.url))).sort((a, b) => (n.get(b.url) || 0) - (n.get(a.url) || 0)).slice(0, 8).map(f => [f, n.get(f.url) || 0]);
+    };
+    const paint = () => {
+      const m = matches(), fs = feedsByMatch(), shelf = allBooks();
+      el.querySelector('.sheet').innerHTML = `<div class="row ln-shh"><h2>${s ? 'Edit subject' : 'New subject'}</h2><button class="icon" type="button" data-lns="x" aria-label="Close">✕</button></div>
+        <label class="ln-lab">Name<input id="lnName" type="text" maxlength="60" value="${esc(st.name)}" placeholder="Japanese, Roman history, bread…" autocomplete="off"></label>
+        <div class="ln-colors" role="radiogroup" aria-label="Color">${lnColors().map(c => `<button type="button" role="radio" data-lns="c" data-c="${c}" aria-checked="${st.c === c}" style="background:${c}" aria-label="Color"></button>`).join('')}</div>
+        <p class="ln-lab">Collect posts that mention</p>
+        <div class="ln-chips">${st.words.map(w => `<span class="ln-chip on">${esc(w)}<button type="button" data-lns="unw" data-w="${esc(w)}" aria-label="Remove ${esc(w)}">×</button></span>`).join('')}<form id="lnWordF"><input id="lnWord" type="text" maxlength="40" placeholder="+ word" aria-label="Add a word" enterkeyhint="done"></form></div>
+        <p class="ln-hint">${st.words.length || st.feeds.size ? `${m} ${m === 1 ? 'post' : 'posts'} in your feeds this past month ${m === 1 ? 'matches' : 'match'}.` : 'Words, names or phrases. Separate several with commas.'}</p>
+        ${fs.length ? `<p class="ln-lab">Every post from these feeds too</p>${fs.map(([f, n]) => `<button type="button" class="ln-opt" data-lns="feed" data-u="${esc(f.url)}" aria-pressed="${st.feeds.has(f.url)}">${nbFace(f, 'nb-av md')}<span><b>${esc(f.title)}</b><small>${n ? `${n} ${n === 1 ? 'post matches' : 'posts match'}` : 'added'}</small></span><i>${st.feeds.has(f.url) ? '✓' : '+'}</i></button>`).join('')}` : ''}
+        ${shelf.length ? `<p class="ln-lab">Books from your shelf</p><div class="ln-chips">${shelf.slice(0, 40).map(b => `<button type="button" class="ln-chip${st.books.has(b.slug) ? ' on' : ''}" data-lns="book" data-slug="${esc(b.slug)}" aria-pressed="${st.books.has(b.slug)}">${st.books.has(b.slug) ? '✓ ' : ''}${esc(b.title)}</button>`).join('')}</div>` : ''}
+        <div class="row sheet-foot">${s ? '<button class="btn danger ln-del" type="button" data-lns="del">Delete subject</button>' : ''}<button class="btn" type="button" data-lns="x">Cancel</button><button class="btn primary" type="button" data-lns="ok">${s ? 'Save' : 'Create subject'}</button></div>`;
+      const n = $('lnName'); n.oninput = () => { st.name = n.value; };
+      $('lnWordF').onsubmit = e => { e.preventDefault(); addWords($('lnWord').value); };
+      $('lnWord').onblur = () => { if ($('lnWord').value.trim()) addWords($('lnWord').value); };
+    };
+    const addWords = v => { for (const w of v.split(',').map(x => x.trim()).filter(Boolean)) if (!st.words.some(x => x.toLowerCase() === w.toLowerCase())) st.words.push(w.slice(0, 40)); paint(); setTimeout(() => $('lnWord')?.focus(), 0); };
+    el.onclick = e => {
+      const b = e.target.closest('[data-lns]'); if (!b) return;
+      const k = b.dataset.lns;
+      if (k === 'x') { el.hidden = true; return; }
+      if (k === 'c') { st.c = b.dataset.c; paint(); return; }
+      if (k === 'unw') { st.words = st.words.filter(w => w !== b.dataset.w); paint(); return; }
+      if (k === 'feed') { const u = b.dataset.u; if (st.feeds.has(u)) st.feeds.delete(u); else st.feeds.add(u); paint(); return; }
+      if (k === 'book') { const g = b.dataset.slug; if (st.books.has(g)) st.books.delete(g); else st.books.add(g); paint(); return; }
+      if (k === 'del') {
+        if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Delete it? Your highlights stay'; return; }
+        const L = lnData(); L.subjects = L.subjects.filter(x => x.id !== s.id); L.notes = L.notes.filter(x => x.s !== s.id);
+        lnSave(); el.hidden = true; LN().open = null; renderHead(); lnPaint(); renderRail(); status(`${s.name} is gone from Learn.`); return;
+      }
+      if (k === 'ok') {
+        const typed = $('lnWord')?.value.trim(); if (typed) addWords(typed);
+        const nm = ($('lnName')?.value || '').trim(); if (!nm) { $('lnName').focus(); status('Give the subject a name.'); return; }
+        const L = lnData();
+        const x = s || { id: 's' + Date.now().toString(36), at: new Date().toISOString(), pins: [] };
+        Object.assign(x, { name: nm.slice(0, 60), words: st.words.length ? st.words : [nm], feeds: [...st.feeds], books: [...st.books], c: st.c });
+        if (!s) L.subjects.push(x);
+        LN().re = null; lnSave(); el.hidden = true;
+        if (S.view !== 'learn') selectView('learn');
+        LN().open = x.id; LN().tab = 'reading'; renderHead(); lnPaint(); renderRail();
+        if (lnSheet.pin) { lnPin(x.id, lnSheet.pin); lnSheet.pin = null; }
+      }
+    };
+    paint();
+    if (!s) setTimeout(() => (st.name ? $('lnWord') : $('lnName'))?.focus(), 30);
+  }
+  function lnPin(id, it) {
+    const s = lnSub(id); if (!s || !it) return;
+    s.pins ||= [];
+    if (!s.pins.some(p => p.url === it.link)) s.pins.push({ url: it.link, title: headline(it).slice(0, 200) });
+    if (s.pins.length > 300) s.pins.splice(0, s.pins.length - 300);
+    lnSave(); status(`Added to ${s.name}. Highlights you make in it go into its review.`);
+    if (S.view === 'learn' && !S.readerId) lnPaint();
+  }
+  // Share menu › Add to a subject
+  function lnAddItem(it) {
+    const subs = lnSubs();
+    const el = sheet('lnPick', `<h2>Add to a subject</h2><p>${esc(headline(it))}</p>
+      <div class="ln-pick">${subs.map(s => `<button type="button" class="ln-opt" data-lnp="${esc(s.id)}">${lnCover(s)}<span><b>${esc(s.name)}</b><small>${lnHas(s, it) ? 'already here' : `${lnItems(s).length} posts`}</small></span></button>`).join('')}
+        <button type="button" class="ln-opt" data-lnp="new"><span class="ln-cov" style="--c:var(--muted)">+</span><span><b>New subject…</b></span></button></div>
+      <div class="row sheet-foot"><button class="btn" type="button" data-lnp="x">Cancel</button></div>`, 'Add to a subject');
+    el.onclick = e => { const b = e.target.closest('[data-lnp]'); if (!b) return; el.hidden = true; const k = b.dataset.lnp; if (k === 'x') return; if (k === 'new') { lnSheet.pin = it; lnSheet(null, ''); return; } lnPin(k, it); };
+  }
+
+  // ---- Clicks and keys
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-ln]'); if (!b || !b.closest('#list, #lnToday, .ln-mdcard')) return;
+    const k = b.dataset.ln, R = LN();
+    if (k === 'new') { lnSheet(null, b.dataset.name || ''); return; }
+    if (k === 'open') { if (S.view !== 'learn') selectView('learn'); R.open = b.dataset.s; R.tab = 'reading'; R.all = false; renderHead(); lnPaint(); $('main').scrollTo({ top: 0 }); return; }
+    if (k === 'home') { R.open = null; renderHead(); lnPaint(); $('main').scrollTo({ top: 0 }); return; }
+    if (k === 'tab') { R.tab = b.dataset.t; lnPaint(); return; }
+    if (k === 'all') { R.all = true; lnPaint(); return; }
+    if (k === 'edit') { lnSheet(b.dataset.s); return; }
+    if (k === 'review') { lnStartReview(b.dataset.s || null); return; }
+    if (k === 'show') { R.rv.shown = true; lnPaint(); return; }
+    if (k === 'grade') { lnGrade(b.dataset.g); return; }
+    if (k === 'reblank') { const c = R.rv?.q[R.rv.i]; if (!c) return; const L = lnData(), st = L.cards[c.key]; if (st) st.w = (st.w || 0) + 1; else (R.rv.w ||= {})[c.key] = 1; if (!st) { L.cards[c.key] = { d: lnToday(), i: 0, w: 1 }; } lnSave(); lnPaint(); return; }
+    if (k === 'drop') { const c = R.rv?.q[R.rv.i]; if (!c) return; lnData().cards[c.key] = { d: '9999-12-31', i: 99999 }; lnSave(); R.rv.q.splice(R.rv.i, 1); R.rv.shown = false; lnPaint(); renderRail(); status('That one won’t come back for review.'); return; }
+    if (k === 'rvdone') { R.rv = null; renderHead(); lnPaint(); renderRail(); return; }
+    if (k === 'studied') { const it = item(b.dataset.id); if (it) { mark(it.id, { read: !it.read }); setTimeout(() => { if (S.view === 'learn') lnPaint(); }, 50); } return; }
+    if (k === 'book') { selectView('books'); openBook(b.dataset.slug); return; }
+    if (k === 'hlopen') {
+      const key = b.dataset.key;
+      if (key.startsWith('b:')) { const [, slug, mid] = key.split(':'); selectView('books'); Promise.resolve(openBook(slug)).then(() => { const m = bookMarks(slug).find(x => x.id === mid); if (m) bookGoTo(m.ch, () => document.querySelector(`#bkPages [data-mark="${m.id}"]`)); }); return; }
+      const h = S.highlights.find(x => 'h' + x.id === key); if (h && item(h.item_id)) { openReader(h.item_id); setTimeout(() => $('rBody')?.querySelector(`mark[data-h="${h.id}"]`)?.scrollIntoView({ block: 'center' }), 600); }
+      return;
+    }
+    if (k === 'note') { const t = $('lnNote')?.value.trim(); if (!t) { $('lnNote')?.focus(); return; } lnData().notes.push({ id: 'n' + Date.now().toString(36), s: b.dataset.s, t: t.slice(0, 4000), at: new Date().toISOString() }); lnSave(); lnPaint(); return; }
+    if (k === 'delnote') { const L = lnData(); L.notes = L.notes.filter(n => n.id !== b.dataset.id); lnSave(); lnPaint(); return; }
+    if (k === 'unword') { const s = lnSub(b.dataset.s); if (s) { s.words = (s.words || []).filter(w => w !== b.dataset.w); LN().re = null; lnSave(); lnPaint(); } return; }
+    if (k === 'unfeed') { const s = lnSub(b.dataset.s); if (s) { s.feeds = (s.feeds || []).filter(u => u !== b.dataset.u); lnSave(); lnPaint(); } return; }
+    if (k === 'myday') { const L = lnData(); L.myday = L.myday === false; lnSave(); lnPaint(); status(L.myday ? 'Learn shows on My Day’s Daily page.' : 'Learn is off My Day.'); return; }
+    if (k === 'hide') { store.set('lnTodayHidden', new Date().toDateString()); renderList(); return; }
+  });
+  document.addEventListener('submit', e => {
+    const f = e.target.closest?.('.ln-addw'); if (!f) return; e.preventDefault();
+    const s = lnSub(f.dataset.s), v = f.querySelector('input').value; if (!s || !v.trim()) return;
+    s.words ||= []; for (const w of v.split(',').map(x => x.trim()).filter(Boolean)) if (!s.words.some(x => x.toLowerCase() === w.toLowerCase())) s.words.push(w.slice(0, 40));
+    LN().re = null; lnSave(); lnPaint(); setTimeout(() => document.querySelector('.ln-addw input')?.focus(), 0);
+  });
+  document.addEventListener('keydown', e => {
+    const R = LN().rv; if (!R || S.view !== 'learn' || S.readerId || e.metaKey || e.ctrlKey || e.target.closest?.('input, textarea, select') || document.querySelector('.overlay:not([hidden])')) return;
+    if (!R.q[R.i]) return;
+    if (!R.shown && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); R.shown = true; lnPaint(); return; }
+    if (R.shown && ['1', '2', '3'].includes(e.key)) { e.preventDefault(); lnGrade(['again', 'almost', 'got'][Number(e.key) - 1]); }
+  });
+
+  // ---- On Today and My Day: a short card with today's cards and where you left off
+  function lnTodayHtml() {
+    if (!lnOn() || !lnSubs().length || store.get('lnTodayHidden') === new Date().toDateString()) return '';
+    const n = lnDueCount(); if (!n) return '';
+    return `<section class="ln-tcard" id="lnToday">${lnTcardBody(n)}<button class="ln-x" type="button" data-ln="hide" title="Hide for today" aria-label="Hide for today">×</button></section>`;
+  }
+  function lnTcardBody(n) {
+    const subs = lnSubs(), bk = subs.flatMap(s => s.books || []).find(b => bookOf(b) && bookPos(b) && !(S.prefs.finished || {})[b]);
+    const fresh = subs.map(s => [s, lnNew(s).length]).filter(x => x[1]).slice(0, 3);
+    return `<p class="ln-lbl">${lnIcon(15)} Learn today</p>
+      <p class="ln-tq">${n} ${n === 1 ? 'card' : 'cards'} to review, about ${Math.max(1, Math.round(n / 2.5))} ${Math.round(n / 2.5) > 1 ? 'minutes' : 'minute'}.${bk ? ` Then pick up <i>${esc(bookOf(bk).title)}</i> where you left off.` : ''}</p>
+      <div class="ln-acts"><button class="btn primary" type="button" data-ln="review">Start review</button>${fresh.length ? `<span class="ln-sub">${fresh.map(([s, k]) => `${k} new in ${esc(s.name)}`).join(' · ')}</span>` : ''}</div>`;
+  }
+  function lnMyDayHtml() {
+    if (!lnOn() || lnData().myday === false || !lnSubs().length) return '';
+    const n = lnDueCount(); if (!n) return '';
+    return `<section class="ag-sec ln-mdcard">${lnTcardBody(n)}</section>`;
+  }
+
   load();
 })();
