@@ -3678,6 +3678,18 @@ html.ios .lt-check { width: 26px; height: 26px; }
 .journal .jn-entry { max-width: 760px; margin: 0 auto; }
 .journal .jn-ebar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; position: sticky; top: 0; z-index: 5; padding: 8px 0; background: color-mix(in srgb, var(--b-bg, var(--bg)) 92%, transparent); backdrop-filter: blur(8px); }
 .journal .jn-back { font-size: 14px; }
+.journal .jn-nav { display: inline-flex; gap: 4px; }
+.journal .jn-step { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.journal .jn-step .jn-chev { font-size: 18px; line-height: 1; margin-top: -2px; }
+.journal .jn-step:disabled { opacity: .4; cursor: default; }
+.journal .jn-fnav { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 22px 0 4px; }
+.journal .jn-fstep { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: color-mix(in srgb, var(--bg) 70%, transparent); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.journal .jn-fstep.later { align-items: flex-end; text-align: right; grid-column: 2; }
+.journal .jn-fstep:hover { border-color: var(--jc, var(--accent)); }
+.journal .jn-fstep small { font-size: 12px; color: var(--muted); }
+.journal .jn-fstep b { font-size: 14px; font-weight: 600; }
+.journal .jn-fstep span { font-size: 13px; color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 600px) { .journal .jn-ebar .jn-nav { display: none; } }
 .journal .jn-saved { font-size: 12.5px; color: var(--muted); }
 .journal .jn-saved.err { color: var(--danger); }
 .journal .jn-eacts { margin-left: auto; display: flex; gap: 6px; }
