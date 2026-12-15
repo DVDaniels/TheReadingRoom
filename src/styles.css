@@ -6293,3 +6293,14 @@ body.welcome .nav .count, body.welcome .tb-n { visibility: hidden; }
 .upnext .mu-list button:hover { background: var(--accent-soft); }
 .upnext .mu-list img, .upnext .mu-list .un-noimg { width: 96px; border-radius: 6px; }
 .miniplayer.is-music .mp-title, .miniplayer.is-music .mp-title:hover { text-decoration: none; color: inherit; }
+
+/* Café › You › On your site (Dec 15, 2026): your own site's comments, waiting ones first */
+.sc-head { margin: 18px 0 4px; font-size: 13px; font-weight: 700; letter-spacing: .02em; text-transform: uppercase; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.sc-head:first-of-type { margin-top: 6px; }
+.sc-ev.held { background: color-mix(in srgb, var(--saved) 7%, transparent); border-radius: 12px; padding-left: 8px; padding-right: 8px; }
+.sc-ev .sc-host { color: var(--muted); font-size: 13px; }
+.sc-on { margin: 2px 0 0; font-size: 13.5px; color: var(--muted); }
+.sc-on .linkish { font-size: inherit; font-weight: 600; color: var(--ink); text-align: left; }
+.sc-text { white-space: pre-line; }
+.sc-hint { margin: 6px 0 0; }
+.sc-empty { padding: 14px 0; }

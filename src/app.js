@@ -35,6 +35,8 @@
   // a reload meanwhile mustn't bring them back
   const mailHide = new Set();
   const SOC = { accounts: {}, conv: null, loading: false, open: new Set(), threads: new Map(), whole: new Map(), rootOf: new Map(), wideOpen: new Set(), err: [], tab: 'blogs', profiles: null, followers: null, shared: null, mentions: null, readers: null, theirBlogs: null };
+  // Café › You › On your site: comments hidden while Spam/Trash wait for Undo, the one being answered, the reply hint
+  const SC = { gone: new Set(), pending: null, reply: '', busy: false, hint: '' };
   const NET = { bluesky: 'Bluesky', mastodon: 'Mastodon', gab: 'Gab', tumblr: 'Tumblr' };
   // the networks you can share copies to and talk on. Gab (a version of Mastodon) was tried Nov 26 and taken out: gab.com
   // turns away outside apps, so it's left out here; the Rust side (MASTO_KEY "gab") stays, switched off with no way to connect.
@@ -1535,6 +1537,7 @@
     const nm = a => a?.name || a?.handle || 'Someone';
     for (const n of SOC.conv?.replies || []) if (fresh(n.created_at)) out.push({ date: n.created_at, who: nm(n.author), face: n.author?.avatar, title: `${nm(n.author)} replied to you`, sub: clip(n.text), go: 'you', tag: 'Café' });
     for (const n of SOC.mentions || []) if (fresh(n.created_at)) out.push({ date: n.created_at, who: nm(n.author), face: n.author?.avatar, title: `${nm(n.author)} mentioned your blog`, sub: clip(n.text), go: 'you', tag: 'Café' });
+    for (const c of SOC.comments?.held || []) if (!SC.gone.has(c.id)) out.push({ date: c.date, who: c.name || 'Someone', face: c.avatar, title: `${c.name || 'Someone'} commented on ${c.post_title ? `“${c.post_title}”` : 'your post'}: waiting for your approval`, sub: clip(c.text), go: 'you', tag: 'Café' });
     for (const c of SOC.comments?.comments || []) if (fresh(c.date) && (c.kind === 'comment' || c.kind === 'mention')) out.push({ date: c.date, who: c.name || 'Someone', face: c.avatar,
       title: `${c.name || 'Someone'} ${c.kind === 'comment' ? 'commented on' : 'mentioned'} ${c.post_title ? `“${c.post_title}”` : 'your post'}`, sub: clip(c.text), go: 'you', tag: 'Café' });
     for (const c of SOC.tumblr || []) if (fresh(c.date) && TUMBLR_SAID[c.kind]) out.push({ date: c.date, who: c.name || 'Someone', face: c.avatar, title: `${c.name || 'Someone'} ${TUMBLR_SAID[c.kind]}${['tumblr-reply', 'tumblr-reblog_with_content'].includes(c.kind) ? (c.post_title ? ` “${c.post_title}”` : ' your post') : ''} on Tumblr`, sub: clip(c.text), go: 'you', tag: 'Café' });
@@ -1608,10 +1611,13 @@
       // background redraws (pictures, accounts, new replies) must not wipe a reply you're writing
       const nform = document.querySelector('#list .n-form textarea');
       if (nform && nform.value.trim()) return;
-      const open = document.querySelector('#list .nb-rbox textarea');
+      const open = document.querySelector('#list .nb-rbox:not(.sc-rbox) textarea');
       const keep = open && { id: open.closest('.n-box').dataset.box.slice(3), text: open.value, focus: document.activeElement === open, at: open.selectionStart };
+      // a reply to a comment on your site (On your site): its words are kept as a draft; keep the caret too
+      const sc = $('scText'), scKeep = sc && document.activeElement === sc && { at: sc.selectionStart };
       $('list').innerHTML = talkHtml();
       if (keep) { const it = item(keep.id); if (it) nbReplyBox(null, it, keep); }
+      if (scKeep && $('scText')) { const t = $('scText'); t.focus({ preventScroll: true }); try { t.setSelectionRange(scKeep.at, scKeep.at); } catch {} }
       return;
     }
     if (S.view === 'jobs') { $('list').innerHTML = jobsHtml(); return; }
@@ -6415,7 +6421,7 @@
     return `<h2 id="socialTitle">Your site, Tumblr, Flickr, Mastodon &amp; Bluesky</h2>
       <p>Connect your own site and accounts to post notes and stories with your thoughts, and to see and answer the replies in Café. Sign-ins are kept in Apple’s Keychain and sync to your other Apple devices through iCloud Keychain; they’re sent only to your own site and servers.</p>
       <section class="acct"><h3>${ICONS.site}Your site <small class="acct-sub">WordPress</small></h3>${wp
-        ? `<p>Connected to <b>${esc(wp.name)}</b> (${esc(wp.site.replace(/^https?:\/\//, ''))}) ${wp.wpcom ? ' through WordPress.com' : ''}${wp.user ? ` as ${esc(wp.user)}` : ''}. Notes go in a Notes category there.</p><div class="row"><button class="btn" data-disconnect="wordpress">Disconnect</button></div>
+        ? `<p>Connected to <b>${esc(wp.name)}</b> (${esc(wp.site.replace(/^https?:\/\//, ''))}) ${wp.wpcom ? ' through WordPress.com' : ''}${wp.user ? ` as ${esc(wp.user)}` : ''}. Notes go in a Notes category there.</p>${SOC.comments?.why ? `<p class="note">${esc(SOC.comments.why)}</p>` : ''}<div class="row"><button class="btn" data-disconnect="wordpress">Disconnect</button></div>
         ${(SOC.accounts.wordpress_sites || []).length > 1 ? `<ul class="wp-sites" aria-label="Your WordPress sites">${SOC.accounts.wordpress_sites.map(x => `<li><span><b>${esc(x.name || x.site)}</b> <small>${esc(x.site.replace(/^https?:\/\//, ''))}</small></span>${x.active ? '<span class="wp-on">In use</span>' : `<button class="btn" type="button" data-wpuse="${esc(x.site)}">Use this one</button><button class="linkish" type="button" data-wpforget="${esc(x.site)}">Remove</button>`}</li>`).join('')}</ul>
           <p class="acct-sub">Writing, notes, stats and comments work with the site in use. Switch any time here or at the top of Writing.</p>` : ''}
         <details class="wp-add"${SOC.wpAddOpen ? ' open' : ''}><summary>Add another WordPress site</summary>
@@ -9437,14 +9443,15 @@
     const x = nbIndex(), ev = [];
     for (const n of SOC.conv?.replies || []) ev.push({ k: 'r:' + n.network + ':' + n.id, date: n.created_at, who: n.author?.name || n.author?.handle, what: 'replied to you', text: n.text });
     for (const n of SOC.mentions || []) ev.push({ k: 'm:' + n.network + ':' + n.id, date: n.created_at, who: n.author?.name || n.author?.handle, what: 'mentioned your blog', text: n.text });
-    for (const c of SOC.comments?.comments || []) ev.push({ k: 'c:' + c.id + ':' + c.date, date: c.date, who: c.name || 'Someone', what: c.kind === 'comment' ? `commented on “${c.post_title || 'your post'}”` : c.kind === 'like' ? `liked “${c.post_title || 'your post'}”` : `mentioned “${c.post_title || 'your post'}”`, text: c.text });
+    for (const c of SOC.comments?.held || []) ev.push({ k: 'o:' + c.id, date: c.date, who: c.name || 'Someone', what: `left a comment on “${c.post_title || 'your post'}” for you to approve`, text: c.text });
+    for (const c of SOC.comments?.comments || []) ev.push({ k: 'o:' + c.id, date: c.date, who: c.name || 'Someone', what: c.kind === 'comment' ? `commented on “${c.post_title || 'your post'}”` : c.kind === 'like' ? `liked “${c.post_title || 'your post'}”` : `mentioned “${c.post_title || 'your post'}”`, text: c.text });
     for (const c of SOC.flickr || []) ev.push({ k: 'f:' + c.id, date: c.date, who: c.name || 'Someone', what: `commented on your Flickr photo “${c.photo || 'a photo'}”`, text: c.text });
     for (const i of S.items) if (x.toMe.has(i.id)) ev.push({ k: 'l:' + i.id, date: i.date, who: nbWho(i)?.title || hostOfU(i.link), what: 'linked to you', text: headline(i) });
     const had = alertedSet() || new Set();
     const save = () => store.set('youAlerted', JSON.stringify([...had].slice(-ALERT_MAX)));
     // The first time each kind has loaded, just remember what's there: no burst of old news
     let seeded; try { seeded = new Set(JSON.parse(store.get('youSeeded') || '[]')); } catch { seeded = new Set(); }
-    const loaded = { r: !!SOC.conv, m: !!SOC.mentions, c: !!SOC.comments, f: !!SOC.flickr, l: true };
+    const loaded = { r: !!SOC.conv, m: !!SOC.mentions, o: !!SOC.comments, f: !!SOC.flickr, l: true };
     let changed = false;
     for (const k of Object.keys(loaded)) if (loaded[k] && !seeded.has(k)) { ev.filter(e => e.k[0] === k).forEach(e => had.add(e.k)); seeded.add(k); changed = true; }
     if (changed) { store.set('youSeeded', JSON.stringify([...seeded])); save(); }
@@ -9926,8 +9933,12 @@
 
   // ---- You: everything coming your way, in one place. Replies on Mastodon and Bluesky, comments and Webmentions
   // on your own site, blogs linking to you, mentions of your blog, and emails from the people you read.
-  const YOU_CHIPS = [['', 'Everything'], ['myreplies', 'Your replies'], ['replies', 'Replies'], ['comments', 'Comments'], ['tumblr', 'Tumblr'], ['flickr', 'Flickr'], ['mentions', 'Mentions'], ['posts', 'Your posts']];
-  const newComments = () => [...(SOC.comments?.comments || []), ...(SOC.tumblr || []), ...(SOC.flickr || [])].filter(c => Date.parse(c.date) > socialSeen()).length;
+  const YOU_CHIPS = [['', 'Everything'], ['myreplies', 'Your replies'], ['replies', 'Replies'], ['comments', 'On your site'], ['tumblr', 'Tumblr'], ['flickr', 'Flickr'], ['mentions', 'Mentions'], ['posts', 'Your posts']];
+  // Your own site's comments count only while they wait for approval (David, Dec 15); an account that can't
+  // moderate them keeps counting new ones, as before. Tumblr and Flickr count what's new.
+  const siteModerates = () => !!SOC.comments?.moderate;
+  const siteWaiting = () => siteModerates() ? (SOC.comments.waiting || 0) : 0;
+  const newComments = () => siteWaiting() + [...(siteModerates() ? [] : SOC.comments?.comments || []), ...(SOC.tumblr || []), ...(SOC.flickr || [])].filter(c => Date.parse(c.date) > socialSeen()).length;
   // People talking to you on Tumblr (Rust tumblr_activity): replies, reblogs with words, mentions and asks. No likes,
   // follows or plain reblogs (David, Nov 25: "keep conversations about people talking"). Answering happens on Tumblr.
   const TUMBLR_SAID = { 'tumblr-reply': 'replied to', 'tumblr-reblog_with_content': 'reblogged', 'tumblr-mention_in_reply': 'mentioned you in a reply', 'tumblr-mention_in_post': 'mentioned you in a post', 'tumblr-ask': 'sent you an ask' };
@@ -11102,6 +11113,130 @@
     const wait = setInterval(() => { if (el.hidden) { clearInterval(wait); return; } if (FL.mine != null || FL.mErr) { clearInterval(wait); paint(); } }, 400);
   }
 
+  // ---- On your site (David, Dec 15): comments on your own WordPress posts, waiting ones first, answered and
+  // moderated here instead of in wp-admin. Only for an account that can moderate comments (Rust site_comments
+  // reads them with context=edit and never asks for the writer's email or IP). The words come as plain text.
+  // Spam and Trash wait a few seconds for Undo before they reach your site; nothing is ever deleted for good.
+  const SC_SAID = { mention: 'mentioned', like: 'liked', repost: 'reposted', pingback: 'linked to', trackback: 'linked to', bookmark: 'bookmarked' };
+  function siteCmHtml(c) {
+    const held = c.status === 'hold';
+    const said = c.kind === 'comment' ? 'commented on' : (SC_SAID[c.kind] || 'mentioned');
+    const from = c.route === 'fediverse' ? ' · from the fediverse' : c.route === 'webmention' ? ' · from their site' : '';
+    const face = isWeb(c.avatar) ? `<span class="nb-av md"><img class="nb-face-img" src="${esc(c.avatar)}" alt="" loading="lazy" referrerpolicy="no-referrer">${esc((c.name || '?')[0].toUpperCase())}</span>`
+      : `<span class="nb-av md" style="--h:${hueFor(c.name)}">${esc((c.name || '?')[0].toUpperCase())}</span>`;
+    const site = isWeb(c.url) ? c.url : '';
+    const canReply = ['comment', 'mention'].includes(c.kind) && (c.route !== 'webmention' || isWeb(c.source));
+    const b = (k, l, cls = 'linkish') => `<button class="${cls}" data-talk="sc" data-k="${k}" data-id="${c.id}">${l}</button>`;
+    const acts = [canReply ? b('reply', 'Reply') : '', held ? b('approved', 'Approve') : b('hold', 'Unapprove'), b('spam', 'Spam'), b('trash', 'Trash')];
+    if (site) acts.push(`<button class="linkish" data-talk="sc" data-k="visit" data-url="${esc(site)}" title="Opens their site in the app, where you can follow it">Visit their site</button>`);
+    const open = SC.reply === String(c.id);
+    const hint = SC.hint === String(c.id) ? `<p class="note sc-hint">They may not see this. <button class="b-link" type="button" data-talk="sc" data-k="visit" data-url="${esc(site)}">Visit their site</button> to say hello.</p>` : '';
+    return `<article class="yu-ev sc-ev${held ? ' held' : ''}" data-sc="${c.id}">${face}<div class="nb-main">
+      <div class="nb-by"><b>${esc(c.name || 'Someone')}</b>${site ? `<button class="linkish sc-host" data-talk="sc" data-k="visit" data-url="${esc(site)}">${esc(hostOfU(site))}</button>` : ''}<time>${esc(fmtWhen(c.date))}</time></div>
+      <p class="sc-on">${said} ${c.post_title || c.post_link ? `<button class="linkish" data-talk="sc" data-k="post" data-url="${esc(c.post_link || c.link)}">${esc(c.post_title || 'your post')}</button>` : 'your post'}${from}</p>
+      ${c.text && !(c.kind !== 'comment' && c.text.length < 3) ? `<p class="nb-text sc-text">${esc(c.text)}</p>` : ''}
+      <div class="nb-acts">${acts.join('')}</div>${hint}
+      ${open ? scReplyBox(c) : ''}
+    </div></article>`;
+  }
+  function scReplyBox(c) {
+    const host = (SOC.accounts.site?.site || '').replace(/^https?:\/\//, '').replace(/\/$/, '');
+    const where = c.route === 'webmention' ? `Posts a note on ${esc(host)} that answers their post, and tells their site with a Webmention.`
+      : c.route === 'fediverse' ? `Posts a reply under their comment on ${esc(host)}. Your site’s ActivityPub plugin sends it back to their thread.`
+      : `Posts a reply under their comment on ${esc(host)}, as you.`;
+    return `<form class="nb-rbox sc-rbox"><textarea rows="3" id="scText" placeholder="Reply to ${esc(c.name || 'them')}…">${esc(DRAFTS['sc:' + c.id]?.text || '')}</textarea>
+      <div class="row"><button class="btn primary" type="button" data-talk="sc" data-k="send" data-id="${c.id}"${SC.busy ? ' disabled' : ''}>${c.status === 'hold' ? 'Approve and reply' : 'Reply'}</button>
+      <button class="btn ghost" type="button" data-talk="sc" data-k="cancel" data-id="${c.id}">Cancel</button></div>
+      <p class="note">${where}</p></form>`;
+  }
+  function onSiteHtml() {
+    if (!SOC.comments) return '<p class="note">Looking at your site’s comments…</p>';
+    const held = (SOC.comments.held || []).filter(c => !SC.gone.has(c.id));
+    const recent = (SOC.comments.comments || []).filter(c => !SC.gone.has(c.id));
+    const more = siteWaiting() > held.length ? `<p class="note">Showing the newest ${held.length} of ${siteWaiting()}. <button class="b-link" type="button" data-talk="open" data-url="${esc(SOC.comments.admin)}">See them all on your site</button></p>` : '';
+    return `<h3 class="sc-head">Waiting for approval${held.length ? ` <span class="tcount">${siteWaiting() || held.length}</span>` : ''}</h3>
+      ${held.length ? held.map(siteCmHtml).join('') + more : '<p class="nb-end sc-empty">No comments waiting.</p>'}
+      <h3 class="sc-head">Recent</h3>
+      ${recent.length ? recent.map(siteCmHtml).join('') : '<p class="note">No approved comments or Webmentions yet.</p>'}`;
+  }
+  document.addEventListener('input', e => { if (e.target.id === 'scText' && SC.reply) setDraft('sc:' + SC.reply, e.target.value); });
+  const scFind = id => [...(SOC.comments?.held || []), ...(SOC.comments?.comments || [])].find(c => String(c.id) === String(id));
+  // move a comment between Waiting and Recent here, the way the site now has it
+  function scPlace(c, status) {
+    if (!SOC.comments) return;
+    SOC.comments.held = (SOC.comments.held || []).filter(x => x.id !== c.id);
+    SOC.comments.comments = (SOC.comments.comments || []).filter(x => x.id !== c.id);
+    const was = c.status; c.status = status;
+    if (status === 'hold') SOC.comments.held = [c, ...SOC.comments.held].sort((a, b) => b.date.localeCompare(a.date));
+    if (status === 'approved') SOC.comments.comments = [c, ...SOC.comments.comments].sort((a, b) => b.date.localeCompare(a.date));
+    if (was === 'hold' && status !== 'hold') SOC.comments.waiting = Math.max(0, (SOC.comments.waiting || 1) - 1);
+    if (was !== 'hold' && status === 'hold') SOC.comments.waiting = (SOC.comments.waiting || 0) + 1;
+  }
+  const scPaint = () => { if (S.view === 'talk') { renderList(); renderRail(); } wfyRefresh(); };
+  // Spam and Trash: off the list at once; your site hears about it after 6 seconds, unless you press Undo
+  function scLater(c, kind) {
+    scFlush();
+    SC.gone.add(c.id); if (SC.reply === String(c.id)) SC.reply = '';
+    if (c.status === 'hold' && SOC.comments) SOC.comments.waiting = Math.max(0, (SOC.comments.waiting || 1) - 1);
+    scPaint();
+    showBanner(`<span>${kind === 'spam' ? 'Marked as spam' : 'Moved to the trash'}: ${esc(c.name || 'a comment')}’s comment.</span><button class="btn" id="scUndo">Undo</button>`, false, 'sc-undo');
+    const p = SC.pending = { c, kind, timer: setTimeout(() => scFlush(), 6000) };
+    $('scUndo').onclick = () => {
+      if (SC.pending !== p) return;
+      clearTimeout(p.timer); SC.pending = null; hideBanner(); SC.gone.delete(c.id);
+      if (c.status === 'hold' && SOC.comments) SOC.comments.waiting = (SOC.comments.waiting || 0) + 1;
+      scPaint(); status(kind === 'spam' ? 'Not marked as spam.' : 'Not moved to the trash.');
+    };
+  }
+  async function scFlush() {
+    const p = SC.pending; if (!p) return;
+    SC.pending = null; clearTimeout(p.timer);
+    if ($('banner').dataset.kind === 'sc-undo') hideBanner();
+    try {
+      await invoke('site_comment_set', { id: p.c.id, status: p.kind });
+      if (SOC.comments) { SOC.comments.held = (SOC.comments.held || []).filter(x => x.id !== p.c.id); SOC.comments.comments = (SOC.comments.comments || []).filter(x => x.id !== p.c.id); }
+      SC.gone.delete(p.c.id);
+      status(p.kind === 'spam' ? 'Marked as spam on your site. Find it under Comments › Spam there.' : 'Moved to the trash on your site. It stays there for 30 days.');
+    } catch (e) {
+      SC.gone.delete(p.c.id); if (p.c.status === 'hold' && SOC.comments) SOC.comments.waiting = (SOC.comments.waiting || 0) + 1;
+      status(`${p.kind === 'spam' ? 'Not marked as spam' : 'Not moved to the trash'}: ${msg(e)}`, true);
+    }
+    scPaint();
+  }
+  async function scAction(b) {
+    const k = b.dataset.k;
+    if (k === 'visit' || k === 'post') { openWeb(b.dataset.url); return; }
+    const c = scFind(b.dataset.id); if (!c) return;
+    if (k === 'spam' || k === 'trash') { scLater(c, k); return; }
+    if (k === 'approved' || k === 'hold') {
+      b.disabled = true;
+      try { await invoke('site_comment_set', { id: c.id, status: k }); scPlace(c, k); status(k === 'approved' ? `Approved. ${c.name ? c.name + '’s' : 'Their'} comment is public now.` : 'Unapproved. It’s waiting for approval again, and hidden from your site.'); }
+      catch (e) { status(msg(e), true); b.disabled = false; }
+      scPaint(); return;
+    }
+    if (k === 'reply') { SC.reply = SC.reply === String(c.id) ? '' : String(c.id); SC.hint = ''; renderList(); setTimeout(() => { const t = $('scText'); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }, 0); return; }
+    if (k === 'cancel') { SC.reply = ''; renderList(); return; }
+    if (k === 'send') {
+      const text = ($('scText')?.value || '').trim();
+      if (!text) { status('Write something first.', true); return; }
+      SC.busy = true; b.disabled = true;
+      try {
+        if (c.status === 'hold') { await invoke('site_comment_set', { id: c.id, status: 'approved' }); scPlace(c, 'approved'); }
+        if (c.route === 'webmention') {
+          // the Café reply: a note on your site that answers their post, plus a Webmention to it
+          const r = await invoke('site_note', { title: '', text, link: c.source, linkTitle: c.post_title ? `Re: ${c.post_title}` : (c.name || hostOfU(c.source)), photo: '', alt: '', draft: false, linkImage: '', linkSite: c.name || hostOfU(c.source), reply: true });
+          status(r.told ? `Replied on your site, and ${c.name || 'their site'} was told.` : `Replied on your site.${r.told_error ? ` Their site wasn’t told: ${r.told_error}` : ''}`);
+        } else {
+          await invoke('site_comment_reply', { post: c.post, parent: c.id, text, approve: false });
+          status(c.route === 'fediverse' ? 'Replied under their comment. Your site sends it to their thread on the fediverse.' : 'Replied under their comment on your site.');
+          if (c.route === 'form') SC.hint = String(c.id);
+        }
+        setDraft('sc:' + c.id, ''); SC.reply = '';
+        loadComments(); // your reply is yours, so it stays out of the list; their comment moves to Recent
+      } catch (e) { status(msg(e), true); }
+      SC.busy = false; scPaint();
+    }
+  }
   const newYou = () => newReplies() + newComments() + (SOC.mentions || []).filter(n => Date.parse(n.created_at) > socialSeen()).length;
   function commentHtml(c) {
     const wm = c.kind !== 'comment';
@@ -11116,16 +11251,16 @@
   }
   function youHtml() {
     const chip = SOC.youChip || '';
-    const chips = `<div class="nb-chips">${YOU_CHIPS.filter(([k]) => k !== 'tumblr' || SOC.accounts.tumblr).filter(([k]) => k !== 'flickr' || SOC.accounts.flickr).filter(([k]) => !['comments', 'myreplies'].includes(k) || SOC.accounts.site).filter(([k]) => !['replies', 'posts'].includes(k) || anySocial())
-      .map(([k, l]) => `<button class="nb-chip" data-talk="youchip" data-k="${k}" aria-pressed="${chip === k}">${l}</button>`).join('')}${alertsBtn('you', S.prefs.youAlerts !== false, 'Alerts')}</div>`;
-    const waiting = SOC.comments?.waiting ? `<button class="nb-ev wait" data-talk="open" data-url="${esc(SOC.comments.admin)}">${SOC.comments.waiting} ${SOC.comments.waiting === 1 ? 'comment is' : 'comments are'} waiting for your approval</button>` : '';
+    const chips = `<div class="nb-chips">${YOU_CHIPS.filter(([k]) => k !== 'tumblr' || SOC.accounts.tumblr).filter(([k]) => k !== 'flickr' || SOC.accounts.flickr).filter(([k]) => k !== 'myreplies' || SOC.accounts.site).filter(([k]) => k !== 'comments' || (SOC.accounts.site && siteModerates())).filter(([k]) => !['replies', 'posts'].includes(k) || anySocial())
+      .map(([k, l]) => `<button class="nb-chip" data-talk="youchip" data-k="${k}" aria-pressed="${chip === k}">${l}${k === 'comments' && siteWaiting() ? ` <span class="tcount">${siteWaiting()}</span>` : ''}</button>`).join('')}${alertsBtn('you', S.prefs.youAlerts !== false, 'Alerts')}</div>`;
+    const waiting = siteWaiting() && chip !== 'comments' ? `<button class="nb-ev wait" data-talk="youchip" data-k="comments">${siteWaiting()} ${siteWaiting() === 1 ? 'comment is' : 'comments are'} waiting for your approval</button>` : '';
     if (chip === 'myreplies') return chips + myRepliesHtml();
     if (chip === 'replies') return chips + repliesHtml();
     if (chip === 'posts') return chips + postsHtml();
     if (chip === 'mentions') return chips + blogHtml();
     if (chip === 'tumblr') return chips + (SOC.tumblr ? (SOC.tumblr.length ? SOC.tumblr.map(tumblrEvHtml).join('') : '<p class="note">No replies, reblogs with words, mentions or asks on your Tumblr yet. Likes and follows stay on Tumblr.</p>') : SOC.tumblrErr ? `<p class="note">Couldn’t reach Tumblr just now. ${esc(SOC.tumblrErr)}</p>` : '<p class="note">Looking at your Tumblr…</p>');
     if (chip === 'flickr') return chips + (SOC.flickr ? (SOC.flickr.length ? SOC.flickr.map(flickrEvHtml).join('') : '<p class="note">No comments on your Flickr photos in the last 30 days. Faves stay on Flickr, counted on each photo in the Flickr tab.</p>') : SOC.flickrErr ? `<p class="note">Couldn’t reach Flickr just now. ${esc(SOC.flickrErr)}</p>` : '<p class="note">Looking at your Flickr…</p>');
-    if (chip === 'comments') return chips + waiting + (SOC.comments ? (SOC.comments.comments.length ? SOC.comments.comments.map(commentHtml).join('') : '<p class="note">No comments or Webmentions on your site yet.</p>') : '<p class="note">Looking at your site’s comments…</p>');
+    if (chip === 'comments') return chips + onSiteHtml();
     // Everything, newest first
     const x = nbIndex(), soc = nbSocial(), mine = myFeed(), host = mine ? bareHost(hostOfU(isWeb(mine.site) ? mine.site : mine.url)) : '';
     const ev = [];
@@ -11135,7 +11270,7 @@
     // a Webmention from a blog you read is the same news as its post linking to you: keep the post
     const linking = S.items.filter(i => x.toMe.has(i.id));
     const dupe = c => c.kind !== 'comment' && linking.some(i => bareHost(hostOfU(i.link)) === bareHost(hostOfU(c.url)) && Math.abs(Date.parse(i.date) - Date.parse(c.date)) < 3 * DAY);
-    for (const c of SOC.comments?.comments || []) if (!dupe(c)) ev.push({ date: c.date, html: commentHtml(c) });
+    for (const c of SOC.comments?.comments || []) if (!dupe(c) && !SC.gone.has(c.id)) ev.push({ date: c.date, html: commentHtml(c) });
     for (const c of SOC.tumblr || []) ev.push({ date: c.date, html: tumblrEvHtml(c) });
     for (const c of SOC.flickr || []) ev.push({ date: c.date, html: flickrEvHtml(c) });
     for (const i of linking) ev.push({ date: i.date, html: nbCard(i, x, soc) });
@@ -11983,6 +12118,7 @@
       if (SOC.tab === 'you') setTimeout(() => { store.set('socialSeen', String(Date.now())); renderRail(); }, 3000);
     }
     if (k === 'youchip') { SOC.youChip = b.dataset.k; renderList(); return; }
+    if (k === 'sc') { scAction(b); return; }
     if (k === 'srch') { runSearch(b.dataset.q); return; }
     if (k === 'srdrop') { setSearches(searches().filter(q => q !== b.dataset.q)); renderList(); return; }
     if (k === 'srfeeds') { SOC.srAllFeeds = true; renderList(); return; }

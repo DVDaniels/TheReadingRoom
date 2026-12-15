@@ -4324,6 +4324,8 @@ pub fn run() {
             micropub::micropub_disconnect,
             social::site_avatar,
             social::site_comments,
+            social::site_comment_set,
+            social::site_comment_reply,
             social::people_likes,
             social::post_comments,
             person_blogroll,
