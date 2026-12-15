@@ -1775,13 +1775,16 @@
 
   // Notes fade on their own after a few seconds; problems stay until the next note.
   let statusTimer = 0;
+  let rvReadStart = 0; // when the open story was opened (for the rating prompt, further down)
+  let lastErrAt = 0; // when the app last showed an error (the rating prompt never follows one)
   function status(text, err) {
     const el = $('status'); el.textContent = text || ''; el.classList.toggle('err', !!err);
+    if (text && err) lastErrAt = Date.now();
     clearTimeout(statusTimer);
     if (text) statusTimer = setTimeout(() => { if (el.textContent === text) { el.textContent = ''; el.classList.remove('err'); } }, err ? 20000 : 6000);
     el.title = text && err ? 'Click to clear' : '';
   }
-  function showBanner(html, err, kind = 'feed-error') { const b = $('banner'); b.hidden = false; b.className = 'banner' + (err ? ' err' : ''); b.dataset.kind = kind; b.innerHTML = html; }
+  function showBanner(html, err, kind = 'feed-error') { if (err) lastErrAt = Date.now(); const b = $('banner'); b.hidden = false; b.className = 'banner' + (err ? ' err' : ''); b.dataset.kind = kind; b.innerHTML = html; }
   function hideBanner() { const b = $('banner'); b.hidden = true; b.dataset.kind = ''; }
 
   // ------------------------------------------------------------ data
@@ -12380,6 +12383,7 @@
     if (isPhone()) setScreen('reader');
     if (isSplit()) $('reader').scrollTo({ top: 0 }); else $('main').scrollTo({ top: 0 });
     if (!it.read) { countOpen(it); mark(id, { read: true }); } else render();
+    rvReadStart = Date.now(); // the rating prompt waits for a story that was really read
     renderReaderChrome();
     loadArticle(it);
     if (isSplit()) document.querySelector(`.story[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' });
@@ -17346,12 +17350,18 @@
   // ------------------------------------------------------------ Your year in reading
   // Counted from the day this arrived: each story you open, per device (so Mac and iPhone add up when prefs sync).
   let statsTimer = 0;
-  // Apple's own rating prompt, asked for at a quiet moment (closing a story) once someone clearly uses the app:
-  // 25 stories opened on this device over at least four days, at most once per version and 120 days apart.
-  // Apple decides whether it actually shows (three times a year at most, never in TestFlight).
+  // Apple's own rating prompt (Dec 15 retune; it used to wait for 25 stories over four days, which almost nobody
+  // reached, so the app had no star ratings). Now it asks at a good moment: right after someone has actually read a
+  // story (it was open 20 seconds or more) and closes it or moves on, once they've read 10 stories on 3 different
+  // days (so never in the first sessions), never within 10 minutes of an error, at most once per version and
+  // 120 days apart. Apple still decides whether it shows (three times a year at most, never in TestFlight).
   function maybeAskReview() {
-    const opens = Number(store.get('rvOpens')) || 0, first = Number(store.get('rvFirst')) || 0, last = Number(store.get('rvAsked')) || 0;
-    if (!APP.version || opens < 25 || !first || Date.now() - first < 4 * DAY) return;
+    const readFor = rvReadStart ? Date.now() - rvReadStart : 0; rvReadStart = 0;
+    if (readFor < 20000) return;
+    const opens = Number(store.get('rvOpens')) || 0, last = Number(store.get('rvAsked')) || 0;
+    let days = []; try { days = JSON.parse(store.get('rvDays') || '[]'); } catch {}
+    if (!APP.version || opens < 10 || days.length < 3) return;
+    if (lastErrAt && Date.now() - lastErrAt < 10 * 60000) return;
     if (store.get('rvVersion') === APP.version || (last && Date.now() - last < 120 * DAY)) return;
     store.set('rvVersion', APP.version); store.set('rvAsked', String(Date.now()));
     setTimeout(() => invoke('request_review').catch(() => {}), 800);
@@ -17359,6 +17369,7 @@
   function countOpen(it) {
     const f = feedById(it.feed_id); if (!f || isJobItem(it)) return;
     store.set('rvOpens', String((Number(store.get('rvOpens')) || 0) + 1)); if (!store.get('rvFirst')) store.set('rvFirst', String(Date.now()));
+    try { const ds = JSON.parse(store.get('rvDays') || '[]'), k = dayKey(); if (!ds.includes(k)) store.set('rvDays', JSON.stringify([...ds, k].slice(-5))); } catch { store.set('rvDays', JSON.stringify([dayKey()])); }
     const now = new Date(), y = String(now.getFullYear());
     const st = S.prefs.stats = { since: now.toISOString(), years: {}, ...(S.prefs.stats || {}) };
     st.years = { ...st.years };
