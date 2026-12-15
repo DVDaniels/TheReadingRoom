@@ -11130,11 +11130,11 @@
     const canReply = ['comment', 'mention'].includes(c.kind) && (c.route !== 'webmention' || isWeb(c.source));
     const b = (k, l, cls = 'linkish') => `<button class="${cls}" data-talk="sc" data-k="${k}" data-id="${c.id}">${l}</button>`;
     const acts = [canReply ? b('reply', 'Reply') : '', held ? b('approved', 'Approve') : b('hold', 'Unapprove'), b('spam', 'Spam'), b('trash', 'Trash')];
-    if (site) acts.push(`<button class="linkish" data-talk="sc" data-k="visit" data-url="${esc(site)}" title="Opens their site in the app, where you can follow it">Visit their site</button>`);
+    if (site) acts.push(`<button class="linkish" data-talk="sc" data-k="visit" data-url="${esc(site)}" data-year="${esc((c.date || '').slice(0, 4))}" title="Opens their site in the app, where you can follow it">Visit their site</button>`);
     const open = SC.reply === String(c.id);
-    const hint = SC.hint === String(c.id) ? `<p class="note sc-hint">They may not see this. <button class="b-link" type="button" data-talk="sc" data-k="visit" data-url="${esc(site)}">Visit their site</button> to say hello.</p>` : '';
+    const hint = SC.hint === String(c.id) ? `<p class="note sc-hint">They may not see this. <button class="b-link" type="button" data-talk="sc" data-k="visit" data-url="${esc(site)}" data-year="${esc((c.date || '').slice(0, 4))}">Visit their site</button> to say hello.</p>` : '';
     return `<article class="yu-ev sc-ev${held ? ' held' : ''}" data-sc="${c.id}">${face}<div class="nb-main">
-      <div class="nb-by"><b>${esc(c.name || 'Someone')}</b>${site ? `<button class="linkish sc-host" data-talk="sc" data-k="visit" data-url="${esc(site)}">${esc(hostOfU(site))}</button>` : ''}<time>${esc(fmtWhen(c.date))}</time></div>
+      <div class="nb-by"><b>${esc(c.name || 'Someone')}</b>${site ? `<button class="linkish sc-host" data-talk="sc" data-k="visit" data-url="${esc(site)}" data-year="${esc((c.date || '').slice(0, 4))}">${esc(hostOfU(site))}</button>` : ''}<time>${esc(fmtWhen(c.date))}</time></div>
       <p class="sc-on">${said} ${c.post_title || c.post_link ? `<button class="linkish" data-talk="sc" data-k="post" data-url="${esc(c.post_link || c.link)}">${esc(c.post_title || 'your post')}</button>` : 'your post'}${from}</p>
       ${c.text && !(c.kind !== 'comment' && c.text.length < 3) ? `<p class="nb-text sc-text">${esc(c.text)}</p>` : ''}
       <div class="nb-acts">${acts.join('')}</div>${hint}
@@ -11205,9 +11205,37 @@
     }
     scPaint();
   }
+  // Visit their site: many commenters' blogs from years ago are gone or parked now (David, Dec 15), so check first.
+  // Gone: offer the Wayback Machine's copy from around when they commented. There: open it, and offer Follow
+  // when it has a feed you don't follow yet.
+  async function scVisit(url, year) {
+    if (!isWeb(url)) return;
+    const host = hostOfU(url);
+    status(`Checking ${host}…`);
+    let r;
+    try { r = await invoke('site_visit_check', { url, year: year || null }); }
+    catch { openWeb(url); return; }
+    if (r.ok) {
+      openWeb(r.url || url); status('');
+      const h = bareHost(hostOfU(r.url || url));
+      const following = S.feeds.some(f => bareHost(hostOfU(isWeb(f.site) ? f.site : f.url)) === h);
+      if (r.feed && !following) {
+        showBanner(`<span><b>${esc(host)}</b> has a feed. Follow it to read what they write next.</span><button class="btn primary" id="scFollow">Follow</button><button class="btn" id="scFollowNo">Not now</button>`, false, 'confirm');
+        $('scFollow').onclick = () => { hideBanner(); openAdd(); $('feedUrl').value = r.feed; $('addForm').requestSubmit(); };
+        $('scFollowNo').onclick = hideBanner;
+      }
+      return;
+    }
+    status('');
+    showBanner(`<span><b>${esc(host)}</b> doesn’t seem to be there anymore. ${esc(r.why || '')}</span><button class="btn primary" id="scArchive">See it on the Wayback Machine</button><button class="btn" id="scAnyway">Open it anyway</button><button class="btn" id="scGone">Close</button>`, false, 'confirm');
+    $('scArchive').onclick = () => { hideBanner(); openWeb(r.archive); };
+    $('scAnyway').onclick = () => { hideBanner(); openWeb(url); };
+    $('scGone').onclick = hideBanner;
+  }
   async function scAction(b) {
     const k = b.dataset.k;
-    if (k === 'visit' || k === 'post') { openWeb(b.dataset.url); return; }
+    if (k === 'post') { openWeb(b.dataset.url); return; }
+    if (k === 'visit') { scVisit(b.dataset.url, +b.dataset.year || 0); return; }
     const c = scFind(b.dataset.id); if (!c) return;
     if (k === 'spam' || k === 'trash') { scLater(c, k); return; }
     if (k === 'approved' || k === 'hold') {

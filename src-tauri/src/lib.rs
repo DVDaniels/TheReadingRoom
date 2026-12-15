@@ -4326,6 +4326,7 @@ pub fn run() {
             social::site_comments,
             social::site_comment_set,
             social::site_comment_reply,
+            social::site_visit_check,
             social::people_likes,
             social::post_comments,
             person_blogroll,
