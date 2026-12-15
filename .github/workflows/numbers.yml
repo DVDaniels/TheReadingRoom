@@ -15,9 +15,10 @@ jobs:
   numbers:
     runs-on: ubuntu-latest
     env:
-      API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+      # The reports key (ASC_REPORTS_KEY_*) can see sales and analytics; the build key can't.
+      API_KEY_ID: ${{ secrets.ASC_REPORTS_KEY_ID || secrets.APPLE_API_KEY_ID }}
       API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-      API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+      API_KEY_P8: ${{ secrets.ASC_REPORTS_KEY_P8 || secrets.APPLE_API_KEY_P8 }}
       VENDOR: ${{ secrets.ASC_VENDOR_NUMBER }}
       DAYS: ${{ inputs.days || '21' }}
     steps:
