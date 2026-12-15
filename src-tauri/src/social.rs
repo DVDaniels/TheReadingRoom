@@ -2295,24 +2295,112 @@ pub async fn site_comments() -> Result<SiteComments, String> {
             out.comments = list.as_array().map(|a| a.iter().filter_map(|c| own_comment(c, me, &home)).collect()).unwrap_or_default();
         }
     }
-    // the posts' titles, in one call
+    // the posts' titles: all at once, then one by one (as a post, then as a page) for any the list left out
+    // (David, Dec 15: comments on 2011 posts said "your post"), and last of all from the post's address
     let mut posts: Vec<i64> = out.held.iter().chain(out.comments.iter()).map(|c| c.post).filter(|p| *p != 0).collect();
     posts.sort_unstable();
     posts.dedup();
+    let mut titles: std::collections::HashMap<i64, (String, String)> = std::collections::HashMap::new();
+    use futures::StreamExt;
+    let keep = |p: &Value, titles: &mut std::collections::HashMap<i64, (String, String)>| {
+        let id = p["id"].as_i64().unwrap_or(0);
+        let title = crate::feeds::plain(&st(p, "title.rendered"), 200);
+        if id != 0 && !title.is_empty() { titles.insert(id, (title, st(p, "link"))); }
+    };
     if !posts.is_empty() {
         let ids = posts.iter().take(100).map(|p| p.to_string()).collect::<Vec<_>>().join(",");
-        if let Ok(v) = wp(reqwest::Method::GET, &format!("/wp/v2/posts?include={ids}&per_page=100&_fields=id,title,link"), None).await {
-            for p in v.as_array().cloned().unwrap_or_default() {
-                let id = p["id"].as_i64().unwrap_or(0);
-                let (title, link) = (crate::feeds::plain(&st(&p, "title.rendered"), 200), st(&p, "link"));
-                for c in out.held.iter_mut().chain(out.comments.iter_mut()).filter(|c| c.post == id) {
-                    c.post_title = title.clone();
-                    if !link.is_empty() { c.post_link = link.clone(); }
+        if let Ok(v) = wp(reqwest::Method::GET, &format!("/wp/v2/posts?include={ids}&per_page=100&status=publish&_fields=id,title,link"), None).await {
+            for p in v.as_array().cloned().unwrap_or_default() { keep(&p, &mut titles); }
+        }
+        let missing: Vec<i64> = posts.iter().copied().filter(|p| !titles.contains_key(p)).take(30).collect();
+        let found: Vec<Value> = futures::stream::iter(missing.into_iter().map(|id| async move {
+            for kind in ["posts", "pages"] {
+                if let Ok(p) = wp(reqwest::Method::GET, &format!("/wp/v2/{kind}/{id}?_fields=id,title,link"), None).await {
+                    return Some(p);
                 }
             }
+            None
+        }))
+        .buffer_unordered(6)
+        .filter_map(|x| async { x })
+        .collect()
+        .await;
+        for p in &found { keep(p, &mut titles); }
+    }
+    for c in out.held.iter_mut().chain(out.comments.iter_mut()) {
+        if let Some((title, link)) = titles.get(&c.post) {
+            c.post_title = title.clone();
+            if !link.is_empty() { c.post_link = link.clone(); }
+        } else {
+            c.post_title = title_from_address(&c.post_link);
         }
     }
     Ok(out)
+}
+
+/// A post's title guessed from its address, for when your site won't say: ".../2011/05/air-show-photos/" → "Air show photos".
+fn title_from_address(link: &str) -> String {
+    let Ok(u) = url::Url::parse(link) else { return String::new() };
+    let slug = u.path_segments().and_then(|s| s.filter(|p| !p.is_empty()).last()).unwrap_or("").to_string();
+    if slug.is_empty() || slug.chars().all(|c| c.is_ascii_digit()) || slug.contains('.') {
+        return String::new();
+    }
+    let words = urlencoding_decode(&slug).replace(['-', '_'], " ");
+    let mut c = words.trim().chars();
+    match c.next() { Some(f) => f.to_uppercase().chain(c).collect(), None => String::new() }
+}
+fn urlencoding_decode(s: &str) -> String {
+    url::form_urlencoded::parse(s.as_bytes()).map(|(k, v)| if v.is_empty() { k.into_owned() } else { format!("{k}={v}") }).collect::<Vec<_>>().join("&")
+}
+
+#[derive(Serialize, Default)]
+pub struct SiteVisit {
+    /// The site answered with a real page (not an error or a domain-for-sale page): open `url`
+    pub ok: bool,
+    pub url: String,
+    /// Its feed, when it has one: the app offers Follow
+    pub feed: String,
+    /// When it's gone: the Wayback Machine's copy from around the comment's year
+    pub archive: String,
+    pub why: String,
+}
+
+/// Before "Visit their site" opens a commenter's blog: is it still there, and does it have a feed? Many commenters
+/// from years ago have let their domains lapse (David, Dec 15: comments from 2011), so a dead or parked site
+/// offers the Wayback Machine's copy instead of an error page or someone selling the domain.
+#[tauri::command]
+pub async fn site_visit_check(url: String, year: Option<i32>) -> Result<SiteVisit, String> {
+    let u = url::Url::parse(url.trim()).map_err(|_| "That isn't a web address.".to_string())?;
+    if !matches!(u.scheme(), "http" | "https") {
+        return Err("That isn't a web address.".into());
+    }
+    let year = year.filter(|y| (1996..=2100).contains(y)).map(|y| y.to_string()).unwrap_or_default();
+    let archive = format!("https://web.archive.org/web/{year}/{}", u.as_str());
+    let got = tokio::time::timeout(Duration::from_secs(12), crate::feeds::get(client(), u.as_str())).await;
+    let (body, final_url) = match got {
+        Ok(Ok((body, final_url, _))) => (body, final_url),
+        Ok(Err(e)) => return Ok(SiteVisit { url: u.to_string(), archive, why: e, ..Default::default() }),
+        Err(_) => return Ok(SiteVisit { url: u.to_string(), archive, why: "The site took too long to answer.".into(), ..Default::default() }),
+    };
+    let html = String::from_utf8_lossy(&body[..body.len().min(400_000)]).to_string();
+    if is_parked(&html, &final_url) {
+        return Ok(SiteVisit { url: final_url, archive, why: "That address is a domain-for-sale page now.".into(), ..Default::default() });
+    }
+    let feed = crate::feeds::discover(&html, &final_url).unwrap_or_default();
+    Ok(SiteVisit { ok: true, url: final_url, feed, ..Default::default() })
+}
+
+/// A domain parked or for sale, rather than the writer's site.
+fn is_parked(html: &str, final_url: &str) -> bool {
+    let h = html.to_ascii_lowercase();
+    let host = host_of(final_url);
+    const HOSTS: [&str; 8] = ["sedo.com", "afternic.com", "dan.com", "hugedomains.com", "godaddy.com", "parkingcrew.net", "bodis.com", "undeveloped.com"];
+    if HOSTS.iter().any(|p| host == *p || host.ends_with(&format!(".{p}"))) {
+        return true;
+    }
+    const SAID: [&str; 9] = ["this domain is for sale", "this domain may be for sale", "domain is for sale", "buy this domain", "parkingcrew", "sedoparking",
+        "the domain name is for sale", "window.park", "bodis.com"];
+    h.len() < 60_000 && SAID.iter().any(|p| h.contains(p))
 }
 
 /// Approve, unapprove, mark as spam, or move to the trash a comment on your site; "untrash" and "unspam" are the
@@ -4099,6 +4187,16 @@ mod site_comment_tests {
         // the struct has nowhere to keep an email or IP address
         let out = serde_json::to_string(&own_comment(&form, 7, home).unwrap()).unwrap();
         assert!(!out.contains("x@y.z") && !out.contains("1.2.3.4"));
+    }
+
+    #[test]
+    fn titles_from_addresses_and_parked_domains() {
+        assert_eq!(title_from_address("https://daviddaniels.com/2011/05/29/air-show-photos/"), "Air show photos");
+        assert_eq!(title_from_address("https://daviddaniels.com/?p=12"), "");
+        assert_eq!(title_from_address("https://daviddaniels.com/2011/05/29/"), "");
+        assert!(is_parked("<html><body>This domain may be for sale!</body></html>", "https://techsavvy.example/"));
+        assert!(is_parked("<html></html>", "https://www.hugedomains.com/domain_profile.cfm?d=x"));
+        assert!(!is_parked("<html><body>My blog about photos</body></html>", "https://techsavvy.example/"));
     }
 
     #[test]
