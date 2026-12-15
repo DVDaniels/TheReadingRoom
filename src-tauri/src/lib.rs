@@ -2826,8 +2826,8 @@ fn journal_local(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 fn journal_sync_dir(state: &Shared) -> Option<PathBuf> {
-    let conn = state.db.lock().unwrap();
-    sync_dir(&conn).filter(|d| d.is_dir())
+    let dir = sync_dir(&state.db.lock().unwrap());
+    dir.filter(|d| d.is_dir()) // looked at without holding the database (iCloud can be slow to answer)
 }
 
 #[derive(Serialize)]
@@ -2900,8 +2900,7 @@ async fn journal_sync(app: AppHandle, state: State<'_, Shared>) -> Result<journa
         }
         #[cfg(not(mobile))]
         let _ = &app;
-        let conn = st.db.lock().unwrap();
-        journal::sync(&conn, &dir, &local.join("photos"), &local.join("audio"))
+        journal::sync(&st.db, &dir, &local.join("photos"), &local.join("audio"))
     })
     .await
     .map_err(err)?
