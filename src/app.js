@@ -7812,9 +7812,11 @@
     return { get: () => [...list.map(a => a.addr), ...(input.value.trim() ? [input.value.trim()] : [])].join(', '), list, add };
   }
   function mailDraftId() { const r = crypto.getRandomValues(new Uint8Array(9)); return `<${[...r].map(b => b.toString(16).padStart(2, '0')).join('')}.draft.reading-room@${(MAIL.account?.address || 'x@local').split('@')[1]}>`; }
-  function openMailCompose({ to = '', toName = '', subject = '', body = '', replyTo = null, all = null, quote = '', note: extra = '', fwd = null, fromFiles = [], restore = null } = {}) {
+  function openMailCompose({ to = '', toName = '', subject = '', body = '', replyTo = null, all = null, quote = '', note: extra = '', fwd = null, fromFiles = [], restore = null, draft = '' } = {}) {
     if (!MAIL.account) { openMailSettings(); status('Connect your email first.'); return; }
-    const key = restore?.key || draftKey(replyTo, all, fwd);
+    // An email to someone in particular (Write back, Say thanks) keeps its own draft: the unfinished New Email
+    // took its place before, so Say thanks opened that one, to David himself (Dec 14)
+    const key = restore?.key || draft || (!replyTo && !fwd && plainAddress(to) ? `mailDraft:to:${plainAddress(to).toLowerCase()}` : draftKey(replyTo, all, fwd));
     const title = replyTo ? (all ? 'Reply All' : 'Reply') : fwd ? 'Forward' : 'New Email';
     const saved = restore || draftGet(key);
     const draftId = saved?.draftId || mailDraftId();
@@ -19804,60 +19806,161 @@
   });
 
   // ---- 7 Say thanks
+  // It has to reach the writer (David, Dec 14: it only opened an email to himself). Every way they can hear from you,
+  // found on the post, its feed and the conversation around it; the best one is picked and the others are a tap away.
+  // Never your own address: an address that's yours (your mailbox, your site) is left out.
   const THANKS = ['This made my day', 'Thanks for writing this', 'I learned something here', 'I’m glad you’re still blogging'];
   function thanksWeek() {
     let l = []; try { l = JSON.parse(store.get('thanks') || '[]'); } catch {}
     const wk = Date.now() - 7 * DAY;
     return l.filter(x => x.at > wk);
   }
-  function thanksOk(it) { return !!it && !isEmailItem(it) && !socialKind(it.link) && isWeb(it.link); }
+  // A blog post, or a Mastodon or Bluesky post (a reply there reaches them); not email, not your own posts
+  function thanksOk(it) { return !!it && !isEmailItem(it) && isWeb(it.link) && !isOwn(it.feed_id); }
+  const tyWho = it => { const f = feedById(it.feed_id); return (it.byline || f?.title || '').trim(); };
   // A heart at the end of the post, where you've just finished reading it (the reader's top bar is full)
   function thanksEndHtml(it) {
     if (!thanksOk(it)) return '';
-    const f = feedById(it.feed_id), who = (it.byline || f?.title || '').split(/[ ,]/)[0];
+    const who = tyWho(it).split(/[ ,]/)[0];
     return `<div class="ty-end"><button type="button" class="ty-endb" data-ty-open>${GD_HEART}<span>Say thanks${who ? ` to ${esc(who)}` : ''}</span></button></div>`;
+  }
+  // Their own posts about this one on Mastodon or Bluesky (they shared it), where a reply lands in front of them
+  function thanksSharePosts(it, o) {
+    const out = [], f = feedById(it.feed_id), pid = personId(it.feed_id);
+    const norm = s => (s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    const names = new Set([f?.title, it.byline].map(norm).filter(n => n.length > 3));
+    const host = (() => { try { return new URL(it.link).hostname.replace(/^www\./, '').toLowerCase(); } catch { return ''; } })();
+    const profiles = (o?.social || []).filter(l => !l.post).map(l => l.url.replace(/\/+$/, '').toLowerCase());
+    const accts = (SOC.readers || []).filter(r => personId(r.feedId) === pid);
+    const theirs = n => {
+      const h = (n.author?.handle || '').toLowerCase().replace(/^@/, '');
+      if (accts.some(r => r.network === n.network && (r.person.id === n.author?.id || (r.person.handle || '').toLowerCase().replace(/^@/, '') === h))) return true;
+      if (n.network === 'bluesky' && h && host && (host === h || host.endsWith('.' + h))) return true; // jim-nielsen.com writes blog.jim-nielsen.com
+      if (profiles.some(p => (n.url || '').toLowerCase().startsWith(p + '/'))) return true;
+      return names.has(norm(n.author?.name));
+    };
+    for (const n of nbSocial().shares.get(it.id) || []) if (n.url && theirs(n)) out.push({ net: n.network, url: n.url });
+    for (const { item: c, feed: sf } of folds().on?.get(it.id) || []) if (sf && personId(sf.id) === pid && isWeb(c.link)) out.push({ net: socialNet(sf), url: c.link });
+    const seen = new Set();
+    return out.filter(p => p.net && !seen.has(p.net) && seen.add(p.net));
+  }
+  // Every way this note can reach them, best first
+  function thanksWays(it, o) {
+    const who = tyWho(it).split(/[ ,]/)[0] || 'them', ways = [];
+    const mine = new Set([MAIL.account?.address, SOC.accounts.site?.email].filter(Boolean).map(a => a.toLowerCase()));
+    const myHost = (() => { try { return new URL(SOC.accounts.site?.site || myFeed()?.site || '').hostname.replace(/^www\./, ''); } catch { return ''; } })();
+    const kind = socialKind(it.link);
+    // a Mastodon or Bluesky post itself: answer it there
+    if (kind) ways.push({ k: 'post', net: kind.toLowerCase(), url: it.link });
+    const addr = plainAddress(o?.email?.address || '');
+    if (addr && !mine.has(addr.toLowerCase()) && !(myHost && addr.toLowerCase().endsWith('@' + myHost))) ways.push({ k: 'mail', to: addr, subject: o.email.subject || '' });
+    for (const p of kind ? [] : thanksSharePosts(it, o)) ways.push({ k: 'post', net: p.net, url: p.url, shared: true });
+    for (const l of o?.social || []) if (l.post && !ways.some(w => w.k === 'post' && w.net === l.label.toLowerCase())) ways.push({ k: 'post', net: l.label.toLowerCase(), url: l.url, shared: true });
+    if (o?.comments && !kind) ways.push({ k: 'comments', url: o.comments });
+    if (o?.webmention && SOC.accounts.site && !kind) ways.push({ k: 'site' });
+    for (const l of o?.social || []) if (!l.post && !ways.some(w => w.net === l.label.toLowerCase())) ways.push({ k: 'profile', net: l.label.toLowerCase(), url: l.url });
+    if (o?.contact) ways.push({ k: 'contact', url: o.contact });
+    // say what each one does, in plain words
+    const host = SOC.accounts.site?.site?.replace(/^https?:\/\//, '').replace(/\/$/, '') || 'your site';
+    for (const w of ways) {
+      const acct = w.net && SOC.accounts[w.net], N = NET[w.net] || w.net;
+      const say = {
+        mail: () => ({ t: `Email ${who}`, s: MAIL.account ? `to ${w.to}, from ${MAIL.account.address}` : `to ${w.to}, in your mail app` }),
+        post: () => ({ t: `Reply on ${N}`, s: (w.shared ? `to ${who}’s post sharing this` : `to ${who}’s post`) + (acct ? `, from ${acct.handle}` : ', on the web, with your note copied') }),
+        comments: () => ({ t: 'Leave a comment', s: 'on the post, with your note copied to paste' }),
+        site: () => ({ t: `Thank them from ${host}`, s: `a short reply on your site; ${who}’s site is told and can show it under the post` }),
+        profile: () => ({ t: `Write to ${who} on ${N}`, s: acct ? `a post from ${acct.handle} that mentions them` : `opens ${w.url.replace(/^https?:\/\//, '')}, with your note copied` }),
+        contact: () => ({ t: 'Their contact page', s: 'with your note copied to paste' }),
+      }[w.k];
+      Object.assign(w, say());
+    }
+    return ways;
   }
   async function openThanks() {
     const it = item(S.readerId); if (!thanksOk(it)) return;
-    const f = feedById(it.feed_id), who = (it.byline || f?.title || 'the writer').split(/[ ,]/)[0] || 'them';
+    const f = feedById(it.feed_id), full = tyWho(it) || 'the writer', who = full.split(/[ ,]/)[0] || 'them';
     const wk = thanksWeek().length;
     const el = sheet('thanksSheet', `<div class="ty-top">${nbFace(f, 'nb-av md')}<div><h2>Thank ${esc(who)} for this post</h2>
-        <p class="note" id="tyHow">Finding how ${esc(f?.title || 'they')} likes to hear from readers…</p></div></div>
+        <p class="note">${esc(headline(it))}</p></div></div>
       <div class="ty-chips" role="radiogroup" aria-label="Your note">${THANKS.map((t, n) => `<button type="button" class="ty-chip" role="radio" aria-checked="${n === 0}" data-ty="${esc(t)}">${esc(t)}</button>`).join('')}
         <button type="button" class="ty-chip" role="radio" aria-checked="false" data-ty="">+ Write your own</button></div>
       <textarea id="tyText" rows="3" hidden placeholder="Write a few words to ${esc(who)}"></textarea>
+      <p class="ty-k">How it reaches ${esc(who)}</p>
+      <div class="ty-ways" id="tyWays" role="radiogroup" aria-label="How it reaches ${esc(who)}"><p class="note ty-look">Finding how ${esc(full)} likes to hear from readers…</p></div>
       <div class="row sheet-foot"><span class="ty-count">${wk ? `You’ve thanked ${wk} ${wk === 1 ? 'writer' : 'writers'} this week ${GD_HEART}` : ''}</span>
         <button class="btn" type="button" id="tyCancel">Cancel</button><button class="btn primary" type="button" id="tySend" disabled>Send thanks</button></div>`, 'Say thanks');
     el.classList.add('ty-sheet');
-    let way = null;
+    let ways = [], pick = 0;
     const text = () => { const on = el.querySelector('.ty-chip[aria-checked="true"]'); return on?.dataset.ty ? on.dataset.ty : $('tyText').value.trim(); };
     el.querySelector('.ty-chips').onclick = e => {
       const c = e.target.closest('.ty-chip'); if (!c) return;
       el.querySelectorAll('.ty-chip').forEach(x => x.setAttribute('aria-checked', x === c));
       $('tyText').hidden = !!c.dataset.ty; if (!c.dataset.ty) $('tyText').focus();
     };
-    $('tyCancel').onclick = () => { el.hidden = true; };
-    $('tySend').onclick = async () => {
-      const t = text(); if (!t || !way) return;
-      el.hidden = true;
-      const l = thanksWeek(); l.push({ at: Date.now(), feed: it.feed_id }); store.set('thanks', JSON.stringify(l.slice(-200)));
-      const body = `${t}\n\n—\nAbout “${headline(it)}”\n${it.link}`;
-      if (way.kind === 'mail' && MAIL.account) return openMailCompose({ to: way.to, subject: `Thank you for “${headline(it)}”`, body });
-      if (way.kind === 'mail') { try { await invoke('open_external', { url: `mailto:${way.to}?subject=${encodeURIComponent(`Thank you for “${headline(it)}”`)}&body=${encodeURIComponent(body)}` }); } catch (err) { status(msg(err), true); } return; }
-      let copied = false; try { await navigator.clipboard.writeText(t); copied = true; } catch {}
-      openWeb(way.url);
-      status(copied ? 'Your note is copied. Paste it into the comment box.' : `Copying didn’t work. Your note: ${t}`);
+    $('tyWays').onclick = e => {
+      const b = e.target.closest('[data-tyw]'); if (b) { pick = +b.dataset.tyw; paintWays(); return; }
+      if (e.target.closest('[data-tysite]')) openWeb(e.target.closest('[data-tysite]').dataset.tysite);
     };
-    try {
-      let o = await invoke('reply_options', { itemId: it.id });
-      const addr = o.email && plainAddress(o.email.address);
-      way = o.comments ? { kind: 'web', url: o.comments, say: 'It goes to the comments on the post. Your note is copied for you to paste.' }
-        : addr ? { kind: 'mail', to: addr, say: `It goes by email to ${addr}.` }
-        : o.contact ? { kind: 'web', url: o.contact, say: 'It opens their contact page with your note copied.' } : null;
-    } catch {}
+    const paintWays = () => {
+      const site = f?.site && isWeb(f.site) ? f.site : '';
+      $('tyWays').innerHTML = ways.length ? ways.map((w, n) => `<button type="button" class="ty-way" role="radio" aria-checked="${n === pick}" data-tyw="${n}">${w.net ? ICON_NET[w.net] || ICON_AT : w.k === 'mail' ? ICON_MAIL : w.k === 'site' || w.k === 'contact' ? ICON_HOME : ICON_TALK}<span><b>${esc(w.t)}</b><small>${esc(w.s)}</small></span></button>`).join('')
+        : `<p class="note">${esc(full)} doesn’t list a way to reach them on this post: no email, comments or Mastodon or Bluesky account.${site ? ` <button type="button" class="linkish" data-tysite="${esc(site)}">Look on their site</button>` : ''}</p>`;
+      $('tySend').disabled = !ways.length;
+    };
+    $('tyCancel').onclick = () => { el.hidden = true; };
+    const counted = () => { const l = thanksWeek(); l.push({ at: Date.now(), feed: it.feed_id }); store.set('thanks', JSON.stringify(l.slice(-200))); };
+    const copyNote = async t => { try { await navigator.clipboard.writeText(t); return true; } catch { return false; } };
+    $('tySend').onclick = async () => {
+      const t = text(), w = ways[pick]; if (!w) return;
+      if (!t) { $('tyText').hidden = false; $('tyText').focus(); status('Write a few words first.'); return; }
+      const subject = w.subject || `Thank you for “${headline(it)}”`, body = `${t}\n\n—\nAbout “${headline(it)}”\n${it.link}`;
+      const btn = $('tySend'), done = s => { el.hidden = true; counted(); status(s); };
+      if (w.k === 'mail') {
+        el.hidden = true; counted();
+        // its own draft, so an unfinished New Email (to anyone, even you) never takes its place
+        if (MAIL.account) { draftSet(`mailDraft:ty:${it.id}`, null); return openMailCompose({ to: w.to, toName: full, subject, body, draft: `mailDraft:ty:${it.id}` }); }
+        try { await invoke('open_external', { url: `mailto:${w.to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}` }); } catch (err) { status(msg(err), true); }
+        return;
+      }
+      if (w.k === 'post' && SOC.accounts[w.net]) {
+        btn.disabled = true; btn.textContent = 'Sending…';
+        try {
+          const r = await invoke('social_resolve', { url: w.url });
+          const words = (mastoLike(r.network) ? r.handle + ' ' : '') + t;
+          await invoke('social_reply', { network: r.network, text: words, parentId: r.id, parentCid: r.cid, rootId: r.root_id, rootCid: r.root_cid });
+          return done(`Thanks sent. Your reply is on ${who}’s ${NET[r.network]} post.`);
+        } catch (err) { btn.disabled = false; btn.textContent = 'Send thanks'; status(msg(err), true); return; }
+      }
+      if (w.k === 'profile' && SOC.accounts[w.net]) {
+        let at = '';
+        try { const u = new URL(w.url); at = w.net === 'bluesky' ? '@' + (u.pathname.split('/profile/')[1] || '').split('/')[0] : '@' + u.pathname.replace(/^\/@/, '').split('/')[0] + '@' + u.hostname; } catch {}
+        el.hidden = true; counted();
+        openCompose(it, w.net);
+        if ($('cText')) { $('cText').value = `${at} ${t}`.trim(); $('cText').dispatchEvent(new Event('input')); $('cText').focus(); }
+        return;
+      }
+      if (w.k === 'site') {
+        btn.disabled = true; btn.textContent = 'Sending…';
+        try {
+          const r = await invoke('site_note', { title: '', text: t, link: it.link, linkTitle: headline(it), photo: '', alt: '', draft: false, linkImage: isWeb(it.image) ? it.image : '', linkSite: f?.title || '', reply: true });
+          if (r.url) rememberReply(it, r.url);
+          return done(`Thanks posted on your site. ${toldLine(r, f?.title || 'Their site')}`);
+        } catch (err) { btn.disabled = false; btn.textContent = 'Send thanks'; status(msg(err), true); return; }
+      }
+      // comments, a contact page, or a post or account on a network you haven't connected: open it with the note copied
+      const copied = await copyNote(t);
+      el.hidden = true; counted(); openWeb(w.url);
+      status(copied ? `Your note is copied. Paste it in ${w.k === 'comments' ? 'the comment box' : w.k === 'contact' ? 'their contact form' : `your reply on ${NET[w.net] || 'their page'}`}.` : `Copying didn’t work. Your note: ${t}`);
+    };
+    // Mastodon and Bluesky posts answer at once; a web page is looked at for the rest
+    if (socialKind(it.link)) { ways = thanksWays(it, {}); paintWays(); }
+    // who shared it on Mastodon and Bluesky comes with Café; fetch it here when Café hasn't been opened yet
+    const shared = anySocial() && !SOC.shared ? inTime(invoke('social_shared'), 20e3, '').then(c => { SOC.shared = SOC.shared || c; }).catch(() => {}) : null;
+    let o = {};
+    try { o = await invoke('reply_options', { itemId: it.id }) || {}; } catch {}
+    await shared;
     if (el.hidden) return;
-    $('tyHow').textContent = way ? way.say : `${f?.title || 'This writer'} doesn’t list a way to reach them on this post.`;
-    $('tySend').disabled = !way;
+    ways = thanksWays(it, o); pick = 0; paintWays();
   }
   document.addEventListener('click', e => { if (e.target.closest('[data-ty-open]')) openThanks(); });
 

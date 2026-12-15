@@ -6067,6 +6067,16 @@ body.home .gd-card, body.home .gd-swrow { grid-column: 1 / -1; }
 .ty-chip { font: inherit; font-size: 14px; border: 1.5px solid var(--line); background: none; color: var(--ink); border-radius: 999px; padding: 7px 14px; cursor: pointer; }
 .ty-chip[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 500; }
 .ty-sheet textarea { width: 100%; margin: 4px 0 0; }
+.ty-k { margin: 14px 0 6px; font-size: 11.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.ty-ways { display: flex; flex-direction: column; gap: 6px; }
+.ty-ways > .note { margin: 2px 0; }
+.ty-way { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; font: inherit; color: var(--ink); background: none; border: 1.5px solid var(--line); border-radius: 12px; padding: 9px 12px; cursor: pointer; }
+.ty-way svg { width: 18px; height: 18px; flex: none; color: var(--muted); }
+.ty-way span { display: flex; flex-direction: column; min-width: 0; }
+.ty-way b { font-weight: 500; font-size: 14.5px; }
+.ty-way small { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; }
+.ty-way[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.ty-way[aria-checked="true"] svg { color: var(--accent); }
 .ty-count { margin-right: auto; color: var(--muted); font-size: 12.5px; display: inline-flex; align-items: center; gap: 4px; }
 .ty-count svg { width: 13px; height: 13px; color: #D9534F; }
 body.welcome .nav .count, body.welcome .tb-n { visibility: hidden; }
