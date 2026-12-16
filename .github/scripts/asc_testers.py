@@ -6,6 +6,7 @@ for TestFlight App Review (the first build of a version gets a full review, late
 pass at once). Usage:
 
     python asc_testers.py IOS|MAC_OS <build number or "latest"> [group name]
+    python asc_testers.py IOS none "YouTube Testers"   (only makes the external group)
 
 Needs API_KEY_ID, API_ISSUER and the key in ~/private_keys (as the other scripts).
 """
@@ -48,6 +49,20 @@ def main():
 
     _, apps = call("GET", "/apps", **{"filter[bundleId]": BUNDLE})
     aid = apps["data"][0]["id"]
+
+    # Build "none": only make sure the external group exists (made empty, invite-only, no public link)
+    if build_no == "none":
+        _, groups = call("GET", f"/apps/{aid}/betaGroups", limit=50)
+        if any(g["attributes"]["name"] == group_name for g in groups.get("data", [])):
+            note(group_name, "That TestFlight group already exists; nothing changed.")
+            return
+        code, res = call("POST", "/betaGroups", {"data": {"type": "betaGroups", "attributes": {"name": group_name},
+                                                          "relationships": {"app": {"data": {"type": "apps", "id": aid}}}}})
+        if code >= 300:
+            note(group_name, f"Couldn't make the group: {problem(res)}", "error")
+            sys.exit(1)
+        note(group_name, "External TestFlight group made (no builds, no testers yet).")
+        return
 
     # The build: wait (up to 45 minutes) until Apple has processed it
     build = None
