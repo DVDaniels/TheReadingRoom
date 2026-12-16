@@ -33,6 +33,7 @@ mod mybooks;
 mod speech;
 mod spell;
 mod goodweb;
+mod mycomments;
 
 use futures::stream::{self, StreamExt};
 use rusqlite::Connection;
@@ -1700,21 +1701,38 @@ async fn save_url(app: AppHandle, url: String, title: Option<String>) -> Result<
     Ok(id)
 }
 
-/// Pages saved from Safari's Share menu while the app was closed: add them to Read later.
+#[derive(Serialize, Default)]
+struct Shared2 {
+    /// pages added to Read later
+    saved: usize,
+    /// comments of yours to follow (shared from a page whose address points at your comment: #comment-123)
+    comments: Vec<share::Shared>,
+}
+
+/// Pages saved from Safari's Share menu while the app was closed: add them to Read later. A page shared right
+/// after you commented on it (its address ends in #comment-123) is a comment to follow instead (Café › You).
 #[tauri::command]
-async fn share_inbox(app: AppHandle) -> Result<usize, String> {
+async fn share_inbox(app: AppHandle) -> Result<Shared2, String> {
     let waiting = share::take_inbox();
-    let mut n = 0;
-    for s in &waiting {
-        if save_page(&app, &s.url, &s.title).await.is_ok() {
-            n += 1;
+    let mut out = Shared2::default();
+    for s in waiting {
+        if url::Url::parse(&s.url).ok().as_ref().and_then(mycomments::comment_id).is_some() {
+            out.comments.push(s);
+        } else if save_page(&app, &s.url, &s.title).await.is_ok() {
+            out.saved += 1;
         }
     }
-    if n > 0 {
+    if out.saved > 0 {
         let st: Shared = app.state::<Shared>().inner().clone();
         changed(&st);
     }
-    Ok(n)
+    Ok(out)
+}
+
+/// The public comments on someone's post, to see who answered a comment you left there.
+#[tauri::command]
+async fn comment_thread(state: State<'_, Shared>, url: String) -> Result<mycomments::Thread, String> {
+    mycomments::thread(&state.client, &url).await
 }
 
 /// What the Home Screen widgets show (a small JSON summary made by the app).
@@ -2078,6 +2096,10 @@ fn web_page(app: &AppHandle) -> Option<tauri::Webview> {
 #[cfg(desktop)]
 static WEB_NOW: std::sync::Mutex<Option<WebState>> = std::sync::Mutex::new(None);
 
+/// When the comment form was last sent in the web window
+#[cfg(desktop)]
+static WEB_COMMENTED: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+
 #[cfg(desktop)]
 fn web_now() -> WebState {
     WEB_NOW.lock().map(|g| g.clone()).ok().flatten().unwrap_or(WebState { url: String::new(), title: String::new(), loading: false })
@@ -2155,9 +2177,29 @@ async fn open_web(app: AppHandle, url: String) -> Result<(), String> {
             }
             tauri::webview::NewWindowResponse::Deny
         })
+        // You just posted a comment (WordPress sends the form to wp-comments-post.php): the page it lands on
+        // (…#comment-123) is your comment, to follow in Café › You (David, Dec 16)
+        .on_navigation(|u| {
+            if mycomments::is_comment_post(u) {
+                if let Ok(mut g) = WEB_COMMENTED.lock() { *g = Some(std::time::Instant::now()); }
+            }
+            true
+        })
         .on_page_load(|wv, p| {
             let started = matches!(p.event(), tauri::webview::PageLoadEvent::Started);
             web_tell(wv.app_handle(), Some(p.url().to_string()), started.then(String::new), Some(started));
+            if !started && !mycomments::is_comment_post(p.url()) {
+                let just = WEB_COMMENTED.lock().ok().and_then(|mut g| g.take_if(|t| t.elapsed() < Duration::from_secs(120)).map(|_| ()));
+                if just.is_some() {
+                    let app = wv.app_handle().clone();
+                    let url = p.url().to_string();
+                    tauri::async_runtime::spawn(async move {
+                        let title = web_now().title;
+                        let _ = app.emit_to("main", "web-commented", WebState { url: url.clone(), title, loading: false });
+                        let _ = app.emit_to("webbar", "web-following", url);
+                    });
+                }
+            }
         })
         .on_document_title_changed(|wv, title| {
             web_tell(wv.app_handle(), None, Some(title), None);
@@ -2213,6 +2255,14 @@ async fn web_nav(app: AppHandle, action: String, url: Option<String>) -> Result<
             let u = web_now().url;
             if u.is_empty() { return Err("The page hasn't loaded yet.".into()); }
             let _ = app.emit_to("main", "web-follow", u);
+            if let Some(m) = app.get_webview_window("main") {
+                let _ = m.show();
+                let _ = m.set_focus();
+            }
+        }
+        // "Following replies": show them in Café › You
+        "replies" => {
+            let _ = app.emit_to("main", "web-replies", ());
             if let Some(m) = app.get_webview_window("main") {
                 let _ = m.show();
                 let _ = m.set_focus();
@@ -4249,6 +4299,7 @@ pub fn run() {
             journal_import_dayone,
             journal_weather,
             reply_options,
+            comment_thread,
             circles,
             social::social_accounts,
             social::bsky_connect,
