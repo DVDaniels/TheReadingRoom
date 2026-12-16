@@ -6679,3 +6679,12 @@ body.welcome .nav .count, body.welcome .tb-n { visibility: hidden; }
 .sc-hint { margin: 6px 0 0; }
 .sc-empty { padding: 14px 0; }
 #plusPanel #plusMsg:empty { display: none; }
+
+/* the quote of the day's very small share button (David, Dec 16) */
+.q-share { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; margin-left: 6px; padding: 0; border: 0; border-radius: 6px; background: none; color: inherit; opacity: .45; cursor: pointer; vertical-align: middle; font-style: normal; }
+.q-share svg { width: 13px; height: 13px; }
+.q-share:hover, .q-share:focus-visible { opacity: 1; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.head .head-q figcaption { display: flex; align-items: center; gap: 0; }
+.head .head-q figcaption .q-share { margin-left: 4px; }
+.ag .ag-quote small .q-share { color: var(--ag-mute); }
+.ag .ag-quote small .q-share:hover { color: var(--ag-gold); background: color-mix(in srgb, var(--ag-gold) 14%, transparent); }
