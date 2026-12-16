@@ -1294,6 +1294,12 @@ body.talk-view .head h1 { margin: 0; }
 .talk-head .th-acts { display: flex; gap: 6px; align-items: center; margin-left: auto; }
 body.talk-view #feedBar { display: none; }
 .nb-col { max-width: 760px; }
+/* Café never wider than the screen (David, Dec 16, iPhone): a long link, handle or title with no spaces used to push
+   the whole page sideways. Long words break inside the column, and a narrow screen never scrolls sideways. */
+.nb-col, .t-note, .t-link, .n-who span, .nb-by span, .sc-on .linkish { overflow-wrap: anywhere; }
+.n-who span { min-width: 0; }
+.pstrip { grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); }
+@media (max-width: 760px) { main { overflow-x: hidden; } }
 /* the opener: what's new, who posted, and what to show */
 .nb-open-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .nb-open-top .nb-open-k { margin-right: auto; }
