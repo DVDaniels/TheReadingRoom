@@ -387,7 +387,7 @@
   function paintShowSettings() {
     const h = hiddenViews();
     const sw = ([v, label, what]) => `<label class="set-switch"><span><b>${label}</b><small>${what}</small></span><input type="checkbox" role="switch" data-show="${v}"${h.has(v) ? '' : ' checked'}></label>`;
-    const el = $('setShow'); if (el) el.innerHTML = OPTIONAL_VIEWS.filter(x => !EXPERIMENTAL.includes(x[0])).map(sw).join('');
+    const el = $('setShow'); if (el) el.innerHTML = OPTIONAL_VIEWS.filter(x => !EXPERIMENTAL.includes(x[0]) && (x[0] !== 'channel' || ytShown())).map(sw).join('');
     const ex = $('setExp'); if (ex) ex.innerHTML = EXPERIMENTAL.map(v => OPTIONAL_VIEWS.find(x => x[0] === v)).filter(Boolean).map(sw).join('');
     document.querySelectorAll('#expList [data-exp]').forEach(li => { li.hidden = h.has(li.dataset.exp); });
     const list = $('expList'); if (list) list.hidden = ![...list.children].some(li => !li.hidden);
@@ -427,7 +427,7 @@
         ...mailNavItems()]) +
       '<hr class="nav-gap">' +
       // Read, then Write (David, Nov 22)
-      group('write', 'Write', [...wrNavItems(), tbNavItem(), chNavItem(), ...flNavItems()], plusLive() ? '<span class="wr-plus grp-plus" title="Writing, your site, Tumblr, YouTube and uploading to Flickr are part of The Reading Room Plus">Plus</span>' : '') +
+      group('write', 'Write', [...wrNavItems(), tbNavItem(), ...(ytShown() ? [chNavItem()] : []), ...flNavItems()], plusLive() ? '<span class="wr-plus grp-plus" title="Writing, your site, Tumblr, YouTube and uploading to Flickr are part of The Reading Room Plus">Plus</span>' : '') +
       '<hr class="nav-gap">' +
       group('explore', 'Explore', [
         { view: 'search', label: 'Search', count: '', icon: ICONS.search },
@@ -2795,7 +2795,6 @@
   // ---- Your channel (Plus): your own YouTube channel, managed from Videos the way Writing posts to your site.
   // Rust: ychannel.rs (youtube_channel, youtube_upload). Until YouTube audits the app, uploads from it are Private.
   const YT = { data: null, at: 0, busy: false, more: false, err: '', all: false, up: null };
-  const YT_AUDITED = false; // YouTube's API audit passed: uploads may go out Public/Unlisted straight away
   async function ytLoad(force) {
     if (YT.busy || (!force && YT.data && Date.now() - YT.at < 10 * 60 * 1000)) return;
     YT.busy = true; YT.err = '';
@@ -2962,7 +2961,7 @@
         YT.edit = null; status('Saved on YouTube.');
       } catch (err) {
         E.busy = false; E.sayErr = true;
-        E.say = /private|forbidden|not allowed|privacyStatus/i.test(msg(err)) && f.who !== 'private' && !YT_AUDITED ? `${msg(err)} Until YouTube finishes checking The Reading Room, it may keep videos Private when an app changes them.` : msg(err);
+        E.say = msg(err);
       }
       renderList(); return;
     }
@@ -2978,7 +2977,7 @@
     const vids = d.videos || [], list = YT.all ? vids : vids.slice(0, 4);
     const upLine = up ? `<div class="yt-up${up.err ? ' err' : ''}"><div class="yt-up-top"><b>${esc(up.title)}${up.channel && up.channel !== acct.channel ? ` <small>to ${esc(up.chName)}</small>` : ''}</b><span>${up.err ? esc(up.err) : up.done ? 'Uploaded.' : `${Math.round(100 * (up.sent || 0) / (up.total || 1))}% · ${mbs(up.sent)} of ${mbs(up.total)}`}</span></div>
       ${up.done || up.err ? '' : `<div class="yt-bar"><i style="width:${(100 * (up.sent || 0) / (up.total || 1)).toFixed(1)}%"></i></div>`}
-      ${up.err ? `<button class="b-link" type="button" data-yt="retry">Try again</button> <span class="tm-tip">It carries on where it stopped.</span>` : ''}${up.done && !YT_AUDITED ? `<p class="tm-tip">YouTube keeps uploads from The Reading Room Private for now. <button class="b-link" type="button" data-yt="open" data-url="${esc(up.done.studio)}">Make it public in YouTube Studio</button></p>` : ''}</div>` : '';
+      ${up.err ? `<button class="b-link" type="button" data-yt="retry">Try again</button> <span class="tm-tip">It carries on where it stopped.</span>` : ''}</div>` : '';
     return `<section class="b-panel yt-panel" aria-label="Your channel">${head}
       <div class="yt-top">${d.avatar ? `<img class="yt-av" src="${esc(d.avatar)}" alt="" referrerpolicy="no-referrer">` : ''}<div class="yt-stats"><b>${d.subscribers == null ? 'Hidden' : nfmt(d.subscribers)}</b> subscribers · <b>${nfmt(d.views)}</b> views · <b>${nfmt(d.count)}</b> videos</div>
         <div class="yt-topacts"><button class="btn primary" type="button" data-yt="upload"${up && !up.done && !up.err ? ' disabled' : ''}>Upload a video</button><button class="btn" type="button" data-yt="open" data-url="${esc(d.url)}">Open on YouTube</button></div></div>
@@ -3002,8 +3001,7 @@
       <label class="yt-f">Tags <input id="ytTags" placeholder="blogging, indie web" autocapitalize="off"><small>Separate them with commas.</small></label>
       <fieldset class="yt-f"><legend>Who can watch</legend>
         <label><input type="radio" name="ytVis" value="public" checked> Public</label> <label><input type="radio" name="ytVis" value="unlisted"> Unlisted</label> <label><input type="radio" name="ytVis" value="private"> Private</label>
-        <label class="yt-when"><input type="checkbox" id="ytSched"> Schedule it <input type="datetime-local" id="ytAt" disabled></label>
-        ${YT_AUDITED ? '' : '<small>For now YouTube makes every upload from The Reading Room Private, whatever you choose here. Once YouTube approves the app, your choice applies. Until then, make it public in YouTube Studio after it uploads.</small>'}</fieldset>
+        <label class="yt-when"><input type="checkbox" id="ytSched"> Schedule it <input type="datetime-local" id="ytAt" disabled></label></fieldset>
       <fieldset class="yt-f"><legend>Made for kids?</legend><small>YouTube asks this about every video.</small>
         <label><input type="radio" name="ytKids" value="no" checked> No, it’s not made for kids</label> <label><input type="radio" name="ytKids" value="yes"> Yes, it’s made for kids</label></fieldset>
       <p class="tm-tip" id="ytErr" role="alert"></p>
@@ -3056,6 +3054,10 @@
 
   // ---- the Your channel tab (Plus): your own YouTube channel, apart from Writing (David, Nov 26: "a separate tab that
   // you use to manage your videos"). Videos stays for watching the channels you follow.
+  // While Google's sign-in review is pending, only people on the app's Google test list can connect, so the YouTube
+  // tab (and its Show/Hide switch) appears only once a channel is connected (David, Dec 16). Connect stays in
+  // Settings › Connections, with a note on how to join the test.
+  function ytShown() { return !!SOC.accounts?.youtube || S.view === 'channel'; }
   function chNavItem() {
     const mark = '';
     const n = YT.up && !YT.up.done && !YT.up.err && YT.up.total ? `${Math.round(100 * YT.up.sent / YT.up.total)}%` : '';
@@ -4745,6 +4747,7 @@
         <form class="acct-form" id="tumblrCodeForm" hidden><input id="tumblrCode" placeholder="Paste the code" autocapitalize="off" spellcheck="false"><button class="btn primary" type="submit">Connect</button></form>`}</section>`;
   }
   // Your YouTube channel (Plus, under Videos)
+  const YT_TESTING = true; // Google's sign-in review not passed yet: only listed test users can connect
   function ytAcctHtml() {
     const y = SOC.accounts.youtube, all = y ? (y.channels?.length ? y.channels : [y]) : [];
     const form = `<form class="acct-form" id="ytForm"><button class="btn${y ? '' : ' primary'}" type="submit">${y ? 'Add another channel' : 'Connect YouTube'}</button></form>
@@ -4754,6 +4757,7 @@
         <ul class="yt-accts">${all.map(c => `<li>${c.avatar ? `<img src="${esc(c.avatar)}" alt="" referrerpolicy="no-referrer">` : ''}<span><b>${esc(c.name)}</b>${c.handle ? ` <small>${esc(c.handle)}</small>` : ''}</span><button class="btn" data-disconnect="youtube" data-ch="${esc(c.channel)}">Disconnect</button></li>`).join('')}</ul>
         <p class="tm-tip">To add a Brand Account channel you manage, press Add another channel and pick it on Google’s page.</p>${form}`
       : `<p>Manage your own YouTube channel from the app, in its own tab: upload, schedule, and see how your videos are doing. Press Connect YouTube, sign in on Google’s page and approve The Reading Room. A page then shows a code: paste it here.</p>
+        ${YT_TESTING ? '<p class="tm-tip">YouTube is being tested. Until Google finishes checking The Reading Room, only people on its test list can connect; anyone else sees “Access blocked” on Google’s page. To join, send your Google address with Send Beta Feedback in TestFlight. The YouTube tab appears once your channel is connected.</p>' : ''}
         ${form}`}</section>`;
   }
   // Flickr: its own tab (contacts' photos, comments, your photos; uploads with Plus). Flickr's page shows a code to paste.

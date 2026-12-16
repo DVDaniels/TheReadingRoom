@@ -30,7 +30,9 @@ const AUTH: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN: &str = "https://oauth2.googleapis.com/token";
 const REDIRECT: &str = "https://readingroomapp.com/connect/youtube/";
 /// Upload, manage your videos and playlists, and answer comments; read your channel's numbers.
-const SCOPES: &str = "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube https://www.googleapis.com/auth/youtube.force-ssl https://www.googleapis.com/auth/yt-analytics.readonly";
+/// Two scopes only: youtube.force-ssl covers uploads, edits, playlists and comments (every call this file makes accepts it),
+/// and yt-analytics.readonly reads the numbers. Fewer, non-overlapping scopes make Google's sign-in review simpler.
+const SCOPES: &str = "https://www.googleapis.com/auth/youtube.force-ssl https://www.googleapis.com/auth/yt-analytics.readonly";
 const KEY: &str = "youtube";
 /// Upload piece size: a multiple of 256 KB, as YouTube asks.
 const PIECE: u64 = 8 * 1024 * 1024;

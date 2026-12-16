@@ -1,7 +1,7 @@
-Version 1.4.0 (YouTube test line) (internal test build). Everything in 1.2.11, plus YouTube for The Reading Room Plus.
+Version 1.4.0, YouTube test build. Everything in the regular beta, plus YouTube for The Reading Room Plus.
 
 BEFORE YOU START
-YouTube is still in testing with Google, so only people on the app's list can connect. Send David the Google address that owns your YouTube channel and wait until he says you're added. Without that, Google says access is blocked.
+YouTube is still in testing with Google, so only people on the app's list can connect. Send the Google address that owns your YouTube channel with Send Beta Feedback in TestFlight, and wait until you're told you're added. Without that, Google says access is blocked.
 
 CONNECT YOUR CHANNEL
 1. Turn on Plus. In TestFlight, buying is a free test purchase: nothing is charged.
@@ -11,7 +11,7 @@ CONNECT YOUR CHANNEL
 Have more than one channel? Add another from the YouTube tab or Settings. Each keeps its own sign-in.
 
 NEW: A YOUTUBE TAB (PLUS)
-Under Write in the sidebar: your videos, Upload, and Your numbers (views, watch time, subscribers, top videos, where viewers came from, what they searched). New comments on your videos show at the top, with Reply, and the YouTube row in the sidebar counts them.
+Under Write in the sidebar, once your channel is connected: your videos, Upload, and Your numbers (views, watch time, subscribers, top videos, where viewers came from, what they searched). New comments on your videos show at the top, with Reply, and the YouTube row in the sidebar counts them.
 
 NEW: YOUTUBE COMMENTS
 - Comment on a YouTube video from the reply box: Comment as (your channel) posts it under the video.
@@ -19,7 +19,7 @@ NEW: YOUTUBE COMMENTS
 - Each chip in Conversations › You shows how many are new since you last opened it.
 
 GOOD TO KNOW
-- Uploads start as Private until YouTube approves the app. Open the video on YouTube to make it public.
+- Uploads go out as Public, Unlisted or Private, whichever you pick.
 - Every tester shares one daily allowance from YouTube. Uploads use the most, so upload short test videos.
 - The app checks your channels when it opens and every 15 minutes.
 
