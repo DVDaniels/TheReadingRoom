@@ -154,6 +154,12 @@ def main():
     bundles = [b for b in bundles if b["attributes"]["identifier"] == BUNDLE]
     if not bundles:
         fail("Bundle ID", f"{BUNDLE} isn't registered under Certificates, Identifiers & Profiles.")
+    if os.environ.get("MYDAY"):  # My Day by The Reading Room: the app alone, no extensions yet
+        main_uuid = install_profile(profile_for(bundles[0], cert_id, "My Day iOS App Store"))
+        install_identity(key, cert)
+        with open(os.environ["GITHUB_ENV"], "a") as env:
+            env.write(f"RR_PROFILE_MAIN={main_uuid}\n")
+        return
     main_uuid = install_profile(profile_for(bundles[0], cert_id, "The Reading Room iOS App Store"))
     # the Share menu extension and the Home Screen widgets are separate bundles with profiles of their own
     share_uuid = install_profile(profile_for(ensure_bundle(BUNDLE + ".share", "The Reading Room Share"), cert_id, "The Reading Room Share App Store"))

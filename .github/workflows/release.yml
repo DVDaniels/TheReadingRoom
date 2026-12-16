@@ -6,6 +6,10 @@ name: Release an update
 on:
   workflow_dispatch:
     inputs:
+      app:
+        type: choice
+        options: [The Reading Room, My Day]
+        default: The Reading Room
       action:
         type: choice
         options: [prepare, submit, withdraw]
@@ -28,6 +32,7 @@ jobs:
       API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
       API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
       API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+      MYDAY: ${{ inputs.app == 'My Day' && '1' || '' }}
     steps:
       - uses: actions/checkout@v4
       - run: pip install pyjwt cryptography requests

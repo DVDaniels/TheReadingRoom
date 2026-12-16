@@ -1,0 +1,129 @@
+name: My Day – send to iPhone and iPad (TestFlight)
+
+# My Day by The Reading Room (the planner as its own app, com.daviddaniels.myday, App Store app 6843383796).
+# Run by hand. Built from the same code as The Reading Room: tools/myday-config.py puts My Day's name, bundle id,
+# icon and page (myday.html) into the build's tauri.conf.json first. Each run gets its own build number.
+on:
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: "Upload to App Store Connect (untick to only check that it builds)"
+        type: boolean
+        default: true
+
+jobs:
+  ios:
+    runs-on: macos-latest
+    env:
+      CARTO_KEY: ${{ secrets.CARTO_KEY }}
+      APPLE_DEVELOPMENT_TEAM: ${{ secrets.APPLE_TEAM_ID }}
+      API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+      API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+      API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+      APPSTORE_CERTS: ${{ secrets.APPLE_APPSTORE_CERTS }}
+      CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+      BUNDLE_ID: com.daviddaniels.myday
+      MYDAY: "1"
+    steps:
+      - name: Use Xcode 27
+        run: |
+          X=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$X" ]; then sudo xcode-select -s "$X/Contents/Developer"; else echo "::warning title=Xcode 27::Xcode 27 isn't on this runner yet; using $(xcode-select -p)"; fi
+          echo "::notice title=Xcode::$(xcodebuild -version | tr '\n' ' ')"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: "aarch64-apple-ios" }
+      - uses: swatinem/rust-cache@v2
+        with: { workspaces: src-tauri }
+      - run: npm ci
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install pyjwt cryptography requests pyyaml
+
+      - name: My Day's config, signing profile and keychain
+        run: |
+          python tools/myday-config.py
+          mkdir -p "$HOME/private_keys"
+          printf '%s' "$API_KEY_P8" > "$HOME/private_keys/AuthKey_$API_KEY_ID.p8"
+          python .github/scripts/ios_signing.py
+
+      - name: Make the Xcode project
+        run: |
+          brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+          if ! npx tauri ios init --ci > "$RUNNER_TEMP/init.log" 2>&1; then
+            echo "::error title=ios init::$(tail -40 "$RUNNER_TEMP/init.log" | tr '\n' ' ' | cut -c1-3000)"
+            exit 1
+          fi
+          python .github/scripts/myday_ios_project.py
+          ICONSET="$(find src-tauri/gen/apple -type d -name 'AppIcon.appiconset' | head -1)"
+          [ -n "$ICONSET" ] || { echo "::error::Couldn't find AppIcon.appiconset in the Xcode project."; exit 1; }
+          cp src-tauri/icons/myday/ios/*.png "$ICONSET/"
+          PLIST="$(find src-tauri/gen/apple -name Info.plist -path '*_iOS*' | head -1)"
+          echo "::notice title=Info.plist::$PLIST"
+          set_key() { /usr/libexec/PlistBuddy -c "Delete :$1" "$PLIST" 2>/dev/null || true; /usr/libexec/PlistBuddy -c "Add :$1 $2 $3" "$PLIST"; }
+          set_key ITSAppUsesNonExemptEncryption bool false
+          set_key CFBundleDisplayName string "'My Day'"
+          for K in NSCalendarsUsageDescription NSCalendarsFullAccessUsageDescription; do
+            set_key $K string "'My Day shows your events on your daily page and schedule, read from Calendar on this device. Nothing is sent anywhere.'"
+          done
+          for K in NSRemindersUsageDescription NSRemindersFullAccessUsageDescription; do
+            set_key $K string "'My Day shows your reminders as tasks and lets you tick them off, add and move them. Nothing is sent anywhere.'"
+          done
+          # Parts of the shared code that My Day doesn't open still name these; the words say what they'd be for.
+          set_key NSCameraUsageDescription string "'Take a photo for a note. It stays on your devices.'"
+          set_key NSMicrophoneUsageDescription string "'Record a voice note. It stays on your devices.'"
+          set_key NSSpeechRecognitionUsageDescription string "'Turn a voice note into text, on this device. Nothing is sent anywhere.'"
+          set_key NSFaceIDUsageDescription string "'Unlock with Face ID.'"
+
+      - name: Hand the app its keys
+        run: |
+          umask 077
+          : > src-tauri/build-keys.env
+          [ -n "$CARTO_KEY" ] && printf 'CARTO_KEY=%s\n' "$CARTO_KEY" >> src-tauri/build-keys.env || true
+
+      - name: Build the iPhone and iPad app
+        run: |
+          BUILD_NO="${{ github.run_number }}"
+          echo "::notice title=Build number::$BUILD_NO"
+          if ! npx tauri ios build --ci --archive-only \
+              --config "{\"bundle\":{\"iOS\":{\"bundleVersion\":\"$BUILD_NO\"}}}" > "$RUNNER_TEMP/build.log" 2>&1; then
+            echo "::error title=Rust or Xcode errors::$(grep -E 'error(\[|:)|error: ' "$RUNNER_TEMP/build.log" | head -25 | tr '\n' ' ' | cut -c1-3500)"
+            echo "::error title=End of the build log::$(tail -30 "$RUNNER_TEMP/build.log" | tr '\n' ' ' | cut -c1-3500)"
+            exit 1
+          fi
+          ARCHIVE="$(find src-tauri/gen/apple/build -name '*.xcarchive' -maxdepth 4 | head -1)"
+          [ -n "$ARCHIVE" ] || { echo "::error::The archive wasn't made."; exit 1; }
+          if ! xcodebuild -exportArchive -archivePath "$ARCHIVE" -exportOptionsPlist "$RUNNER_TEMP/RRExportOptions.plist" \
+              -exportPath src-tauri/gen/apple/build/myday-export > "$RUNNER_TEMP/export.log" 2>&1; then
+            echo "::error title=Export::$(grep -iE 'error' "$RUNNER_TEMP/export.log" | head -15 | tr '\n' ' ' | cut -c1-3500)"
+            exit 1
+          fi
+          IPA="$(find src-tauri/gen/apple/build -name '*.ipa' | head -1)"
+          [ -n "$IPA" ] || { echo "::error::The build finished but no .ipa was made."; exit 1; }
+          echo "IPA=$IPA" >> "$GITHUB_ENV"
+          echo "::notice title=Built::$IPA ($(du -h "$IPA" | cut -f1))"
+
+      - name: Upload to App Store Connect
+        if: ${{ inputs.upload }}
+        run: |
+          ok=""
+          for try in 1 2 3; do
+            xcrun altool --upload-app --type ios --file "$IPA" --apiKey "$API_KEY_ID" --apiIssuer "$API_ISSUER" > "$RUNNER_TEMP/up.log" 2>&1 || true
+            if grep -qiE "UPLOAD SUCCEEDED|No errors uploading" "$RUNNER_TEMP/up.log"; then ok=1; break; fi
+            grep -qiE "already been uploaded|bundle version must be higher|DUPLICATE" "$RUNNER_TEMP/up.log" && break
+            echo "::warning title=Upload try $try::$(tr '\n' ' ' < "$RUNNER_TEMP/up.log" | cut -c1-800)"
+            sleep 60
+          done
+          [ -n "$ok" ] || { echo "::error title=Upload::$(tr '\n' ' ' < "$RUNNER_TEMP/up.log" | cut -c1-3000)"; exit 1; }
+          echo "::notice title=Upload::$(tr '\n' ' ' < "$RUNNER_TEMP/up.log" | cut -c1-1000)"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: My-Day-iOS
+          path: |
+            src-tauri/gen/apple/build/**/*.ipa
+            ${{ runner.temp }}/*.log
+          if-no-files-found: ignore

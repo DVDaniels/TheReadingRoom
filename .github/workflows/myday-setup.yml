@@ -1,0 +1,29 @@
+name: My Day app setup
+
+# Run by hand, once (safe to run again): registers the bundle id for My Day by The Reading Room, the planner as its
+# own app, and says whether its App Store Connect record exists yet. Nothing is built or uploaded.
+# action: setup (above), check (what's in App Store Connect), products (the trial and unlock purchases),
+# listing (free download, Productivity, age rating, territories). See .github/scripts/asc_myday_store.py.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        type: choice
+        options: [setup, check, products, listing]
+        default: setup
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    env:
+      API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+      API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+      API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install pyjwt cryptography requests
+      - run: |
+          mkdir -p "$HOME/private_keys"
+          printf '%s' "$API_KEY_P8" > "$HOME/private_keys/AuthKey_$API_KEY_ID.p8"
+          if [ "${{ inputs.action }}" = setup ] || [ -z "${{ inputs.action }}" ]; then python .github/scripts/asc_myday_setup.py
+          else python .github/scripts/asc_myday_store.py "${{ inputs.action }}"; fi

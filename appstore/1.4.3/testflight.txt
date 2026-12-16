@@ -1,0 +1,26 @@
+Version 1.4.3 (test build). A new Today page, an easier app all around, Email that works like Mac Mail, and a more positive place to read.
+
+NEW: THE TODAY PAGE
+- Good morning: the Flickr photo of the day on the right, the latest posts from people you read on the left, with small pictures.
+- A short quote of the day at the top right, with a reminder to write in your journal if you haven't yet today (Plus).
+- Search the web with I'm feeling lucky right at the top on Mac and iPad landscape.
+- From people you read now includes the latest video.
+- New in the Café: answers to your replies and new Neighborhood notes.
+- Top conversations: the Café's lively and loved posts from the last three days.
+- Something good today, and a Lighter today switch that moves heavy news down.
+- Trending shows the top 3. A post only shows up once on the page.
+
+EASIER AND MORE MODERN
+- iPhone: a floating tab bar (Today, People, Café, Search, More). Hold a tile in More to put it in the bar.
+- Jump to anything: Command-K on the Mac (in More on iPhone) finds tabs, writers, stories, actions and settings.
+- Tidier headers: one line with the date, what's new and the weather, then round buttons for search, the Unread filter, mark all read and refresh.
+- Glass look on Mac and iPad (Settings to turn it off).
+- Start simple: new readers pick Just reading, Reading and talking, or Everything.
+- Say thanks to a writer from the end of a post. Welcome back highlights after time away.
+- The good web today: Wikipedia's featured article, NASA's picture of the day and art from The Met.
+- Writer cards, read times, and conversations shown as one thread.
+
+EMAIL
+Email works more like Mac Mail: one toolbar over the email, whole conversations, flags in Apple's colors kept on your mail server, smart mailboxes, Send Later, Undo Send, Remind Me, search tokens, and Mail's swipes on iPhone.
+
+Please tell us how Today looks on your screen size, and anything that shows up twice.

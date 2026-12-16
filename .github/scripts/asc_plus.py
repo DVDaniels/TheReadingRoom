@@ -3,6 +3,7 @@
 usage: asc_plus.py check   — shows the subscription's state, review note and review screenshot
        asc_plus.py review  — sets the review note (appstore/plus/review-note.txt) and uploads the review
                              screenshot (appstore/plus/review-screenshot.png), replacing an older one
+       asc_plus.py offers  — read-only: lists the introductory offers (free week etc.) by kind and territories
        asc_plus.py submit  — sends the subscription to App Review (for the first one, with the app version
                              that goes to review next)
 """
@@ -125,6 +126,26 @@ def clear():
                 note("Unsent iOS submission", f"took the version back out of {s['id']}")
 
 
+def offers():
+    """Read-only: the introductory offers on Plus yearly, grouped by kind, length and dates, with territory counts."""
+    groups, url, params = {}, f"/subscriptions/{SUB}/introductoryOffers", {"limit": 200, "include": "territory"}
+    while url:
+        r = call("GET", url, params=params)
+        for o in r.get("data", []):
+            a = o["attributes"]
+            k = (a.get("offerMode"), a.get("duration"), a.get("numberOfPeriods"), a.get("startDate"), a.get("endDate"))
+            terr = ((o.get("relationships") or {}).get("territory") or {}).get("data") or {}
+            groups.setdefault(k, []).append(terr.get("id", "?"))
+        nxt = (r.get("links") or {}).get("next")
+        url, params = (nxt.replace(API, ""), None) if nxt else (None, None)
+    if not groups:
+        note("Introductory offers", "none")
+    for (mode, dur, n, start, end), terrs in groups.items():
+        note("Introductory offer", f"{mode} {dur} x{n}; start {start or 'now'}; end {end or 'none'}; "
+             f"{len(terrs)} territories (US: {'yes' if 'USA' in terrs else 'no'})")
+
+
 a = sys.argv[1]
+if a == "offers": offers(); sys.exit(0)
 if a == "clear": clear(); sys.exit(0)
 together(sys.argv[2]) if a == "together" else {"check": show, "review": review, "submit": submit}[a]()

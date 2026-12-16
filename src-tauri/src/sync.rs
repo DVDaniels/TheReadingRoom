@@ -37,6 +37,117 @@ pub struct SyncFile {
     /// Followed lists (dynamic OPML, version 1.2.1 and later); the whole set travels together, newest wins.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lists: Option<PrefsRec>,
+    /// When the reading part of `prefs` last changed (1.4.3 and later). `prefs.at` is the later of this and the
+    /// planner's time, so builds before 1.4.3 (which take the whole set) still pick up planner changes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prefs_reading_at: Option<String>,
+    /// The My Day planner's part of the settings (PLANNER_KEYS), with its own time (1.4.3 and later), so a change
+    /// to your planner and a change to your reading settings made on two devices at once both survive, and
+    /// My Day by The Reading Room (the planner as its own app) can share the sync folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub planner: Option<PrefsRec>,
+}
+
+/// The settings that belong to the My Day planner. Everything else in prefs is reading settings.
+pub const PLANNER_KEYS: &[&str] = &[
+    "mydays", "compass", "projects", "projSort", "quarters", "holidays", "dayHours", "hls", "weeks", "streaks",
+    "day", "dayone", "mydayMorning", "mydayUntil", "notes", "notesRev", "notesGone",
+];
+
+/// Planner keys added after the first planner builds (the Notes tab, Dec 2026). A device on an older build
+/// doesn't send them, so taking its planner keeps what this device has for them instead of dropping it.
+const PLANNER_KEYS_LATER: &[&str] = &["notes", "notesRev", "notesGone"];
+
+/// Set at start-up in My Day by The Reading Room: it sends and takes only the planner's part.
+pub static PLANNER_ONLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub(crate) fn planner_only() -> bool {
+    PLANNER_ONLY.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Settings split in two: (reading part, planner part).
+pub fn split_prefs(v: &serde_json::Value) -> (serde_json::Value, serde_json::Value) {
+    let mut reading = serde_json::Map::new();
+    let mut planner = serde_json::Map::new();
+    if let Some(o) = v.as_object() {
+        for (k, x) in o {
+            if PLANNER_KEYS.contains(&k.as_str()) { planner.insert(k.clone(), x.clone()); } else { reading.insert(k.clone(), x.clone()); }
+        }
+    }
+    (reading.into(), planner.into())
+}
+
+/// Whether these settings hold a planner worth taking (any goals, rituals, projects or written days).
+fn has_planner(v: &serde_json::Value) -> bool {
+    let full = |k: &str| v.get(k).map_or(false, |x| x.as_object().map_or(false, |o| !o.is_empty()) || x.as_array().map_or(false, |a| !a.is_empty()));
+    full("mydays") || full("compass") || full("projects")
+}
+
+/// Puts back the days in `local` (a `mydays` map) that `now` doesn't have, so taking another device's planner
+/// never drops a day that was only written here.
+fn add_missing_days(now: &mut serde_json::Value, local: Option<&serde_json::Value>) {
+    let Some(local) = local.and_then(|l| l.as_object()) else { return };
+    let Some(o) = now.as_object_mut() else { return };
+    let days = o.entry("mydays").or_insert_with(|| serde_json::json!({}));
+    let Some(d) = days.as_object_mut() else { return };
+    for (k, x) in local { if !d.contains_key(k) { d.insert(k.clone(), x.clone()); } }
+}
+
+/// Notes pages are merged page by page, not newest-planner-wins: a page written on either device is kept
+/// (the later edit of the same page wins), and a page torn out on either device (notesGone) stays out.
+fn merge_notes(now: &mut serde_json::Value, local: &serde_json::Value) {
+    if local.get("notes").is_none() && local.get("notesGone").is_none() { return; }
+    use serde_json::Value;
+    let arr = |v: &Value, k: &str| v.get(k).and_then(|x| x.as_array()).cloned().unwrap_or_default();
+    let mut gone: Vec<Value> = arr(now, "notesGone");
+    for g in arr(local, "notesGone") { if !gone.contains(&g) { gone.push(g); } }
+    if gone.len() > 300 { gone.drain(0..gone.len() - 300); }
+    let up = |n: &Value| n.get("up").and_then(|u| u.as_f64()).unwrap_or(0.0);
+    let mut pages: Vec<Value> = arr(now, "notes");
+    for n in arr(local, "notes") {
+        match pages.iter().position(|m| m.get("id") == n.get("id")) {
+            Some(i) => { if up(&n) > up(&pages[i]) { pages[i] = n; } }
+            None => pages.push(n),
+        }
+    }
+    pages.retain(|n| !n.get("id").map_or(false, |id| gone.contains(id)));
+    pages.sort_by(|a, b| up(b).partial_cmp(&up(a)).unwrap_or(std::cmp::Ordering::Equal));
+    if pages.is_empty() && gone.is_empty() && now.get("notes").is_none() { return; }
+    if let Some(o) = now.as_object_mut() {
+        o.insert("notes".into(), Value::Array(pages));
+        if !gone.is_empty() { o.insert("notesGone".into(), Value::Array(gone)); }
+    }
+}
+
+/// `base` with its planner part (planner = true) or its reading part replaced by the same part of `from`.
+fn replace_part(base: &serde_json::Value, from: &serde_json::Value, planner: bool) -> serde_json::Value {
+    let mut out = serde_json::Map::new();
+    let is_planner = |k: &str| PLANNER_KEYS.contains(&k);
+    if let Some(o) = base.as_object() {
+        for (k, x) in o { if is_planner(k) != planner { out.insert(k.clone(), x.clone()); } }
+    }
+    if let Some(o) = from.as_object() {
+        for (k, x) in o { if is_planner(k) == planner { out.insert(k.clone(), x.clone()); } }
+    }
+    out.into()
+}
+
+/// The planner part's time here; before 1.4.3 there was only prefs_at.
+fn planner_at(conn: &Connection) -> rusqlite::Result<Option<String>> {
+    Ok(db::get_meta(conn, "planner_at")?.or(db::get_meta(conn, "prefs_at")?))
+}
+
+/// Saves new settings, giving the planner part and the reading part each a new time only if it changed.
+pub fn save_prefs(conn: &Connection, prefs: &serde_json::Value, now: &str) -> rusqlite::Result<()> {
+    let old: serde_json::Value = db::get_meta(conn, "prefs")?.and_then(|p| serde_json::from_str(&p).ok()).unwrap_or_default();
+    let (old_r, old_p) = split_prefs(&old);
+    let (new_r, new_p) = split_prefs(prefs);
+    if db::get_meta(conn, "planner_at")?.is_none() {
+        if let Some(at) = db::get_meta(conn, "prefs_at")? { db::set_meta(conn, "planner_at", &at)?; }
+    }
+    db::set_meta(conn, "prefs", &prefs.to_string())?;
+    if new_r != old_r { db::set_meta(conn, "prefs_at", now)?; }
+    if new_p != old_p { db::set_meta(conn, "planner_at", now)?; }
+    Ok(())
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -237,10 +348,21 @@ pub fn export(conn: &Connection, device_id: &str, device_name: &str) -> rusqlite
         (Some(w), Some(at)) => Some(MuteRec { words: serde_json::from_str(&w).unwrap_or_default(), at }),
         _ => None,
     };
-    f.prefs = match (db::get_meta(conn, "prefs")?, db::get_meta(conn, "prefs_at")?) {
-        (Some(p), Some(at)) => serde_json::from_str(&p).ok().map(|data| PrefsRec { data, at }),
-        _ => None,
-    };
+    if let Some(data) = db::get_meta(conn, "prefs")?.and_then(|p| serde_json::from_str::<serde_json::Value>(&p).ok()) {
+        let reading_at = db::get_meta(conn, "prefs_at")?;
+        let plan_at = planner_at(conn)?;
+        if let Some(at) = &plan_at {
+            f.planner = Some(PrefsRec { data: split_prefs(&data).1, at: at.clone() });
+        }
+        // The planner app sends only its planner part: its own reading settings are just defaults.
+        if !planner_only() {
+            let both = match (&reading_at, &plan_at) { (Some(a), Some(b)) => Some(a.max(b).clone()), (a, b) => a.clone().or(b.clone()) };
+            if let Some(at) = both {
+                f.prefs = Some(PrefsRec { data, at });
+                f.prefs_reading_at = reading_at;
+            }
+        }
+    }
     f.lists = match (db::get_meta(conn, "lists")?, db::get_meta(conn, "lists_at")?) {
         (Some(p), Some(at)) => serde_json::from_str(&p).ok().map(|data| PrefsRec { data, at }),
         _ => None,
@@ -459,14 +581,43 @@ pub fn merge(conn: &mut Connection, remote: &SyncFile) -> rusqlite::Result<Appli
         }
     }
 
-    // Reading preferences: the newest set wins.
-    if let Some(p) = &remote.prefs {
-        let local_at = db::get_meta(&tx, "prefs_at")?;
-        if newer(&Some(p.at.clone()), &local_at) {
-            db::set_meta(&tx, "prefs", &p.data.to_string())?;
-            db::set_meta(&tx, "prefs_at", &p.at)?;
-            out.changes += 1;
+    // Settings, in two parts that each go by their own time: the planner's and the reading ones.
+    // A device before 1.4.3 sends one set with one time; its planner part counts as changed then too.
+    let local: serde_json::Value = db::get_meta(&tx, "prefs")?.and_then(|p| serde_json::from_str(&p).ok()).unwrap_or_default();
+    let mut now = local.clone();
+    let plan = remote.planner.clone().or_else(|| remote.prefs.clone());
+    if let Some(p) = &plan {
+        // The planner app's first sync takes the planner you already have in The Reading Room (or on another
+        // device), even if something here was touched later, so a few test taps in a new app can't replace a
+        // year of goals. Days written only here are kept either way. (David, Dec 5.)
+        let first = planner_only() && db::get_meta(&tx, "planner_joined")?.is_none() && has_planner(&p.data);
+        if first || newer(&Some(p.at.clone()), &planner_at(&tx)?) {
+            let keep = local.get("mydays").cloned();
+            now = replace_part(&now, &p.data, true);
+            add_missing_days(&mut now, keep.as_ref());
+            for k in PLANNER_KEYS_LATER {
+                if p.data.get(*k).is_none() {
+                    if let (Some(x), Some(o)) = (local.get(*k), now.as_object_mut()) { o.insert(k.to_string(), x.clone()); }
+                }
+            }
+            merge_notes(&mut now, &local);
+            db::set_meta(&tx, "planner_at", &p.at)?;
+        } else {
+            // ours is the newer planner, but pages written there still come in
+            merge_notes(&mut now, &p.data);
         }
+        if first { db::set_meta(&tx, "planner_joined", "1")?; }
+    }
+    if let (Some(p), false) = (&remote.prefs, planner_only()) {
+        let at = remote.prefs_reading_at.clone().unwrap_or_else(|| p.at.clone());
+        if newer(&Some(at.clone()), &db::get_meta(&tx, "prefs_at")?) {
+            now = replace_part(&now, &p.data, false);
+            db::set_meta(&tx, "prefs_at", &at)?;
+        }
+    }
+    if now != local {
+        db::set_meta(&tx, "prefs", &now.to_string())?;
+        out.changes += 1;
     }
 
     // Followed lists: the newest set wins. Each device checks the lists itself.
@@ -580,6 +731,97 @@ mod tests {
         let fb = export(&b, "b", "B").unwrap();
         merge(&mut a, &fb).unwrap();
         assert!(db::get_meta(&a, "mutes").unwrap().unwrap().contains("football"));
+    }
+
+    #[test]
+    fn planner_and_reading_settings_merge_separately() {
+        let (mut a, _da) = fresh("split-a");
+        let (mut b, _db) = fresh("split-b");
+        let both = r#"{"hidden":["x.com"],"compass":{"season":"Winter"}}"#;
+        save_prefs(&a, &serde_json::from_str(both).unwrap(), "2026-12-05T08:00:00.000Z").unwrap();
+        merge(&mut b, &export(&a, "a", "A").unwrap()).unwrap();
+        // at the same time: a reading change on A, a planner change on B (later)
+        save_prefs(&a, &serde_json::from_str(r#"{"hidden":["x.com","y.com"],"compass":{"season":"Winter"}}"#).unwrap(), "2026-12-05T09:00:00.000Z").unwrap();
+        save_prefs(&b, &serde_json::from_str(r#"{"hidden":["x.com"],"compass":{"season":"Spring"}}"#).unwrap(), "2026-12-05T10:00:00.000Z").unwrap();
+        let (fa, fb) = (export(&a, "a", "A").unwrap(), export(&b, "b", "B").unwrap());
+        merge(&mut a, &fb).unwrap();
+        merge(&mut b, &fa).unwrap();
+        for c in [&a, &b] {
+            let p = db::get_meta(c, "prefs").unwrap().unwrap();
+            assert!(p.contains("y.com") && p.contains("Spring"), "{p}");
+        }
+    }
+
+    #[test]
+    fn planner_app_sends_and_takes_only_the_planner() {
+        let (mut rr, _d1) = fresh("only-rr");
+        let (mut pl, _d2) = fresh("only-pl");
+        save_prefs(&rr, &serde_json::from_str(r#"{"hidden":["x.com"],"mydays":{"2026-12-05":{"b3":["Write"]}}}"#).unwrap(), "2026-12-05T08:00:00.000Z").unwrap();
+        PLANNER_ONLY.store(true, std::sync::atomic::Ordering::Relaxed);
+        merge(&mut pl, &export(&rr, "rr", "RR").unwrap()).unwrap();
+        let p = db::get_meta(&pl, "prefs").unwrap().unwrap();
+        assert!(p.contains("Write") && !p.contains("x.com"), "{p}");
+        save_prefs(&pl, &serde_json::from_str(r#"{"theme":"dark","mydays":{"2026-12-05":{"b3":["Write","Run"]}}}"#).unwrap(), "2026-12-05T09:00:00.000Z").unwrap();
+        let fp = export(&pl, "pl", "PL").unwrap();
+        PLANNER_ONLY.store(false, std::sync::atomic::Ordering::Relaxed);
+        assert!(fp.prefs.is_none() && fp.planner.is_some());
+        merge(&mut rr, &fp).unwrap();
+        let p = db::get_meta(&rr, "prefs").unwrap().unwrap();
+        assert!(p.contains("Run") && p.contains("x.com") && !p.contains("theme"), "{p}");
+    }
+
+    #[test]
+    fn planner_app_first_sync_takes_the_reading_rooms_planner() {
+        let (mut rr, _d1) = fresh("join-rr");
+        let (mut pl, _d2) = fresh("join-pl");
+        save_prefs(&rr, &serde_json::from_str(r#"{"compass":{"goals":[{"title":"Year goal"}]},"mydays":{"2026-12-05":{"b3":[{"t":"From RR"}]}}}"#).unwrap(), "2026-12-05T08:00:00.000Z").unwrap();
+        // the new app was tried later the same day: other rituals, and a day of its own
+        save_prefs(&pl, &serde_json::from_str(r#"{"compass":{"rituals":{"m":["Test"]}},"mydays":{"2026-12-04":{"win":"Only here"}}}"#).unwrap(), "2026-12-05T09:00:00.000Z").unwrap();
+        PLANNER_ONLY.store(true, std::sync::atomic::Ordering::Relaxed);
+        merge(&mut pl, &export(&rr, "rr", "RR").unwrap()).unwrap();
+        let p = db::get_meta(&pl, "prefs").unwrap().unwrap();
+        assert!(p.contains("Year goal") && p.contains("From RR") && p.contains("Only here") && !p.contains("\"Test\""), "{p}");
+        // after that, newest wins as usual, and days only one side has are kept
+        save_prefs(&pl, &serde_json::from_str(&p.replace("From RR", "Edited in My Day")).unwrap(), "2026-12-05T10:00:00.000Z").unwrap();
+        let fp = export(&pl, "pl", "PL").unwrap();
+        PLANNER_ONLY.store(false, std::sync::atomic::Ordering::Relaxed);
+        merge(&mut rr, &fp).unwrap();
+        let p = db::get_meta(&rr, "prefs").unwrap().unwrap();
+        assert!(p.contains("Edited in My Day") && p.contains("Only here"), "{p}");
+    }
+
+    #[test]
+    fn notes_travel_with_the_planner() {
+        let (a, _da) = fresh("notes-a");
+        let (mut b, _db) = fresh("notes-b");
+        save_prefs(&a, &serde_json::from_str(r#"{"notes":[{"id":"n1","t":"Ideas","b":"Plant tulips"}],"notesRev":"2026-12-08"}"#).unwrap(), "2026-12-08T10:00:00.000Z").unwrap();
+        PLANNER_ONLY.store(true, std::sync::atomic::Ordering::Relaxed);
+        let fa = export(&a, "a", "A").unwrap();
+        db::set_meta(&b, "planner_joined", "1").unwrap();
+        merge(&mut b, &fa).unwrap();
+        PLANNER_ONLY.store(false, std::sync::atomic::Ordering::Relaxed);
+        let p = db::get_meta(&b, "prefs").unwrap().unwrap();
+        assert!(p.contains("Plant tulips") && p.contains("2026-12-08"), "notes didn't arrive: {p}");
+        // a newer planner from an older build (no notes in it) keeps the notes this device has
+        save_prefs(&a, &serde_json::from_str(r#"{"compass":{"goals":[{"title":"Newer"}]}}"#).unwrap(), "2026-12-08T11:00:00.000Z").unwrap();
+        merge(&mut b, &export(&a, "a", "A").unwrap()).unwrap();
+        let p = db::get_meta(&b, "prefs").unwrap().unwrap();
+        assert!(p.contains("Newer") && p.contains("Plant tulips"), "{p}");
+        // a page written on each device survives, whichever planner is newer; a torn-out page stays out
+        let mut mine: serde_json::Value = serde_json::from_str(&p).unwrap();
+        mine["notes"].as_array_mut().unwrap().push(serde_json::json!({"id":"n2","t":"Only on B","b":"","up":5}));
+        save_prefs(&b, &mine, "2026-12-08T11:30:00.000Z").unwrap();
+        save_prefs(&a, &serde_json::from_str(r#"{"compass":{"goals":[{"title":"Newer"}]},"notes":[{"id":"n3","t":"Only on A","b":"","up":9}],"notesGone":["n1"]}"#).unwrap(), "2026-12-08T12:00:00.000Z").unwrap();
+        merge(&mut b, &export(&a, "a", "A").unwrap()).unwrap();
+        let p = db::get_meta(&b, "prefs").unwrap().unwrap();
+        assert!(p.contains("Only on A") && p.contains("Only on B") && !p.contains("Plant tulips"), "{p}");
+        // and the other way: A's planner is older than B's, yet B's new page reaches A
+        PLANNER_ONLY.store(true, std::sync::atomic::Ordering::Relaxed);
+        let mut a = a;
+        merge(&mut a, &export(&b, "b", "B").unwrap()).unwrap();
+        PLANNER_ONLY.store(false, std::sync::atomic::Ordering::Relaxed);
+        let pa = db::get_meta(&a, "prefs").unwrap().unwrap();
+        assert!(pa.contains("Only on B") && pa.contains("Only on A"), "{pa}");
     }
 
     #[test]

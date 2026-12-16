@@ -1,0 +1,2 @@
+pdf.js 4.10.38 (legacy build) from the pdfjs-dist package, Mozilla, Apache License 2.0.
+Used to show PDF books you add. Fonts in standard_fonts/ carry their own licenses (LICENSE_FOXIT, LICENSE_LIBERATION).

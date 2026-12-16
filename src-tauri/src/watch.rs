@@ -40,7 +40,7 @@ fn hash(s: &str) -> String {
 
 /// The page's readable text, one line per paragraph, with the bits that change on every visit
 /// (blank lines, runs of spaces) smoothed out.
-fn text_of(html: &str, url: &str) -> (String, String) {
+pub fn text_of(html: &str, url: &str) -> (String, String) {
     let mut title = String::new();
     let mut text = String::new();
     if let Ok(mut r) = dom_smoothie::Readability::new(html, Some(url), None) {
@@ -101,7 +101,7 @@ pub async fn fetch(client: &reqwest::Client, url: &str) -> Result<Fetched, Strin
             paid: false,
             links: String::new(),
             comments: -1,
-            tags: String::new(), videos: String::new(), thread: String::new(), reply: String::new(),
+            tags: String::new(), videos: String::new(), thread: String::new(), reply: String::new(), ask: String::new(),
         }],
     })
 }
@@ -176,7 +176,7 @@ mod tests {
         let conn = crate::db::open(std::path::Path::new(":memory:"), false).unwrap();
         let mk = |text: &str| Fetched { url: "watch:https://a.b/".into(), title: "A".into(), tips: String::new(), site: "https://a.b/".into(), items: vec![ParsedItem {
             key: String::new(), title: String::new(), link: "https://a.b/".into(), date: "2026-01-01T00:00:00Z".into(), summary: text.into(),
-            image: String::new(), audio: String::new(), shares: String::new(), paid: false, links: String::new(), comments: -1, tags: String::new(), videos: String::new(), thread: String::new(), reply: String::new() }] };
+            image: String::new(), audio: String::new(), shares: String::new(), paid: false, links: String::new(), comments: -1, tags: String::new(), videos: String::new(), thread: String::new(), reply: String::new(), ask: String::new() }] };
         let mut f = mk("one\ntwo");
         finalize(&conn, "A", &mut f);
         assert!(f.items[0].title.starts_with("Watching"));

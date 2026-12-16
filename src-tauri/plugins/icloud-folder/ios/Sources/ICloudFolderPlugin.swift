@@ -12,6 +12,8 @@ struct BookmarkArgs: Decodable {
 
 struct PathArgs: Decodable {
   let path: String
+  /// Every file in the folder, not just .json ones (the journal's photos)
+  var all: Bool?
 }
 
 class FolderPickerDelegate: NSObject, UIDocumentPickerDelegate {
@@ -83,10 +85,11 @@ class ICloudFolderPlugin: Plugin {
       let names = (try? fm.contentsOfDirectory(atPath: args.path)) ?? []
       var files: [URL] = []
       for name in names {
-        if name.hasPrefix(".") && name.hasSuffix(".json.icloud") {
+        let any = args.all ?? false
+        if name.hasPrefix(".") && (name.hasSuffix(".json.icloud") || (any && name.hasSuffix(".icloud"))) {
           // A placeholder for a file iCloud hasn't downloaded yet: ".<name>.json.icloud"
           files.append(dir.appendingPathComponent(String(name.dropFirst().dropLast(".icloud".count))))
-        } else if name.hasSuffix(".json") && !name.hasPrefix(".") {
+        } else if (name.hasSuffix(".json") || (any && !name.hasSuffix(".icloud"))) && !name.hasPrefix(".") {
           files.append(dir.appendingPathComponent(name))
         }
       }

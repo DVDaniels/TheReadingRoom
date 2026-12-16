@@ -1,0 +1,37 @@
+Version 1.4.1 (test build). Your Bluesky messages in Chat (Plus), the replies under people's posts, and Email that agrees with your mail server.
+
+NEW: WAITING FOR YOU (TODAY)
+Today now has a short "Waiting for you" card under the morning briefing, with only what's for you: replies, comments, mentions and links to your posts, Bluesky messages, emails from people and the post you were writing. Tap a line to go right to it. No likes or follows, five lines at most, and the card isn't there when nothing is waiting. Please tell us if something you expected is missing.
+The welcome screen also has the app's new subtitle: "Your home on the indie web".
+Say hi to David: the topic page of the welcome screens, and Conversations while it has few people, offer one tap to follow David (who makes the app): his blog and the new Notes from The Reading Room. It's never added for you.
+MORE THAN ONE WORDPRESS SITE (PLUS): connect another WordPress site in Settings › Connections (Add another WordPress site); the first one stays connected. Pick which one you're posting to at the top of Writing. Drafts, posts, comments and your blog's numbers follow the site you pick.
+SIGN IN WITH WORDPRESS.COM: blogs on WordPress.com, the free plan included, connect with Sign in with WordPress.com in Settings › Connections › Your site. No Application Password needed.
+How to use The Reading Room (the guide) now covers Search and I'm feeling lucky for finding new writers, Waiting for you, and every tab, grouped the way the sidebar is: Read, Write, Explore and Library.
+
+NEW: CHAT (PLUS)
+Chat is in Write, next to Writing, Tumblr and Flickr, while Bluesky is connected, with a count of unread messages. Read your chats, answer them, and see message requests from people you don't follow (answering one accepts it). Opening a chat marks it read in Bluesky too. The app checks every few minutes and alerts you to a new message when Conversations' alerts are on. Without Plus, Chat shows what it does and how to try Plus.
+Bluesky only lets an app read messages with an App Password made with "Allow access to your direct messages" ticked. Make one in Bluesky (Settings › Privacy and security › App passwords), then disconnect Bluesky in Settings › Connections and connect it again with the new one. Until then, Chat shows these steps.
+
+START A CHAT, SEND THINGS IN CHAT
+- New chat (top of Chat): find anyone on Bluesky by name or handle. Before you type, your chats and the people you follow. It shows who only takes messages from people they follow.
+- Message: on Bluesky posts in Conversations, and in a post's ⋯ menu.
+- Send in Chat: in an article's Share menu (the title and link go in the message box), and "Send this post in Chat…" in a Bluesky post's ⋯ menu.
+- Check again now says "Checking…", then whether anything new came in.
+
+NEW: FIND CHANNELS (VIDEOS)
+Type a topic in Find channels at the top of Videos. "From personal sites" shows people with their own website who also make videos (found with Marginalia); "On PeerTube" shows channels on the independent video network. Each shows its newest videos and a Follow button. Please try a real topic and follow a PeerTube channel: tell us if its videos don't play in the app.
+
+VIDEOS PLAY IN THE APP AND KEEP PLAYING
+- Videos from Find channels and from "Channels your people share" play in the small player, which keeps playing as you move around the app.
+- Drag the small player by its title bar to any corner; it stays there.
+- PeerTube videos play in the app, in Find channels and from PeerTube channels you follow.
+
+NEW: REPLIES UNDER POSTS
+In Conversations, "12 replies" under a Bluesky or Mastodon post by someone you follow opens the replies right there. Reply to any of them; tap again to fold them away.
+
+EMAIL
+- Read and unread now match your mail server both ways: what you read here is read in your other email apps, and what you read there is read here at the next check.
+- Spam: a new button on an email (or !) moves it to your Spam folder, with Undo.
+- Deleted and archived emails stay gone. If your mail server keeps one, the app says so instead of letting it come back later.
+- A search no longer follows you when you go to another tab.
+- In the Trash, Delete points you to Empty Trash.

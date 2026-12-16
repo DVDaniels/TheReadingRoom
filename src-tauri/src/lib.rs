@@ -3,6 +3,7 @@
 mod article;
 mod audiobooks;
 mod bookmark;
+mod channels;
 mod db;
 mod discover;
 mod feeds;
@@ -21,11 +22,19 @@ mod watch;
 mod share;
 mod email;
 mod webmention;
+mod fedi;
 mod review;
 mod appicon;
 mod youtube;
 mod offline;
 mod daybook;
+mod deviceauth;
+mod journal;
+mod mybooks;
+mod speech;
+mod spell;
+mod goodweb;
+mod mycomments;
 
 use futures::stream::{self, StreamExt};
 use rusqlite::Connection;
@@ -55,6 +64,9 @@ pub struct AppState {
     client: reqwest::Client,
     sync: Mutex<SyncInfo>,
     sync_now: tokio::sync::Notify,
+    /// The window has its first list of stories. Until then the launch refresh and sync wait, so the
+    /// stories already saved on this device show first instead of queueing behind them for the database.
+    window_ready: AtomicBool,
 }
 
 #[derive(Default)]
@@ -66,8 +78,31 @@ struct SyncInfo {
 }
 
 const SYNC_EVERY: Duration = Duration::from_secs(30);
+/// At launch, the longest the first refresh and sync wait for the window to show the saved stories.
+const LAUNCH_WAIT: Duration = Duration::from_secs(6);
+/// While feeds come in, the window is told about new stories at most this often (each telling reloads the list).
+const NEWS_EVERY: Duration = Duration::from_secs(3);
 
-type Shared = Arc<AppState>;
+/// Wait (briefly) until the window has shown the stories already on this device.
+async fn wait_for_window(st: &Shared) {
+    let start = std::time::Instant::now();
+    while !st.window_ready.load(Ordering::SeqCst) && start.elapsed() < LAUNCH_WAIT {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+/// How far a refresh has got, for the bar under the title: feeds checked of feeds to check.
+#[derive(Serialize, Clone)]
+struct RefreshProgress {
+    running: bool,
+    done: usize,
+    total: usize,
+}
+
+pub(crate) type Shared = Arc<AppState>;
+// Commands that take the database lock run with #[tauri::command(async)], off the main thread (David, Dec 2: the
+// app locked up opening a story on Today). A plain #[tauri::command] runs on the main thread, so while a refresh or
+// a sync round held the database, opening a story (which marks it read) froze the whole window until they let go.
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -106,7 +141,8 @@ async fn refresh_feeds(app: AppHandle, only: Option<Vec<i64>>) {
     if st.refreshing.swap(true, Ordering::SeqCst) {
         return; // already running
     }
-    let _ = app.emit("state-changed", ());
+    // Just the progress, not a whole reload: the list stays as it is until stories arrive.
+    let _ = app.emit("refresh-progress", RefreshProgress { running: true, done: 0, total: 0 });
 
     // Followed lists first, so feeds that just joined one are fetched in this same round.
     if only.is_none() {
@@ -129,7 +165,12 @@ async fn refresh_feeds(app: AppHandle, only: Option<Vec<i64>>) {
         .unwrap_or_default()
     };
 
-    let results: Vec<_> = stream::iter(list)
+    // Each feed is stored as soon as it answers (not after the slowest one), and the window hears about
+    // new stories every few seconds, so they appear while the rest are still being checked.
+    let total = list.len();
+    let _ = app.emit("refresh-progress", RefreshProgress { running: true, done: 0, total });
+    let now = feeds::now_iso();
+    let mut fetches = stream::iter(list)
         .map(|feed| {
             let client = st.client.clone();
             async move {
@@ -137,24 +178,31 @@ async fn refresh_feeds(app: AppHandle, only: Option<Vec<i64>>) {
                 (feed, r)
             }
         })
-        .buffer_unordered(6)
-        .collect()
-        .await;
-
-    let now = feeds::now_iso();
-    {
-        let mut conn = st.db.lock().unwrap();
-        for (feed, r) in results {
+        .buffer_unordered(6);
+    let (mut done, mut fresh) = (0usize, false);
+    let mut told = std::time::Instant::now();
+    let mut told_progress = std::time::Instant::now();
+    while let Some((feed, r)) = fetches.next().await {
+        // One feed at a time, letting go of the database between feeds, so opening or marking a story
+        // never waits for hundreds of feeds to be stored.
+        {
+            let mut conn = st.db.lock().unwrap();
             match r {
                 Ok(mut f) => {
                     if watch::is_watch(&feed.url) {
                         watch::finalize(&conn, &feed.title, &mut f);
                     }
                     let items = feeds::to_new_items(feed.id, &f.items);
-                    if let Err(e) = db::store_fetch(&mut conn, &feed, &f.title, &f.site, &items, &now) {
-                        let _ = db::feed_error(&conn, feed.id, &err(e), &now);
-                    } else if !watch::is_watch(&feed.url) {
-                        let _ = db::set_tips(&conn, feed.id, &f.tips);
+                    match db::store_fetch(&mut conn, &feed, &f.title, &f.site, &items, &now) {
+                        Err(e) => {
+                            let _ = db::feed_error(&conn, feed.id, &err(e), &now);
+                        }
+                        Ok(added) => {
+                            fresh |= added > 0;
+                            if !watch::is_watch(&feed.url) {
+                                let _ = db::set_tips(&conn, feed.id, &f.tips);
+                            }
+                        }
                     }
                 }
                 Err(msg) => {
@@ -162,11 +210,22 @@ async fn refresh_feeds(app: AppHandle, only: Option<Vec<i64>>) {
                 }
             }
         }
-        let _ = db::set_meta(&conn, "last_refresh", &now);
+        done += 1;
+        if told_progress.elapsed() >= Duration::from_millis(250) || done == total {
+            told_progress = std::time::Instant::now();
+            let _ = app.emit("refresh-progress", RefreshProgress { running: true, done, total });
+        }
+        if fresh && told.elapsed() >= NEWS_EVERY && done < total {
+            told = std::time::Instant::now();
+            fresh = false;
+            let _ = app.emit("state-changed", ());
+        }
     }
+    let _ = db::set_meta(&st.db.lock().unwrap(), "last_refresh", &now);
     st.refreshing.store(false, Ordering::SeqCst);
     st.sync_now.notify_one(); // newly downloaded stories may have marks from another Mac
     update_badge(&app);
+    let _ = app.emit("refresh-progress", RefreshProgress { running: false, done: total, total });
     let _ = app.emit("state-changed", ());
     tauri::async_runtime::spawn(find_images(app.clone()));
 }
@@ -283,7 +342,7 @@ async fn list_check(app: AppHandle, state: State<'_, Shared>, url: String) -> Re
     Ok(serde_json::json!({ "added": a.new_ids.len(), "pending": a.pending, "left": a.left }))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn list_set_auto(state: State<'_, Shared>, url: String, on: bool) -> Result<(), String> {
     lists::set_auto(&state.db.lock().unwrap(), &url, on).map_err(err)?;
     changed(state.inner());
@@ -291,13 +350,13 @@ fn list_set_auto(state: State<'_, Shared>, url: String, on: bool) -> Result<(), 
 }
 
 /// Keep following a feed that left a list.
-#[tauri::command]
+#[tauri::command(async)]
 fn list_keep(state: State<'_, Shared>, url: String, feed_url: String) -> Result<(), String> {
     lists::keep(&state.db.lock().unwrap(), &url, &feed_url).map_err(err)
 }
 
 /// Follow (or let go of) the new feeds waiting in a list.
-#[tauri::command]
+#[tauri::command(async)]
 fn list_pending(app: AppHandle, state: State<'_, Shared>, url: String, follow: bool) -> Result<usize, String> {
     let ids = lists::take_pending(&state.db.lock().unwrap(), &url, follow).map_err(err)?;
     if !ids.is_empty() {
@@ -308,7 +367,7 @@ fn list_pending(app: AppHandle, state: State<'_, Shared>, url: String, follow: b
 }
 
 /// Stop following a list, keeping its feeds or unfollowing them too.
-#[tauri::command]
+#[tauri::command(async)]
 fn list_unfollow(app: AppHandle, state: State<'_, Shared>, url: String, remove_feeds: bool) -> Result<usize, String> {
     let n = lists::unsubscribe(&state.db.lock().unwrap(), &url, remove_feeds).map_err(err)?;
     changed(state.inner());
@@ -395,6 +454,10 @@ mod ios_badge {
             apply(n);
             return;
         }
+        if n <= 0 {
+            apply(0); // clearing the number never asks for permission
+            return;
+        }
         if ASKED.swap(true, Ordering::SeqCst) {
             return; // the question is still open (or the answer was no)
         }
@@ -411,9 +474,18 @@ mod ios_badge {
 
 // ------------------------------------------------------------------ commands
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_state(state: State<'_, Shared>) -> Result<Snapshot, String> {
-    let conn = state.db.lock().unwrap();
+    let snap = {
+        let conn = state.db.lock().unwrap();
+        snapshot(&conn, state.inner())?
+    };
+    // the window has its stories: the launch refresh and sync can start (see wait_for_window)
+    state.window_ready.store(true, Ordering::SeqCst);
+    Ok(snap)
+}
+
+fn snapshot(conn: &Connection, state: &Shared) -> Result<Snapshot, String> {
     Ok(Snapshot {
         folders: db::folders(&conn).map_err(err)?,
         feeds: db::feeds(&conn).map_err(err)?,
@@ -427,11 +499,36 @@ fn get_state(state: State<'_, Shared>) -> Result<Snapshot, String> {
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn mark(app: AppHandle, state: State<'_, Shared>, ids: Vec<String>, read: Option<bool>, saved: Option<bool>) -> Result<(), String> {
+    let mut emails = vec![];
     {
         let mut conn = state.db.lock().unwrap();
         db::mark(&mut conn, &ids, read, saved, &feeds::now_iso()).map_err(err)?;
+        if read.is_some() && email_table(&conn).is_ok() {
+            for id in &ids {
+                if let Ok(k) = conn.query_row(
+                    "SELECT m.uid, m.message_id, m.link FROM items i JOIN email_meta m ON m.link = i.link WHERE i.id=?1 AND m.uid<>''",
+                    [id],
+                    |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)),
+                ) {
+                    emails.push(k);
+                }
+            }
+        }
+    }
+    // read or unread on the mail server too, so your other email apps agree (David, Nov 29)
+    if let (Some(r), false, Some(a)) = (read, emails.is_empty(), email_account_saved()) {
+        for (_, _, link) in &emails {
+            email_seen_pushed(link);
+        }
+        let keys: Vec<(String, String)> = emails.into_iter().map(|(u, m, _)| (u, m)).collect();
+        let app2 = app.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(e) = email::set_seen(&a, &keys, r).await {
+                let _ = app2.emit("email-error", e);
+            }
+        });
     }
     changed(state.inner());
     update_badge(&app);
@@ -628,7 +725,7 @@ fn email_table(conn: &rusqlite::Connection) -> rusqlite::Result<()> {
          CREATE TABLE IF NOT EXISTS email_parsed (uid TEXT PRIMARY KEY, v INTEGER NOT NULL);",
     )?;
     // added later: who else it went to, newsletter or person, where to unsubscribe, the conversation
-    for col in ["to_addrs TEXT NOT NULL DEFAULT ''", "cc_addrs TEXT NOT NULL DEFAULT ''", "bulk INTEGER NOT NULL DEFAULT 0", "unsub TEXT NOT NULL DEFAULT ''", "unsub_post INTEGER NOT NULL DEFAULT 0", "thread TEXT NOT NULL DEFAULT ''", "folder TEXT NOT NULL DEFAULT 'inbox'"] {
+    for col in ["to_addrs TEXT NOT NULL DEFAULT ''", "cc_addrs TEXT NOT NULL DEFAULT ''", "bulk INTEGER NOT NULL DEFAULT 0", "unsub TEXT NOT NULL DEFAULT ''", "unsub_post INTEGER NOT NULL DEFAULT 0", "thread TEXT NOT NULL DEFAULT ''", "folder TEXT NOT NULL DEFAULT 'inbox'", "flag INTEGER NOT NULL DEFAULT -1", "answered INTEGER NOT NULL DEFAULT 0"] {
         let name = col.split(' ').next().unwrap_or("");
         let has: bool = conn.prepare(&format!("SELECT {name} FROM email_meta LIMIT 0")).is_ok();
         if !has {
@@ -651,7 +748,7 @@ fn email_feed(conn: &rusqlite::Connection) -> Result<db::Feed, String> {
 }
 
 /// The connected mailbox (without its password), or null.
-#[tauri::command]
+#[tauri::command(async)]
 fn email_account() -> Option<serde_json::Value> {
     email_account_saved().map(|a| a.public())
 }
@@ -684,7 +781,7 @@ async fn email_connect(state: State<'_, Shared>, account: email::Account) -> Res
 }
 
 /// Forget the mailbox on this device only. Emails already here stay.
-#[tauri::command]
+#[tauri::command(async)]
 fn email_disconnect() {
     social::local_delete(EMAIL_KEY);
     // the old shared sign-in, so this device doesn't take it up again
@@ -701,7 +798,9 @@ fn email_store(conn: &mut rusqlite::Connection, mails: &[email::Mail]) -> Result
 fn email_store_in(conn: &mut rusqlite::Connection, mails: &[email::Mail], folder: &str) -> Result<usize, String> {
     let owned: Vec<email::Mail>;
     let mails = if folder == "inbox" {
-        mails
+        // an email just deleted or archived here isn't brought back by a check that was already under way
+        owned = mails.iter().filter(|m| !email_just_moved(&m.link)).cloned().collect();
+        &owned
     } else {
         owned = mails
             .iter()
@@ -766,6 +865,38 @@ fn email_store_raw(conn: &mut rusqlite::Connection, mails: &[email::Mail]) -> Re
 }
 
 
+/// Flags and reply arrows as the mail server has them (flagged or answered in another email app: here too),
+/// except emails just flagged here, whose change may not have reached the server yet. How many changed.
+fn email_apply_marks(conn: &rusqlite::Connection, marks: &[(String, i64, bool)]) -> usize {
+    let mut n = 0;
+    for (key, flag, answered) in marks {
+        let link: Option<String> = conn.query_row("SELECT link FROM email_meta WHERE uid=?1", [key], |row| row.get(0)).ok();
+        let Some(link) = link else { continue };
+        if email_flag_just_pushed(&link) {
+            continue;
+        }
+        n += conn
+            .execute(
+                "UPDATE email_meta SET flag=?2, answered=MAX(answered, ?3) WHERE link=?1 AND (flag<>?2 OR answered<?3)",
+                rusqlite::params![link, flag, *answered as i64],
+            )
+            .unwrap_or(0);
+    }
+    n
+}
+fn email_flag_list() -> &'static std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>> {
+    static L: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>> = std::sync::OnceLock::new();
+    L.get_or_init(Default::default)
+}
+fn email_flag_pushed(link: &str) {
+    let mut l = email_flag_list().lock().unwrap();
+    l.retain(|_, t| t.elapsed() < std::time::Duration::from_secs(180));
+    l.insert(link.to_string(), std::time::Instant::now());
+}
+fn email_flag_just_pushed(link: &str) -> bool {
+    email_flag_list().lock().unwrap().get(link).is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(180))
+}
+
 /// Email keys from a query (its first column).
 fn uids(conn: &rusqlite::Connection, sql: &str) -> Result<std::collections::HashSet<String>, String> {
     let mut st = conn.prepare(sql).map_err(err)?;
@@ -786,7 +917,7 @@ async fn email_refresh(app: AppHandle, state: State<'_, Shared>) -> Result<serde
         let seen = uids(&conn, "SELECT m.uid FROM email_meta m JOIN items i ON i.link = m.link")?;
         (known, seen)
     };
-    let email::Inbox { mails, count: inbox, gone } = email::fetch(&a, &known, &seen).await?;
+    let email::Inbox { mails, count: inbox, gone, flags, marks } = email::fetch(&a, &known, &seen).await?;
     // Emails deleted (or moved out of the inbox) elsewhere leave the Email tab too, unless kept in Read later
     let removed = if gone.is_empty() {
         0
@@ -801,17 +932,43 @@ async fn email_refresh(app: AppHandle, state: State<'_, Shared>) -> Result<serde
         }
         n
     };
-    if mails.is_empty() {
-        if removed > 0 {
-            let _ = app.emit("state-changed", ());
-            update_badge(&app);
-        }
-        return Ok(serde_json::json!({ "added": 0, "inbox": inbox, "removed": removed }));
-    }
-    let added = {
+    let added = if mails.is_empty() {
+        0
+    } else {
         let mut conn = state.db.lock().unwrap();
         email_store(&mut conn, &mails)?
     };
+    // read or unread as the mail server says (read in another email app: read here), except emails just marked
+    // here, whose change may not have reached the server yet
+    let reread = {
+        let conn = state.db.lock().unwrap();
+        let now = feeds::now_iso();
+        let mut n = 0;
+        for (key, r) in &flags {
+            let link: Option<String> = conn.query_row("SELECT link FROM email_meta WHERE uid=?1", [key], |row| row.get(0)).ok();
+            let Some(link) = link else { continue };
+            if email_seen_just_pushed(&link) {
+                continue;
+            }
+            n += conn
+                .execute(
+                    "UPDATE items SET read=?2, read_at=CASE WHEN ?2=1 THEN COALESCE(read_at, ?3) ELSE NULL END WHERE link=?1 AND read<>?2",
+                    rusqlite::params![link, *r as i64, now],
+                )
+                .unwrap_or(0);
+        }
+        n + email_apply_marks(&conn, &marks)
+    };
+    if mails.is_empty() {
+        if removed > 0 || reread > 0 {
+            let _ = app.emit("state-changed", ());
+            update_badge(&app);
+        }
+        if reread > 0 {
+            changed(state.inner());
+        }
+        return Ok(serde_json::json!({ "added": 0, "inbox": inbox, "removed": removed }));
+    }
     let _ = app.emit("state-changed", ());
     update_badge(&app);
     changed(state.inner());
@@ -820,7 +977,7 @@ async fn email_refresh(app: AppHandle, state: State<'_, Shared>) -> Result<serde
 
 /// Who a reply to this email goes to, and its subject.
 /// Who sent an email (for the header above it in the reader).
-#[tauri::command]
+#[tauri::command(async)]
 fn email_from(state: State<'_, Shared>, item_id: String) -> Result<serde_json::Value, String> {
     let conn = state.db.lock().unwrap();
     email_table(&conn).map_err(err)?;
@@ -834,7 +991,7 @@ fn email_from(state: State<'_, Shared>, item_id: String) -> Result<serde_json::V
     Ok(serde_json::json!({ "name": r.0, "address": r.1, "replyTo": r.2, "to": email_account_saved().map(|a| a.address) }))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn email_reply_to(state: State<'_, Shared>, item_id: String) -> Result<serde_json::Value, String> {
     let conn = state.db.lock().unwrap();
     email_table(&conn).map_err(err)?;
@@ -883,10 +1040,147 @@ async fn email_reply(state: State<'_, Shared>, item_id: String, body: String, al
     };
     let subject = if subject.to_lowercase().starts_with("re:") { subject } else { format!("Re: {subject}") };
     let cc = if all.unwrap_or(false) { reply_all_cc(&others, &to, &a.address).join(", ") } else { String::new() };
-    let out = email::Outgoing { to: &to, cc: &cc, subject: &subject, body: &body, in_reply_to: &msg_id, references: &refs, files: &files };
+    let out = email::Outgoing { to: &to, cc: &cc, subject: &subject, body: &body, in_reply_to: &msg_id, references: &refs, files: &files, ..Default::default() };
     let raw = email::send(&a, &out).await?;
     email::file_sent(&a, &raw).await;
+    email_answered(state.inner(), &a, &item_id).await;
     Ok(to)
+}
+
+/// After a reply: the email you answered gets Mail's reply arrow, here and on the mail server.
+async fn email_answered(state: &Shared, a: &email::Account, item_id: &str) {
+    let key = {
+        let conn = state.db.lock().unwrap();
+        let k = conn
+            .query_row("SELECT m.uid, m.message_id, m.link FROM items i JOIN email_meta m ON m.link = i.link WHERE i.id=?1", [item_id], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
+            })
+            .ok();
+        if let Some((_, _, link)) = &k {
+            let _ = conn.execute("UPDATE email_meta SET answered=1 WHERE link=?1", [link]);
+        }
+        k
+    };
+    if let Some((uid, mid, _)) = key.filter(|k| !k.0.is_empty()) {
+        let _ = email::set_answered(a, &[(uid, mid)]).await;
+    }
+    changed(state);
+}
+
+/// Flag emails (a color, 0 red … 6 gray, Apple Mail's) or take their flag off (null): here at once, then on the
+/// mail server, so Mail on your Mac and iPhone shows the same.
+#[tauri::command]
+async fn email_flag(app: AppHandle, state: State<'_, Shared>, item_ids: Vec<String>, color: Option<i64>) -> Result<(), String> {
+    let mut keys = vec![];
+    {
+        let conn = state.db.lock().unwrap();
+        email_table(&conn).map_err(err)?;
+        for id in &item_ids {
+            if let Ok((uid, mid, link)) = conn.query_row("SELECT m.uid, m.message_id, m.link FROM items i JOIN email_meta m ON m.link = i.link WHERE i.id=?1", [id], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
+            }) {
+                conn.execute("UPDATE email_meta SET flag=?2 WHERE link=?1", rusqlite::params![link, color.map(|c| c.clamp(0, 6)).unwrap_or(-1)]).map_err(err)?;
+                email_flag_pushed(&link);
+                if !uid.is_empty() {
+                    keys.push((uid, mid));
+                }
+            }
+        }
+    }
+    changed(state.inner());
+    if let (false, Some(a)) = (keys.is_empty(), email_account_saved()) {
+        let app2 = app.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(e) = email::set_flag(&a, &keys, color).await {
+                let _ = app2.emit("email-error", e);
+            }
+        });
+    }
+    Ok(())
+}
+
+/// Move an email to one of your folders, or back to the inbox ("INBOX"): it leaves the list it's in, and shows up
+/// when you open that folder.
+#[tauri::command]
+async fn email_move_to(app: AppHandle, state: State<'_, Shared>, item_id: String, folder: String) -> Result<Option<String>, String> {
+    let a = email_account_saved().ok_or("Connect your email in Settings first.")?;
+    let (link, uid, msg_id) = email_ids(state.inner(), &item_id)?;
+    let went = email::move_to(&a, &uid, &msg_id, &folder).await?;
+    email_moved(&link);
+    {
+        let conn = state.db.lock().unwrap();
+        conn.execute("DELETE FROM items WHERE id=?1 AND saved=0", [&item_id]).map_err(err)?;
+        conn.execute("DELETE FROM email_meta WHERE link=?1 AND NOT EXISTS (SELECT 1 FROM items WHERE link=?1)", [&link]).map_err(err)?;
+    }
+    let _ = app.emit("state-changed", ());
+    update_badge(&app);
+    changed(state.inner());
+    Ok(went)
+}
+
+/// Keep an unfinished email in your mailbox's Drafts folder (replacing the draft with the same id).
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn email_draft_save(draft_id: String, to: String, cc: Option<String>, bcc: Option<String>, subject: String, body: String, html: Option<String>) -> Result<(), String> {
+    let a = email_account_saved().ok_or("Connect your email in Settings first.")?;
+    let (cc, bcc, html) = (cc.unwrap_or_default(), bcc.unwrap_or_default(), html.unwrap_or_default());
+    let out = email::Outgoing { to: &to, cc: &cc, bcc: &bcc, subject: subject.trim(), body: &body, html: &html, message_id: &draft_id, ..Default::default() };
+    email::save_draft(&a, &email::compose(&a, &out), &draft_id).await
+}
+
+/// Throw a draft away in your mailbox's Drafts folder.
+#[tauri::command]
+async fn email_draft_delete(draft_id: String) -> Result<(), String> {
+    let a = email_account_saved().ok_or("Connect your email in Settings first.")?;
+    email::delete_draft(&a, &draft_id).await
+}
+
+/// Emails deleted or archived in the last few minutes (by link), so a check that started before can't put them
+/// back in the inbox list (David, Nov 29: deleted emails came back).
+fn email_moved_list() -> &'static std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>> {
+    static L: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>> = std::sync::OnceLock::new();
+    L.get_or_init(Default::default)
+}
+fn email_moved(link: &str) {
+    let mut l = email_moved_list().lock().unwrap();
+    l.retain(|_, t| t.elapsed() < std::time::Duration::from_secs(600));
+    l.insert(link.to_string(), std::time::Instant::now());
+}
+fn email_just_moved(link: &str) -> bool {
+    email_moved_list().lock().unwrap().get(link).is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(600))
+}
+
+/// Emails marked read or unread here in the last few minutes (by link): an inbox check doesn't undo the mark
+/// before the mail server has it.
+fn email_seen_list() -> &'static std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>> {
+    static L: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>> = std::sync::OnceLock::new();
+    L.get_or_init(Default::default)
+}
+fn email_seen_pushed(link: &str) {
+    let mut l = email_seen_list().lock().unwrap();
+    l.retain(|_, t| t.elapsed() < std::time::Duration::from_secs(180));
+    l.insert(link.to_string(), std::time::Instant::now());
+}
+fn email_seen_just_pushed(link: &str) -> bool {
+    email_seen_list().lock().unwrap().get(link).is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(180))
+}
+
+/// Report an email as spam: it moves to the mailbox's Spam folder and leaves the Email tab.
+#[tauri::command]
+async fn email_spam(app: AppHandle, state: State<'_, Shared>, item_id: String) -> Result<Option<String>, String> {
+    let a = email_account_saved().ok_or("Connect your email in Settings first.")?;
+    let (link, uid, msg_id) = email_ids(state.inner(), &item_id)?;
+    let folder = email::spam(&a, &uid, &msg_id).await?;
+    email_moved(&link);
+    {
+        let conn = state.db.lock().unwrap();
+        conn.execute("DELETE FROM items WHERE id=?1 AND saved=0", [&item_id]).map_err(err)?;
+        conn.execute("DELETE FROM email_meta WHERE link=?1 AND NOT EXISTS (SELECT 1 FROM items WHERE link=?1)", [&link]).map_err(err)?;
+    }
+    let _ = app.emit("state-changed", ());
+    update_badge(&app);
+    changed(state.inner());
+    Ok(folder)
 }
 
 /// Delete an email: it goes to the mailbox's Trash (where you can still get it back) and leaves the Email tab.
@@ -904,6 +1198,7 @@ async fn email_delete(app: AppHandle, state: State<'_, Shared>, item_id: String)
         .map_err(|_| "That email isn't here any more.".to_string())?
     };
     let folder = email::trash(&a, &uid, &msg_id).await?;
+    email_moved(&link);
     {
         let conn = state.db.lock().unwrap();
         conn.execute("DELETE FROM highlights WHERE item_id=?1", [&item_id]).map_err(err)?;
@@ -916,18 +1211,68 @@ async fn email_delete(app: AppHandle, state: State<'_, Shared>, item_id: String)
     Ok(folder)
 }
 
-/// Send a new email from your mailbox (Write back, Share › Email, New email), and file it in Sent.
+/// Send an email from your mailbox (New email, Reply, Reply all, Forward, Write back, Share › Email), and file it
+/// in Sent. To, Cc and Bcc can each hold several addresses. `html` is the email with its formatting (bold, links,
+/// pictures in `inline`), sent beside the plain words. `reply_item`: the email it answers (so it joins that
+/// conversation and gets the reply arrow). `draft_id`: its draft in the Drafts folder, taken out once it's sent.
 #[tauri::command]
-async fn email_send(to: String, subject: String, body: String, files: Option<Vec<OutFile>>) -> Result<String, String> {
+#[allow(clippy::too_many_arguments)]
+async fn email_send(
+    state: State<'_, Shared>,
+    to: String,
+    subject: String,
+    body: String,
+    files: Option<Vec<OutFile>>,
+    cc: Option<String>,
+    bcc: Option<String>,
+    html: Option<String>,
+    inline: Option<Vec<OutFile>>,
+    reply_item: Option<String>,
+    draft_id: Option<String>,
+) -> Result<String, String> {
     let files = out_files(files)?;
+    let inline = out_files(inline)?;
     let a = email_account_saved().ok_or("Connect your email in Settings first.")?;
-    let to = email::plain_address(&to).ok_or("Enter one email address to send to.")?;
-    if body.trim().is_empty() {
+    let to_list = email::cc_list(&to);
+    if to_list.is_empty() {
+        return Err("Enter an email address to send to.".into());
+    }
+    let to = to_list.join(", ");
+    if body.trim().is_empty() && files.is_empty() && inline.is_empty() {
         return Err("Write something first.".into());
     }
-    let out = email::Outgoing { to: &to, cc: "", subject: subject.trim(), body: &body, in_reply_to: "", references: "", files: &files };
+    let (msg_id, refs) = match &reply_item {
+        Some(id) => {
+            let conn = state.db.lock().unwrap();
+            conn.query_row("SELECT m.message_id, m.refs FROM items i JOIN email_meta m ON m.link = i.link WHERE i.id=?1", [id], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })
+            .unwrap_or_default()
+        }
+        None => Default::default(),
+    };
+    let (cc, bcc, html) = (cc.unwrap_or_default(), bcc.unwrap_or_default(), html.unwrap_or_default());
+    let out = email::Outgoing {
+        to: &to,
+        cc: &cc,
+        bcc: &bcc,
+        subject: subject.trim(),
+        body: &body,
+        html: &html,
+        in_reply_to: &msg_id,
+        references: &refs,
+        files: &files,
+        inline: &inline,
+        message_id: "",
+    };
     let raw = email::send(&a, &out).await?;
     email::file_sent(&a, &raw).await;
+    if let Some(d) = draft_id.filter(|d| !d.is_empty()) {
+        let _ = email::delete_draft(&a, &d).await;
+    }
+    if let Some(id) = reply_item {
+        email_answered(state.inner(), &a, &id).await;
+    }
     Ok(to)
 }
 
@@ -957,7 +1302,17 @@ fn out_files(files: Option<Vec<OutFile>>) -> Result<Vec<(String, String, Vec<u8>
 
 /// Search the whole inbox on the mail server; matches the app doesn't have yet are brought in.
 #[tauri::command]
-async fn email_search(app: AppHandle, state: State<'_, Shared>, query: String) -> Result<serde_json::Value, String> {
+#[allow(clippy::too_many_arguments)]
+async fn email_search(
+    app: AppHandle,
+    state: State<'_, Shared>,
+    query: String,
+    from: Option<String>,
+    subject: Option<String>,
+    flagged: Option<bool>,
+    unread: Option<bool>,
+    folder: Option<String>,
+) -> Result<serde_json::Value, String> {
     let a = email_account_saved().ok_or("Connect your email in Settings first.")?;
     let have: std::collections::HashSet<String> = {
         let conn = state.db.lock().unwrap();
@@ -966,10 +1321,22 @@ async fn email_search(app: AppHandle, state: State<'_, Shared>, query: String) -
         let rows = st.query_map([], |r| r.get::<_, String>(0)).map_err(err)?;
         rows.filter_map(Result::ok).collect()
     };
-    let (mails, found) = email::search(&a, &query, &have).await?;
+    // which folder: the inbox, Sent, Archive, Trash, Spam or one of yours ("box:<name>")
+    let kind = folder.unwrap_or_else(|| "inbox".into());
+    let name = if kind == "inbox" {
+        "INBOX".to_string()
+    } else if let Some(own) = kind.strip_prefix("box:") {
+        own.to_string()
+    } else {
+        let k = email::Kind::from_str(&kind).ok_or("That isn't an email folder.")?;
+        email::folder_name(&a, k).await?.ok_or("Your mailbox has no such folder.")?
+    };
+    let (from, subject) = (from.unwrap_or_default(), subject.unwrap_or_default());
+    let q = email::Query { text: &query, from: &from, subject: &subject, flagged: flagged.unwrap_or(false), unread: unread.unwrap_or(false) };
+    let (mails, found) = email::search_in(&a, &name, &q, &have).await?;
     let added = {
         let mut conn = state.db.lock().unwrap();
-        email_store(&mut conn, &mails)?
+        email_store_in(&mut conn, &mails, &kind)?
     };
     if added > 0 {
         let _ = app.emit("state-changed", ());
@@ -1018,16 +1385,24 @@ async fn email_newsletter_feed(state: State<'_, Shared>, item_id: String) -> Res
 
 /// What the Email tab needs to know about each email, by its link: newsletter or person, whether it can be
 /// unsubscribed from, its conversation, and its sender's address (to find their blog among your feeds).
-#[tauri::command]
+#[tauri::command(async)]
 fn email_meta_all(state: State<'_, Shared>) -> Result<serde_json::Value, String> {
     let conn = state.db.lock().unwrap();
     email_table(&conn).map_err(err)?;
-    let mut st = conn.prepare("SELECT link, from_addr, bulk, unsub<>'', thread, to_addrs, cc_addrs, folder FROM email_meta").map_err(err)?;
+    // files: the email lists attached files (the reader's paperclip)
+    let mut st = conn
+        .prepare(
+            "SELECT link, from_addr, bulk, unsub<>'', thread, to_addrs, cc_addrs, folder, flag, answered,
+             EXISTS (SELECT 1 FROM items i WHERE i.link = email_meta.link AND i.content LIKE '%data-rr-att%')
+             FROM email_meta",
+        )
+        .map_err(err)?;
     let rows = st
         .query_map([], |r| {
             Ok((
                 r.get::<_, String>(0)?,
-                serde_json::json!({ "from": r.get::<_, String>(1)?, "bulk": r.get::<_, bool>(2)?, "unsub": r.get::<_, bool>(3)?, "thread": r.get::<_, String>(4)?, "to": r.get::<_, String>(5)?, "cc": r.get::<_, String>(6)?, "folder": r.get::<_, String>(7)? }),
+                serde_json::json!({ "from": r.get::<_, String>(1)?, "bulk": r.get::<_, bool>(2)?, "unsub": r.get::<_, bool>(3)?, "thread": r.get::<_, String>(4)?, "to": r.get::<_, String>(5)?, "cc": r.get::<_, String>(6)?, "folder": r.get::<_, String>(7)?,
+                    "flag": r.get::<_, i64>(8)?, "answered": r.get::<_, bool>(9)?, "files": r.get::<_, bool>(10)? }),
             ))
         })
         .map_err(err)?;
@@ -1055,7 +1430,11 @@ fn email_ids(state: &Shared, item_id: &str) -> Result<(String, String, String), 
 async fn email_folders() -> Result<serde_json::Value, String> {
     let a = email_account_saved().ok_or("Connect your email in Settings first.")?;
     let list = email::folders(&a).await?;
-    Ok(serde_json::json!(list.into_iter().map(|(k, n)| serde_json::json!({ "kind": k.as_str(), "name": n })).collect::<Vec<_>>()))
+    let own = email::own_folders(&a).await.unwrap_or_default();
+    let mut out: Vec<serde_json::Value> = list.into_iter().map(|(k, n)| serde_json::json!({ "kind": k.as_str(), "name": n })).collect();
+    // your own folders: {kind: "box:<name>", name, own: true}
+    out.extend(own.into_iter().map(|n| serde_json::json!({ "kind": format!("box:{n}"), "name": n, "own": true })));
+    Ok(serde_json::json!(out))
 }
 
 /// Bring a folder up to date (its newest 100), or with `older` the 100 before the oldest one here. Emails that
@@ -1064,9 +1443,21 @@ async fn email_folders() -> Result<serde_json::Value, String> {
 #[tauri::command]
 async fn email_folder(app: AppHandle, state: State<'_, Shared>, kind: String, older: Option<bool>) -> Result<serde_json::Value, String> {
     let a = email_account_saved().ok_or("Connect your email in Settings first.")?;
-    let k = email::Kind::from_str(&kind).ok_or("That isn't an email folder.")?;
-    let Some(name) = email::folder_name(&a, k).await? else {
-        return Ok(serde_json::json!({ "missing": true }));
+    // one of your own folders ("box:<its name>"), or Sent, Archive, Trash, Spam
+    let own = kind.strip_prefix("box:").map(str::to_string);
+    let k = if own.is_some() { None } else { Some(email::Kind::from_str(&kind).ok_or("That isn't an email folder.")?) };
+    let name = match (&own, k) {
+        (Some(n), _) => {
+            if !email::own_folders(&a).await?.contains(n) {
+                return Ok(serde_json::json!({ "missing": true }));
+            }
+            n.clone()
+        }
+        (None, Some(k)) => match email::folder_name(&a, k).await? {
+            Some(n) => n,
+            None => return Ok(serde_json::json!({ "missing": true })),
+        },
+        _ => unreachable!(),
     };
     let (known, seen) = {
         let conn = state.db.lock().unwrap();
@@ -1076,13 +1467,13 @@ async fn email_folder(app: AppHandle, state: State<'_, Shared>, kind: String, ol
         (known, seen)
     };
     let me = a.address.to_ascii_lowercase();
-    let keep = |m: &email::Mail| !(k == email::Kind::Archive && m.from_addr.to_ascii_lowercase() == me);
-    let (mails, count, left, gone) = if older.unwrap_or(false) {
+    let keep = |m: &email::Mail| !(k == Some(email::Kind::Archive) && m.from_addr.to_ascii_lowercase() == me);
+    let (mails, count, left, gone, marks) = if older.unwrap_or(false) {
         let (mails, left) = email::fetch_older_in(&a, &name, &seen).await?;
-        (mails, 0, left, vec![])
+        (mails, 0, left, vec![], vec![])
     } else {
         let f = email::fetch_in(&a, &name, &known, &seen).await?;
-        (f.mails, f.count, 0, f.gone)
+        (f.mails, f.count, 0, f.gone, f.marks)
     };
     let mails: Vec<email::Mail> = mails.into_iter().filter(|m| keep(m)).collect();
     let added = {
@@ -1091,13 +1482,17 @@ async fn email_folder(app: AppHandle, state: State<'_, Shared>, kind: String, ol
             conn.execute("DELETE FROM items WHERE saved=0 AND link IN (SELECT link FROM email_meta WHERE uid=?1)", [uid]).map_err(err)?;
             conn.execute("DELETE FROM email_meta WHERE uid=?1", [uid]).map_err(err)?;
         }
-        let n = email_store_in(&mut conn, &mails, k.as_str())?;
+        let n = email_store_in(&mut conn, &mails, k.map(|k| k.as_str()).unwrap_or(&kind))?;
         for m in &mails {
             conn.execute("INSERT OR REPLACE INTO email_parsed(uid, v) VALUES (?1, ?2)", rusqlite::params![m.uid, EMAIL_PARSE]).map_err(err)?;
         }
         n
     };
-    if added > 0 || !gone.is_empty() {
+    let remarked = {
+        let conn = state.db.lock().unwrap();
+        email_apply_marks(&conn, &marks)
+    };
+    if added > 0 || !gone.is_empty() || remarked > 0 {
         let _ = app.emit("state-changed", ());
         changed(state.inner());
     }
@@ -1128,6 +1523,7 @@ async fn email_move(app: AppHandle, state: State<'_, Shared>, item_id: String) -
     let a = email_account_saved().ok_or("Connect your email in Settings first.")?;
     let (link, uid, msg_id) = email_ids(state.inner(), &item_id)?;
     email::to_inbox(&a, &uid, &msg_id).await?;
+    email_moved_list().lock().unwrap().remove(&link); // back in the inbox: the next check may bring it in
     {
         let conn = state.db.lock().unwrap();
         conn.execute("DELETE FROM items WHERE id=?1 AND saved=0", [&item_id]).map_err(err)?;
@@ -1144,6 +1540,7 @@ async fn email_archive(app: AppHandle, state: State<'_, Shared>, item_id: String
     let a = email_account_saved().ok_or("Connect your email in Settings first.")?;
     let (link, uid, msg_id) = email_ids(state.inner(), &item_id)?;
     let folder = email::archive(&a, &uid, &msg_id).await?;
+    email_moved(&link);
     {
         let conn = state.db.lock().unwrap();
         // kept in Read later: it stays there
@@ -1193,7 +1590,7 @@ async fn email_unsubscribe(state: State<'_, Shared>, item_id: String) -> Result<
         }
         let addr = url::form_urlencoded::parse(format!("a={addr}").as_bytes()).next().map(|(_, v)| v.to_string()).unwrap_or_default();
         if let Some(to) = email::plain_address(&addr) {
-            let out = email::Outgoing { to: &to, cc: "", subject: &subject, body: &body, in_reply_to: "", references: "", files: &[] };
+            let out = email::Outgoing { to: &to, cc: "", subject: &subject, body: &body, in_reply_to: "", references: "", files: &[], ..Default::default() };
             if email::send(&a, &out).await.is_ok() {
                 return Ok(serde_json::json!({ "how": "emailed", "to": to }));
             }
@@ -1279,6 +1676,23 @@ async fn save_page(app: &AppHandle, url: &str, title: &str) -> Result<String, St
     Ok(item_id)
 }
 
+/// A web page as a card to post about: its title, a line about it and its picture (og: tags), for reblogging a page
+/// that isn't in your feeds, like one "I'm feeling lucky" found.
+#[derive(Serialize)]
+struct PageCard {
+    title: String,
+    summary: String,
+    image: String,
+}
+
+#[tauri::command]
+async fn page_card(state: State<'_, Shared>, url: String, title: Option<String>) -> Result<PageCard, String> {
+    let u = web_url(&url)?;
+    let client = state.client.clone();
+    let it = share::page_item(&client, u.as_str(), title.as_deref().unwrap_or("")).await;
+    Ok(PageCard { title: it.title, summary: it.summary, image: it.image })
+}
+
 /// A link to save from inside the app (or from the Share menu's inbox).
 #[tauri::command]
 async fn save_url(app: AppHandle, url: String, title: Option<String>) -> Result<String, String> {
@@ -1288,31 +1702,48 @@ async fn save_url(app: AppHandle, url: String, title: Option<String>) -> Result<
     Ok(id)
 }
 
-/// Pages saved from Safari's Share menu while the app was closed: add them to Read later.
+#[derive(Serialize, Default)]
+struct Shared2 {
+    /// pages added to Read later
+    saved: usize,
+    /// comments of yours to follow (shared from a page whose address points at your comment: #comment-123)
+    comments: Vec<share::Shared>,
+}
+
+/// Pages saved from Safari's Share menu while the app was closed: add them to Read later. A page shared right
+/// after you commented on it (its address ends in #comment-123) is a comment to follow instead (Café › You).
 #[tauri::command]
-async fn share_inbox(app: AppHandle) -> Result<usize, String> {
+async fn share_inbox(app: AppHandle) -> Result<Shared2, String> {
     let waiting = share::take_inbox();
-    let mut n = 0;
-    for s in &waiting {
-        if save_page(&app, &s.url, &s.title).await.is_ok() {
-            n += 1;
+    let mut out = Shared2::default();
+    for s in waiting {
+        if url::Url::parse(&s.url).ok().as_ref().and_then(mycomments::comment_id).is_some() {
+            out.comments.push(s);
+        } else if save_page(&app, &s.url, &s.title).await.is_ok() {
+            out.saved += 1;
         }
     }
-    if n > 0 {
+    if out.saved > 0 {
         let st: Shared = app.state::<Shared>().inner().clone();
         changed(&st);
     }
-    Ok(n)
+    Ok(out)
+}
+
+/// The public comments on someone's post, to see who answered a comment you left there.
+#[tauri::command]
+async fn comment_thread(state: State<'_, Shared>, url: String) -> Result<mycomments::Thread, String> {
+    mycomments::thread(&state.client, &url).await
 }
 
 /// What the Home Screen widgets show (a small JSON summary made by the app).
-#[tauri::command]
+#[tauri::command(async)]
 fn widget_data(json: String) {
     share::put_widget(&json);
 }
 
 /// Search everything: the stories still in the app and the older ones it has let go.
-#[tauri::command]
+#[tauri::command(async)]
 fn search_all(state: State<'_, Shared>, q: String, limit: Option<i64>) -> Result<Vec<db::Found>, String> {
     let conn = state.db.lock().unwrap();
     db::search_all(&conn, &q, limit.unwrap_or(60).clamp(1, 300)).map_err(err)
@@ -1327,14 +1758,113 @@ fn notify(title: String, body: String, id: String) {
     let _ = (title, body, id);
 }
 
+/// My Day's daily nudge: a notification every day at `hour`:`minute` (on), or none (off). `id` is md-plan or md-win.
+#[tauri::command]
+fn nudge_set(id: String, title: String, body: String, hour: i64, minute: i64, on: bool) {
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    alerts::daily(&id, &title, &body, hour, minute, on);
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+    let _ = (id, title, body, hour, minute, on);
+}
+
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 mod alerts {
-    use block2::RcBlock;
-    use objc2::runtime::Bool;
-    use objc2_foundation::{NSError, NSString};
+    use block2::{DynBlock, RcBlock};
+    use objc2::rc::Retained;
+    use objc2::runtime::{Bool, NSObject, NSObjectProtocol, ProtocolObject};
+    use objc2::{define_class, msg_send, AnyThread};
+    use objc2_foundation::{NSArray, NSDateComponents, NSError, NSString};
     use objc2_user_notifications::{
-        UNAuthorizationOptions, UNMutableNotificationContent, UNNotificationRequest, UNNotificationSound, UNUserNotificationCenter,
+        UNAuthorizationOptions, UNCalendarNotificationTrigger, UNMutableNotificationContent, UNNotification, UNNotificationPresentationOptions, UNNotificationRequest,
+        UNNotificationResponse, UNNotificationSound, UNUserNotificationCenter, UNUserNotificationCenterDelegate,
     };
+    use std::sync::{Mutex, OnceLock};
+    use tauri::{AppHandle, Emitter};
+
+    /// The alert someone tapped, kept until the page asks for it (when a tap opened the app, the page isn't there yet)
+    static TAPPED: Mutex<Option<String>> = Mutex::new(None);
+    static APP: OnceLock<AppHandle> = OnceLock::new();
+
+    fn thread_for(id: &str) -> &'static str {
+        if id.starts_with("md-") { "my-day" }
+        else if id.starts_with("you-") || id.starts_with("msg-") { "replies" }
+        else if id.starts_with("mail-") { "email" }
+        else if id.starts_with("friend-") { "close-friends" }
+        else { "keyword-alerts" }
+    }
+
+    define_class!(
+        // SAFETY: NSObject has no subclassing requirements, and AlertDelegate doesn't implement Drop.
+        #[unsafe(super(NSObject))]
+        #[name = "RRAlertDelegate"]
+        struct AlertDelegate;
+
+        unsafe impl NSObjectProtocol for AlertDelegate {}
+
+        unsafe impl UNUserNotificationCenterDelegate for AlertDelegate {
+            // Show the banner even while the app is in front (Apple hides it otherwise, and that's when the app checks)
+            #[unsafe(method(userNotificationCenter:willPresentNotification:withCompletionHandler:))]
+            fn will_present(&self, _center: &UNUserNotificationCenter, _n: &UNNotification, done: &DynBlock<dyn Fn(UNNotificationPresentationOptions)>) {
+                done.call((UNNotificationPresentationOptions::Banner | UNNotificationPresentationOptions::List | UNNotificationPresentationOptions::Sound,));
+            }
+
+            // A tap on the alert: bring the window back and tell the page what it was about
+            #[unsafe(method(userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:))]
+            fn did_receive(&self, _center: &UNUserNotificationCenter, response: &UNNotificationResponse, done: &DynBlock<dyn Fn()>) {
+                let id = response.notification().request().identifier().to_string();
+                if let Ok(mut t) = TAPPED.lock() {
+                    *t = Some(id.clone());
+                }
+                if let Some(app) = APP.get() {
+                    #[cfg(desktop)]
+                    super::show_main(app);
+                    let _ = app.emit("alert-tapped", id);
+                }
+                done.call(());
+            }
+        }
+    );
+
+    /// Called once at launch, before any alert can be tapped
+    pub fn install(app: &AppHandle) {
+        let _ = APP.set(app.clone());
+        let this = AlertDelegate::alloc().set_ivars(());
+        let d: Retained<AlertDelegate> = unsafe { msg_send![super(this), init] };
+        UNUserNotificationCenter::currentNotificationCenter().setDelegate(Some(ProtocolObject::from_ref(&*d)));
+        std::mem::forget(d); // the notification center only keeps a weak reference
+    }
+
+    /// The tapped alert once; the page also hears about taps as they happen ("alert-tapped")
+    pub fn take() -> Option<String> {
+        TAPPED.lock().ok().and_then(|mut t| t.take())
+    }
+
+    /// A notification every day at the same time (replacing any with this id), or take it away.
+    pub fn daily(id: &str, title: &str, body: &str, hour: i64, minute: i64, on: bool) {
+        let center = UNUserNotificationCenter::currentNotificationCenter();
+        center.removePendingNotificationRequestsWithIdentifiers(&NSArray::from_retained_slice(&[NSString::from_str(id)]));
+        if !on {
+            return;
+        }
+        let (t, b, i) = (title.to_string(), body.to_string(), id.to_string());
+        let done = RcBlock::new(move |granted: Bool, _err: *mut NSError| {
+            if !granted.as_bool() {
+                return;
+            }
+            let content = UNMutableNotificationContent::new();
+            content.setTitle(&NSString::from_str(&t));
+            content.setBody(&NSString::from_str(&b));
+            content.setThreadIdentifier(&NSString::from_str(thread_for(&i)));
+            content.setSound(Some(&UNNotificationSound::defaultSound()));
+            let when = NSDateComponents::new();
+            when.setHour(hour as _);
+            when.setMinute(minute as _);
+            let trigger = UNCalendarNotificationTrigger::triggerWithDateMatchingComponents_repeats(&when, true);
+            let req = UNNotificationRequest::requestWithIdentifier_content_trigger(&NSString::from_str(&i), &content, Some(&trigger));
+            UNUserNotificationCenter::currentNotificationCenter().addNotificationRequest_withCompletionHandler(&req, None);
+        });
+        center.requestAuthorizationWithOptions_completionHandler(UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound, &done);
+    }
 
     pub fn send(title: &str, body: &str, id: &str) {
         let (t, b, i) = (title.to_string(), body.to_string(), id.to_string());
@@ -1346,7 +1876,8 @@ mod alerts {
             let content = UNMutableNotificationContent::new();
             content.setTitle(&NSString::from_str(&t));
             content.setBody(&NSString::from_str(&b));
-            content.setThreadIdentifier(&NSString::from_str("keyword-alerts"));
+            // Each kind stacks on its own in Notification Center: replies apart from story alerts
+            content.setThreadIdentifier(&NSString::from_str(thread_for(&i)));
             content.setSound(Some(&UNNotificationSound::defaultSound()));
             let req = UNNotificationRequest::requestWithIdentifier_content_trigger(&NSString::from_str(&i), &content, None);
             UNUserNotificationCenter::currentNotificationCenter().addNotificationRequest_withCompletionHandler(&req, None);
@@ -1366,15 +1897,40 @@ fn print_page(app: AppHandle) -> Result<(), String> {
         let w = app.get_webview_window("main").ok_or("The window went missing.")?;
         w.print().map_err(|e| format!("Couldn't print ({e})."))
     }
-    // iPhone and iPad: the page's own print (the app falls back to it)
-    #[cfg(mobile)]
+    // iPhone and iPad: WKWebView ignores window.print(), so hand the page (in its print
+    // layout) to the system print sheet, which also offers Save to Files and Share.
+    #[cfg(target_os = "ios")]
+    {
+        let w = app.get_webview_window("main").ok_or("The window went missing.")?;
+        w.with_webview(|wv| unsafe {
+            use objc2::msg_send;
+            use objc2::runtime::{AnyClass, AnyObject};
+            use objc2_foundation::NSString;
+            let web = wv.inner() as *mut AnyObject;
+            let (Some(ctl_cls), Some(info_cls)) = (AnyClass::get(c"UIPrintInteractionController"), AnyClass::get(c"UIPrintInfo")) else { return };
+            if web.is_null() { return; }
+            let fmt: *mut AnyObject = msg_send![web, viewPrintFormatter];
+            let ctl: *mut AnyObject = msg_send![ctl_cls, sharedPrintController];
+            let info: *mut AnyObject = msg_send![info_cls, printInfo];
+            if fmt.is_null() || ctl.is_null() || info.is_null() { return; }
+            let job = NSString::from_str("My Day");
+            let _: () = msg_send![info, setJobName: &*job];
+            let _: () = msg_send![info, setOutputType: 0isize]; // general: text and graphics
+            let _: () = msg_send![ctl, setPrintInfo: info];
+            let _: () = msg_send![ctl, setPrintFormatter: fmt];
+            let done: Option<&block2::Block<dyn Fn(*mut AnyObject, objc2::runtime::Bool, *mut AnyObject)>> = None;
+            let _: bool = msg_send![ctl, presentAnimated: true, completionHandler: done];
+        })
+        .map_err(|e| format!("Couldn't print ({e})."))
+    }
+    #[cfg(all(mobile, not(target_os = "ios")))]
     {
         let _ = app;
-        Err("Printing goes through the page on iPhone and iPad.".into())
+        Err("Printing goes through the page here.".into())
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn remove_feed(app: AppHandle, state: State<'_, Shared>, id: i64) -> Result<(), String> {
     db::remove_feed(&state.db.lock().unwrap(), id).map_err(err)?;
     changed(state.inner());
@@ -1382,7 +1938,7 @@ fn remove_feed(app: AppHandle, state: State<'_, Shared>, id: i64) -> Result<(), 
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn rename_feed(state: State<'_, Shared>, id: i64, title: String) -> Result<(), String> {
     let title: String = title.trim().chars().take(120).collect();
     if title.is_empty() {
@@ -1425,7 +1981,7 @@ fn check_nesting(conn: &rusqlite::Connection, id: Option<i64>, parent: Option<i6
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn create_folder(state: State<'_, Shared>, name: String, parent: Option<i64>) -> Result<i64, String> {
     let name = clean_name(&name)?;
     let conn = state.db.lock().unwrap();
@@ -1442,7 +1998,7 @@ fn create_folder(state: State<'_, Shared>, name: String, parent: Option<i64>) ->
 }
 
 /// Put a folder inside another (or back at the top, with no parent).
-#[tauri::command]
+#[tauri::command(async)]
 fn set_folder_parent(state: State<'_, Shared>, id: i64, parent: Option<i64>) -> Result<(), String> {
     let conn = state.db.lock().unwrap();
     check_nesting(&conn, Some(id), parent)?;
@@ -1451,7 +2007,7 @@ fn set_folder_parent(state: State<'_, Shared>, id: i64, parent: Option<i64>) -> 
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn rename_folder(state: State<'_, Shared>, id: i64, name: String) -> Result<(), String> {
     let name = clean_name(&name)?;
     let conn = state.db.lock().unwrap();
@@ -1463,14 +2019,14 @@ fn rename_folder(state: State<'_, Shared>, id: i64, name: String) -> Result<(), 
     r
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn delete_folder(state: State<'_, Shared>, id: i64) -> Result<(), String> {
     let r = db::delete_folder(&state.db.lock().unwrap(), id).map_err(err);
     changed(state.inner());
     r
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn set_feed_folder(state: State<'_, Shared>, feed_id: i64, folder_id: Option<i64>) -> Result<(), String> {
     let r = db::set_feed_folder(&state.db.lock().unwrap(), feed_id, folder_id).map_err(err);
     changed(state.inner());
@@ -1540,6 +2096,10 @@ fn web_page(app: &AppHandle) -> Option<tauri::Webview> {
 /// asking from inside WebKit's own callbacks could trip Rust up, and there it can't recover (the app would quit).
 #[cfg(desktop)]
 static WEB_NOW: std::sync::Mutex<Option<WebState>> = std::sync::Mutex::new(None);
+
+/// When the comment form was last sent in the web window
+#[cfg(desktop)]
+static WEB_COMMENTED: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
 
 #[cfg(desktop)]
 fn web_now() -> WebState {
@@ -1618,9 +2178,29 @@ async fn open_web(app: AppHandle, url: String) -> Result<(), String> {
             }
             tauri::webview::NewWindowResponse::Deny
         })
+        // You just posted a comment (WordPress sends the form to wp-comments-post.php): the page it lands on
+        // (…#comment-123) is your comment, to follow in Café › You (David, Dec 16)
+        .on_navigation(|u| {
+            if mycomments::is_comment_post(u) {
+                if let Ok(mut g) = WEB_COMMENTED.lock() { *g = Some(std::time::Instant::now()); }
+            }
+            true
+        })
         .on_page_load(|wv, p| {
             let started = matches!(p.event(), tauri::webview::PageLoadEvent::Started);
             web_tell(wv.app_handle(), Some(p.url().to_string()), started.then(String::new), Some(started));
+            if !started && !mycomments::is_comment_post(p.url()) {
+                let just = WEB_COMMENTED.lock().ok().and_then(|mut g| g.take_if(|t| t.elapsed() < Duration::from_secs(120)).map(|_| ()));
+                if just.is_some() {
+                    let app = wv.app_handle().clone();
+                    let url = p.url().to_string();
+                    tauri::async_runtime::spawn(async move {
+                        let title = web_now().title;
+                        let _ = app.emit_to("main", "web-commented", WebState { url: url.clone(), title, loading: false });
+                        let _ = app.emit_to("webbar", "web-following", url);
+                    });
+                }
+            }
         })
         .on_document_title_changed(|wv, title| {
             web_tell(wv.app_handle(), None, Some(title), None);
@@ -1661,10 +2241,29 @@ async fn web_nav(app: AppHandle, action: String, url: Option<String>) -> Result<
             if u.is_empty() { return Err("The page hasn't loaded yet.".into()); }
             app.opener().open_url(u.as_str(), None::<&str>).map_err(|_| "Couldn't open your browser.".to_string())?;
         }
+        // Reblog the page you're on (David, Dec 7: "I'm feeling lucky" finds pages worth passing on): the app comes
+        // to the front with a note about it, ready for your site, Tumblr, Bluesky and Mastodon.
+        "reblog" => {
+            let now = web_now();
+            if now.url.is_empty() { return Err("The page hasn't loaded yet.".into()); }
+            let _ = app.emit_to("main", "web-reblog", now);
+            if let Some(m) = app.get_webview_window("main") {
+                let _ = m.show();
+                let _ = m.set_focus();
+            }
+        }
         "follow" => {
             let u = web_now().url;
             if u.is_empty() { return Err("The page hasn't loaded yet.".into()); }
             let _ = app.emit_to("main", "web-follow", u);
+            if let Some(m) = app.get_webview_window("main") {
+                let _ = m.show();
+                let _ = m.set_focus();
+            }
+        }
+        // "Following replies": show them in Café › You
+        "replies" => {
+            let _ = app.emit_to("main", "web-replies", ());
             if let Some(m) = app.get_webview_window("main") {
                 let _ = m.show();
                 let _ = m.set_focus();
@@ -1791,14 +2390,15 @@ async fn open_player(_url: String, _title: String) -> Result<(), String> {
 /// Hand a link to the Mac: web pages to your browser, mailto: to Mail.
 #[tauri::command]
 fn open_external(app: AppHandle, url: String) -> Result<(), String> {
-    let ok = url.starts_with("https://") || url.starts_with("http://") || url.starts_with("mailto:");
+    // dict: opens a word in the Mac's own Dictionary (Look Up in Books)
+    let ok = url.starts_with("https://") || url.starts_with("http://") || url.starts_with("mailto:") || (cfg!(target_os = "macos") && url.starts_with("dict://"));
     if !ok {
         return Err("That link can't be opened.".into());
     }
     app.opener().open_url(url, None::<&str>).map_err(|_| "Couldn't hand that link to your Mac.".to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn add_highlight(state: State<'_, Shared>, item_id: String, text: String, note: Option<String>, start: i64) -> Result<i64, String> {
     let text = text.trim().to_string();
     if text.is_empty() {
@@ -1809,14 +2409,14 @@ fn add_highlight(state: State<'_, Shared>, item_id: String, text: String, note: 
     r
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn set_note(state: State<'_, Shared>, id: i64, note: String) -> Result<(), String> {
     let r = db::set_note(&state.db.lock().unwrap(), id, note.trim()).map_err(err);
     changed(state.inner());
     r
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn delete_highlight(state: State<'_, Shared>, id: i64) -> Result<(), String> {
     let r = db::delete_highlight(&state.db.lock().unwrap(), id).map_err(err);
     changed(state.inner());
@@ -1876,16 +2476,14 @@ fn run_sync(app: &AppHandle) {
         }
         let peers = sync::read_peers(&dir, &me);
         let mut total = sync::Applied::default();
-        {
-            let mut conn = st.db.lock().unwrap();
-            if sync::join(&mut conn, &peers).map_err(err)? {
-                total.changes += 1;
-            }
-            for p in &peers {
-                let got = sync::merge(&mut conn, p).map_err(err)?;
-                total.changes += got.changes;
-                total.new_feeds.extend(got.new_feeds);
-            }
+        if sync::join(&mut st.db.lock().unwrap(), &peers).map_err(err)? {
+            total.changes += 1;
+        }
+        // one device at a time, letting go of the database in between, so opening a story never waits for all of them
+        for p in &peers {
+            let got = sync::merge(&mut st.db.lock().unwrap(), p).map_err(err)?;
+            total.changes += got.changes;
+            total.new_feeds.extend(got.new_feeds);
         }
         st.sync.lock().unwrap().peers = peers.iter().map(|p| (p.device_name.clone(), p.written_at.clone())).collect();
         publish(&st, &dir, &me)?;
@@ -1971,9 +2569,9 @@ fn start_sync(app: &AppHandle, state: &Shared, dir: PathBuf) -> Result<SyncStatu
     Ok(status_of(state))
 }
 
-#[tauri::command]
-fn sync_status(state: State<'_, Shared>) -> SyncStatus {
-    status_of(state.inner())
+#[tauri::command(async)]
+fn sync_status(state: State<'_, Shared>) -> Result<SyncStatus, String> {
+    Ok(status_of(state.inner()))
 }
 
 /// Ask for a folder. In the App Store version this is also what gives the app permission to use it,
@@ -2090,7 +2688,7 @@ fn reopen_sync_folder(conn: &Connection) {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn sync_turn_off(state: State<'_, Shared>) -> Result<SyncStatus, String> {
     db::delete_meta(&state.db.lock().unwrap(), "sync_dir").map_err(err)?;
     db::delete_meta(&state.db.lock().unwrap(), "sync_bookmark").map_err(err)?;
@@ -2107,22 +2705,21 @@ async fn sync_now(app: AppHandle, state: State<'_, Shared>) -> Result<SyncStatus
 }
 
 /// Reading preferences (people or publications, hidden news sources, your own site), shared with your other devices.
-#[tauri::command]
+#[tauri::command(async)]
 fn set_prefs(state: State<'_, Shared>, prefs: serde_json::Value) -> Result<(), String> {
     if !prefs.is_object() || prefs.to_string().len() > 200_000 {
         return Err("Those settings couldn't be saved.".into());
     }
     {
         let conn = state.db.lock().unwrap();
-        db::set_meta(&conn, "prefs", &prefs.to_string()).map_err(err)?;
-        db::set_meta(&conn, "prefs_at", &chrono::Utc::now().format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string()).map_err(err)?;
+        sync::save_prefs(&conn, &prefs, &chrono::Utc::now().format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string()).map_err(err)?;
     }
     changed(state.inner());
     Ok(())
 }
 
 /// Words and phrases whose stories you don't want to see (shared with your other devices).
-#[tauri::command]
+#[tauri::command(async)]
 fn set_mutes(state: State<'_, Shared>, words: Vec<String>) -> Result<Vec<String>, String> {
     let mut clean: Vec<String> = Vec::new();
     for w in words {
@@ -2270,6 +2867,294 @@ async fn weather_now(state: State<'_, Shared>, lat: f64, lon: f64, fahrenheit: b
     }))
 }
 
+// ---- Journal (journal.rs): private entries like Day One, kept here and in the sync folder
+
+fn journal_local(app: &AppHandle) -> Result<PathBuf, String> {
+    let d = app.path().app_data_dir().map_err(err)?.join("journal");
+    std::fs::create_dir_all(d.join("photos")).map_err(err)?;
+    std::fs::create_dir_all(d.join("thumbs")).map_err(err)?;
+    std::fs::create_dir_all(d.join("audio")).map_err(err)?;
+    Ok(d)
+}
+
+fn journal_sync_dir(state: &Shared) -> Option<PathBuf> {
+    let dir = sync_dir(&state.db.lock().unwrap());
+    dir.filter(|d| d.is_dir()) // looked at without holding the database (iCloud can be slow to answer)
+}
+
+#[derive(Serialize)]
+struct JournalAll {
+    entries: Vec<journal::Entry>,
+    /// is there a sync folder for the journal to travel through
+    synced: bool,
+}
+
+#[tauri::command]
+async fn journal_entries(state: State<'_, Shared>) -> Result<JournalAll, String> {
+    let synced = journal_sync_dir(state.inner()).is_some();
+    let conn = state.db.lock().unwrap();
+    Ok(JournalAll { entries: journal::all(&conn).map_err(err)?, synced })
+}
+
+/// Save an entry (new or changed). It's written to the sync folder right away.
+#[tauri::command]
+async fn journal_save(state: State<'_, Shared>, mut entry: journal::Entry) -> Result<journal::Entry, String> {
+    if entry.id.is_empty() {
+        let conn = state.db.lock().unwrap();
+        entry.id = conn.query_row("SELECT lower(hex(randomblob(10)))", [], |r| r.get(0)).map_err(err)?;
+    }
+    if !entry.id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return Err("That entry can't be saved.".into());
+    }
+    entry.modified = feeds::now_iso();
+    entry.tags = entry.tags.iter().map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect();
+    {
+        let conn = state.db.lock().unwrap();
+        journal::put(&conn, &entry).map_err(err)?;
+    }
+    if let Some(d) = journal_sync_dir(state.inner()) {
+        let _ = journal::write_entry_file(&d, &entry);
+    }
+    Ok(entry)
+}
+
+#[tauri::command]
+async fn journal_delete(state: State<'_, Shared>, id: String) -> Result<(), String> {
+    let gone = {
+        let conn = state.db.lock().unwrap();
+        let Some(mut e) = journal::get(&conn, &id).map_err(err)? else { return Ok(()) };
+        e.deleted = true;
+        e.text.clear();
+        e.photos.clear();
+        e.place = None;
+        e.weather = None;
+        e.modified = feeds::now_iso();
+        journal::put(&conn, &e).map_err(err)?;
+        e
+    };
+    if let Some(d) = journal_sync_dir(state.inner()) {
+        let _ = journal::write_entry_file(&d, &gone);
+    }
+    Ok(())
+}
+
+/// Bring in entries from your other devices and send this one's.
+#[tauri::command]
+async fn journal_sync(app: AppHandle, state: State<'_, Shared>) -> Result<journal::Synced, String> {
+    let Some(dir) = journal_sync_dir(state.inner()) else { return Ok(journal::Synced::default()) };
+    let local = journal_local(&app)?;
+    let st = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(mobile)]
+        {
+            let _ = std::fs::create_dir_all(journal::entries_dir(&dir));
+            let _ = app.icloud_folder().download(&journal::entries_dir(&dir).display().to_string());
+        }
+        #[cfg(not(mobile))]
+        let _ = &app;
+        journal::sync(&st.db, &dir, &local.join("photos"), &local.join("audio"))
+    })
+    .await
+    .map_err(err)?
+}
+
+fn journal_mime(name: &str) -> &'static str {
+    match name.rsplit('.').next().unwrap_or("").to_lowercase().as_str() {
+        "png" => "image/png",
+        "gif" => "image/gif",
+        "heic" | "heif" => "image/heic",
+        "webp" => "image/webp",
+        _ => "image/jpeg",
+    }
+}
+
+fn data_url_bytes(data: &str) -> Result<Vec<u8>, String> {
+    use base64::Engine;
+    let b64 = data.split_once(',').map(|(_, b)| b).unwrap_or(data);
+    base64::engine::general_purpose::STANDARD.decode(b64.trim()).map_err(|_| "Couldn't read that picture.".to_string())
+}
+
+/// A new photo for an entry (already made smaller on the page) and its thumbnail. Returns its file name.
+#[tauri::command]
+async fn journal_photo_add(app: AppHandle, state: State<'_, Shared>, data: String, thumb: String) -> Result<String, String> {
+    use sha1::{Digest, Sha1};
+    let bytes = data_url_bytes(&data)?;
+    let mut h = Sha1::new();
+    h.update(&bytes);
+    let hex: String = h.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    let name = format!("{}.jpg", &hex[..20]);
+    let local = journal_local(&app)?;
+    journal::write_atomic(&local.join("photos").join(&name), &bytes).map_err(|_| "Couldn't save the photo.".to_string())?;
+    if !thumb.is_empty() {
+        let _ = journal::write_atomic(&local.join("thumbs").join(&name), &data_url_bytes(&thumb)?);
+    }
+    if let Some(d) = journal_sync_dir(state.inner()) {
+        let _ = journal::write_atomic(&journal::photos_dir(&d).join(&name), &bytes);
+    }
+    Ok(name)
+}
+
+/// A voice recording for an entry (made on the page with the microphone), as a data: address. Returns its file name.
+#[tauri::command]
+async fn journal_audio_add(app: AppHandle, state: State<'_, Shared>, data: String) -> Result<String, String> {
+    use sha1::{Digest, Sha1};
+    let bytes = data_url_bytes(&data)?;
+    if bytes.len() < 64 {
+        return Err("Nothing was recorded.".into());
+    }
+    let mut h = Sha1::new();
+    h.update(&bytes);
+    let hex: String = h.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    // WebKit records AAC in an MP4 box; other engines record WebM
+    let ext = if data.starts_with("data:audio/webm") { "webm" } else { "m4a" };
+    let name = format!("{}.{ext}", &hex[..20]);
+    let local = journal_local(&app)?;
+    journal::write_atomic(&local.join("audio").join(&name), &bytes).map_err(|_| "Couldn't save the recording.".to_string())?;
+    if let Some(d) = journal_sync_dir(state.inner()) {
+        let _ = journal::write_atomic(&journal::audio_dir(&d).join(&name), &bytes);
+    }
+    Ok(name)
+}
+
+/// Where a recording is on this device, copying it down from the sync folder if it was made on another one
+fn journal_audio_path(app: &AppHandle, state: &Shared, name: &str) -> Result<PathBuf, String> {
+    if !journal::safe_name(name) {
+        return Err("No such recording.".into());
+    }
+    let full = journal_local(app)?.join("audio").join(name);
+    if !full.exists() {
+        if let Some(d) = journal_sync_dir(state) {
+            let from = journal::audio_dir(&d).join(name);
+            #[cfg(mobile)]
+            if !from.exists() {
+                let _ = app.icloud_folder().download_all(&journal::audio_dir(&d).display().to_string());
+            }
+            if let Ok(b) = std::fs::read(&from) {
+                let _ = journal::write_atomic(&full, &b);
+            }
+        }
+    }
+    if full.exists() {
+        Ok(full)
+    } else {
+        Err("This recording hasn't come over from your other device yet.".into())
+    }
+}
+
+/// A recording as a data: address, to play
+#[tauri::command]
+async fn journal_audio(app: AppHandle, state: State<'_, Shared>, name: String) -> Result<String, String> {
+    use base64::Engine;
+    let p = journal_audio_path(&app, state.inner(), &name)?;
+    let b = std::fs::read(&p).map_err(|_| "Couldn't read the recording.".to_string())?;
+    let mime = if name.ends_with(".webm") { "audio/webm" } else { "audio/mp4" };
+    Ok(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(b)))
+}
+
+/// What was said in a recording, as text, by Apple's speech recognition on the device (nothing is sent anywhere)
+#[tauri::command]
+async fn journal_transcribe(app: AppHandle, state: State<'_, Shared>, name: String) -> Result<String, String> {
+    let p = journal_audio_path(&app, state.inner(), &name)?;
+    tauri::async_runtime::spawn_blocking(move || speech::transcribe(&p)).await.map_err(err)?
+}
+
+/// A photo as a data: address (thumb: the small one, if it's been made; None when there's no small one yet).
+#[tauri::command]
+async fn journal_photo(app: AppHandle, state: State<'_, Shared>, name: String, thumb: bool) -> Result<Option<String>, String> {
+    use base64::Engine;
+    if !journal::safe_name(&name) {
+        return Err("No such photo.".into());
+    }
+    let local = journal_local(&app)?;
+    let small = local.join("thumbs").join(&name);
+    if thumb {
+        return Ok(std::fs::read(&small).ok().map(|b| format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(b))));
+    }
+    let full = local.join("photos").join(&name);
+    if !full.exists() {
+        // made on another device: copy it down from the sync folder
+        if let Some(d) = journal_sync_dir(state.inner()) {
+            let from = journal::photos_dir(&d).join(&name);
+            #[cfg(mobile)]
+            if !from.exists() {
+                let _ = app.icloud_folder().download_all(&journal::photos_dir(&d).display().to_string());
+            }
+            if let Ok(b) = std::fs::read(&from) {
+                let _ = journal::write_atomic(&full, &b);
+            }
+        }
+    }
+    let b = std::fs::read(&full).map_err(|_| "This photo hasn't come over from your other device yet.".to_string())?;
+    Ok(Some(format!("data:{};base64,{}", journal_mime(&name), base64::engine::general_purpose::STANDARD.encode(b))))
+}
+
+/// Keep the small copy of a photo the page made (for photos from Day One, which come without one).
+#[tauri::command]
+async fn journal_thumb_save(app: AppHandle, name: String, data: String) -> Result<(), String> {
+    if !journal::safe_name(&name) {
+        return Err("No such photo.".into());
+    }
+    let local = journal_local(&app)?;
+    journal::write_atomic(&local.join("thumbs").join(&name), &data_url_bytes(&data)?).map_err(err)
+}
+
+/// Bring in a Day One export (the .zip from Export › JSON in Day One). None when you cancel.
+#[tauri::command]
+async fn journal_import_dayone(app: AppHandle, state: State<'_, Shared>) -> Result<Option<journal::Imported>, String> {
+    let Some(file) = app.dialog().file().set_title("Bring in your Day One journal").add_filter("Day One export", &["zip", "json"]).blocking_pick_file() else {
+        return Ok(None);
+    };
+    let path = file.into_path().map_err(|_| "Couldn't open that file.".to_string())?;
+    let local = journal_local(&app)?;
+    let sync = journal_sync_dir(state.inner());
+    let st = state.inner().clone();
+    let now = feeds::now_iso();
+    tauri::async_runtime::spawn_blocking(move || {
+        let conn = st.db.lock().unwrap();
+        journal::import_dayone(&conn, &path, &local.join("photos"), sync.as_deref(), &now).map(Some)
+    })
+    .await
+    .map_err(err)?
+}
+
+/// The weather for an entry (always in Celsius; the page shows °F where that's used). For today: right now.
+/// For another day: that day's high and low, and what it was mostly like.
+#[tauri::command]
+async fn journal_weather(state: State<'_, Shared>, lat: f64, lon: f64, date: String, now: bool) -> Result<serde_json::Value, String> {
+    let ok_date = date.len() == 10 && date.chars().all(|c| c.is_ascii_digit() || c == '-');
+    if !ok_date {
+        return Err("That date can't be looked up.".into());
+    }
+    let days_ago = chrono::NaiveDate::parse_from_str(&date, "%Y-%m-%d")
+        .map(|d| (chrono::Local::now().date_naive() - d).num_days())
+        .map_err(|_| "That date can't be looked up.".to_string())?;
+    let base = if days_ago > 85 { "https://archive-api.open-meteo.com/v1/archive" } else { "https://api.open-meteo.com/v1/forecast" };
+    let mut u = url::Url::parse(base).expect("static url");
+    {
+        let mut q = u.query_pairs_mut();
+        q.append_pair("latitude", &format!("{lat:.3}"))
+            .append_pair("longitude", &format!("{lon:.3}"))
+            .append_pair("daily", "weather_code,temperature_2m_max,temperature_2m_min")
+            .append_pair("timezone", "auto")
+            .append_pair("start_date", &date)
+            .append_pair("end_date", &date);
+        if now && days_ago == 0 {
+            q.append_pair("current", "temperature_2m,weather_code,is_day");
+        }
+    }
+    let v = get_json(state.inner(), u.as_str()).await?;
+    let daily = v.get("daily").cloned().unwrap_or_default();
+    let first = |k: &str| daily.get(k).and_then(|a| a.get(0)).cloned().unwrap_or_default();
+    let (high, low) = (first("temperature_2m_max"), first("temperature_2m_min"));
+    if high.is_null() {
+        return Err("No weather was found for that day.".into());
+    }
+    let cur = v.get("current").cloned().unwrap_or_default();
+    let temp = cur.get("temperature_2m").cloned().filter(|t| !t.is_null()).unwrap_or_else(|| high.clone());
+    let code = cur.get("weather_code").cloned().filter(|t| !t.is_null()).unwrap_or_else(|| first("weather_code"));
+    Ok(serde_json::json!({ "temp_c": temp, "code": code, "high_c": high, "low_c": low, "now": !cur.is_null() }))
+}
+
 // ---- Today's calendar and reminders (daybook.rs) and journaling in Day One
 
 /// Today's events and reminders from this device. `ask` shows the system's OK prompt for anything not yet answered.
@@ -2279,6 +3164,14 @@ async fn day_today(from: f64, to: f64, calendar: bool, reminders: bool, ask: boo
     tauri::async_runtime::spawn_blocking(move || daybook::today(from, to, calendar, reminders, ask, done.unwrap_or(false), list))
         .await
         .map_err(|_| "Couldn't read Calendar and Reminders.".to_string())
+}
+
+/// Touch ID / Face ID or the device's password, for the Journal's lock (deviceauth.rs).
+#[tauri::command]
+async fn device_confirm(reason: String) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || deviceauth::confirm(&reason))
+        .await
+        .map_err(|_| "Couldn't ask the device.".to_string())?
 }
 
 /// The names of the Reminders lists on this device (for picking which list My Day uses).
@@ -2317,23 +3210,46 @@ async fn event_add(title: String, start: f64, end: f64, all_day: bool) -> Result
         .map_err(|_| "Couldn't reach Calendar.".to_string())?
 }
 
-/// Open Day One with a new entry filled in (its dayone://post link). Day One must be installed.
+/// Move an event to a new time (My Day › Timeline). `was` is its start before the move. Times are seconds since 1970.
 #[tauri::command]
-fn day_one(app: AppHandle, text: String, journal: String, tags: String) -> Result<(), String> {
-    let mut u = url::Url::parse("dayone://post").expect("static url");
-    {
-        let mut q = u.query_pairs_mut();
-        q.append_pair("entry", text.trim());
-        if !journal.trim().is_empty() {
-            q.append_pair("journal", journal.trim());
-        }
-        if !tags.trim().is_empty() {
-            q.append_pair("tags", tags.trim());
-        }
+async fn event_move(id: String, was: f64, start: f64, end: f64) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || daybook::move_event(&id, was, start, end))
+        .await
+        .map_err(|_| "Couldn't reach Calendar.".to_string())?
+}
+
+/// Delete an event from Calendar (the event card on My Day). `future`: a repeating event's this-and-all-after.
+#[tauri::command]
+async fn event_delete(id: String, was: f64, future: bool) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || daybook::delete_event(&id, was, future))
+        .await
+        .map_err(|_| "Couldn't reach Calendar.".to_string())?
+}
+
+/// Rename an event and set how it repeats (the event card on My Day).
+#[tauri::command]
+async fn event_edit(id: String, was: f64, title: String, repeat: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || daybook::edit_event(&id, was, &title, &repeat))
+        .await
+        .map_err(|_| "Couldn't reach Calendar.".to_string())?
+}
+
+/// Give a reminder a new due date, or none (My Day: Timeline, "Tomorrow"). `timed` keeps the time of day.
+#[tauri::command]
+async fn reminder_due(id: String, due: Option<f64>, timed: Option<bool>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || daybook::set_due(&id, due, timed.unwrap_or(false)))
+        .await
+        .map_err(|_| "Couldn't reach Reminders.".to_string())?
+}
+
+#[tauri::command]
+async fn reminder_rename(id: String, title: String) -> Result<(), String> {
+    if title.trim().is_empty() {
+        return Err("Type the task first.".into());
     }
-    // Day One reads spaces as %20, not +
-    let link = u.as_str().replace('+', "%20");
-    app.opener().open_url(link, None::<&str>).map_err(|_| "Couldn't open Day One. Is it installed on this device?".to_string())
+    tauri::async_runtime::spawn_blocking(move || daybook::rename(&id, &title))
+        .await
+        .map_err(|_| "Couldn't reach Reminders.".to_string())?
 }
 
 // ---- Markets on Today: a few stocks (Finnhub, with your own free key) and coins (CoinGecko, no key)
@@ -2453,7 +3369,7 @@ async fn coin_search(state: State<'_, Shared>, query: String) -> Result<serde_js
 }
 
 /// Whether a Finnhub key is saved (the key itself never goes back to the page).
-#[tauri::command]
+#[tauri::command(async)]
 fn markets_key_status() -> bool {
     finnhub_key().is_some()
 }
@@ -2518,10 +3434,10 @@ fn discover_cached(conn: &Connection) -> Option<discover::Report> {
     Some(r)
 }
 
-#[tauri::command]
-fn discover_get(state: State<'_, Shared>) -> serde_json::Value {
+#[tauri::command(async)]
+fn discover_get(state: State<'_, Shared>) -> Result<serde_json::Value, String> {
     let conn = state.db.lock().unwrap();
-    serde_json::json!({ "report": discover_cached(&conn), "running": state.discovering.load(Ordering::SeqCst) })
+    Ok(serde_json::json!({ "report": discover_cached(&conn), "running": state.discovering.load(Ordering::SeqCst) }))
 }
 
 /// A free audiobook from LibriVox: its chapters, reader and cover. Kept after the first look.
@@ -2539,13 +3455,22 @@ async fn audiobook(state: State<'_, Shared>, input: String) -> Result<audiobooks
 
 /// A free classic from Standard Ebooks, as one page. Kept after the first download, so it opens offline.
 #[tauri::command]
-async fn book_text(state: State<'_, Shared>, slug: String) -> Result<String, String> {
+async fn book_text(app: AppHandle, state: State<'_, Shared>, slug: String) -> Result<String, String> {
     if slug.is_empty() || !slug.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '/') || slug.contains("..") {
         return Err("That book can’t be found.".into());
     }
     let key = format!("book:{slug}");
     if let Ok(Some(html)) = db::get_meta(&state.db.lock().unwrap(), &key) {
         if html.len() > 1000 { return Ok(html); }
+    }
+    // A book you added yourself: turn its EPUB into one page (once), from this device or the sync folder
+    if let Some(id) = slug.strip_prefix("local/") {
+        let bytes = my_book_bytes(&app, state.inner(), id, "epub")?;
+        let e = tauri::async_runtime::spawn_blocking(move || mybooks::epub(&bytes)).await.map_err(err)??;
+        let conn = state.db.lock().unwrap();
+        let _ = db::set_meta(&conn, &key, &e.html);
+        if let Some(c) = &e.cover { let _ = db::set_meta(&conn, &format!("bookcover:{slug}"), c); }
+        return Ok(e.html);
     }
     let url = format!("https://standardebooks.org/ebooks/{slug}/text/single-page");
     let (body, _, _) = feeds::get(&state.client, &url).await
@@ -2556,6 +3481,288 @@ async fn book_text(state: State<'_, Shared>, slug: String) -> Result<String, Str
     }
     let _ = db::set_meta(&state.db.lock().unwrap(), &key, &html);
     Ok(html)
+}
+
+// ---- Books you bring (mybooks.rs): EPUB and PDF files you already own. Each is kept on this device and,
+// when there's a sync folder, in its Books folder too, so it opens on your other devices.
+
+fn my_books_local(app: &AppHandle) -> Result<PathBuf, String> {
+    let d = app.path().app_data_dir().map_err(err)?.join("books");
+    std::fs::create_dir_all(&d).map_err(err)?;
+    Ok(d)
+}
+
+fn my_books_synced(state: &Shared) -> Option<PathBuf> {
+    journal_sync_dir(state).map(|d| d.join("Books"))
+}
+
+/// A book file's bytes, copying it down from the sync folder if it was added on another device
+fn my_book_bytes(app: &AppHandle, state: &Shared, id: &str, ext: &str) -> Result<Vec<u8>, String> {
+    if !mybooks::safe_id(id) {
+        return Err("That book can’t be found.".into());
+    }
+    let name = format!("{id}.{ext}");
+    let full = my_books_local(app)?.join(&name);
+    if !full.exists() {
+        if let Some(d) = my_books_synced(state) {
+            let from = d.join(&name);
+            #[cfg(mobile)]
+            if !from.exists() {
+                let _ = app.icloud_folder().download_all(&d.display().to_string());
+            }
+            if let Ok(b) = std::fs::read(&from) {
+                let _ = journal::write_atomic(&full, &b);
+            }
+        }
+    }
+    std::fs::read(&full).map_err(|_| "This book hasn’t come over from your other device yet. If you have the file here, add it again.".to_string())
+}
+
+#[derive(Serialize)]
+struct AddedBook {
+    slug: String,
+    kind: String,
+    title: String,
+    author: String,
+    cover: Option<String>,
+}
+
+/// Keep a book file you own (EPUB or PDF): on this device, in the sync folder, and (EPUB) converted for the reader
+fn import_book_bytes(app: &AppHandle, state: &Shared, bytes: &[u8], name: &str) -> Result<AddedBook, String> {
+    let Some(kind) = mybooks::kind_of(bytes) else {
+        return Err("That file isn’t an EPUB or a PDF.".into());
+    };
+    let id = mybooks::id_of(bytes);
+    let slug = format!("local/{id}");
+    let file = format!("{id}.{kind}");
+    let (title, author, cover, html) = if kind == "epub" {
+        let e = mybooks::epub(bytes)?;
+        (e.title, e.author, e.cover, Some(e.html))
+    } else {
+        let (t, a) = mybooks::pdf_info(bytes);
+        (t, a, None, None)
+    };
+    let title = if title.is_empty() { mybooks::title_from_name(name) } else { title };
+    journal::write_atomic(&my_books_local(app)?.join(&file), bytes).map_err(|_| "Couldn’t save the book on this device.".to_string())?;
+    if let Some(d) = my_books_synced(state) {
+        let _ = journal::write_atomic(&d.join(&file), bytes);
+    }
+    let conn = state.db.lock().unwrap();
+    if let Some(h) = &html { let _ = db::set_meta(&conn, &format!("book:{slug}"), h); }
+    if let Some(c) = &cover { let _ = db::set_meta(&conn, &format!("bookcover:{slug}"), c); }
+    Ok(AddedBook { slug, kind: kind.into(), title, author, cover })
+}
+
+/// Add a book file you own. The page sends the file's bytes as they are, with its name in the x-name header.
+#[tauri::command]
+async fn book_import(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<AddedBook, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("Couldn’t read that file.".into()) };
+    let name = request.headers().get("x-name").and_then(|v| v.to_str().ok()).map(|v| url::form_urlencoded::parse(format!("n={v}").as_bytes()).next().map(|(_, n)| n.into_owned()).unwrap_or_default()).unwrap_or_default();
+    let bytes = bytes.clone();
+    tauri::async_runtime::spawn_blocking(move || import_book_bytes(&app, app.state::<Shared>().inner(), &bytes, &name)).await.map_err(err)?
+}
+
+/// Books opened from Finder, Files or the Share menu ("Open in The Reading Room"), waiting for the window
+#[derive(Serialize)]
+struct OpenedBook {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    book: Option<AddedBook>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+    name: String,
+}
+static OPENED_BOOKS: Mutex<Vec<OpenedBook>> = Mutex::new(Vec::new());
+
+#[allow(dead_code)]
+fn open_book_file(app: &AppHandle, path: &std::path::Path) {
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let got = std::fs::read(path).map_err(|_| "Couldn’t read that file.".to_string()).and_then(|b| import_book_bytes(app, app.state::<Shared>().inner(), &b, &name));
+    let (book, error) = match got { Ok(b) => (Some(b), None), Err(e) => (None, Some(e)) };
+    if let Ok(mut g) = OPENED_BOOKS.lock() { g.push(OpenedBook { book, error, name }); }
+    let _ = app.emit_to("main", "books-opened", ());
+}
+
+/// The books opened from outside since the window last asked
+#[tauri::command]
+fn books_opened() -> Vec<OpenedBook> {
+    OPENED_BOOKS.lock().map(|mut g| std::mem::take(&mut *g)).unwrap_or_default()
+}
+
+/// A PDF you added, as its bytes (drawn on the page by pdf.js)
+#[tauri::command]
+async fn book_pdf(app: AppHandle, state: State<'_, Shared>, slug: String) -> Result<tauri::ipc::Response, String> {
+    let id = slug.strip_prefix("local/").unwrap_or("");
+    Ok(tauri::ipc::Response::new(my_book_bytes(&app, state.inner(), id, "pdf")?))
+}
+
+/// A book's file, to send to someone. Free classics come from Standard Ebooks (public domain, so anyone may have
+/// them); a book you added is read from this device. The page only offers your own file after you say it's yours to share.
+async fn book_file_bytes(app: &AppHandle, state: &Shared, slug: &str) -> Result<(Vec<u8>, &'static str), String> {
+    if let Some(id) = slug.strip_prefix("local/") {
+        if let Ok(b) = my_book_bytes(app, state, id, "epub") { return Ok((b, "epub")); }
+        return Ok((my_book_bytes(app, state, id, "pdf")?, "pdf"));
+    }
+    if slug.is_empty() || !slug.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '/') || slug.contains("..") || slug.split('/').count() < 2 {
+        return Err("That book can’t be found.".into());
+    }
+    let url = format!("https://standardebooks.org/ebooks/{slug}/downloads/{}.epub", slug.replace('/', "_"));
+    let (body, _, _) = feeds::get(&state.client, &url).await
+        .map_err(|_| "Couldn’t download the book. Check your connection and try again.".to_string())?;
+    if mybooks::kind_of(&body) != Some("epub") {
+        return Err("The book didn’t download in full. Try again.".into());
+    }
+    Ok((body, "epub"))
+}
+
+/// The book's file as bytes, for the share sheet on iPhone and iPad
+#[tauri::command]
+async fn book_file(app: AppHandle, state: State<'_, Shared>, slug: String) -> Result<tauri::ipc::Response, String> {
+    Ok(tauri::ipc::Response::new(book_file_bytes(&app, state.inner(), &slug).await?.0))
+}
+
+/// Save the book's file where you choose (Mac), to attach to an email or a message. Returns false if you cancel.
+#[tauri::command]
+async fn book_file_save(app: AppHandle, state: State<'_, Shared>, slug: String, title: String) -> Result<bool, String> {
+    let (bytes, ext) = book_file_bytes(&app, state.inner(), &slug).await?;
+    let clean: String = title.chars().filter(|c| !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')).collect::<String>().trim().chars().take(120).collect();
+    let name = format!("{}.{ext}", if clean.is_empty() { "Book".to_string() } else { clean });
+    let Some(file) = app.dialog().file().set_title("Save the book").set_file_name(&name).blocking_save_file() else { return Ok(false) };
+    let path = file.into_path().map_err(|_| "Couldn't save there. Pick another folder.".to_string())?;
+    std::fs::write(&path, &bytes).map_err(|_| "Couldn't save there. Pick another folder.".to_string())?;
+    Ok(true)
+}
+
+/// Put a book you added on your own site, so a note can link straight to the file (a book you wrote, or one its
+/// writer lets you share; the page asks first). Gives back the file's address on your site.
+#[tauri::command]
+async fn site_book_upload(app: AppHandle, state: State<'_, Shared>, slug: String, title: String) -> Result<String, String> {
+    if !slug.starts_with("local/") {
+        return Err("Free classics are shared with a link to Standard Ebooks.".into());
+    }
+    let (bytes, ext) = book_file_bytes(&app, state.inner(), &slug).await?;
+    let clean: String = title.chars().filter(|c| c.is_alphanumeric() || *c == ' ' || *c == '-').collect::<String>().trim().replace(' ', "-").chars().take(80).collect();
+    let name = format!("{}.{ext}", if clean.is_empty() { "book".to_string() } else { clean.to_lowercase() });
+    social::site_upload_file(bytes, &name, if ext == "pdf" { "application/pdf" } else { "application/epub+zip" }).await
+}
+
+/// The covers of books you added (data: addresses), for the ones that have one on this device
+#[tauri::command]
+async fn book_covers(state: State<'_, Shared>, slugs: Vec<String>) -> Result<std::collections::HashMap<String, String>, String> {
+    let conn = state.db.lock().unwrap();
+    Ok(slugs.into_iter().take(500).filter_map(|s| db::get_meta(&conn, &format!("bookcover:{s}")).ok().flatten().map(|c| (s, c))).collect())
+}
+
+#[derive(serde::Deserialize)]
+struct CoverAsk { slug: String, #[serde(default)] title: String, #[serde(default)] author: String }
+
+/// The picture itself, when the bytes really are a picture (not a "thanks for downloading" page)
+async fn cover_picture(client: &reqwest::Client, url: &str) -> Option<String> {
+    use base64::Engine;
+    let (body, _, _) = feeds::get(client, url).await.ok()?;
+    let kind = if body.starts_with(&[0xFF, 0xD8, 0xFF]) { "jpeg" }
+        else if body.starts_with(&[0x89, b'P', b'N', b'G']) { "png" }
+        else if body.len() > 12 && &body[0..4] == b"RIFF" && &body[8..12] == b"WEBP" { "webp" }
+        else { return None };
+    if body.len() < 800 || body.len() > 3_000_000 { return None; }
+    Some(format!("data:image/{kind};base64,{}", base64::engine::general_purpose::STANDARD.encode(&body)))
+}
+
+/// Covers for the free classics, kept on this device as pictures. Standard Ebooks' cover addresses
+/// didn't show in the app (David, Dec 10 and 16), so the app downloads the picture itself: first the
+/// covers named on the book's page, then the book's download cover, then Open Library by title.
+#[tauri::command]
+async fn book_cover_urls(state: State<'_, Shared>, books: Vec<CoverAsk>) -> Result<std::collections::HashMap<String, String>, String> {
+    let mut out = std::collections::HashMap::new();
+    for b in books.into_iter().take(200) {
+        let slug = b.slug;
+        if slug.is_empty() || slug.starts_with("local/") || slug.contains("..") || !slug.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '/') { continue; }
+        let key = format!("bookcoverimg:{slug}");
+        if let Ok(Some(u)) = db::get_meta(&state.db.lock().unwrap(), &key) { out.insert(slug, u); continue; }
+        let mut tries: Vec<String> = Vec::new();
+        if let Ok((body, _, _)) = feeds::get(&state.client, &format!("https://standardebooks.org/ebooks/{slug}")).await {
+            let html = String::from_utf8_lossy(&body).to_string();
+            let mut from = 0;
+            while let Some(i) = html[from..].find("/images/covers/") {
+                let rest = &html[from + i..];
+                let end = rest.find(|c: char| c == '"' || c == '\'' || c == ' ' || c == ')' || c == '?' || c == ',' || c == '<').unwrap_or(rest.len());
+                let path = &rest[..end];
+                from += i + end.max(1);
+                // a page lists the cover and its wide hero picture; the cover sits beside it as cover.jpg
+                if let Some((dir, _)) = path.rsplit_once('/') {
+                    for name in ["cover.jpg", "cover@2x.jpg"] {
+                        let u = format!("https://standardebooks.org{dir}/{name}");
+                        if !tries.contains(&u) { tries.push(u); }
+                    }
+                }
+                if tries.len() >= 6 { break; }
+            }
+        }
+        tries.push(format!("https://standardebooks.org/ebooks/{slug}/downloads/cover.jpg"));
+        let mut got = None;
+        for u in &tries { if let Some(d) = cover_picture(&state.client, u).await { got = Some(d); break; } }
+        if got.is_none() && !b.title.is_empty() {
+            let q = reqwest::Url::parse_with_params("https://openlibrary.org/search.json",
+                &[("title", b.title.as_str()), ("author", b.author.as_str()), ("limit", "1"), ("fields", "cover_i")]).map(|u| u.to_string()).unwrap_or_default();
+            if let Ok((body, _, _)) = feeds::get(&state.client, &q).await {
+                if let Some(id) = serde_json::from_slice::<serde_json::Value>(&body).ok()
+                    .and_then(|v| v["docs"][0]["cover_i"].as_i64()) {
+                    got = cover_picture(&state.client, &format!("https://covers.openlibrary.org/b/id/{id}-M.jpg")).await;
+                }
+            }
+        }
+        if let Some(d) = got {
+            let _ = db::set_meta(&state.db.lock().unwrap(), &key, &d);
+            out.insert(slug, d);
+        }
+    }
+    Ok(out)
+}
+
+/// Keep a cover the page made (a PDF's first page)
+#[tauri::command]
+async fn book_cover_set(state: State<'_, Shared>, slug: String, data: String) -> Result<(), String> {
+    if !slug.starts_with("local/") || !data.starts_with("data:image/") || data.len() > 2_000_000 {
+        return Err("That cover can’t be kept.".into());
+    }
+    db::set_meta(&state.db.lock().unwrap(), &format!("bookcover:{slug}"), &data).map_err(err)
+}
+
+/// Take a book you added off this device (and out of the sync folder, since it's off your shelf everywhere)
+#[tauri::command]
+async fn book_forget(app: AppHandle, state: State<'_, Shared>, slug: String) -> Result<(), String> {
+    let Some(id) = slug.strip_prefix("local/").filter(|id| mybooks::safe_id(id)) else { return Ok(()) };
+    for ext in ["epub", "pdf"] {
+        let _ = std::fs::remove_file(my_books_local(&app)?.join(format!("{id}.{ext}")));
+        if let Some(d) = my_books_synced(state.inner()) {
+            let _ = std::fs::remove_file(d.join(format!("{id}.{ext}")));
+        }
+    }
+    let conn = state.db.lock().unwrap();
+    let _ = conn.execute("DELETE FROM meta WHERE key IN (?1, ?2)", [format!("book:{slug}"), format!("bookcover:{slug}")]);
+    Ok(())
+}
+
+/// The App Store country this copy of the app came from ("USA", "GBR" …), or None when it can't tell.
+/// Links to shops that sell books are shown only where the App Store allows them.
+#[tauri::command]
+fn storefront() -> Option<String> {
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    unsafe {
+        use objc2::msg_send;
+        use objc2::runtime::{AnyClass, AnyObject};
+        #[link(name = "StoreKit", kind = "framework")]
+        extern "C" {}
+        let cls = AnyClass::get(c"SKPaymentQueue")?;
+        let q: *mut AnyObject = msg_send![cls, defaultQueue];
+        if q.is_null() { return None; }
+        let sf: *mut AnyObject = msg_send![q, storefront];
+        if sf.is_null() { return None; }
+        let code: *mut objc2_foundation::NSString = msg_send![sf, countryCode];
+        if code.is_null() { return None; }
+        return Some((*code).to_string());
+    }
+    #[allow(unreachable_code)]
+    None
 }
 
 /// The featured pictures of a few web pages (search results), looked up side by side.
@@ -2601,6 +3808,19 @@ async fn blogs_about(state: State<'_, Shared>, query: String, page: Option<u32>)
     Ok(serde_json::json!({ "blogs": blogs, "pages": pages }))
 }
 
+/// What the app's own player can play for a PeerTube video page (its stream, or a video file).
+#[tauri::command]
+async fn peertube_stream(state: State<'_, Shared>, url: String) -> Result<String, String> {
+    channels::peertube_stream(&state.client, &url).await
+}
+
+/// Find channels about a topic for Videos: from personal sites (Marginalia) and on PeerTube (Sepia Search).
+#[tauri::command]
+async fn find_channels(state: State<'_, Shared>, query: String) -> Result<channels::Found, String> {
+    if query.trim().len() < 2 { return Err("Type a topic to look for.".into()); }
+    Ok(channels::find(&state.client, query.trim()).await)
+}
+
 /// Sites like this one (Marginalia: sites linked from the same places), for a person's page.
 #[tauri::command]
 async fn similar_sites(state: State<'_, Shared>, site: String) -> Result<Vec<topics::Similar>, String> {
@@ -2619,6 +3839,39 @@ async fn person_blogroll(state: State<'_, Shared>, site: String) -> Result<Vec<d
     tokio::time::timeout(std::time::Duration::from_secs(45), discover::blogroll(&state.client, &site))
         .await
         .map_err(|_| "Their site took too long to answer.".to_string())
+}
+
+#[derive(Serialize)]
+struct NowPage {
+    url: String,
+    title: String,
+    text: String,
+}
+
+/// A person's /now page (nownownow.com): what they're focused on these days, as lines of text. None when their
+/// site has none: a missing page, or one that sends you to the home page instead. Café › Neighborhood checks the
+/// people you read about once a day and says when one changes.
+#[tauri::command]
+async fn now_page(state: State<'_, Shared>, site: String) -> Result<Option<NowPage>, String> {
+    let base = url::Url::parse(&site).map_err(|_| "That doesn't look like a web address.".to_string())?;
+    if !matches!(base.scheme(), "http" | "https") {
+        return Ok(None);
+    }
+    for path in ["/now/", "/now"] {
+        let Ok(u) = base.join(path) else { continue };
+        let Ok(Ok((body, final_url, _))) = tokio::time::timeout(Duration::from_secs(20), feeds::get(&state.client, u.as_str())).await else { continue };
+        let at = url::Url::parse(&final_url).ok();
+        if !at.is_some_and(|a| a.path().trim_end_matches('/').ends_with("/now")) {
+            continue;
+        }
+        let (title, text) = watch::text_of(&String::from_utf8_lossy(&body), &final_url);
+        if text.chars().count() < 40 {
+            continue;
+        }
+        let text: String = text.chars().take(8000).collect();
+        return Ok(Some(NowPage { url: final_url, title, text }));
+    }
+    Ok(None)
 }
 
 #[tauri::command]
@@ -2653,7 +3906,7 @@ async fn discover_scan(app: AppHandle, state: State<'_, Shared>) -> Result<Optio
 }
 
 /// "Not for me": keep this site out of suggestions.
-#[tauri::command]
+#[tauri::command(async)]
 fn discover_hide(state: State<'_, Shared>, domain: String) -> Result<(), String> {
     let conn = state.db.lock().unwrap();
     let mut hidden: Vec<String> = discover_hidden(&conn).into_iter().collect();
@@ -2678,19 +3931,36 @@ async fn reply_options(state: State<'_, Shared>, item_id: String) -> Result<repl
     if !link.starts_with("http") {
         return Err("This story has no web page to reply to.".into());
     }
-    let mut opts = reply::find(&state.client, &link, &feed_url).await;
+    let (mut opts, fedi, home_fedi) = tokio::join!(
+        reply::find(&state.client, &link, &feed_url),
+        fedi::post_address(&state.client, &link),
+        fedi::home_federates(),
+    );
     // Some sites name their Webmention address only in the server's Link header, not in the page
     if !opts.webmention {
         opts.webmention = webmention::discover(&state.client, &link).await.is_some();
     }
+    // a post on Mastodon (or elsewhere on the fediverse): a reply from your site lands in its thread when your
+    // site runs the ActivityPub plugin
+    opts.fediverse_thread = fedi.is_some() && home_fedi;
+    opts.fediverse = fedi;
     Ok(opts)
+}
+
+/// The bundle id of My Day by The Reading Room: the same code built as the planner on its own (tauri.myday.conf.json).
+pub const MYDAY_ID: &str = "com.daviddaniels.myday";
+pub fn is_myday_app<R: tauri::Runtime>(app: &AppHandle<R>) -> bool {
+    app.config().identifier == MYDAY_ID
 }
 
 /// Which kind of device the page is running on, so it can lay itself out to match.
 #[tauri::command]
-fn app_info() -> serde_json::Value {
+fn app_info(app: AppHandle) -> serde_json::Value {
     let platform = if cfg!(target_os = "ios") { "ios" } else if cfg!(target_os = "macos") { "macos" } else { "other" };
-    serde_json::json!({ "platform": platform, "mobile": cfg!(mobile), "version": env!("CARGO_PKG_VERSION") })
+    // the Journal's map tiles: CARTO's key (CARTO_KEY at build time; tile keys are public by design)
+    let map_key = option_env!("CARTO_KEY").map(str::trim).unwrap_or("");
+    let flavor = if is_myday_app(&app) { "myday" } else { "readingroom" };
+    serde_json::json!({ "platform": platform, "mobile": cfg!(mobile), "version": env!("CARGO_PKG_VERSION"), "map_key": map_key, "flavor": flavor })
 }
 
 #[tauri::command]
@@ -2913,6 +4183,15 @@ fn feed_from_open_link(raw: &str) -> Option<String> {
     if matches!(u.scheme(), "http" | "https") && u.host_str().is_some() { Some(u.to_string()) } else { None }
 }
 
+/// The alert that opened the app, if one did (see alerts::install)
+#[tauri::command]
+fn take_alert_tap() -> Option<String> {
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    return alerts::take();
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+    None
+}
+
 #[tauri::command]
 fn take_open_link(state: tauri::State<PendingLink>) -> Option<String> {
     state.0.lock().ok().and_then(|mut g| g.take())
@@ -2944,12 +4223,15 @@ pub fn run() {
             format!("{} {} at {} (version {})", now_iso_utc(), what, place, env!("CARGO_PKG_VERSION")));
         eprintln!("panic: {what} at {place}");
     }));
+    spell::spell_while_typing();
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_iap::init())
         .plugin(tauri_plugin_icloud_folder::init())
         .setup(|app| {
+            // My Day by The Reading Room: set first, before anything can reach the Keychain or the sync folder
+            sync::PLANNER_ONLY.store(is_myday_app(app.handle()), std::sync::atomic::Ordering::Relaxed);
             // tell the window about a crash last time, once
             let crash = std::env::temp_dir().join("reading-room-last-crash.txt");
             if let Ok(t) = std::fs::read_to_string(&crash) {
@@ -2964,6 +4246,8 @@ pub fn run() {
             let conn = open_database(&handle)?;
             reopen_sync_folder(&conn);
             app.manage(PendingLink::default());
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            alerts::install(app.handle());
             app.manage::<Shared>(Arc::new(AppState {
                 db: Mutex::new(conn),
                 refreshing: AtomicBool::new(false),
@@ -2972,6 +4256,7 @@ pub fn run() {
                 client: feeds::client(),
                 sync: Mutex::new(SyncInfo::default()),
                 sync_now: tokio::sync::Notify::new(),
+                window_ready: AtomicBool::new(false),
             }));
 
             #[cfg(desktop)]
@@ -3032,6 +4317,7 @@ pub fn run() {
             tauri::async_runtime::spawn(async move {
                 #[cfg(mobile)]
                 reopen_ios(&sync_handle);
+                wait_for_window(&sync_handle.state::<Shared>().inner().clone()).await;
                 loop {
                     run_sync(&sync_handle);
                     let st: Shared = sync_handle.state::<Shared>().inner().clone();
@@ -3041,13 +4327,16 @@ pub fn run() {
                     }
                 }
             });
-            // Check feeds now, then every 30 minutes while the app is open.
-            tauri::async_runtime::spawn(async move {
+            // Check feeds now, then every 30 minutes while the app is open. My Day by The Reading Room (the planner
+            // on its own) has no feeds to check.
+            sync::PLANNER_ONLY.store(is_myday_app(&handle), Ordering::Relaxed);
+            if !is_myday_app(&handle) { tauri::async_runtime::spawn(async move {
+                wait_for_window(&handle.state::<Shared>().inner().clone()).await;
                 loop {
                     refresh_feeds(handle.clone(), None).await;
                     tokio::time::sleep(REFRESH_EVERY).await;
                 }
-            });
+            }); }
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -3063,7 +4352,21 @@ pub fn run() {
             let _ = (window, event);
         })
         .invoke_handler(tauri::generate_handler![
+            device_confirm,
+            journal_entries,
+            journal_save,
+            journal_delete,
+            journal_sync,
+            journal_photo_add,
+            journal_photo,
+            journal_audio_add,
+            journal_audio,
+            journal_transcribe,
+            journal_thumb_save,
+            journal_import_dayone,
+            journal_weather,
             reply_options,
+            comment_thread,
             circles,
             social::social_accounts,
             social::bsky_connect,
@@ -3073,8 +4376,18 @@ pub fn run() {
             social::social_post,
             social::social_conversations,
             social::social_thread,
+            social::bsky_chats,
+            social::bsky_chat_messages,
+            social::bsky_chat_read,
+            social::bsky_chat_send,
+            social::bsky_chat_people,
+            social::bsky_chat_start,
             social::social_whole,
             social::site_connect,
+            social::site_switch,
+            social::site_forget,
+            social::wpcom_begin,
+            social::wpcom_finish,
             tumblr::tumblr_begin,
             tumblr::tumblr_finish,
             tumblr::tumblr_pick_blog,
@@ -3139,6 +4452,7 @@ pub fn run() {
             flickr::flickr_contexts,
             flickr::flickr_add_to_album,
             flickr::flickr_people,
+            flickr::flickr_profile,
             flickr::flickr_descriptions,
             flickr::flickr_comments,
             flickr::flickr_photos_who,
@@ -3159,9 +4473,14 @@ pub fn run() {
             micropub::micropub_disconnect,
             social::site_avatar,
             social::site_comments,
+            social::site_comment_set,
+            social::site_comment_reply,
+            social::site_visit_check,
             social::people_likes,
             social::post_comments,
             person_blogroll,
+            goodweb::good_web,
+            now_page,
             social::site_like,
             social::social_like,
             webmention::wm_counts,
@@ -3172,6 +4491,9 @@ pub fn run() {
             social::site_posts,
             social::site_post_get,
             social::site_post,
+            social::site_upload_picture,
+            spell::spell_check,
+            spell::spell_learn,
             social::site_post_publish,
             social::site_post_trash,
             social::site_preview,
@@ -3199,9 +4521,22 @@ pub fn run() {
             source_thread,
             blogs_about,
             similar_sites,
+            find_channels,
+            peertube_stream,
             smallweb_feed,
             set_badge,
             book_text,
+            book_import,
+            book_pdf,
+            book_covers,
+            book_cover_urls,
+            book_cover_set,
+            book_forget,
+            book_file,
+            book_file_save,
+            site_book_upload,
+            storefront,
+            books_opened,
             audiobook,
             page_images,
             social::site_accounts,
@@ -3220,8 +4555,13 @@ pub fn run() {
             reminder_lists,
             reminder_add,
             event_add,
+            event_move,
+            event_delete,
+            nudge_set,
+            event_edit,
+            reminder_due,
+            reminder_rename,
             email_from,
-            day_one,
             coin_search,
             markets_key_status,
             markets_key_set,
@@ -3246,6 +4586,7 @@ pub fn run() {
             email_send,
             email_delete,
             email_archive,
+            email_spam,
             email_meta_all,
             email_unsubscribe,
             email_attachment,
@@ -3253,10 +4594,15 @@ pub fn run() {
             email_search,
             email_folders,
             email_folder,
+            email_flag,
+            email_move_to,
+            email_draft_save,
+            email_draft_delete,
             email_move,
             email_empty_trash,
             email_newsletter_feed,
             save_url,
+            page_card,
             share_inbox,
             widget_data,
             search_all,
@@ -3297,7 +4643,8 @@ pub fn run() {
             list_unfollow,
             save_text,
             save_image,
-            take_open_link
+            take_open_link,
+            take_alert_tap
         ])
         .build(tauri::generate_context!())
         .expect("error while starting The Reading Room")
@@ -3306,6 +4653,19 @@ pub fn run() {
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             if let tauri::RunEvent::Opened { urls } = &event {
                 for u in urls {
+                    // an EPUB or PDF opened with The Reading Room (Finder, Files, the Share menu)
+                    if u.scheme() == "file" {
+                        if let Ok(path) = u.to_file_path() {
+                            let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+                            if ext == "epub" || ext == "pdf" {
+                                let (a, p) = (app.clone(), path.clone());
+                                std::thread::spawn(move || open_book_file(&a, &p));
+                                #[cfg(target_os = "macos")]
+                                show_main(app);
+                                continue;
+                            }
+                        }
+                    }
                     if let Some(feed) = feed_from_open_link(u.as_str()) {
                         if let Some(p) = app.try_state::<PendingLink>() {
                             if let Ok(mut g) = p.0.lock() { *g = Some(feed); }

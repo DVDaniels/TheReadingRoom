@@ -20,6 +20,9 @@ const OOB: &str = "urn:ietf:wg:oauth:2.0:oob";
 const MASTO_SCOPES: &str = "read write:statuses write:media write:follows write:mutes write:blocks write:reports write:favourites";
 /// Bluesky's own moderation service, which receives reports
 const BSKY_MODERATION: &str = "did:plc:ar7c4by46qjdydhdevvrndac#atproto_labeler";
+const BSKY_CHAT: &str = "did:web:api.bsky.chat#bsky_chat";
+/// The interface looks for "messages need an App Password" to show how to make one.
+const CHAT_NEEDS_PW: &str = "Bluesky's messages need an App Password that's allowed to read them. Make a new one in Bluesky under Settings › Privacy and security › App passwords, tick “Allow access to your direct messages”, and connect Bluesky again with it.";
 
 pub(crate) fn client() -> &'static reqwest::Client {
     static C: OnceLock<reqwest::Client> = OnceLock::new();
@@ -36,17 +39,29 @@ pub(crate) fn client() -> &'static reqwest::Client {
 // device signs out too, rather than copying its old one back. If iCloud Keychain can't be read at all,
 // the device's own copy is used, so nothing ever signs you out by surprise.
 
+// My Day by The Reading Room keeps no sign-ins. On the Mac, the login keychain holds The Reading Room's under the
+// same service name, and reading those from another app makes macOS ask for the keychain password, over and over
+// (David, Dec 5). So the planner app never touches that keychain.
 pub(crate) fn local_get(key: &str) -> Option<String> {
+    if crate::sync::planner_only() {
+        return None;
+    }
     keyring::Entry::new(SERVICE, key).ok()?.get_password().ok()
 }
 
 pub(crate) fn local_set(key: &str, v: &str) -> Result<(), String> {
+    if crate::sync::planner_only() {
+        return Err("My Day doesn't keep sign-ins.".into());
+    }
     keyring::Entry::new(SERVICE, key)
         .and_then(|e| e.set_password(v))
         .map_err(|e| e.to_string())
 }
 
 pub(crate) fn local_delete(key: &str) {
+    if crate::sync::planner_only() {
+        return;
+    }
     if let Ok(e) = keyring::Entry::new(SERVICE, key) {
         let _ = e.delete_credential();
     }
@@ -94,6 +109,12 @@ fn moved_mark(key: &str) -> String {
     format!("{key}.icloud")
 }
 
+/// Sign-ins whose "moved" mark this launch has already written.
+fn marked() -> &'static std::sync::Mutex<std::collections::HashSet<String>> {
+    static M: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> = std::sync::OnceLock::new();
+    M.get_or_init(Default::default)
+}
+
 fn secret_raw(key: &str) -> Option<String> {
     let local = local_get(key);
     match icloud::get(key) {
@@ -102,7 +123,10 @@ fn secret_raw(key: &str) -> Option<String> {
             if local.as_deref() != Some(v.as_str()) {
                 let _ = local_set(key, &v);
             }
-            let _ = local_set(&moved_mark(key), "1");
+            // the "moved" mark: written once per launch, not on every read (each write is a trip to the Keychain)
+            if marked().lock().map(|mut m| m.insert(key.to_string())).unwrap_or(true) {
+                let _ = local_set(&moved_mark(key), "1");
+            }
             Some(v)
         }
         Ok(None) => {
@@ -110,6 +134,7 @@ fn secret_raw(key: &str) -> Option<String> {
                 // it was in iCloud Keychain and has been removed there: disconnected on another device
                 local_delete(key);
                 local_delete(&moved_mark(key));
+                if let Ok(mut m) = marked().lock() { m.remove(key); }
                 None
             } else {
                 // signed in before syncing existed: move it up, once
@@ -139,6 +164,7 @@ pub(crate) fn secret_set(key: &str, v: &Value) -> Result<(), String> {
 }
 
 pub(crate) fn secret_delete(key: &str) {
+    if let Ok(mut m) = marked().lock() { m.remove(key); }
     icloud::delete(key);
     local_delete(key);
     local_delete(&moved_mark(key));
@@ -257,6 +283,9 @@ pub struct Note {
     pub reposts: i64,
     /// Who reposted or boosted it into your timeline, if that's how it arrived
     pub via: String,
+    /// The post it quotes (a Bluesky quote post, a Mastodon quote), with its own link card
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quote: Option<Box<Note>>,
 }
 
 // ------------------------------------------------------------------ Bluesky
@@ -341,11 +370,19 @@ async fn bsky(get: bool, nsid: &str, query: &[(&str, String)], body: Option<Valu
         if nsid == "com.atproto.moderation.createReport" {
             req = req.header("atproto-proxy", BSKY_MODERATION);
         }
+        // Bluesky's private messages live on its chat service, reached through your own server
+        if nsid.starts_with("chat.bsky.") {
+            req = req.header("atproto-proxy", BSKY_CHAT);
+        }
         if let Some(b) = &body {
             req = with_json(req, b);
         }
         match call(req).await {
             Ok(v) => return Ok(v),
+            // an App Password made without "Allow access to your direct messages" can't open chats
+            Err((code, body)) if nsid.starts_with("chat.bsky.") && (code == 400 || code == 401 || code == 403) && body.to_lowercase().contains("scope") => {
+                return Err(CHAT_NEEDS_PW.into())
+            }
             Err((code, body)) if attempt == 0 && (code == 401 || body.contains("ExpiredToken") || body.contains("InvalidToken")) => continue,
             Err(e) => return Err(explain(e)),
         }
@@ -370,6 +407,221 @@ fn bsky_web_url(uri: &str, handle: &str) -> String {
     format!("https://bsky.app/profile/{}/post/{rkey}", handle.trim_start_matches('@'))
 }
 
+// ------------------------------------------------------------------ Bluesky messages (Chat)
+// David, Nov 29: read and answer Bluesky's private messages in Chat (its own place in the sidebar).
+
+fn chat_person(a: &Value) -> Value {
+    let handle = st(a, "handle");
+    json!({
+        "did": st(a, "did"),
+        "handle": handle,
+        "name": Some(st(a, "displayName")).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| handle.clone()),
+        "avatar": st(a, "avatar"),
+        "url": format!("https://bsky.app/profile/{handle}"),
+    })
+}
+
+fn chat_message(m: &Value, me: &str) -> Value {
+    let deleted = st(m, "$type").ends_with("deletedMessageView");
+    let sender = st(m, "sender.did");
+    // a shared post or link comes as an embed; its address is enough to open it
+    let embed = &m["embed"];
+    let link = {
+        let uri = st(embed, "record.uri");
+        let handle = st(embed, "record.author.handle");
+        if uri.starts_with("at://") && !handle.is_empty() { bsky_web_url(&uri, &handle) } else { String::new() }
+    };
+    let links: Vec<String> = m["facets"]
+        .as_array()
+        .map(|fs| fs.iter().flat_map(|f| f["features"].as_array().cloned().unwrap_or_default()).map(|x| st(&x, "uri")).filter(|u| u.starts_with("http")).collect())
+        .unwrap_or_default();
+    json!({
+        "id": st(m, "id"),
+        "text": if deleted { String::new() } else { st(m, "text") },
+        "deleted": deleted,
+        "mine": sender == me,
+        "sender": sender,
+        "at": st(m, "sentAt"),
+        "post": link,
+        "links": links,
+    })
+}
+
+/// Your Bluesky chats, newest first: who it's with, the last message and how many you haven't read.
+#[tauri::command]
+pub async fn bsky_chats(cursor: Option<String>) -> Result<Value, String> {
+    let me = bsky_session(false).await?.did;
+    let mut q = vec![("limit", "40".to_string())];
+    if let Some(c) = cursor.filter(|c| !c.is_empty()) {
+        q.push(("cursor", c));
+    }
+    let v = bsky(true, "chat.bsky.convo.listConvos", &q, None).await?;
+    let chats: Vec<Value> = v["convos"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .iter()
+        .map(|c| chat_item(c, &me))
+        .collect();
+    Ok(json!({ "chats": chats, "cursor": st(&v, "cursor"), "me": me }))
+}
+
+fn chat_item(c: &Value, me: &str) -> Value {
+    let members: Vec<Value> = c["members"].as_array().cloned().unwrap_or_default().iter().filter(|m| st(m, "did") != me).map(chat_person).collect();
+    json!({
+        "id": st(c, "id"),
+        "with": members,
+        "last": if c["lastMessage"].is_object() { chat_message(&c["lastMessage"], me) } else { Value::Null },
+        "unread": c["unreadCount"].as_i64().unwrap_or(0),
+        "muted": c["muted"].as_bool().unwrap_or(false),
+        "request": st(c, "status") == "request",
+    })
+}
+
+/// People to start a chat with: Bluesky's suggestions as you type a name or handle, or (nothing typed) the people
+/// you follow. Each says who they take messages from ("all", "following" or "none"), as they set it on Bluesky.
+#[tauri::command]
+pub async fn bsky_chat_people(q: String) -> Result<Vec<Value>, String> {
+    let s = bsky_session(false).await?;
+    let q = q.trim().trim_start_matches('@').to_string();
+    let v = if q.is_empty() {
+        bsky(true, "app.bsky.graph.getFollows", &[("actor", s.did.clone()), ("limit", "50".to_string())], None).await?["follows"].clone()
+    } else {
+        bsky(true, "app.bsky.actor.searchActorsTypeahead", &[("q", q), ("limit", "12".to_string())], None).await?["actors"].clone()
+    };
+    Ok(v.as_array()
+        .cloned()
+        .unwrap_or_default()
+        .iter()
+        .filter(|a| st(a, "did") != s.did)
+        .map(|a| {
+            let mut p = chat_person(a);
+            let allow = st(a, "associated.chat.allowIncoming");
+            p["allow"] = json!(if allow.is_empty() { "following".to_string() } else { allow });
+            p["follows_you"] = json!(!st(a, "viewer.followedBy").is_empty());
+            p
+        })
+        .collect())
+}
+
+/// Open the chat with someone, starting it if there isn't one yet. Bluesky only allows it when they take messages
+/// from you; otherwise it says why, in plain words.
+#[tauri::command]
+pub async fn bsky_chat_start(did: String, handle: Option<String>) -> Result<Value, String> {
+    let me = bsky_session(false).await?.did;
+    let who = handle.filter(|h| !h.is_empty()).map(|h| format!("@{h}")).unwrap_or_else(|| "This person".into());
+    let q = [("members", did.clone())];
+    match bsky(true, "chat.bsky.convo.getConvoAvailability", &q, None).await {
+        Ok(v) if v["canChat"].as_bool() == Some(false) => {
+            return Err(format!("{who} doesn’t take messages from you on Bluesky. People choose who can message them: everyone, people they follow, or no one."));
+        }
+        Ok(v) if v["convo"].is_object() => return Ok(chat_item(&v["convo"], &me)),
+        _ => {}
+    }
+    match bsky(true, "chat.bsky.convo.getConvoForMembers", &q, None).await {
+        Ok(v) => Ok(chat_item(&v["convo"], &me)),
+        Err(e) if e.to_lowercase().contains("disabled") || e.to_lowercase().contains("block") || e.to_lowercase().contains("not allowed") => {
+            Err(format!("{who} doesn’t take messages from you on Bluesky."))
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// One chat's messages, oldest first, with older ones a page at a time.
+#[tauri::command]
+pub async fn bsky_chat_messages(id: String, cursor: Option<String>) -> Result<Value, String> {
+    let me = bsky_session(false).await?.did;
+    let mut q = vec![("convoId", id.clone()), ("limit", "50".to_string())];
+    if let Some(c) = cursor.filter(|c| !c.is_empty()) {
+        q.push(("cursor", c));
+    }
+    let v = bsky(true, "chat.bsky.convo.getMessages", &q, None).await?;
+    let mut list: Vec<Value> = v["messages"].as_array().cloned().unwrap_or_default().iter().map(|m| chat_message(m, &me)).collect();
+    list.reverse();
+    Ok(json!({ "messages": list, "cursor": st(&v, "cursor") }))
+}
+
+/// Mark a chat read on Bluesky, so it's read in the Bluesky app too.
+#[tauri::command]
+pub async fn bsky_chat_read(id: String) -> Result<(), String> {
+    bsky(false, "chat.bsky.convo.updateRead", &[], Some(json!({ "convoId": id }))).await.map(|_| ())
+}
+
+/// Answer in a chat. Answering a message request accepts it first, the way it does in Bluesky.
+#[tauri::command]
+pub async fn bsky_chat_send(id: String, text: String, request: Option<bool>, post_uri: Option<String>, post_cid: Option<String>) -> Result<Value, String> {
+    // a Bluesky post sent along shows as the post itself in the chat
+    let post = post_uri.filter(|u| u.starts_with("at://")).zip(post_cid.filter(|c| !c.is_empty()));
+    let mut text = text.trim().to_string();
+    if text.is_empty() {
+        match &post {
+            Some((uri, _)) => text = bsky_web_url(uri, uri.trim_start_matches("at://").split('/').next().unwrap_or("")),
+            None => return Err("Write something first.".into()),
+        }
+    }
+    if text.chars().count() > 1000 {
+        return Err("Bluesky messages can be up to 1,000 characters.".into());
+    }
+    if request.unwrap_or(false) {
+        let _ = bsky(false, "chat.bsky.convo.acceptConvo", &[], Some(json!({ "convoId": id }))).await;
+    }
+    let me = bsky_session(false).await?.did;
+    let mut message = json!({ "text": text });
+    let facets = link_facets(&text);
+    if !facets.is_empty() {
+        message["facets"] = json!(facets);
+    }
+    if let Some((uri, cid)) = post {
+        message["embed"] = json!({ "$type": "app.bsky.embed.record", "record": { "uri": uri, "cid": cid } });
+    }
+    let m = bsky(false, "chat.bsky.convo.sendMessage", &[], Some(json!({ "convoId": id, "message": message }))).await?;
+    Ok(chat_message(&m, &me))
+}
+
+/// The link card or first picture of a Bluesky embed view (external, images, or the media half of recordWithMedia)
+fn bsky_card(embed: &Value) -> (String, String, String, String) {
+    let ext = if embed["external"].is_object() { &embed["external"] } else { &embed["media"]["external"] };
+    let pics = if embed["images"].is_array() { &embed["images"] } else { &embed["media"]["images"] };
+    let pic = pics.as_array().and_then(|a| a.first()).map(|p| st(p, "thumb")).unwrap_or_default();
+    let thumb = Some(st(ext, "thumb")).filter(|x| !x.is_empty()).unwrap_or(pic);
+    (st(ext, "uri"), st(ext, "title"), st(ext, "description"), thumb)
+}
+
+/// The post a Bluesky post quotes (app.bsky.embed.record / recordWithMedia), when it can be seen: not one that was
+/// deleted, or whose author blocks you or keeps it to signed-in people. Lists and feeds quoted this way are skipped.
+fn bsky_quote(embed: &Value) -> Option<Box<Note>> {
+    let t = st(embed, "$type");
+    let rec = if t.starts_with("app.bsky.embed.recordWithMedia") {
+        &embed["record"]["record"]
+    } else if t.starts_with("app.bsky.embed.record") {
+        &embed["record"]
+    } else {
+        return None;
+    };
+    if st(rec, "$type") != "app.bsky.embed.record#viewRecord" {
+        return None;
+    }
+    let author = bsky_person(&rec["author"]);
+    let uri = st(rec, "uri");
+    let inner = rec["embeds"].as_array().and_then(|a| a.first()).cloned().unwrap_or(Value::Null);
+    let (link, link_title, link_description, image) = bsky_card(&inner);
+    Some(Box::new(Note {
+        network: "bluesky".into(),
+        url: bsky_web_url(&uri, &author.handle),
+        id: uri,
+        cid: st(rec, "cid"),
+        text: st(&rec["value"], "text"),
+        created_at: st(&rec["value"], "createdAt"),
+        link,
+        link_title,
+        link_description,
+        image,
+        author,
+        kind: "quote".into(),
+        ..Default::default()
+    }))
+}
+
 fn bsky_note(post: &Value, kind: &str) -> Note {
     let author = bsky_person(&post["author"]);
     let rec = &post["record"];
@@ -388,6 +640,7 @@ fn bsky_note(post: &Value, kind: &str) -> Note {
         link_title: Some(st(post, "embed.external.title")).filter(|x| !x.is_empty()).unwrap_or_else(|| st(post, "embed.media.external.title")),
         link_description: Some(st(post, "embed.external.description")).filter(|x| !x.is_empty()).unwrap_or_else(|| st(post, "embed.media.external.description")),
         image: Some(st(post, "embed.external.thumb")).filter(|x| !x.is_empty()).unwrap_or_else(|| st(post, "embed.media.external.thumb")),
+        quote: bsky_quote(&post["embed"]),
         root_id: st(rec, "reply.root.uri"),
         root_cid: st(rec, "reply.root.cid"),
         parent_id: st(rec, "reply.parent.uri"),
@@ -551,6 +804,9 @@ fn masto_note(s: &Value, kind: &str) -> Note {
         image: st(s, "card.image"),
         parent_id: st(s, "in_reply_to_id"),
         kind: kind.into(),
+        // Mastodon 4.5 quotes: shown only once the quoted person allowed it
+        quote: s["quote"]["quoted_status"].is_object().then(|| s["quote"]["state"].as_str().map_or(true, |x| x == "accepted"))
+            .filter(|ok| *ok).map(|_| Box::new(masto_note(&s["quote"]["quoted_status"], "quote"))),
         ..Default::default()
     }
 }
@@ -573,6 +829,8 @@ pub struct Accounts {
     gab: Option<Value>,
     /// your own WordPress site, for notes
     wordpress: Option<Value>,
+    /// every WordPress site you've connected ({site, name, active}); the active one is `wordpress`
+    wordpress_sites: Vec<Value>,
     /// your Tumblr blog: Writing's home when no WordPress or Micropub site is connected, else a place to copy posts to
     tumblr: Option<Value>,
     /// your Micro.blog, Pika or other IndieWeb site (Micropub): Writing's home when no WordPress site is connected
@@ -585,13 +843,14 @@ pub struct Accounts {
     site: Option<Value>,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn social_accounts() -> Accounts {
     Accounts {
         bluesky: secret_get("bluesky").map(|v| json!({ "handle": format!("@{}", st(&v, "handle")) })),
         mastodon: secret_get("mastodon").map(|v| json!({ "handle": format!("@{}@{}", st(&v, "acct"), st(&v, "instance")) })),
         gab: secret_get("gab").map(|v| json!({ "handle": format!("@{}", st(&v, "acct")), "instance": st(&v, "instance") })),
-        wordpress: secret_get("wordpress").map(|v| json!({ "site": st(&v, "site"), "name": st(&v, "name"), "user": st(&v, "user") })),
+        wordpress: secret_get("wordpress").map(|v| json!({ "site": st(&v, "site"), "name": st(&v, "name"), "user": st(&v, "user"), "wpcom": wp_is_com(&v) })),
+        wordpress_sites: wp_sites_list(),
         tumblr: crate::tumblr::account(),
         site: secret_get("wordpress")
             .map(|v| json!({ "kind": "wordpress", "site": st(&v, "site"), "name": st(&v, "name") }))
@@ -670,6 +929,15 @@ pub async fn masto_finish(code: String) -> Result<Accounts, String> {
 #[tauri::command]
 pub async fn social_disconnect(network: String) -> Accounts {
     secret_delete(&network);
+    if network == "wordpress" {
+        let mut others = wp_others();
+        if !others.is_empty() {
+            let next = others.remove(0);
+            if secret_set("wordpress", &next).is_ok() {
+                let _ = wp_others_set(&others);
+            }
+        }
+    }
     if network == "bluesky" {
         *bsky_slot().lock().await = None;
     }
@@ -1641,6 +1909,9 @@ pub async fn blog_stats() -> Result<Value, String> {
         return crate::tumblr::stats().await;
     }
     let Some(s) = secret_get("wordpress") else { return Ok(Value::Null) };
+    if wp_is_com(&s) {
+        return Ok(Value::Null); // no plugins on free WordPress.com sites, so no stats snippet
+    }
     let site = st(&s, "site");
     let req = wp_auth(client().get(format!("{site}/wp-json/reading-room/v1/stats")), &st(&s, "user"), &st(&s, "password"));
     match call(req).await {
@@ -1667,6 +1938,28 @@ fn wp_auth(req: reqwest::RequestBuilder, user: &str, pass: &str) -> reqwest::Req
     req.basic_auth(user, Some(pass)).header("X-Reading-Room-Auth", format!("Basic {token}"))
 }
 
+// ---- WordPress.com sites signed in with "Sign in with WordPress.com" (David, Nov 30: free WordPress.com blogs can't
+// make the Application Passwords self-hosted WordPress uses). They keep a token instead of a password, and the same
+// /wp/v2 calls go through WordPress.com's public API: /wp/v2/posts → public-api.wordpress.com/wp/v2/sites/{id}/posts.
+pub(crate) fn wp_is_com(s: &Value) -> bool {
+    !st(s, "token").is_empty()
+}
+fn wp_url(s: &Value, path: &str) -> String {
+    if wp_is_com(s) {
+        let id = s["blog_id"].as_i64().map(|n| n.to_string()).unwrap_or_else(|| st(s, "blog_id"));
+        // "/wp/v2/posts?x" → ns "wp/v2", rest "posts?x"
+        let p = path.trim_start_matches('/');
+        let mut parts = p.splitn(3, '/');
+        let (a, b, rest) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+        return format!("https://public-api.wordpress.com/{a}/{b}/sites/{id}/{rest}");
+    }
+    format!("{}/wp-json{path}", st(s, "site"))
+}
+fn wp_req(s: &Value, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
+    let req = client().request(method, wp_url(s, path));
+    if wp_is_com(s) { req.bearer_auth(st(s, "token")) } else { wp_auth(req, &st(s, "user"), &st(s, "password")) }
+}
+
 async fn wp_call(base: &str, user: &str, pass: &str, method: reqwest::Method, path: &str, body: Option<Value>) -> Result<Value, String> {
     let mut req = wp_auth(client().request(method, format!("{base}/wp-json{path}")), user, pass);
     if let Some(b) = &body {
@@ -1677,10 +1970,14 @@ async fn wp_call(base: &str, user: &str, pass: &str, method: reqwest::Method, pa
 
 async fn wp(method: reqwest::Method, path: &str, body: Option<Value>) -> Result<Value, String> {
     let s = secret_get("wordpress").ok_or("Connect your site first.")?;
-    wp_call(&st(&s, "site"), &st(&s, "user"), &st(&s, "password"), method, path, body).await
+    let mut req = wp_req(&s, method, path);
+    if let Some(b) = &body {
+        req = with_json(req, b);
+    }
+    call(req).await.map_err(wp_fail)
 }
 
-#[derive(Serialize, Default)]
+#[derive(Serialize, Default, Clone)]
 pub struct SiteComment {
     pub id: i64,
     pub kind: String,
@@ -1691,14 +1988,30 @@ pub struct SiteComment {
     pub date: String,
     pub link: String,
     pub post_title: String,
+    /// On your own site (Café › You › On your site): the post's id and address, the comment it answers,
+    /// "hold" or "approved", and where a reply goes: "form" (a threaded comment), "webmention" (a note on your site
+    /// plus a Webmention to `source`) or "fediverse" (a threaded comment the ActivityPub plugin carries back).
+    /// Never the writer's email or IP address: they aren't even asked for (_fields).
+    pub post: i64,
+    pub post_link: String,
+    pub parent: i64,
+    pub status: String,
+    pub route: String,
+    pub source: String,
 }
 
 #[derive(Serialize, Default)]
 pub struct SiteComments {
+    /// Recent approved comments and Webmentions (not yours, and not your own site mentioning itself)
     pub comments: Vec<SiteComment>,
-    /// Comments waiting for you to approve them, and where to do that
+    /// How many are waiting for you to approve them (X-WP-Total), and where to do that
     pub waiting: usize,
     pub admin: String,
+    /// The comments waiting for approval, oldest last
+    pub held: Vec<SiteComment>,
+    /// The connected account can moderate comments (context=edit answered); when not, `why` says so for Settings
+    pub moderate: bool,
+    pub why: String,
 }
 
 /// A comment left on someone else's post, read from their site.
@@ -1864,50 +2177,270 @@ pub async fn people_likes(sites: Vec<String>) -> Vec<TheirLikes> {
     .await
 }
 
-/// The newest comments and Webmentions on your own WordPress site (not your own), with the post each is on,
-/// and how many are waiting for approval.
+/// The fields asked for when reading your site's comments. Asking only for these keeps the writer's email and IP
+/// address (which context=edit would otherwise send) from ever reaching the app.
+const COMMENT_FIELDS: &str = "id,post,parent,author,author_name,author_url,author_avatar_urls,date_gmt,content,link,type,status,meta";
+
+/// A WordPress call that also gives the X-WP-Total header (how many there are in all).
+async fn wp_list(path: &str) -> Result<(Value, Option<usize>), Fail> {
+    let s = secret_get("wordpress").ok_or((0, "Connect your site first.".to_string()))?;
+    let resp = wp_req(&s, reqwest::Method::GET, path)
+        .timeout(Duration::from_secs(25))
+        .send()
+        .await
+        .map_err(|_| (0, "Couldn't reach your site. Check your connection.".to_string()))?;
+    let code = resp.status().as_u16();
+    let total = resp.headers().get("x-wp-total").and_then(|h| h.to_str().ok()).and_then(|t| t.trim().parse().ok());
+    let text = resp.text().await.unwrap_or_default();
+    if code >= 400 {
+        return Err((code, text));
+    }
+    Ok((serde_json::from_str(&text).unwrap_or(Value::Null), total))
+}
+
+/// A comment's words as plain text with its paragraphs kept: comments come from strangers, so no HTML (and no
+/// remote images) ever reaches the screen. Links keep their words.
+pub(crate) fn comment_text(html: &str) -> String {
+    static BLOCK: OnceLock<regex::Regex> = OnceLock::new();
+    static BR: OnceLock<regex::Regex> = OnceLock::new();
+    static DROP: OnceLock<regex::Regex> = OnceLock::new();
+    static TAG: OnceLock<regex::Regex> = OnceLock::new();
+    let rx = |c: &'static OnceLock<regex::Regex>, p: &str| c.get_or_init(|| regex::Regex::new(p).unwrap());
+    let s = rx(&DROP, r"(?is)<(script|style|iframe|object|svg)\b.*?</(script|style|iframe|object|svg)>").replace_all(html, " ");
+    let s = rx(&BR, r"(?i)<br\s*/?>").replace_all(&s, "\n");
+    let s = rx(&BLOCK, r"(?i)</(p|div|li|blockquote|h[1-6]|pre)>").replace_all(&s, "\n\n");
+    let s = rx(&TAG, r"(?s)<[^>]*>").replace_all(&s, "");
+    let s = html_escape::decode_html_entities(&s);
+    crate::feeds::plain_lines(&s, 6000)
+}
+
+fn host_of(u: &str) -> String {
+    url::Url::parse(u).ok().and_then(|u| u.host_str().map(|h| h.trim_start_matches("www.").to_ascii_lowercase())).unwrap_or_default()
+}
+
+/// One comment from your site, read with context=edit. None for your own comments, and for your own site mentioning
+/// itself (on Dec 15, 2026 daviddaniels.com had 263 of those among 416 approved: they'd bury the real ones).
+fn own_comment(c: &Value, me: i64, home: &str) -> Option<SiteComment> {
+    if me != 0 && c["author"].as_i64() == Some(me) {
+        return None;
+    }
+    let kind = Some(st(c, "type")).filter(|t| !t.is_empty()).unwrap_or_else(|| "comment".into());
+    let source = st(c, "meta.webmention_source_url");
+    let url = st(c, "author_url");
+    // a mention, pingback or trackback from your own site
+    if kind != "comment" && !home.is_empty() && (host_of(&source) == home || (source.is_empty() && host_of(&url) == home)) {
+        return None;
+    }
+    let protocol = st(c, "meta.protocol").to_ascii_lowercase();
+    let route = if protocol == "activitypub" { "fediverse" } else if !source.is_empty() || protocol == "webmention" { "webmention" } else { "form" };
+    let link = st(c, "link");
+    let avatars = &c["author_avatar_urls"];
+    Some(SiteComment {
+        id: c["id"].as_i64().unwrap_or(0),
+        kind,
+        name: st(c, "author_name"),
+        url,
+        avatar: ["96", "48", "24"].iter().map(|k| st(avatars, k)).find(|u| !u.is_empty()).unwrap_or_default(),
+        text: comment_text(&st(c, "content.rendered")),
+        date: { let d = st(c, "date_gmt"); if d.is_empty() { d } else { format!("{d}Z") } },
+        post_link: link.split('#').next().unwrap_or("").to_string(),
+        link,
+        post_title: String::new(),
+        post: c["post"].as_i64().unwrap_or(0),
+        parent: c["parent"].as_i64().unwrap_or(0),
+        status: match st(c, "status").as_str() { "approved" | "approve" | "1" => "approved".into(), s => s.to_string() },
+        route: route.into(),
+        source,
+    })
+}
+
+/// Your own site's comments for Café › You › On your site: the ones waiting for approval, and recent approved
+/// comments and Webmentions (yours and your own site's self-mentions left out), with the post each is on.
+/// Mentions, pingbacks and fediverse replies need type=all (the default list only has plain comments).
+/// An account that can't moderate comments (401/403 on context=edit) gets moderate=false and the reason, and
+/// the plain public list instead, as before.
 #[tauri::command]
 pub async fn site_comments() -> Result<SiteComments, String> {
     if crate::tumblr::is_home() || crate::micropub::is_home() {
         return Ok(SiteComments::default()); // replies there stay on Tumblr or your Micropub site
     }
     let s = secret_get("wordpress").ok_or("Connect your site first.")?;
+    let home = host_of(&st(&s, "site"));
     let me = wp(reqwest::Method::GET, "/wp/v2/users/me", None).await.ok().map(|m| m["id"].as_i64().unwrap_or(0)).unwrap_or(0);
-    let list = wp(reqwest::Method::GET, "/wp/v2/comments?per_page=40&orderby=date&order=desc", None).await?;
     let mut out = SiteComments { admin: format!("{}/wp-admin/edit-comments.php?comment_status=moderated", st(&s, "site")), ..Default::default() };
-    let mut posts: Vec<i64> = Vec::new();
-    for c in list.as_array().cloned().unwrap_or_default() {
-        if me != 0 && c["author"].as_i64() == Some(me) { continue; }
-        let post = c["post"].as_i64().unwrap_or(0);
-        if post != 0 && !posts.contains(&post) { posts.push(post); }
-        let avatars = &c["author_avatar_urls"];
-        out.comments.push(SiteComment {
-            id: c["id"].as_i64().unwrap_or(0),
-            kind: Some(st(&c, "type")).filter(|t| !t.is_empty()).unwrap_or_else(|| "comment".into()),
-            name: st(&c, "author_name"),
-            url: st(&c, "author_url"),
-            avatar: ["96", "48", "24"].iter().map(|k| st(avatars, k)).find(|u| !u.is_empty()).unwrap_or_default(),
-            text: crate::feeds::plain(&st(&c, "content.rendered"), 600),
-            date: { let d = st(&c, "date_gmt"); if d.is_empty() { d } else { format!("{d}Z") } },
-            link: st(&c, "link"),
-            post_title: post.to_string(),
-        });
-    }
-    // The posts' titles, in one call
-    if !posts.is_empty() {
-        let ids = posts.iter().map(|p| p.to_string()).collect::<Vec<_>>().join(",");
-        if let Ok(v) = wp(reqwest::Method::GET, &format!("/wp/v2/posts?include={ids}&per_page=100&_fields=id,title"), None).await {
-            for p in v.as_array().cloned().unwrap_or_default() {
-                let (id, title) = (p["id"].as_i64().unwrap_or(0).to_string(), crate::feeds::plain(&st(&p, "title.rendered"), 200));
-                for c in out.comments.iter_mut().filter(|c| c.post_title == id) { c.post_title = title.clone(); }
+    match wp_list(&format!("/wp/v2/comments?status=hold&type=all&context=edit&per_page=50&orderby=date&order=desc&_fields={COMMENT_FIELDS}")).await {
+        Ok((v, total)) => {
+            out.moderate = true;
+            out.held = v.as_array().map(|a| a.iter().filter_map(|c| own_comment(c, me, &home)).collect()).unwrap_or_default();
+            out.waiting = total.unwrap_or(out.held.len()).max(out.held.len());
+            // recent approved ones: a few pages, since self-mentions can fill a whole page
+            for page in 1..=3 {
+                let path = format!("/wp/v2/comments?status=approve&type=all&context=edit&per_page=100&page={page}&orderby=date&order=desc&_fields={COMMENT_FIELDS}");
+                let Ok((v, total)) = wp_list(&path).await else { break };
+                let got = v.as_array().cloned().unwrap_or_default();
+                out.comments.extend(got.iter().filter_map(|c| own_comment(c, me, &home)));
+                if out.comments.len() >= 40 || got.len() < 100 || total.is_some_and(|t| t <= page * 100) {
+                    break;
+                }
             }
+            out.comments.truncate(40);
         }
-        for c in out.comments.iter_mut().filter(|c| c.post_title.parse::<i64>().is_ok()) { c.post_title.clear(); }
+        Err((code, body)) => {
+            out.why = match code {
+                401 | 403 => "The account connected for your site can’t moderate comments, so On your site is hidden. Connect an Editor or Administrator account to answer comments from Café.".into(),
+                _ => explain((code, body)),
+            };
+            if !matches!(code, 401 | 403) {
+                return Err(out.why);
+            }
+            // the public list, as before (plain comments only)
+            let list = wp(reqwest::Method::GET, "/wp/v2/comments?per_page=40&orderby=date&order=desc", None).await?;
+            out.comments = list.as_array().map(|a| a.iter().filter_map(|c| own_comment(c, me, &home)).collect()).unwrap_or_default();
+        }
     }
-    if let Ok(v) = wp(reqwest::Method::GET, "/wp/v2/comments?status=hold&per_page=50&context=edit&_fields=id", None).await {
-        out.waiting = v.as_array().map(|a| a.len()).unwrap_or(0);
+    // the posts' titles: all at once, then one by one (as a post, then as a page) for any the list left out
+    // (David, Dec 15: comments on 2011 posts said "your post"), and last of all from the post's address
+    let mut posts: Vec<i64> = out.held.iter().chain(out.comments.iter()).map(|c| c.post).filter(|p| *p != 0).collect();
+    posts.sort_unstable();
+    posts.dedup();
+    let mut titles: std::collections::HashMap<i64, (String, String)> = std::collections::HashMap::new();
+    use futures::StreamExt;
+    let keep = |p: &Value, titles: &mut std::collections::HashMap<i64, (String, String)>| {
+        let id = p["id"].as_i64().unwrap_or(0);
+        let title = crate::feeds::plain(&st(p, "title.rendered"), 200);
+        if id != 0 && !title.is_empty() { titles.insert(id, (title, st(p, "link"))); }
+    };
+    if !posts.is_empty() {
+        let ids = posts.iter().take(100).map(|p| p.to_string()).collect::<Vec<_>>().join(",");
+        if let Ok(v) = wp(reqwest::Method::GET, &format!("/wp/v2/posts?include={ids}&per_page=100&status=publish&_fields=id,title,link"), None).await {
+            for p in v.as_array().cloned().unwrap_or_default() { keep(&p, &mut titles); }
+        }
+        let missing: Vec<i64> = posts.iter().copied().filter(|p| !titles.contains_key(p)).take(30).collect();
+        let found: Vec<Value> = futures::stream::iter(missing.into_iter().map(|id| async move {
+            for kind in ["posts", "pages"] {
+                if let Ok(p) = wp(reqwest::Method::GET, &format!("/wp/v2/{kind}/{id}?_fields=id,title,link"), None).await {
+                    return Some(p);
+                }
+            }
+            None
+        }))
+        .buffer_unordered(6)
+        .filter_map(|x| async { x })
+        .collect()
+        .await;
+        for p in &found { keep(p, &mut titles); }
+    }
+    for c in out.held.iter_mut().chain(out.comments.iter_mut()) {
+        if let Some((title, link)) = titles.get(&c.post) {
+            c.post_title = title.clone();
+            if !link.is_empty() { c.post_link = link.clone(); }
+        } else {
+            c.post_title = title_from_address(&c.post_link);
+        }
     }
     Ok(out)
+}
+
+/// A post's title guessed from its address, for when your site won't say: ".../2011/05/air-show-photos/" → "Air show photos".
+fn title_from_address(link: &str) -> String {
+    let Ok(u) = url::Url::parse(link) else { return String::new() };
+    let slug = u.path_segments().and_then(|s| s.filter(|p| !p.is_empty()).last()).unwrap_or("").to_string();
+    if slug.is_empty() || slug.chars().all(|c| c.is_ascii_digit()) || slug.contains('.') {
+        return String::new();
+    }
+    let words = urlencoding_decode(&slug).replace(['-', '_'], " ");
+    let mut c = words.trim().chars();
+    match c.next() { Some(f) => f.to_uppercase().chain(c).collect(), None => String::new() }
+}
+fn urlencoding_decode(s: &str) -> String {
+    url::form_urlencoded::parse(s.as_bytes()).map(|(k, v)| if v.is_empty() { k.into_owned() } else { format!("{k}={v}") }).collect::<Vec<_>>().join("&")
+}
+
+#[derive(Serialize, Default)]
+pub struct SiteVisit {
+    /// The site answered with a real page (not an error or a domain-for-sale page): open `url`
+    pub ok: bool,
+    pub url: String,
+    /// Its feed, when it has one: the app offers Follow
+    pub feed: String,
+    /// When it's gone: the Wayback Machine's copy from around the comment's year
+    pub archive: String,
+    pub why: String,
+}
+
+/// Before "Visit their site" opens a commenter's blog: is it still there, and does it have a feed? Many commenters
+/// from years ago have let their domains lapse (David, Dec 15: comments from 2011), so a dead or parked site
+/// offers the Wayback Machine's copy instead of an error page or someone selling the domain.
+#[tauri::command]
+pub async fn site_visit_check(url: String, year: Option<i32>) -> Result<SiteVisit, String> {
+    let u = url::Url::parse(url.trim()).map_err(|_| "That isn't a web address.".to_string())?;
+    if !matches!(u.scheme(), "http" | "https") {
+        return Err("That isn't a web address.".into());
+    }
+    let year = year.filter(|y| (1996..=2100).contains(y)).map(|y| y.to_string()).unwrap_or_default();
+    let archive = format!("https://web.archive.org/web/{year}/{}", u.as_str());
+    let got = tokio::time::timeout(Duration::from_secs(12), crate::feeds::get(client(), u.as_str())).await;
+    let (body, final_url) = match got {
+        Ok(Ok((body, final_url, _))) => (body, final_url),
+        Ok(Err(e)) => return Ok(SiteVisit { url: u.to_string(), archive, why: e, ..Default::default() }),
+        Err(_) => return Ok(SiteVisit { url: u.to_string(), archive, why: "The site took too long to answer.".into(), ..Default::default() }),
+    };
+    let html = String::from_utf8_lossy(&body[..body.len().min(400_000)]).to_string();
+    if is_parked(&html, &final_url) {
+        return Ok(SiteVisit { url: final_url, archive, why: "That address is a domain-for-sale page now.".into(), ..Default::default() });
+    }
+    let feed = crate::feeds::discover(&html, &final_url).unwrap_or_default();
+    Ok(SiteVisit { ok: true, url: final_url, feed, ..Default::default() })
+}
+
+/// A domain parked or for sale, rather than the writer's site.
+fn is_parked(html: &str, final_url: &str) -> bool {
+    let h = html.to_ascii_lowercase();
+    let host = host_of(final_url);
+    const HOSTS: [&str; 8] = ["sedo.com", "afternic.com", "dan.com", "hugedomains.com", "godaddy.com", "parkingcrew.net", "bodis.com", "undeveloped.com"];
+    if HOSTS.iter().any(|p| host == *p || host.ends_with(&format!(".{p}"))) {
+        return true;
+    }
+    const SAID: [&str; 9] = ["this domain is for sale", "this domain may be for sale", "domain is for sale", "buy this domain", "parkingcrew", "sedoparking",
+        "the domain name is for sale", "window.park", "bodis.com"];
+    h.len() < 60_000 && SAID.iter().any(|p| h.contains(p))
+}
+
+/// Approve, unapprove, mark as spam, or move to the trash a comment on your site; "untrash" and "unspam" are the
+/// Undo. Nothing here deletes a comment for good: Trash is WordPress's DELETE without force, which only moves it
+/// to the trash (30 days there).
+#[tauri::command]
+pub async fn site_comment_set(id: i64, status: String) -> Result<String, String> {
+    if id <= 0 {
+        return Err("That comment is missing.".into());
+    }
+    let status = status.trim().to_ascii_lowercase();
+    let v = match status.as_str() {
+        "trash" => wp(reqwest::Method::DELETE, &format!("/wp/v2/comments/{id}?_fields=id,status"), None).await?,
+        "approved" | "hold" | "spam" | "unspam" | "untrash" => {
+            wp(reqwest::Method::POST, &format!("/wp/v2/comments/{id}?_fields=id,status"), Some(json!({ "status": status }))).await?
+        }
+        _ => return Err("That isn't something a comment can be set to.".into()),
+    };
+    Ok(match st(&v, "status").as_str() { "approve" | "1" => "approved".into(), s if s.is_empty() => status, s => s.to_string() })
+}
+
+/// Answer a comment on your site with a threaded comment under your name (POST /wp/v2/comments, signed in, so
+/// WordPress files it as yours). Plain words: WordPress makes the paragraphs and links when it shows comments. A comment still waiting is approved first: replying means it's welcome.
+/// For a fediverse comment the ActivityPub plugin carries this reply back to the thread.
+#[tauri::command]
+pub async fn site_comment_reply(post: i64, parent: i64, text: String, approve: Option<bool>) -> Result<String, String> {
+    if text.trim().is_empty() {
+        return Err("Write something first.".into());
+    }
+    if post <= 0 || parent <= 0 {
+        return Err("That comment is missing.".into());
+    }
+    if approve.unwrap_or(false) {
+        wp(reqwest::Method::POST, &format!("/wp/v2/comments/{parent}?_fields=id,status"), Some(json!({ "status": "approved" }))).await?;
+    }
+    let c = wp(reqwest::Method::POST, "/wp/v2/comments?_fields=id,link,status", Some(json!({ "post": post, "parent": parent, "content": esc_html(text.trim()) }))).await?;
+    Ok(st(&c, "link"))
 }
 
 #[derive(Serialize, Default)]
@@ -2070,7 +2603,116 @@ pub async fn site_connect(site: String, user: String, password: String) -> Resul
     }
     let info = call(client().get(format!("{base}/wp-json/"))).await.unwrap_or(Value::Null);
     let name = Some(st(&info, "name")).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| url::Url::parse(&base).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default());
-    secret_set("wordpress", &json!({ "site": base, "user": user, "password": password, "name": name }))?;
+    wp_make_active(json!({ "site": base, "user": user, "password": password, "name": name }))?;
+    Ok(social_accounts())
+}
+
+/// Connecting another site keeps the one you had: it waits with your other sites until you switch back.
+fn wp_make_active(new: Value) -> Result<(), String> {
+    let base = st(&new, "site");
+    let mut others: Vec<Value> = wp_others().into_iter().filter(|o| st(o, "site") != base).collect();
+    if let Some(cur) = secret_get("wordpress").filter(|c| st(c, "site") != base) {
+        others.insert(0, cur);
+    }
+    secret_set("wordpress", &new)?;
+    wp_others_set(&others)
+}
+
+// ---- Sign in with WordPress.com: WordPress.com's own sign-in page opens in your browser; you pick the blog and
+// approve the app; WordPress.com sends you to readingroomapp.com/connect/wordpress/, which shows a code to paste back
+// (like Tumblr). Works on every WordPress.com plan, free included. The token is kept in the Keychain with your sites.
+const WPCOM_REDIRECT: &str = "https://readingroomapp.com/connect/wordpress/";
+fn wpcom_key() -> Result<(&'static str, &'static str), String> {
+    let k = option_env!("WPCOM_CLIENT_ID").unwrap_or("").trim();
+    let s = option_env!("WPCOM_CLIENT_SECRET").unwrap_or("").trim();
+    if k.is_empty() || s.is_empty() {
+        return Err("This version of the app can't sign in to WordPress.com yet.".into());
+    }
+    Ok((k, s))
+}
+
+/// Step one: the WordPress.com page where you pick your blog and approve the app.
+#[tauri::command]
+pub async fn wpcom_begin() -> Result<String, String> {
+    let (id, _) = wpcom_key()?;
+    let mut u = url::Url::parse("https://public-api.wordpress.com/oauth2/authorize").map_err(|e| e.to_string())?;
+    u.query_pairs_mut()
+        .append_pair("client_id", id)
+        .append_pair("redirect_uri", WPCOM_REDIRECT)
+        .append_pair("response_type", "code");
+    Ok(u.to_string())
+}
+
+/// Step two: the code readingroomapp.com showed (the whole address works too).
+#[tauri::command]
+pub async fn wpcom_finish(code: String) -> Result<Accounts, String> {
+    let (id, secret) = wpcom_key()?;
+    let t = code.trim();
+    let code = url::Url::parse(t).ok().and_then(|u| u.query_pairs().find(|(k, _)| k == "code").map(|(_, c)| c.trim().to_string()))
+        .unwrap_or_else(|| t.trim_start_matches("code=").split('&').next().unwrap_or("").trim().to_string());
+    if code.is_empty() {
+        return Err("Paste the code from the page that opened after you approved the app.".into());
+    }
+    let tok = call(client().post("https://public-api.wordpress.com/oauth2/token").form(&[
+        ("client_id", id), ("client_secret", secret), ("redirect_uri", WPCOM_REDIRECT), ("code", code.as_str()), ("grant_type", "authorization_code"),
+    ]))
+    .await
+    .map_err(|e| if e.0 == 400 || e.0 == 401 { "That code didn't work. Codes work once and only for a few minutes: press Sign in with WordPress.com again.".to_string() } else { explain(e) })?;
+    let token = st(&tok, "access_token");
+    let blog_id = tok["blog_id"].as_i64().or_else(|| st(&tok, "blog_id").parse().ok()).unwrap_or(0);
+    if token.is_empty() || blog_id == 0 {
+        return Err("WordPress.com didn't send a sign-in for a blog back. Try again, and pick your blog on its page.".into());
+    }
+    let info = call(client().get(format!("https://public-api.wordpress.com/rest/v1.1/sites/{blog_id}")).bearer_auth(&token)).await.map_err(explain)?;
+    let site = Some(st(&info, "URL")).filter(|u| !u.is_empty()).unwrap_or_else(|| st(&tok, "blog_url")).trim_end_matches('/').to_string();
+    let name = Some(st(&info, "name")).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| site.trim_start_matches("https://").to_string());
+    let me = call(client().get("https://public-api.wordpress.com/rest/v1.1/me").bearer_auth(&token)).await.unwrap_or(Value::Null);
+    wp_make_active(json!({ "site": site, "name": name, "user": st(&me, "username"), "password": "", "token": token, "blog_id": blog_id, "kind": "wpcom" }))?;
+    Ok(social_accounts())
+}
+
+// ---- More than one WordPress site (David, Nov 30: "build a way to have multiple wordpress sites")
+// The site in "wordpress" is the one Writing, notes, stats and comments work with now, as before; your other sites
+// wait in "wordpress_sites", in the Keychain too (iCloud Keychain on Apple devices), until you switch to one.
+fn wp_others() -> Vec<Value> {
+    secret_get("wordpress_sites").and_then(|v| v.as_array().cloned()).unwrap_or_default()
+}
+fn wp_others_set(list: &[Value]) -> Result<(), String> {
+    if list.is_empty() {
+        secret_delete("wordpress_sites");
+        Ok(())
+    } else {
+        secret_set("wordpress_sites", &json!(list))
+    }
+}
+fn wp_sites_list() -> Vec<Value> {
+    let cur = secret_get("wordpress");
+    let mut out: Vec<Value> = cur.iter().map(|v| json!({ "site": st(v, "site"), "name": st(v, "name"), "active": true, "wpcom": wp_is_com(v) })).collect();
+    out.extend(wp_others().iter().map(|v| json!({ "site": st(v, "site"), "name": st(v, "name"), "active": false, "wpcom": wp_is_com(v) })));
+    out
+}
+
+/// Make another of your WordPress sites the one Writing works with.
+#[tauri::command]
+pub async fn site_switch(site: String) -> Result<Accounts, String> {
+    let mut others = wp_others();
+    let Some(i) = others.iter().position(|o| st(o, "site") == site) else {
+        return if secret_get("wordpress").is_some_and(|c| st(&c, "site") == site) { Ok(social_accounts()) } else { Err("That site isn't connected any more. Connect it again in Settings › Connections.".into()) };
+    };
+    let next = others.remove(i);
+    if let Some(cur) = secret_get("wordpress") {
+        others.insert(0, cur);
+    }
+    secret_set("wordpress", &next)?;
+    wp_others_set(&others)?;
+    Ok(social_accounts())
+}
+
+/// Forget one of your WordPress sites that isn't the one in use (Disconnect handles that one).
+#[tauri::command]
+pub async fn site_forget(site: String) -> Result<Accounts, String> {
+    let others: Vec<Value> = wp_others().into_iter().filter(|o| st(o, "site") != site).collect();
+    wp_others_set(&others)?;
     Ok(social_accounts())
 }
 
@@ -2084,10 +2726,31 @@ pub struct SiteNote {
     pub told: Option<bool>,
     /// Why the Webmention didn't go through, when it didn't
     pub told_error: String,
+    /// For a reply to a fediverse post: the post's address, when the note went with the ActivityPub Reply block
+    pub thread: Option<String>,
 }
 
 fn esc_html(s: &str) -> String {
     html_escape::encode_text(s).to_string()
+}
+
+/// More that WordPress shows as the thing itself when its address is on a line of its own in a post (Writing's Embed
+/// button, David, Dec 6): a Bluesky post and a Flickr photo, besides the players above. Only for the words of a post,
+/// so a note's link card and the copies on Bluesky and Mastodon stay as they were.
+fn post_embed_block(url: &str) -> Option<String> {
+    let u = url::Url::parse(url.trim()).ok()?;
+    let host = u.host_str()?.trim_start_matches("www.").to_ascii_lowercase();
+    let (slug, kind) = match host.as_str() {
+        "bsky.app" if u.path().contains("/post/") => ("bluesky", "rich"),
+        "flickr.com" if u.path().starts_with("/photos/") && u.path().len() > 8 => ("flickr", "photo"),
+        "flic.kr" if u.path().starts_with("/p/") => ("flickr", "photo"),
+        _ => return None,
+    };
+    let attrs = json!({ "url": url.trim(), "type": kind, "providerNameSlug": slug, "responsive": true });
+    Some(format!(
+        "<!-- wp:embed {attrs} -->\n<figure class=\"wp-block-embed is-type-{kind} is-provider-{slug} wp-block-embed-{slug}\"><div class=\"wp-block-embed__wrapper\">\n{}\n</div></figure>\n<!-- /wp:embed -->",
+        esc_html(url.trim())
+    ))
 }
 
 /// Services WordPress turns into a player by itself: (provider slug, embed type), if the address is one.
@@ -2217,79 +2880,211 @@ fn image_block(line: &str) -> Option<String> {
     Some(format!("<!-- wp:image -->\n<figure class=\"wp-block-image\"><img src=\"{src}\" alt=\"{alt}\"/></figure>\n<!-- /wp:image -->"))
 }
 
-/// A note's words as HTML paragraphs, with web addresses made into links.
-/// A YouTube (or Vimeo, Spotify…) address on a line of its own becomes the player, and `![words](address)` on a
-/// line of its own a picture.
-fn note_html(text: &str) -> String {
+/// A note's or post's words as WordPress blocks. What you write is Markdown, as the Writing tab's editor saves it
+/// (David, Dec 6: pasted Markdown went on his site as "## " and "**", so the editor shows formatting and this
+/// understands all of it): `#`–`######` headings (a `#` in the words is a section heading, h2, since the post's
+/// title is the h1), `-`/`*`/`+` and `1.` lists, `>` quotes, `---` a rule, **bold**, *italic*, `code`, ~~struck~~,
+/// [words](https://…) links and bare addresses. Lines one under the other stay together (a line break); a blank
+/// line starts a new paragraph. A YouTube (or Vimeo, Spotify…) address on a line of its own becomes the player, and
+/// `![words](address)` on a line of its own a picture.
+pub(crate) fn note_html(text: &str) -> String {
     static URL: OnceLock<regex::Regex> = OnceLock::new();
     let re = URL.get_or_init(|| regex::Regex::new(r#"https?://[^\s<>"]+[^\s<>".,;:!?)\]]"#).unwrap());
-    text.trim()
-        .split("\n\n")
-        .filter(|p| !p.trim().is_empty())
-        .flat_map(|p| {
-            // "## Heading" on a line of its own (Weeknotes' sections)
-            let t = p.trim();
-            if let Some(h) = t.strip_prefix("## ").filter(|h| !h.contains('\n') && !h.trim().is_empty()) {
-                return vec![format!("<!-- wp:heading -->\n<h2 class=\"wp-block-heading\">{}</h2>\n<!-- /wp:heading -->", esc_html(h.trim()))];
+    static HEAD: OnceLock<regex::Regex> = OnceLock::new();
+    let head = HEAD.get_or_init(|| regex::Regex::new(r"^(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$").unwrap());
+    static ITEM: OnceLock<regex::Regex> = OnceLock::new();
+    let item = ITEM.get_or_init(|| regex::Regex::new(r"^[ \t]*(?:([-*+])|(\d{1,3})[.)])[ \t]+(.*)$").unwrap());
+    static RULE: OnceLock<regex::Regex> = OnceLock::new();
+    let rule = RULE.get_or_init(|| regex::Regex::new(r"^[ \t]*(?:-[ \t]*){3,}$|^[ \t]*(?:\*[ \t]*){3,}$|^[ \t]*(?:_[ \t]*){3,}$").unwrap());
+
+    let mut out: Vec<String> = Vec::new();
+    let mut words: Vec<&str> = Vec::new();
+    let mut quote: Vec<&str> = Vec::new();
+    // an open list: ordered or not, its items
+    let mut list: Option<(bool, Vec<String>)> = None;
+    fn flush_words(out: &mut Vec<String>, words: &mut Vec<&str>, re: &regex::Regex) {
+        if !words.is_empty() && !words.join("").trim().is_empty() {
+            out.push(para(&words.join("\n"), re));
+        }
+        words.clear();
+    }
+    fn flush_quote(out: &mut Vec<String>, quote: &mut Vec<&str>, re: &regex::Regex) {
+        if !quote.is_empty() && !quote.join("").trim().is_empty() {
+            let inner = para(&quote.join("\n"), re);
+            out.push(format!("<!-- wp:quote -->\n<blockquote class=\"wp-block-quote\">{inner}</blockquote>\n<!-- /wp:quote -->"));
+        }
+        quote.clear();
+    }
+    fn flush_list(out: &mut Vec<String>, list: &mut Option<(bool, Vec<String>)>) {
+        if let Some((ordered, items)) = list.take() {
+            let items: Vec<String> = items.iter().filter(|i| !i.trim().is_empty())
+                .map(|i| format!("<!-- wp:list-item -->\n<li>{i}</li>\n<!-- /wp:list-item -->")).collect();
+            if items.is_empty() {
+                return;
             }
-            // lines starting with ">" are a quote from the post you're answering
-            if p.lines().all(|l| l.trim_start().starts_with('>')) {
-                let q: Vec<&str> = p.lines().map(|l| l.trim_start().trim_start_matches('>').trim_start()).collect();
-                let inner = para(&q.join("\n"), re);
-                return vec![format!("<!-- wp:quote -->\n<blockquote class=\"wp-block-quote\">{inner}</blockquote>\n<!-- /wp:quote -->")];
+            let (tag, attrs) = if ordered { ("ol", " {\"ordered\":true}") } else { ("ul", "") };
+            out.push(format!("<!-- wp:list{attrs} -->\n<{tag} class=\"wp-block-list\">{}</{tag}>\n<!-- /wp:list -->", items.join("\n")));
+        }
+    }
+    let lines: Vec<&str> = text.trim().lines().collect();
+    let mut last_blank = false;
+    for (n, line) in lines.iter().enumerate() {
+        let t = line.trim();
+        if t.is_empty() {
+            // a blank line between two items of the same list keeps the list going
+            let next = lines[n + 1..].iter().find(|l| !l.trim().is_empty());
+            let goes_on = match (&list, next.and_then(|l| item.captures(l))) {
+                (Some((ordered, _)), Some(c)) => *ordered == c.get(2).is_some(),
+                _ => false,
+            };
+            flush_words(&mut out, &mut words, re);
+            flush_quote(&mut out, &mut quote, re);
+            if !goes_on {
+                flush_list(&mut out, &mut list);
             }
-            // a line that's only a playable address becomes a player; the lines around it stay words
-            let mut parts: Vec<String> = Vec::new();
-            let mut words: Vec<&str> = Vec::new();
-            for line in p.lines() {
-                match embed_block(line).filter(|_| !line.trim().contains(' ')).or_else(|| image_block(line)) {
-                    Some(block) => {
-                        if !words.is_empty() {
-                            parts.push(para(&words.join("\n"), re));
-                            words.clear();
-                        }
-                        parts.push(block);
-                    }
-                    None => words.push(line),
-                }
+            last_blank = true;
+            continue;
+        }
+        let was_blank = std::mem::replace(&mut last_blank, false);
+        // "<!--more-->": where the excerpt stops on your home page and in feeds (Writing's Read more button)
+        if t.eq_ignore_ascii_case("<!--more-->") {
+            flush_words(&mut out, &mut words, re);
+            flush_quote(&mut out, &mut quote, re);
+            flush_list(&mut out, &mut list);
+            out.push("<!-- wp:more -->\n<!--more-->\n<!-- /wp:more -->".into());
+            continue;
+        }
+        if let Some(c) = head.captures(t) {
+            flush_words(&mut out, &mut words, re);
+            flush_quote(&mut out, &mut quote, re);
+            flush_list(&mut out, &mut list);
+            let level = c[1].len().max(2);
+            let h = inline(c[2].trim(), re);
+            if !h.trim().is_empty() {
+                out.push(if level == 2 {
+                    format!("<!-- wp:heading -->\n<h2 class=\"wp-block-heading\">{h}</h2>\n<!-- /wp:heading -->")
+                } else {
+                    format!("<!-- wp:heading {{\"level\":{level}}} -->\n<h{level} class=\"wp-block-heading\">{h}</h{level}>\n<!-- /wp:heading -->")
+                });
             }
-            if !words.is_empty() && !words.join("").trim().is_empty() {
-                parts.push(para(&words.join("\n"), re));
+            continue;
+        }
+        if rule.is_match(line) {
+            flush_words(&mut out, &mut words, re);
+            flush_quote(&mut out, &mut quote, re);
+            flush_list(&mut out, &mut list);
+            out.push("<!-- wp:separator -->\n<hr class=\"wp-block-separator has-alpha-channel-opacity\"/>\n<!-- /wp:separator -->".into());
+            continue;
+        }
+        // lines starting with ">" are a quote (from the post you're answering, say)
+        if t.starts_with('>') {
+            flush_words(&mut out, &mut words, re);
+            flush_list(&mut out, &mut list);
+            quote.push(t.trim_start_matches('>').trim_start());
+            continue;
+        }
+        if let Some(c) = item.captures(line) {
+            flush_words(&mut out, &mut words, re);
+            flush_quote(&mut out, &mut quote, re);
+            let ordered = c.get(2).is_some();
+            if list.as_ref().is_some_and(|(o, _)| *o != ordered) {
+                flush_list(&mut out, &mut list);
             }
-            parts
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
+            list.get_or_insert_with(|| (ordered, Vec::new())).1.push(inline(c[3].trim(), re));
+            continue;
+        }
+        // a line right under a list item goes on with that item
+        if let Some((_, items)) = list.as_mut().filter(|_| !was_blank) {
+            if let Some(last) = items.last_mut() {
+                last.push_str("<br>");
+                last.push_str(&inline(t, re));
+                continue;
+            }
+        }
+        flush_quote(&mut out, &mut quote, re);
+        flush_list(&mut out, &mut list);
+        // a line that's only a playable address becomes a player; the lines around it stay words
+        match embed_block(line).or_else(|| post_embed_block(line)).filter(|_| !t.contains(' ')).or_else(|| image_block(line)) {
+            Some(block) => {
+                flush_words(&mut out, &mut words, re);
+                out.push(block);
+            }
+            None => words.push(line),
+        }
+    }
+    flush_words(&mut out, &mut words, re);
+    flush_quote(&mut out, &mut quote, re);
+    flush_list(&mut out, &mut list);
+    out.join("\n")
 }
 
-fn para(p: &str, re: &regex::Regex) -> String {
-    // [words](https://…) is a link with its own words: how a reply mentions someone (their name, linking to
-    // their site, so the Webmention plugin tells them). Bare web addresses become links too.
+/// One line's (or paragraph's) words as HTML: links first ([words](https://…), how a reply mentions someone, their
+/// name linking to their site so the Webmention plugin tells them; and bare addresses), then **bold**, *italic*,
+/// `code` and ~~struck~~ in the words between them.
+fn inline(p: &str, re: &regex::Regex) -> String {
     static MD: OnceLock<regex::Regex> = OnceLock::new();
-    let md = MD.get_or_init(|| regex::Regex::new(r#"\[([^\]\n]{1,80})\]\((https?://[^\s<>"()]+)\)"#).unwrap());
-    let bare = |t: &str| -> String {
-        let mut out = String::new();
-        let mut last = 0;
-        for m in re.find_iter(t) {
-            out.push_str(&esc_html(&t[last..m.start()]));
-            let u = html_escape::encode_double_quoted_attribute(m.as_str());
-            out.push_str(&format!("<a href=\"{u}\">{}</a>", esc_html(m.as_str())));
-            last = m.end();
-        }
-        out.push_str(&esc_html(&t[last..]));
-        out
+    let md = MD.get_or_init(|| regex::Regex::new(r#"\[([^\]\n]{1,300})\]\((https?://[^\s<>"()]+)\)"#).unwrap());
+    // links are set aside while the words are formatted, so a * or _ in an address stays as it is
+    let mut links: Vec<String> = Vec::new();
+    let hold = |html: String, links: &mut Vec<String>| -> String {
+        links.push(html);
+        format!("\u{E000}{}\u{E001}", links.len() - 1)
     };
-    let mut out = String::new();
+    let mut held = String::new();
     let mut last = 0;
     for c in md.captures_iter(p) {
         let m = c.get(0).unwrap();
-        out.push_str(&bare(&p[last..m.start()]));
+        held.push_str(&p[last..m.start()]);
         let u = html_escape::encode_double_quoted_attribute(&c[2]);
-        out.push_str(&format!("<a class=\"u-mention\" href=\"{u}\">{}</a>", esc_html(&c[1])));
+        let words = emphasis(&esc_html(&c[1]));
+        held.push_str(&hold(format!("<a class=\"u-mention\" href=\"{u}\">{words}</a>"), &mut links));
         last = m.end();
     }
-    out.push_str(&bare(&p[last..]));
-    format!("<!-- wp:paragraph -->\n<p>{}</p>\n<!-- /wp:paragraph -->", out.trim().replace('\n', "<br>\n"))
+    held.push_str(&p[last..]);
+    let mut text = String::new();
+    let mut last = 0;
+    for m in re.find_iter(&held.clone()) {
+        text.push_str(&held[last..m.start()]);
+        let u = html_escape::encode_double_quoted_attribute(m.as_str());
+        text.push_str(&hold(format!("<a href=\"{u}\">{}</a>", esc_html(m.as_str())), &mut links));
+        last = m.end();
+    }
+    text.push_str(&held[last..]);
+    let html = emphasis(&esc_html(&text));
+    static HELD: OnceLock<regex::Regex> = OnceLock::new();
+    HELD.get_or_init(|| regex::Regex::new("\u{E000}(\\d+)\u{E001}").unwrap())
+        .replace_all(&html, |c: &regex::Captures| links.get(c[1].parse::<usize>().unwrap_or(usize::MAX)).cloned().unwrap_or_default())
+        .to_string()
+}
+
+/// **bold** (or __bold__), *italic* (or _italic_), `code` and ~~struck~~, in words already made safe for HTML.
+fn emphasis(t: &str) -> String {
+    static RES: OnceLock<Vec<(regex::Regex, &'static str)>> = OnceLock::new();
+    let res = RES.get_or_init(|| {
+        [
+            (r"`([^`\n]+)`", "<code>$1</code>"),
+            (r"\*\*([^*\s](?:[^*\n]*[^*\s])?)\*\*", "<strong>$1</strong>"),
+            (r"(^|[^\w])__([^_\s](?:[^_\n]*[^_\s])?)__([^\w]|$)", "$1<strong>$2</strong>$3"),
+            (r"(^|[^*\w])\*([^*\s](?:[^*\n]*[^*\s])?)\*", "$1<em>$2</em>"),
+            (r"(^|[^\w])_([^_\s](?:[^_\n]*[^_\s])?)_([^\w]|$)", "$1<em>$2</em>$3"),
+            (r"~~([^~\n]+)~~", "<s>$1</s>"),
+        ]
+        .into_iter()
+        .map(|(r, to)| (regex::Regex::new(r).unwrap(), to))
+        .collect()
+    });
+    let mut s = t.to_string();
+    for (re, to) in res {
+        // twice, for marks right next to each other ("_a_ _b_") that one pass leaves
+        for _ in 0..2 {
+            s = re.replace_all(&s, *to).to_string();
+        }
+    }
+    s
+}
+
+fn para(p: &str, re: &regex::Regex) -> String {
+    format!("<!-- wp:paragraph -->\n<p>{}</p>\n<!-- /wp:paragraph -->", inline(p.trim(), re).replace('\n', "<br>\n"))
 }
 
 /// The Notes category's id, made the first time.
@@ -2311,6 +3106,45 @@ pub(crate) fn photo_bytes(photo: &str) -> Result<Vec<u8>, String> {
     use base64::Engine;
     let b64 = photo.split_once(',').map(|(_, b)| b).unwrap_or(photo);
     base64::engine::general_purpose::STANDARD.decode(b64.trim()).map_err(|_| "Couldn't read that photo.".to_string())
+}
+
+/// A picture for the words of a post (Writing's Picture button, David, Dec 6: "how would I insert a picture into the
+/// post besides having a featured image?"): the photo, made small enough by the page, goes in your site's Media
+/// Library, and its address comes back for an `![description](address)` line, which posts as an image block.
+#[tauri::command]
+pub async fn site_upload_picture(photo: String) -> Result<String, String> {
+    let bytes = photo_bytes(&photo)?;
+    let name = format!("picture-{}.jpg", chrono::Utc::now().format("%Y%m%d-%H%M%S"));
+    site_upload_file(bytes, &name, "image/jpeg").await
+}
+
+/// Put a file on your WordPress site (its Media Library) and give back its address, so a note can link to it.
+/// Used for a book you wrote or may share: readers of the note can download it.
+pub async fn site_upload_file(bytes: Vec<u8>, name: &str, mime: &str) -> Result<String, String> {
+    if crate::micropub::is_home() || crate::tumblr::is_home() {
+        return Err("Sending a file to your site works with a WordPress site. Share the link instead.".into());
+    }
+    let s = secret_get("wordpress").ok_or("Connect your site first.")?;
+    let safe: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '-' }).collect();
+    let up = wp_req(&s, reqwest::Method::POST, "/wp/v2/media")
+        .header("Content-Type", mime)
+        .header("Content-Disposition", format!("attachment; filename=\"{safe}\""))
+        .body(bytes)
+        .timeout(Duration::from_secs(180));
+    match call(up).await {
+        Ok(m) => {
+            let url = st(&m, "source_url");
+            if url.starts_with("http") { Ok(url) } else { Err("Your site took the file but didn't say where it is. Look in its Media Library.".into()) }
+        }
+        Err(e) => {
+            let v: Value = serde_json::from_str(&e.1).unwrap_or(Value::Null);
+            if st(&v, "code") == "rest_upload_sideload_error" || st(&v, "message").to_lowercase().contains("file type") {
+                Err(if mime.contains("epub") {
+                    "Your site doesn’t accept EPUB files yet. WordPress blocks them until a plugin allows them (for example “File Upload Types by WPForms”: add epub, application/epub+zip). Then try again.".into()
+                } else { "Your site doesn’t accept this kind of file.".into() })
+            } else { Err(wp_fail(e)) }
+        }
+    }
 }
 
 /// Post a note to your own site: the words, an optional photo (in the note and as its featured image, with its
@@ -2337,14 +3171,25 @@ pub async fn site_note(title: Option<String>, text: String, link: String, link_t
     let s = secret_get("wordpress").ok_or("Connect your site first.")?;
     let cat = match category.as_deref().map(str::trim) {
         Some("weeknotes") => site_category("weeknotes", "Weeknotes", "What happened, what I made and what I read each week.").await?,
+        // RSS Club: posts only feed readers see (your site's plugin keeps them off the front page)
+        Some("rss-club") => site_category("rss-club", "RSS Club", "Posts only for people who follow the feed.").await?,
         _ => notes_category().await?,
     };
     let mut html = note_html(&text);
+    let mut thread = None;
+    // a reply to a post on Mastodon (or elsewhere on the fediverse) starts with the ActivityPub plugin's Reply
+    // block, so your site sends it into that post's thread; the u-in-reply-to card and Webmention below still go out
+    if card_kind == CardKind::Reply && crate::fedi::home_federates().await {
+        if let Some(addr) = crate::fedi::post_address(client(), &link).await {
+            html = format!("{}\n\n{html}", crate::fedi::reply_block(&addr));
+            thread = Some(addr);
+        }
+    }
     let (mut media_id, mut image) = (0i64, String::new());
     if !photo.is_empty() {
         let bytes = photo_bytes(&photo)?;
         let name = format!("note-{}.jpg", chrono::Utc::now().format("%Y%m%d-%H%M%S"));
-        let up = wp_auth(client().post(format!("{}/wp-json/wp/v2/media", st(&s, "site"))), &st(&s, "user"), &st(&s, "password"))
+        let up = wp_req(&s, reqwest::Method::POST, "/wp/v2/media")
             .header("Content-Type", "image/jpeg")
             .header("Content-Disposition", format!("attachment; filename=\"{name}\""))
             .body(bytes)
@@ -2385,7 +3230,7 @@ pub async fn site_note(title: Option<String>, text: String, link: String, link_t
             if let Some((bytes, kind)) = fetch_picture(&pic_url).await {
                 let ext = match kind.as_str() { "image/png" => "png", "image/webp" => "webp", "image/gif" => "gif", _ => "jpg" };
                 let name = format!("note-link-{}.{ext}", chrono::Utc::now().format("%Y%m%d-%H%M%S"));
-                let up = wp_auth(client().post(format!("{}/wp-json/wp/v2/media", st(&s, "site"))), &st(&s, "user"), &st(&s, "password"))
+                let up = wp_req(&s, reqwest::Method::POST, "/wp/v2/media")
                     .header("Content-Type", kind)
                     .header("Content-Disposition", format!("attachment; filename=\"{name}\""))
                     .body(bytes)
@@ -2416,7 +3261,7 @@ pub async fn site_note(title: Option<String>, text: String, link: String, link_t
         post["featured_media"] = json!(media_id);
     }
     let p = wp(reqwest::Method::POST, "/wp/v2/posts", Some(post)).await?;
-    let mut out = SiteNote { url: st(&p, "link"), id: p["id"].as_i64().unwrap_or(0), image, ..Default::default() };
+    let mut out = SiteNote { url: st(&p, "link"), id: p["id"].as_i64().unwrap_or(0), image, thread, ..Default::default() };
     // a published reply or repost tells the post's site with a Webmention, as a like does
     // (if your site's own Webmention plugin sends one too, their site counts it once)
     if !draft && matches!(card_kind, CardKind::Reply | CardKind::Repost) && out.url.starts_with("http") {
@@ -2490,6 +3335,39 @@ pub async fn site_posts(status: Option<String>, categories: Option<Vec<i64>>, ex
     Ok(json!(v.as_array().map(|a| a.iter().map(writing_item).collect::<Vec<_>>()).unwrap_or_default()))
 }
 
+/// A post's formatting back to the Markdown the Writing tab's editor reads: bold, italic, code and struck words,
+/// lists (an item a line) and rules. Headings, quotes and links are done where this is called.
+fn md_marks(html: &str) -> String {
+    static RES: OnceLock<Vec<(regex::Regex, &'static str)>> = OnceLock::new();
+    let res = RES.get_or_init(|| {
+        [
+            (r"(?is)<(?:strong|b)(?:\s[^>]*)?>(.*?)</(?:strong|b)>", "**$1**"),
+            (r"(?is)<(?:em|i)(?:\s[^>]*)?>(.*?)</(?:em|i)>", "*$1*"),
+            (r"(?is)<code(?:\s[^>]*)?>(.*?)</code>", "`$1`"),
+            (r"(?is)<(?:s|del|strike)(?:\s[^>]*)?>(.*?)</(?:s|del|strike)>", "~~$1~~"),
+            (r"(?is)<hr[^>]*>", "<p>---</p>"),
+        ]
+        .into_iter()
+        .map(|(r, to)| (regex::Regex::new(r).unwrap(), to))
+        .collect()
+    });
+    let mut s = html.to_string();
+    for (re, to) in res {
+        s = re.replace_all(&s, *to).to_string();
+    }
+    static LIST: OnceLock<regex::Regex> = OnceLock::new();
+    let list = LIST.get_or_init(|| regex::Regex::new(r"(?is)<(ul|ol)(?:\s[^>]*)?>(.*?)</(?:ul|ol)>").unwrap());
+    static LI: OnceLock<regex::Regex> = OnceLock::new();
+    let li = LI.get_or_init(|| regex::Regex::new(r"(?is)<li(?:\s[^>]*)?>(.*?)</li>").unwrap());
+    list.replace_all(&s, |c: &regex::Captures| {
+        let ordered = c[1].eq_ignore_ascii_case("ol");
+        let items: Vec<String> = li.captures_iter(&c[2]).enumerate()
+            .map(|(i, l)| format!("{}{}", if ordered { format!("{}. ", i + 1) } else { "- ".into() }, html_text(&l[1]).replace('\n', " ").trim()))
+            .collect();
+        format!("<p>{}</p>", items.join("<br>"))
+    }).to_string()
+}
+
 /// A post to keep writing in the app: its words as plain paragraphs when the post is only words (paragraphs,
 /// headings, quotes, links). A post with pictures, galleries or other blocks says `simple: false`, and the app
 /// opens it in WordPress instead, so nothing in it gets lost.
@@ -2505,13 +3383,18 @@ pub async fn site_post_get(id: i64) -> Result<Value, String> {
     let p = wp(reqwest::Method::GET, &format!("/wp/v2/posts/{id}?context=edit&_embed=wp:featuredmedia"), None).await?;
     let raw = st(&p, "content.raw");
     let raw = media_lines(&raw);
+    // the Read more break back to its line (html_text would drop it as a comment)
+    static MORE: OnceLock<regex::Regex> = OnceLock::new();
+    let raw = MORE.get_or_init(|| regex::Regex::new(r"(?s)(?:<!--\s*wp:more[^>]*-->\s*)?<!--more(?:\s[^>]*)?-->(?:\s*<!--\s*/wp:more\s*-->)?").unwrap())
+        .replace_all(&raw, "<p>\u{E002}MORE\u{E002}</p>").to_string();
     static BLOCK: OnceLock<regex::Regex> = OnceLock::new();
     let re = BLOCK.get_or_init(|| regex::Regex::new(r"<!--\s*wp:([a-z0-9/-]+)").unwrap());
-    let simple = re.captures_iter(&raw).all(|c| matches!(&c[1], "paragraph" | "heading" | "quote"))
-        && !["<img", "<figure", "<iframe", "<video", "<table", "<ul", "<ol", "[gallery"].iter().any(|t| raw.contains(t));
-    // headings back to "## ", quotes back to "> ", paragraphs apart by a blank line
+    let simple = re.captures_iter(&raw).all(|c| matches!(&c[1], "paragraph" | "heading" | "quote" | "list" | "list-item" | "separator" | "more"))
+        && !["<img", "<figure", "<iframe", "<video", "<table", "[gallery"].iter().any(|t| raw.contains(t));
+    // headings back to "## ", quotes back to "> ", lists to "- " and "1. ", bold and italic to ** and *, paragraphs
+    // apart by a blank line: the Markdown the Writing tab's editor reads
     static H: OnceLock<regex::Regex> = OnceLock::new();
-    let h = H.get_or_init(|| regex::Regex::new(r"(?is)<h[1-6][^>]*>(.*?)</h[1-6]>").unwrap());
+    let h = H.get_or_init(|| regex::Regex::new(r"(?is)<h([1-6])[^>]*>(.*?)</h[1-6]>").unwrap());
     static Q: OnceLock<regex::Regex> = OnceLock::new();
     let q = Q.get_or_init(|| regex::Regex::new(r"(?is)<blockquote[^>]*>(.*?)</blockquote>").unwrap());
     static A: OnceLock<regex::Regex> = OnceLock::new();
@@ -2528,9 +3411,10 @@ pub async fn site_post_get(id: i64) -> Result<Value, String> {
             format!("{} ({})", &c[2], href)
         }
     }).to_string();
-    let t = h.replace_all(&t, |c: &regex::Captures| format!("<p>## {}</p>", html_text(&c[1]))).to_string();
+    let t = md_marks(&t);
+    let t = h.replace_all(&t, |c: &regex::Captures| format!("<p>{} {}</p>", "#".repeat(c[1].parse::<usize>().unwrap_or(2).max(2)), html_text(&c[2]).replace('\n', " "))).to_string();
     let t = q.replace_all(&t, |c: &regex::Captures| format!("<p>{}</p>", html_text(&c[1]).lines().map(|l| format!("> {l}")).collect::<Vec<_>>().join("\n"))).to_string();
-    let text = html_text(&t);
+    let text = html_text(&t).replace("\u{E002}MORE\u{E002}", "<!--more-->");
     let mut item = writing_item(&p);
     item["title"] = json!(st(&p, "title.raw"));
     item["text"] = json!(text);
@@ -2542,7 +3426,7 @@ pub async fn site_post_get(id: i64) -> Result<Value, String> {
 
 /// Preview: the words you're writing as they'll go on your site (the same HTML Post sends), cleaned like an
 /// article so the app can show them. A player block shows as a link to the video, since players don't run here.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn site_preview(text: String) -> String {
     let base = secret_get("wordpress").map(|s| st(&s, "site")).unwrap_or_default();
     preview_html(&note_html(&text), &base)
@@ -2617,7 +3501,7 @@ pub async fn site_post(id: Option<i64>, title: String, text: String, categories:
     if !photo.is_empty() {
         let bytes = photo_bytes(&photo)?;
         let name = format!("post-{}.jpg", chrono::Utc::now().format("%Y%m%d-%H%M%S"));
-        let up = wp_auth(client().post(format!("{}/wp-json/wp/v2/media", st(&s, "site"))), &st(&s, "user"), &st(&s, "password"))
+        let up = wp_req(&s, reqwest::Method::POST, "/wp/v2/media")
             .header("Content-Type", "image/jpeg")
             .header("Content-Disposition", format!("attachment; filename=\"{name}\""))
             .body(bytes)
@@ -2648,7 +3532,7 @@ pub async fn site_post_trash(id: i64) -> Result<(), String> {
         return crate::tumblr::delete(id).await;
     }
     let s = secret_get("wordpress").ok_or("Connect your site first.")?;
-    let req = wp_auth(client().request(reqwest::Method::DELETE, format!("{}/wp-json/wp/v2/posts/{id}", st(&s, "site"))), &st(&s, "user"), &st(&s, "password"));
+    let req = wp_req(&s, reqwest::Method::DELETE, &format!("/wp/v2/posts/{id}"));
     match call(req).await {
         Ok(_) => Ok(()),
         Err(e) => {
@@ -2932,6 +3816,45 @@ mod note_tests {
 }
 
 #[cfg(test)]
+mod quote_tests {
+    use super::*;
+
+    #[test]
+    fn bluesky_quote_with_link_card() {
+        let post = json!({
+            "uri": "at://did:plc:a/app.bsky.feed.post/1", "cid": "c1",
+            "author": { "did": "did:plc:a", "handle": "vhbelvadi.com", "displayName": "V.H. Belvadi" },
+            "record": { "text": "A wonderful contribution", "createdAt": "2026-12-05T09:29:00Z" },
+            "embed": { "$type": "app.bsky.embed.record#view", "record": {
+                "$type": "app.bsky.embed.record#viewRecord", "uri": "at://did:plc:b/app.bsky.feed.post/2", "cid": "c2",
+                "author": { "did": "did:plc:b", "handle": "joshuamorris.info", "displayName": "Joshua Morris" },
+                "value": { "text": "My reply to the December IndieWeb Carnival", "createdAt": "2026-12-05T09:00:00Z" },
+                "embeds": [{ "$type": "app.bsky.embed.external#view", "external": { "uri": "https://joshuamorris.info/x/", "title": "I can value the work.", "description": "Four words", "thumb": "https://cdn/t.jpg" } }]
+            } }
+        });
+        let n = bsky_note(&post, "post");
+        let q = n.quote.expect("quoted post");
+        assert_eq!(q.author.handle, "@joshuamorris.info");
+        assert_eq!(q.text, "My reply to the December IndieWeb Carnival");
+        assert_eq!(q.link, "https://joshuamorris.info/x/");
+        assert_eq!(q.link_title, "I can value the work.");
+        assert!(q.url.contains("bsky.app/profile/joshuamorris.info/post/2"));
+        // a deleted or blocked quote shows nothing
+        let gone = json!({ "uri": "at://x/app.bsky.feed.post/3", "author": {}, "record": {}, "embed": { "$type": "app.bsky.embed.record#view", "record": { "$type": "app.bsky.embed.record#viewNotFound" } } });
+        assert!(bsky_note(&gone, "post").quote.is_none());
+    }
+
+    #[test]
+    fn mastodon_quote() {
+        let s = json!({ "id": "1", "content": "<p>Yes</p>", "account": { "acct": "a@b" },
+            "quote": { "state": "accepted", "quoted_status": { "id": "2", "content": "<p>Original</p>", "account": { "acct": "c@d" }, "card": { "url": "https://e/f", "title": "F" } } } });
+        let q = masto_note(&s, "post").quote.expect("quoted toot");
+        assert_eq!(q.text, "Original");
+        assert_eq!(q.link_title, "F");
+    }
+}
+
+#[cfg(test)]
 mod embed_tests {
     use super::*;
 
@@ -3046,6 +3969,37 @@ mod their_likes_tests {
         assert!(h.starts_with("<!-- wp:quote -->\n<blockquote class=\"wp-block-quote\"><!-- wp:paragraph -->\n<p>They said this.<br>\nAnd this.</p>"));
         assert!(h.contains("<p>My answer.</p>"));
         assert!(!super::note_html("a > b").contains("blockquote"));
+    }
+    #[test]
+    fn markdown_becomes_blocks() {
+        // David's weekly notes, pasted (Dec 6): a heading right above its list, bold, links
+        let h = super::note_html("## On the App Store\n- **1.4.1 approved** (iPhone 302). It carried\nmost of it.\n- *My Day* at [the site](https://readingroomapp.com/myday/).\n\n# Big\n\n### Smaller\n\n1. one\n2. two\n\n---\n\nA __strong__ word, `code`, ~~gone~~ and snake_case_name.");
+        assert!(h.starts_with("<!-- wp:heading -->\n<h2 class=\"wp-block-heading\">On the App Store</h2>"), "{h}");
+        assert!(h.contains("<!-- wp:list -->\n<ul class=\"wp-block-list\"><!-- wp:list-item -->\n<li><strong>1.4.1 approved</strong> (iPhone 302). It carried<br>most of it.</li>"), "{h}");
+        assert!(h.contains("<li><em>My Day</em> at <a class=\"u-mention\" href=\"https://readingroomapp.com/myday/\">the site</a>.</li>"), "{h}");
+        assert!(h.contains("<h2 class=\"wp-block-heading\">Big</h2>"), "{h}");
+        assert!(h.contains("<!-- wp:heading {\"level\":3} -->\n<h3 class=\"wp-block-heading\">Smaller</h3>"), "{h}");
+        assert!(h.contains("<!-- wp:list {\"ordered\":true} -->\n<ol class=\"wp-block-list\"><!-- wp:list-item -->\n<li>one</li>"), "{h}");
+        assert!(h.contains("<!-- wp:separator -->"), "{h}");
+        assert!(h.contains("<p>A <strong>strong</strong> word, <code>code</code>, <s>gone</s> and snake_case_name.</p>"), "{h}");
+        assert!(!h.contains("**") && !h.contains("## "), "{h}");
+        // a * or _ in an address stays in the address
+        let l = super::note_html("See https://example.com/a_b_c/*x* and [it](https://example.com/__y__).");
+        assert!(l.contains("href=\"https://example.com/a_b_c/*x*\""), "{l}");
+        assert!(l.contains("href=\"https://example.com/__y__\""), "{l}");
+        // a list with blank lines between its items is still one list
+        let loose = super::note_html("- a\n\n- b");
+        assert_eq!(loose.matches("<ul").count(), 1, "{loose}");
+        // Read more, a Bluesky post and a Flickr photo
+        let m = super::note_html("Start.\n\n<!--more-->\n\nhttps://bsky.app/profile/kev.example/post/3abc\n\nhttps://www.flickr.com/photos/dd/12345/\n\nhttps://bsky.app/profile/kev.example");
+        assert!(m.contains("<!-- wp:more -->\n<!--more-->\n<!-- /wp:more -->"), "{m}");
+        assert!(m.contains("\"providerNameSlug\":\"bluesky\""), "{m}");
+        assert!(m.contains("\"providerNameSlug\":\"flickr\""), "{m}");
+        assert_eq!(m.matches("wp:embed {").count(), 2, "{m}");
+        // and it all comes back as the same Markdown to keep writing
+        let back = super::md_marks(&h);
+        assert!(back.contains("<p>- **1.4.1 approved** (iPhone 302). It carried most of it.<br>- *My Day* at"), "{back}");
+        assert!(back.contains("<p>1. one<br>2. two</p>"), "{back}");
     }
     #[test]
     fn reads_likes_and_bookmarks() {
@@ -3211,4 +4165,46 @@ pub async fn gab_begin() -> Result<String, String> {
 #[tauri::command]
 pub async fn gab_finish(code: String) -> Result<Accounts, String> {
     masto_finish(code).await
+}
+
+#[cfg(test)]
+mod site_comment_tests {
+    use super::*;
+
+    #[test]
+    fn self_mentions_and_own_comments_are_left_out() {
+        let home = "daviddaniels.com";
+        let self_mention = json!({ "id": 1, "type": "mention", "author": 0, "meta": { "webmention_source_url": "https://www.daviddaniels.com/2026/12/01/x/" } });
+        assert!(own_comment(&self_mention, 7, home).is_none());
+        let mine = json!({ "id": 2, "type": "comment", "author": 7 });
+        assert!(own_comment(&mine, 7, home).is_none());
+        let theirs = json!({ "id": 3, "type": "mention", "author": 0, "status": "approved", "link": "https://daviddaniels.com/p/#comment-3",
+            "meta": { "webmention_source_url": "https://other.blog/post/" } });
+        let c = own_comment(&theirs, 7, home).unwrap();
+        assert_eq!((c.route.as_str(), c.source.as_str(), c.post_link.as_str()), ("webmention", "https://other.blog/post/", "https://daviddaniels.com/p/"));
+        let form = json!({ "id": 14976, "post": 36812, "type": "comment", "author": 0, "status": "hold", "author_email": "x@y.z", "author_ip": "1.2.3.4", "meta": {} });
+        let c = own_comment(&form, 7, home).unwrap();
+        assert_eq!((c.route.as_str(), c.status.as_str(), c.post), ("form", "hold", 36812));
+        let fedi = json!({ "id": 5, "type": "comment", "meta": { "protocol": "activitypub" } });
+        assert_eq!(own_comment(&fedi, 7, home).unwrap().route, "fediverse");
+        // the struct has nowhere to keep an email or IP address
+        let out = serde_json::to_string(&own_comment(&form, 7, home).unwrap()).unwrap();
+        assert!(!out.contains("x@y.z") && !out.contains("1.2.3.4"));
+    }
+
+    #[test]
+    fn titles_from_addresses_and_parked_domains() {
+        assert_eq!(title_from_address("https://daviddaniels.com/2011/05/29/air-show-photos/"), "Air show photos");
+        assert_eq!(title_from_address("https://daviddaniels.com/?p=12"), "");
+        assert_eq!(title_from_address("https://daviddaniels.com/2011/05/29/"), "");
+        assert!(is_parked("<html><body>This domain may be for sale!</body></html>", "https://techsavvy.example/"));
+        assert!(is_parked("<html></html>", "https://www.hugedomains.com/domain_profile.cfm?d=x"));
+        assert!(!is_parked("<html><body>My blog about photos</body></html>", "https://techsavvy.example/"));
+    }
+
+    #[test]
+    fn comment_words_are_plain_text_with_paragraphs() {
+        let t = comment_text("<p>Hi <a href=\"https://x.y\">there</a>!<br>Line two</p><p><img src=\"https://evil/x.png\">Second &amp; last</p><script>alert(1)</script>");
+        assert_eq!(t, "Hi there!\nLine two\n\nSecond & last");
+    }
 }

@@ -23,6 +23,9 @@
   <!-- read today's events and reminders for the Today page (Calendar and Reminders on this Mac) -->
   <key>com.apple.security.personal-information.calendars</key>
   <true/>
+  <!-- record voice notes in the Journal -->
+  <key>com.apple.security.device.audio-input</key>
+  <true/>
   <key>com.apple.application-identifier</key>
   <string>TEAM_ID.com.daviddaniels.readingroom</string>
   <key>com.apple.developer.team-identifier</key>

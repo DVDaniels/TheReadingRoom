@@ -98,6 +98,8 @@ def main():
     # What to Test
     # a branch can carry its own notes (appstore/<version>/testflight-youtube.txt on the youtube branch)
     branch = os.environ.get("GITHUB_REF_NAME", "")
+    if branch.startswith("youtube"):  # youtube, youtube-1.4.4 …: the YouTube line's notes
+        branch = "youtube"
     own = os.path.join(ROOT, "appstore", version, f"testflight-{branch}.txt")
     path = own if branch and os.path.exists(own) else os.path.join(ROOT, "appstore", version, "testflight.txt")
     if os.path.exists(path):

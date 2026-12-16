@@ -4,15 +4,15 @@ from playwright.sync_api import sync_playwright
 KIT = pathlib.Path(__file__).parent
 FONTS = pathlib.Path(__file__).resolve().parents[2] / 'src' / 'fonts'
 
-SHOTS = [  # file, headline, line under it
+SHOTS = [  # file, headline, line under it (1.4.3: Today leads)
+    ('s6', 'Your morning, written by people', 'The newest posts from the people you read, beside the photo of the day.'),
+    ('s9', 'Today brings in the Café', 'New notes from your neighborhood and the conversations people are having.'),
     ('s1', 'Blogs, as a social feed', 'The people you read, newest first. No algorithm deciding what you see.'),
     ('s2', 'Writers answer each other', 'When one blog replies to another, the replies gather into a conversation.'),
-    ('s4', 'A calm place to read', 'Just the words and the pictures. Highlight what stays with you.'),
-    ('s7', 'Write on your own site', 'Notes, posts and Weeknotes go to your WordPress site, not a platform. With The Reading Room Plus.'),
+    ('s4', 'Just the words and the pictures', 'A clean place to read. Highlight what stays with you.'),
     ('s3', 'A page for each person', 'Their posts, who they talk with, and the blogs they recommend.'),
-    ('s5', 'Email from people, first', 'Newsletters wait to one side, and pictures load only when you say.'),
+    ('s5', 'Email that works like Mail', 'People first, newsletters to one side, flags and folders kept on your mail server.'),
     ('s8', 'Just the people', 'Posts from the people you read, kept apart from news sites and big outlets.'),
-    ('s6', 'Start the day with people', 'Today puts posts from the people you read ahead of the big outlets.'),
 ]
 
 def b64(p): return base64.b64encode(pathlib.Path(p).read_bytes()).decode()

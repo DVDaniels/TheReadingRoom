@@ -23,6 +23,34 @@
       </array>
     </dict>
   </array>
+  <!-- "Open with The Reading Room" for EPUB and PDF books (Finder) -->
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key>
+      <string>EPUB book</string>
+      <key>CFBundleTypeRole</key>
+      <string>Viewer</string>
+      <key>LSHandlerRank</key>
+      <string>Alternate</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>org.idpf.epub-container</string>
+      </array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key>
+      <string>PDF document</string>
+      <key>CFBundleTypeRole</key>
+      <string>Viewer</string>
+      <key>LSHandlerRank</key>
+      <string>Alternate</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>com.adobe.pdf</string>
+      </array>
+    </dict>
+  </array>
   <!-- Today's calendar and reminders: what the system shows when it asks (once) -->
   <key>NSCalendarsUsageDescription</key>
   <string>Today shows your events for the day, read from Calendar on this device. Nothing is sent anywhere.</string>
@@ -32,6 +60,11 @@
   <string>Today shows the reminders due today, read from Reminders on this device, and lets you tick them off. Nothing is sent anywhere.</string>
   <key>NSRemindersFullAccessUsageDescription</key>
   <string>Today shows the reminders due today, read from Reminders on this device, and lets you tick them off. Nothing is sent anywhere.</string>
+  <!-- voice notes in the Journal, turned into text on the device -->
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Record a voice note in a journal entry. It stays on your devices.</string>
+  <key>NSSpeechRecognitionUsageDescription</key>
+  <string>Turn your journal voice notes into text, on this device. Nothing is sent anywhere.</string>
   <key>NSHumanReadableCopyright</key>
   <string>© 2026 David Daniels</string>
 </dict>

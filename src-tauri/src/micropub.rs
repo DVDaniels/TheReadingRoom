@@ -173,7 +173,7 @@ pub async fn micropub_finish(code: Option<String>, token: Option<String>) -> Res
     Ok(social_accounts())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn micropub_disconnect() -> Accounts {
     secret_delete(KEY);
     secret_delete(IDS);
@@ -475,11 +475,21 @@ pub async fn note(title: String, text: String, link: String, link_title: String,
         words = format!("{words}\n\n[{t}]({link})").trim().to_string();
     }
     let mut body = entry(&title, &words, &cats, photo_of(&photo, &alt).await?, draft);
+    let mut thread = None;
     if link.starts_with("http") && (reply || repost) {
         body["properties"][if reply { "in-reply-to" } else { "repost-of" }] = json!([link]);
     }
+    // WordPress underneath with the ActivityPub plugin: a reply to a fediverse post goes as blocks, led by the
+    // plugin's Reply block, so the site sends it into that post's thread (in-reply-to alone doesn't)
+    if reply && link.starts_with("http") && crate::fedi::home_federates().await {
+        if let Some(addr) = crate::fedi::post_address(client(), &link).await {
+            let html = format!("{}\n\n{}", crate::fedi::reply_block(&addr), crate::social::note_html(&words));
+            body["properties"]["content"] = json!([{ "html": html }]);
+            thread = Some(addr);
+        }
+    }
     let url = send(&body).await?;
-    let mut out = SiteNote { url: if draft { String::new() } else { url.clone() }, id: local_id(&url), ..Default::default() };
+    let mut out = SiteNote { url: if draft { String::new() } else { url.clone() }, id: local_id(&url), thread, ..Default::default() };
     flush_ids();
     if !draft && (repost || reply) && link.starts_with("http") && url.starts_with("http") {
         match crate::webmention::send(client(), &url, &link).await {

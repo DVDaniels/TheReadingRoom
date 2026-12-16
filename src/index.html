@@ -13,6 +13,7 @@
     <div class="brand">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 11a9 9 0 0 1 9 9M4 4a16 16 0 0 1 16 16" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="5" cy="19" r="2" fill="currentColor"/></svg>
       <span class="brand-text">The Reading Room<span class="tagline">Written by people.</span></span>
+      <button class="linkish arr-edit" id="arrangeBtn" type="button" title="Move, rename and change the icons of the tabs in the sidebar">Edit</button>
       <button class="mini rail-toggle" id="railToggle" type="button" title="Show only icons (⌃⌘S)" aria-label="Show only icons in the sidebar" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M9 4.5v15"/></svg></button>
     </div>
     <nav class="nav" id="views" aria-label="Views"></nav>
@@ -56,7 +57,7 @@
         <div class="titleblock">
           <h1 id="viewTitle">All stories</h1>
           <div class="sub" id="viewSub">Loading…</div>
-          <button class="linkish hide-view" id="hideViewBtn" type="button" hidden>Hide from sidebar</button>
+          <button class="linkish hide-view" id="hideViewBtn" type="button" data-more="always" hidden>Hide from sidebar</button>
         </div>
         <div class="talk-head" id="talkHead" hidden></div>
         <div class="clock" id="clock" aria-label="Current time and date">
@@ -65,22 +66,32 @@
           <button class="wx" id="wx" type="button" title="Weather"></button>
           <button class="goal-chip" id="goalChip" type="button" data-view="books" hidden></button>
         </div>
+        <form class="head-s" id="headSearch" role="search" hidden><span class="hs-box"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="hsQ" type="search" placeholder="Search the web" autocomplete="off" aria-label="Search everything" enterkeyhint="search"></span>
+          <span class="hs-btns"><button class="btn" type="submit">Search</button><button class="btn" type="button" id="hsLucky">I’m feeling lucky</button></span></form>
+        <figure class="head-q" id="headQuote" hidden></figure>
+        <div class="head-acts" id="headActs"><span class="head-extra" id="headExtra"></span>
+          <div class="mail-acts" id="mailActs" hidden>
+            <button class="btn primary" id="mailNew" type="button">New email</button>
+            <button class="btn icon-only" id="mailCheck" type="button" title="Check for new email" aria-label="Check for new email"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg></button>
+            <button class="btn icon-only" id="mailSet" type="button" data-more data-more-label="Email settings" title="Email settings" aria-label="Email settings"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+          </div>
+          <button class="btn icon-only" id="refresh" type="button" aria-label="Refresh"><svg class="ico" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg><span class="lbl">Refresh</span></button>
+          <button class="btn icon-only more-btn" id="toolsMore" type="button" aria-haspopup="menu" aria-expanded="false" title="More" aria-label="More"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
+        </div>
         <div class="tools">
+          <button class="btn icon-only round q-btn" id="qBtn" type="button" title="Search (⌥⌘F)" aria-label="Search"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg></button>
           <input class="search" id="q" type="search" placeholder="Search stories" aria-label="Search stories">
+          <button class="btn round seg-pill" id="segPill" type="button" aria-haspopup="menu" aria-expanded="false"><span id="segPillT">Unread</span><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
           <div class="seg" role="group" aria-label="Filter" id="seg">
-            <button id="fAll" aria-pressed="false">All</button>
+            <button id="fAll" aria-pressed="false">All</button><button id="fMusic" aria-pressed="false" hidden title="Your music videos: play them one after another while you read">♪ Music</button>
             <button id="fUnread" aria-pressed="true">Unread</button>
             <button id="fFree" aria-pressed="false" title="Hide posts that need a subscription">Free to read</button>
           </div>
-          <button class="btn" id="markAll" type="button">Mark all read</button>
-          <button class="btn primary" id="refresh" type="button">Refresh</button>
-          <div class="mail-acts" id="mailActs" hidden>
-            <button class="btn icon-only" id="mailCheck" type="button" title="Check for new email" aria-label="Check for new email"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg></button>
-            <button class="btn icon-only" id="mailSet" type="button" title="Email settings" aria-label="Email settings"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
-            <button class="btn primary" id="mailNew" type="button">New email</button>
-          </div>
+          <button class="btn icon-only round" id="markAll" type="button" data-more data-more-label="Mark all read" title="Mark all read" aria-label="Mark all read"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg></button>
+          <button class="btn icon-only split-btn" id="listFullOff" type="button" title="Show the reading pane beside the list" aria-label="Show the reading pane beside the list"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M11 4v16"/></svg></button>
         </div>
       </div>
+      <div class="refresh-bar" id="refreshBar" role="progressbar" aria-label="Checking feeds" hidden><span></span></div>
       <!-- in the pinned bar, so a question like "Mark all read?" shows right under the button, however far you've scrolled -->
       <div id="banner" hidden></div>
       </div>
@@ -90,12 +101,13 @@
     </div>
 
     <section class="reader-empty" id="readerEmpty" aria-live="polite">
-      <div><strong id="readerEmptyT">Pick a story to read it here</strong><span>Use j and k to move through the list.</span></div>
+      <div><strong id="readerEmptyT">Pick a story to read it here</strong><span>Use j and k to move through the list.</span><button class="btn list-full-btn" id="listFullOn" type="button" title="Spread the list across the window; a story still opens beside it">Use the whole window for the list</button></div>
     </section>
     <section class="reader" id="reader" hidden aria-label="Article">
       <div class="reader-bar">
-        <button class="btn" id="rBack" type="button" title="Back (Esc)">← <span id="rBackLabel">Back</span></button>
+        <button class="btn" id="rBack" type="button" title="Back (Esc)"><span class="r-arrow">←</span> <span id="rBackLabel">Back</span></button>
         <div class="row">
+          <button class="icon r-wide" id="rWide" type="button" title="Hide the list and read across the window" aria-label="Hide the list" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button>
           <button class="icon" id="rPrev" type="button" title="Previous story (k)" aria-label="Previous story"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m6 15 6-6 6 6"/></svg></button>
           <button class="icon" id="rNext" type="button" title="Next story (j)" aria-label="Next story"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg></button>
           <button class="btn" id="rListen" type="button" title="Read this article aloud" aria-label="Listen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="16" height="16"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="14" width="4" height="7" rx="1.5"/><rect x="17" y="14" width="4" height="7" rx="1.5"/></svg><span class="lbl">Listen</span></button>
@@ -105,6 +117,7 @@
           <button class="btn" id="rShare" type="button" aria-haspopup="menu">Share</button>
           <button class="btn" id="rMove" type="button" hidden title="Put it back in your inbox">Move to Inbox</button>
           <button class="btn" id="rArchive" type="button" hidden title="Archive this email (e)">Archive</button>
+          <button class="btn" id="rSpam" type="button" hidden title="Report this email as spam: it goes to your Spam folder (!)">Spam</button>
           <button class="btn" id="rDelete" type="button" hidden title="Move this email to the Trash">Delete</button>
           <button class="btn primary" id="rOriginal" type="button" title="View original (o)">View original</button>
           <button class="icon r-close" id="rClose" type="button" title="Close (Esc)" aria-label="Close this story"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
@@ -117,6 +130,7 @@
         <div class="prose" id="rBody"></div>
         <section class="r-talk" id="rTalk" hidden aria-label="Conversation"></section>
         <section class="r-notes" id="rNotes" hidden></section>
+        <section class="r-readnext" id="rReadNext" hidden aria-label="Read next"></section>
       </article>
     </section>
   </main>
@@ -159,16 +173,18 @@
   <button type="button" role="menuitem" data-share="linkedin"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M4.98 3.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zM3 9.75h4V21H3zM9.5 9.75h3.8v1.54h.06c.53-1 1.83-2.05 3.77-2.05 4.03 0 4.77 2.65 4.77 6.1V21h-4v-5.02c0-1.2-.02-2.74-1.67-2.74-1.67 0-1.93 1.3-1.93 2.65V21h-4z"/></svg>Share on LinkedIn</button>
   <button type="button" role="menuitem" data-share="bluesky"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6.3 4.2C8.6 5.9 11 9.4 12 11.4c1-2 3.4-5.5 5.7-7.2 1.6-1.2 4.3-2.2 4.3.9 0 .6-.4 5.2-.6 5.9-.7 2.5-3.2 3.1-5.5 2.7 4 .7 5 2.9 2.8 5.2-4.2 4.3-6-1.1-6.5-2.5l-.2-.5-.2.5c-.5 1.4-2.3 6.8-6.5 2.5-2.2-2.3-1.2-4.5 2.8-5.2-2.3.4-4.8-.2-5.5-2.7C2.4 10.3 2 5.7 2 5.1c0-3.1 2.7-2.1 4.3-.9z"/></svg>Post to Bluesky…</button>
   <button type="button" role="menuitem" data-share="mastodon"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M21.3 13.8c-.3 1.5-2.6 3.1-5.3 3.4-1.4.2-2.8.3-4.3.3-2.4-.1-4.3-.6-4.3-.6v.7c.3 2.4 2.4 2.5 4.3 2.6 2 .1 3.7-.5 3.7-.5l.1 1.8s-1.4.7-3.8.9c-1.4.1-3.1-.1-5.1-.6-4.3-1.1-5-5.5-5.2-10V7.6C1.4 3 4.4 1.7 4.4 1.7 5.9 1 8.6.7 11.3.7h.1c2.7 0 5.4.3 6.9 1 0 0 3 1.3 3 5.9 0 0 .1 3.4-.4 5.7zM18.2 8.4c0-1.2-.3-2.1-.9-2.8-.6-.7-1.4-1-2.4-1-1.2 0-2 .4-2.6 1.3l-.6 1-.6-1c-.6-.9-1.4-1.3-2.6-1.3-1 0-1.8.4-2.4 1-.6.7-.9 1.6-.9 2.8v5.6h2.2V8.6c0-1.1.5-1.7 1.4-1.7 1 0 1.6.7 1.6 2v3h2.2v-3c0-1.3.5-2 1.6-2 .9 0 1.4.6 1.4 1.7V14h2.2z"/></svg>Post to Mastodon…</button>
+  <button type="button" role="menuitem" data-share="chat" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 5h12v8H7l-4 3z"/><path d="M9 16v1h8l4 3V9h-3"/></svg>Send in Chat…</button>
   <hr>
   <button type="button" role="menuitem" data-share="copy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>Copy link</button>
   <button type="button" role="menuitem" data-share="email"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>Email</button>
-  <button type="button" role="menuitem" data-share="dayone" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/></svg>Journal in Day One</button>
+  <button type="button" role="menuitem" data-share="dayone" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/></svg>Add to your Journal</button>
   <hr>
   <button type="button" role="menuitem" data-share="translate"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h9M8.5 3v2M6 5c.5 3 2.5 5.5 5.5 7M11 5c-.6 3.4-3 6.5-6.5 8"/><path d="m12 21 4.5-10 4.5 10M13.5 18h6"/></svg>Translate</button>
   <button type="button" role="menuitem" data-share="sheet" class="ios-only"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg>More…</button>
   <button type="button" role="menuitem" data-share="browser"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>Open in your browser</button>
 </div>
 <div class="menu replymenu" id="replyMenu" hidden role="menu" aria-label="Write back"></div>
+<div class="menu" id="moreMenu" hidden role="menu" aria-label="More"></div>
 <div class="overlay" id="wxPanel" hidden>
   <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="wxTitle">
     <h2 id="wxTitle">Weather on Today</h2>
@@ -200,12 +216,18 @@
         <div class="set-icons" id="setIcon" role="group" aria-label="App icon"><button type="button" data-appicon="green"><img src="icon-green.png" alt="">Green</button><button type="button" data-appicon="midnight"><img src="icon-midnight.png" alt="">Midnight</button></div>
         <span id="setIconNote"></span></div>
       <div class="set-show"><h4>Show in the sidebar</h4><div id="setShow"></div>
-        <span>Turn off the parts you don’t use. Nothing is deleted, and you can turn them back on here. This syncs to your other devices.</span></div></section>
+        <span>Turn off the parts you don’t use. Nothing is deleted, and you can turn them back on here. This syncs to your other devices.</span></div>
+      <div class="set-glass"><h4>Look</h4><label class="set-check"><input type="checkbox" id="setGlass"> Glass look</label><span>On a Mac and iPad, the sidebar and the page float as rounded panels. Each device keeps its own.</span></div>
+      <div class="set-clock"><h4>Today</h4><label class="set-check"><input type="checkbox" id="setClock"> Show the big clock on Today</label><span>Without it, the date and weather sit in the line under the title.</span></div>
+      <div class="set-start"><h4>Start simple</h4><button class="btn" id="setStart" type="button">Choose what you see…</button><span>Just reading, reading and more, or everything. You can still turn each part on or off above.</span></div>
+      <div class="set-arrange"><h4>Arrange the sidebar</h4><button class="btn" id="setArrange" type="button">Arrange sidebar…</button>
+        <span>Move tabs up and down or into another group, and give them your own names and icons. Writing, Journal and the rest of Plus stay where they are. This syncs to your other devices.</span></div></section>
     <section class="set-group"><h3>Experimental</h3>
       <div class="set-show"><div id="setExp"></div>
         <span>Extras that go beyond reading feeds, and still changing. Turn them all off and The Reading Room is just your feed reader. Nothing is deleted.</span></div>
       <ul class="set-list" id="expList">
         <li data-exp="myday"><button class="set-item" id="mydayBtn" type="button">My Day settings</button><span>Opening on My Day in the morning, goals and rituals, calendar and reminders, Day One and markets</span></li>
+        <li id="mdGuideRow" hidden><button class="set-item" type="button" data-mdguide-go="guide">How to use My Day</button><span>Plan your year, goals, weeks and days, step by step</span></li>
         <li data-exp="myday"><button class="set-item" id="dayBtn" type="button">Calendar, reminders and Day One</button><span>Events and reminders on My Day, your reminders list and your journal questions</span></li>
         <li data-exp="email"><button class="set-item" id="mailBtn" type="button">Email</button><span id="mailSetNote">Read and answer one mailbox of your own in the Email tab</span></li>
       </ul></section>
@@ -224,7 +246,8 @@
       </ul></section>
     <section class="set-group"><h3>Connections</h3>
       <ul class="set-list">
-        <li><button class="set-item" id="socialBtn" type="button">Your site, Mastodon &amp; Bluesky</button><span>Post notes and see replies in Conversations</span></li>
+        <li><button class="set-item" id="socialBtn" type="button">Your site, Mastodon &amp; Bluesky</button><span>Post notes and see replies in Café</span></li>
+        <li id="mdBuyRow" hidden><button class="set-item" id="mdBuyBtn" type="button">My Day trial and unlock</button><span id="mdBuyNote"></span></li>
         <li id="plusRow" hidden><button class="set-item" id="plusBtn" type="button">The Reading Room Plus</button><span id="plusNote">Post to your site, Weeknotes and your blog’s stats</span></li>
         <li><button class="set-item" id="offlineBtn" type="button">Saved for offline</button><span id="offlineNote">Podcast episodes and videos you save play without a connection</span></li>
         <li><button class="syncbtn set-item" id="syncBtn" type="button"><span class="dot" id="syncDot"></span><span id="syncLabel">Sync between Macs: off</span></button><span>Feeds, Read later and highlights through iCloud Drive</span></li>
@@ -258,6 +281,15 @@
   </div>
 </div>
 <div class="miniplayer" id="mini" hidden role="region" aria-label="Now playing"></div>
+<!-- iPhone: the tab bar along the bottom, and More (every other tab) -->
+<nav class="tabbar" id="tabBar" aria-label="Tabs" hidden></nav>
+<div class="overlay more-sheet" id="moreSheet" hidden><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="moreTitle"><div class="ms-grab" aria-hidden="true"></div><div id="moreBody"></div></div></div>
+<!-- Jump to anything: ⌘K on a Mac or an iPad keyboard; on iPhone it's the box at the top of More -->
+<div class="overlay jump" id="jumpPanel" hidden><div class="jump-box" role="dialog" aria-modal="true" aria-label="Jump to anything">
+  <div class="jump-in"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input id="jumpQ" type="text" placeholder="Jump to a tab, a writer, a story or a setting" autocomplete="off" spellcheck="false" aria-label="Jump to anything" aria-controls="jumpList"><kbd class="jump-kbd">esc</kbd></div>
+  <div class="jump-list" id="jumpList" role="listbox"></div>
+  <div class="jump-foot"><span>↑ ↓ move</span><span>↩ open</span><span>esc close</span><span class="jump-tip">Also finds settings: try “dark”</span></div>
+</div></div>
 <script src="app.js"></script>
 </body>
 </html>

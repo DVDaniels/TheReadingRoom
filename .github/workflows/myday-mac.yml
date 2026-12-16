@@ -1,0 +1,106 @@
+name: My Day – send to the Mac App Store (TestFlight)
+
+# My Day by The Reading Room on the Mac (com.daviddaniels.myday, App Store app 6843383796). Run by hand.
+# Same code as The Reading Room: tools/myday-config.py and myday_mac_setup.py make the build My Day's.
+# Mac build numbers count from 1000 so they never meet the iPhone's, which count from 1.
+on:
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: "Upload to App Store Connect (untick to only check that it builds)"
+        type: boolean
+        default: true
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    env:
+      CARTO_KEY: ${{ secrets.CARTO_KEY }}
+      TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      APPSTORE_CERTS: ${{ secrets.APPLE_APPSTORE_CERTS }}
+      INSTALLER_CERT: ${{ secrets.APPLE_INSTALLER_CERT }}
+      CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+      APP_IDENTITY: ${{ secrets.APPLE_APPSTORE_IDENTITY }}
+      INSTALLER_IDENTITY: ${{ secrets.APPLE_INSTALLER_IDENTITY }}
+      API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+      API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+      API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+    steps:
+      - name: Use Xcode 27
+        run: |
+          X=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$X" ]; then sudo xcode-select -s "$X/Contents/Developer"; else echo "::warning title=Xcode 27::Xcode 27 isn't on this runner yet; using $(xcode-select -p)"; fi
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: "aarch64-apple-darwin,x86_64-apple-darwin" }
+      - uses: swatinem/rust-cache@v2
+        with: { workspaces: src-tauri }
+      - run: npm ci
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install pyjwt cryptography requests pyyaml
+
+      - name: Load signing certificates
+        run: |
+          KC="$RUNNER_TEMP/signing.keychain-db"; KCPW="$(uuidgen)"
+          echo "$APPSTORE_CERTS" | base64 --decode > "$RUNNER_TEMP/certs.p12"
+          security create-keychain -p "$KCPW" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$KCPW" "$KC"
+          security import "$RUNNER_TEMP/certs.p12" -P "$CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KC"
+          if [ -n "$INSTALLER_CERT" ]; then
+            echo "$INSTALLER_CERT" | base64 --decode > "$RUNNER_TEMP/installer.p12"
+            security import "$RUNNER_TEMP/installer.p12" -P "$CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KC"
+          fi
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KCPW" "$KC" >/dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+
+      - name: My Day's config, profile, entitlements and Info.plist
+        run: |
+          python tools/myday-config.py
+          mkdir -p "$HOME/private_keys"
+          printf '%s' "$API_KEY_P8" > "$HOME/private_keys/AuthKey_$API_KEY_ID.p8"
+          python .github/scripts/myday_mac_setup.py
+          umask 077
+          : > src-tauri/build-keys.env
+          [ -n "$CARTO_KEY" ] && printf 'CARTO_KEY=%s\n' "$CARTO_KEY" >> src-tauri/build-keys.env || true
+
+      - name: Build
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_APPSTORE_IDENTITY }}
+        run: |
+          BUILD_NO=$(( ${{ github.run_number }} + 1000 ))
+          echo "{\"bundle\":{\"macOS\":{\"bundleVersion\":\"$BUILD_NO\"}}}" > "$RUNNER_TEMP/build-number.json"
+          echo "::notice title=Build number::$BUILD_NO"
+          npx tauri build --bundles app --target universal-apple-darwin --config src-tauri/tauri.appstore.conf.json --config "$RUNNER_TEMP/build-number.json"
+
+      - name: Package for the App Store
+        run: |
+          APP="$(ls -d src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app | head -1)"
+          echo "::notice title=App::$APP $(codesign -dv --verbose=2 "$APP" 2>&1 | grep -E 'Identifier=|Authority=Apple Distribution' | tr '\n' ' ')"
+          if ! xcrun productbuild --sign "$INSTALLER_IDENTITY" --component "$APP" /Applications "$RUNNER_TEMP/My Day.pkg" > "$RUNNER_TEMP/pb.log" 2>&1; then
+            echo "::error title=productbuild::$(tr '\n' ' ' < "$RUNNER_TEMP/pb.log" | cut -c1-2000)"; exit 1
+          fi
+
+      - name: Upload to App Store Connect
+        if: ${{ inputs.upload }}
+        run: |
+          ok=""
+          for try in 1 2 3; do
+            xcrun altool --upload-app --type macos --file "$RUNNER_TEMP/My Day.pkg" --apiKey "$API_KEY_ID" --apiIssuer "$API_ISSUER" > "$RUNNER_TEMP/up.log" 2>&1 || true
+            if grep -qiE "UPLOAD SUCCEEDED|No errors uploading" "$RUNNER_TEMP/up.log"; then ok=1; break; fi
+            grep -qiE "already been uploaded|bundle version must be higher|DUPLICATE" "$RUNNER_TEMP/up.log" && break
+            echo "::warning title=Upload try $try::$(tr '\n' ' ' < "$RUNNER_TEMP/up.log" | cut -c1-800)"
+            sleep 60
+          done
+          [ -n "$ok" ] || { echo "::error title=Upload::$(tr '\n' ' ' < "$RUNNER_TEMP/up.log" | cut -c1-3000)"; exit 1; }
+          echo "::notice title=Upload::$(tr '\n' ' ' < "$RUNNER_TEMP/up.log" | cut -c1-1000)"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: My-Day-Mac-pkg
+          path: ${{ runner.temp }}/My Day.pkg
+          if-no-files-found: ignore
