@@ -3602,26 +3602,68 @@ async fn book_covers(state: State<'_, Shared>, slugs: Vec<String>) -> Result<std
     Ok(slugs.into_iter().take(500).filter_map(|s| db::get_meta(&conn, &format!("bookcover:{s}")).ok().flatten().map(|c| (s, c))).collect())
 }
 
-/// Where Standard Ebooks keeps each free book's cover. The downloads/cover.jpg address didn't show as a
-/// picture in the app (David, Dec 10), so read the address the book's own page uses, once, and keep it.
+#[derive(serde::Deserialize)]
+struct CoverAsk { slug: String, #[serde(default)] title: String, #[serde(default)] author: String }
+
+/// The picture itself, when the bytes really are a picture (not a "thanks for downloading" page)
+async fn cover_picture(client: &reqwest::Client, url: &str) -> Option<String> {
+    use base64::Engine;
+    let (body, _, _) = feeds::get(client, url).await.ok()?;
+    let kind = if body.starts_with(&[0xFF, 0xD8, 0xFF]) { "jpeg" }
+        else if body.starts_with(&[0x89, b'P', b'N', b'G']) { "png" }
+        else if body.len() > 12 && &body[0..4] == b"RIFF" && &body[8..12] == b"WEBP" { "webp" }
+        else { return None };
+    if body.len() < 800 || body.len() > 3_000_000 { return None; }
+    Some(format!("data:image/{kind};base64,{}", base64::engine::general_purpose::STANDARD.encode(&body)))
+}
+
+/// Covers for the free classics, kept on this device as pictures. Standard Ebooks' cover addresses
+/// didn't show in the app (David, Dec 10 and 16), so the app downloads the picture itself: first the
+/// covers named on the book's page, then the book's download cover, then Open Library by title.
 #[tauri::command]
-async fn book_cover_urls(state: State<'_, Shared>, slugs: Vec<String>) -> Result<std::collections::HashMap<String, String>, String> {
+async fn book_cover_urls(state: State<'_, Shared>, books: Vec<CoverAsk>) -> Result<std::collections::HashMap<String, String>, String> {
     let mut out = std::collections::HashMap::new();
-    for slug in slugs.into_iter().take(200) {
+    for b in books.into_iter().take(200) {
+        let slug = b.slug;
         if slug.is_empty() || slug.starts_with("local/") || slug.contains("..") || !slug.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '/') { continue; }
-        let key = format!("bookcoverurl:{slug}");
+        let key = format!("bookcoverimg:{slug}");
         if let Ok(Some(u)) = db::get_meta(&state.db.lock().unwrap(), &key) { out.insert(slug, u); continue; }
-        let Ok((body, _, _)) = feeds::get(&state.client, &format!("https://standardebooks.org/ebooks/{slug}")).await else { continue };
-        let html = String::from_utf8_lossy(&body);
-        let Some(i) = html.find("/images/covers/") else { continue };
-        let rest = &html[i..];
-        let end = rest.find(|c: char| c == '"' || c == '\'' || c == ' ' || c == ')' || c == '?').unwrap_or(rest.len());
-        let path = &rest[..end];
-        // the page's first cover may be the wide hero picture; the book cover sits beside it as cover.jpg
-        let dir = path.rsplit_once('/').map(|(d, _)| d).unwrap_or(path);
-        let u = format!("https://standardebooks.org{dir}/cover.jpg");
-        let _ = db::set_meta(&state.db.lock().unwrap(), &key, &u);
-        out.insert(slug, u);
+        let mut tries: Vec<String> = Vec::new();
+        if let Ok((body, _, _)) = feeds::get(&state.client, &format!("https://standardebooks.org/ebooks/{slug}")).await {
+            let html = String::from_utf8_lossy(&body).to_string();
+            let mut from = 0;
+            while let Some(i) = html[from..].find("/images/covers/") {
+                let rest = &html[from + i..];
+                let end = rest.find(|c: char| c == '"' || c == '\'' || c == ' ' || c == ')' || c == '?' || c == ',' || c == '<').unwrap_or(rest.len());
+                let path = &rest[..end];
+                from += i + end.max(1);
+                // a page lists the cover and its wide hero picture; the cover sits beside it as cover.jpg
+                if let Some((dir, _)) = path.rsplit_once('/') {
+                    for name in ["cover.jpg", "cover@2x.jpg"] {
+                        let u = format!("https://standardebooks.org{dir}/{name}");
+                        if !tries.contains(&u) { tries.push(u); }
+                    }
+                }
+                if tries.len() >= 6 { break; }
+            }
+        }
+        tries.push(format!("https://standardebooks.org/ebooks/{slug}/downloads/cover.jpg"));
+        let mut got = None;
+        for u in &tries { if let Some(d) = cover_picture(&state.client, u).await { got = Some(d); break; } }
+        if got.is_none() && !b.title.is_empty() {
+            let q = reqwest::Url::parse_with_params("https://openlibrary.org/search.json",
+                &[("title", b.title.as_str()), ("author", b.author.as_str()), ("limit", "1"), ("fields", "cover_i")]).map(|u| u.to_string()).unwrap_or_default();
+            if let Ok((body, _, _)) = feeds::get(&state.client, &q).await {
+                if let Some(id) = serde_json::from_slice::<serde_json::Value>(&body).ok()
+                    .and_then(|v| v["docs"][0]["cover_i"].as_i64()) {
+                    got = cover_picture(&state.client, &format!("https://covers.openlibrary.org/b/id/{id}-M.jpg")).await;
+                }
+            }
+        }
+        if let Some(d) = got {
+            let _ = db::set_meta(&state.db.lock().unwrap(), &key, &d);
+            out.insert(slug, d);
+        }
     }
     Ok(out)
 }

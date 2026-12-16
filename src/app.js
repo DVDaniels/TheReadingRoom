@@ -2459,7 +2459,7 @@
     { slug: 'jane-austen/pride-and-prejudice', title: 'Pride and Prejudice', author: 'Jane Austen', why: 'The sharpest, funniest love story in English, and still the one to beat.' },
     { slug: 'arthur-conan-doyle/the-adventures-of-sherlock-holmes', title: 'The Adventures of Sherlock Holmes', author: 'Arthur Conan Doyle', why: 'Twelve short mysteries. Each one is perfect for an evening.' },
   ];
-  const B = { seCovers: (() => { try { return JSON.parse(store.get('seCovers') || '{}'); } catch { return {}; } })(), open: null, chapters: null, ch: 0, loading: false, err: '', toc: false, adding: false, addErr: '', mode: store.get('booksMode') || 'read',
+  const B = { seCovers: {}, open: null, chapters: null, ch: 0, loading: false, err: '', toc: false, adding: false, addErr: '', mode: store.get('booksMode') || 'read',
     pdf: null, covers: {}, coversAsked: new Set(), importing: '', importErr: '', store: undefined };
   // Books you added yourself (EPUB or PDF files): their slug is local/<id>, and the file lives on your devices, not on a website
   const isLocal = slug => (slug || '').startsWith('local/');
@@ -2499,9 +2499,9 @@
     const se = allBooks().filter(b => !isLocal(b.slug) && !B.seCovers[b.slug] && !B.coversAsked.has(b.slug)).map(b => b.slug);
     if (se.length) {
       se.forEach(x => B.coversAsked.add(x));
-      invoke('book_cover_urls', { slugs: se }).then(got => {
+      invoke('book_cover_urls', { books: se.map(x => { const b = allBooks().find(y => y.slug === x) || {}; return { slug: x, title: b.title || '', author: b.author || '' }; }) }).then(got => {
         if (!got || !Object.keys(got).length) return;
-        Object.assign(B.seCovers, got); store.set('seCovers', JSON.stringify(B.seCovers));
+        Object.assign(B.seCovers, got);
         if (S.view === 'books' && !B.open) renderList();
       }).catch(() => {});
     }
