@@ -2588,6 +2588,20 @@ body.rail-slim .nav .md-bday { position: absolute; bottom: 1px; right: 0; margin
 #plusPanel .plus-price { margin: 0 0 10px; font-size: 15px; }
 #plusPanel .plus-go { min-width: 220px; }
 #plusPanel .plus-fine { font-size: 11.5px; line-height: 1.45; }
+#plusPanel .plus-lead { margin: 4px 0 0; color: var(--muted); }
+#plusPanel .plus-get { margin: 14px 0 0; }
+#plusPanel .plus-list { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 18px; margin: 10px 0 4px; }
+#plusPanel .plus-list b { font-size: 14px; } #plusPanel .plus-list span { font-size: 12.5px; line-height: 1.35; }
+@media (max-width: 560px) { #plusPanel .plus-list { grid-template-columns: 1fr; gap: 7px; } #plusPanel .plus-list span { font-size: 12px; } }
+#plusPanel .plus-buy.trial { text-align: left; }
+#plusPanel .plus-steps { list-style: none; margin: 0 0 14px; padding: 0 0 0 4px; position: relative; display: flex; flex-direction: column; gap: 12px; }
+#plusPanel .plus-steps::before { content: ""; position: absolute; left: 9px; top: 10px; bottom: 10px; width: 2px; background: var(--accent); opacity: .35; border-radius: 1px; }
+#plusPanel .plus-steps li { display: flex; flex-direction: column; gap: 1px; padding-left: 26px; position: relative; }
+#plusPanel .plus-steps li::before { content: ""; position: absolute; left: 0; top: 4px; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); }
+#plusPanel .plus-steps li + li::before { background: var(--surface); border: 2px solid var(--accent); width: 8px; height: 8px; }
+#plusPanel .plus-steps b { font-size: 15px; } #plusPanel .plus-steps span { font-size: 13px; color: var(--muted); }
+#plusPanel .plus-buy.trial .plus-go { display: block; width: 100%; }
+#plusPanel .plus-then { margin: 8px 0 0; font-size: 12.5px; color: var(--muted); text-align: center; }
 #mdBuyPanel .plus-buy { margin: 14px 0 4px; padding: 14px; border: 1px solid var(--accent); border-radius: 12px; background: var(--accent-soft); text-align: center; }
 #mdBuyPanel .plus-price { margin: 0 0 10px; font-size: 15px; }
 #mdBuyPanel .plus-go { min-width: 220px; }
@@ -6493,3 +6507,4 @@ button.ln-chip { cursor: pointer; }
   .ln-st { grid-template-columns: 32px minmax(0, 1fr); }
   .ln-st .ln-done { grid-column: 2; justify-self: start; }
 }
+#plusPanel #plusMsg:empty { display: none; }

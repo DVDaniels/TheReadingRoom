@@ -5211,7 +5211,7 @@
       <p>Reading stays free. Plus adds Writing: post notes, full posts and Weeknotes to your own site, keep your ideas and drafts in one place, and see who’s reading you.</p>
       <ul class="wr-feat"><li><b>Post to your site</b><span>Notes, posts, replies, likes and reposts</span></li><li><b>Weeknotes and What I read</b><span>Made from your week, posted in a tap</span></li>
         <li><b>Ideas and drafts</b><span>Your ideas, and the drafts on your site</span></li><li><b>Your blog</b><span>Visitors, RSS readers and search, every day</span></li></ul>
-      <div class="wr-acts"><button class="btn primary" type="button" data-plus>See the price and try it free</button></div></section></section>`;
+      <div class="wr-acts"><button class="btn primary" type="button" data-plus="write">${plusCta()}</button></div></section></section>`;
   }
 
   // New: a Note, a Post or Weeknotes. What you type is kept on this device until it's posted.
@@ -6120,8 +6120,9 @@
     savePrefs();
   }
   const plusDate = k => new Date(k + 'T12:00').toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' });
-  function plusBlocked() {
-    setTimeout(() => openPlus('post'), 0);
+  function plusBlocked(cmd) {
+    const why = /^tumblr/.test(cmd || '') ? 'tumblr' : cmd === 'flickr_upload' ? 'flickr' : cmd === 'bsky_chat_send' ? 'chat' : 'post';
+    setTimeout(() => openPlus(why), 0);
     return Promise.reject(new Error('Posting to your site is part of The Reading Room Plus.'));
   }
   async function plusRefresh() {
@@ -6130,6 +6131,8 @@
       const st = await tauriInvoke('plugin:iap|get_product_status', { payload: { productId: PLUS_ID, productType: 'subs' } });
       PLUS.owned = !!st?.isOwned && (st.purchaseState == null || st.purchaseState === 0);
       PLUS.exp = st?.expirationTime || 0;
+      if (PLUS.owned || st?.purchaseTime) store.set('plusEver', '1');
+      if (!PLUS.owned && store.get('plusTrialSeen') == null) plusProduct().then(p => p && store.set('plusTrialSeen', plusTrial(p) ? '1' : '0')).catch(() => {});
       store.set('plusState', JSON.stringify({ owned: PLUS.owned, exp: PLUS.exp, at: Date.now() }));
       if (S.view === 'myday') mdRender();
       if (S.view === 'write') wrPaint();
@@ -6145,35 +6148,67 @@
     PLUS.product = (r?.products || []).find(p => p.productId === PLUS_ID) || null;
     return PLUS.product;
   }
-  // A free introductory period shows as a first pricing phase that costs nothing
+  // The free week. tauri-plugin-iap lists Apple's introductory offer first (recurrenceMode 0) and the yearly price
+  // after it (recurrenceMode 1). StoreKit 2 gives no price in micros (always 0), so "free" is read from the shown
+  // price: "$0.00", "0,00 €" or "Free" have no digit other than 0. Returns the trial's length ('P1W') or ''.
   function plusTrial(p) {
-    for (const o of p?.subscriptionOfferDetails || []) for (const ph of o.pricingPhases || []) if (!ph.priceAmountMicros) return ph.billingPeriod || 'P1W';
+    const offers = p?.subscriptionOfferDetails || [];
+    for (const o of offers) {
+      const ph = (o.pricingPhases || [])[0];
+      if (!ph || ph.recurrenceMode !== 0) continue;
+      if (ph.priceAmountMicros ? false : !/[1-9]/.test(ph.formattedPrice || '1')) return ph.billingPeriod || 'P1W';
+    }
     return '';
   }
+  // Apple gives the free week once per Apple Account. StoreKit's eligibility check isn't in the plugin, so a device
+  // that has ever seen Plus on this account remembers it (plusEver) and the sheet then shows the plain price; Apple's
+  // own sheet always shows the real terms before anyone pays.
+  const plusHadIt = () => store.get('plusEver') === '1';
+  const plusTrialLen = per => { const m = /^P(\d+)([DWM])$/.exec(per || ''); if (!m) return { days: 7, label: 'week' };
+    const n = +m[1], u = m[2]; const days = u === 'D' ? n : u === 'W' ? n * 7 : n * 30;
+    return { days, label: n === 1 ? { D: 'day', W: 'week', M: 'month' }[u] : `${n} ${{ D: 'days', W: 'weeks', M: 'months' }[u]}` }; };
+  // What the invite buttons say. Known only after the App Store has answered once (plusTrialSeen), so the first
+  // run says the plain thing.
+  const plusCta = () => store.get('plusTrialSeen') === '1' && !plusHadIt() ? 'Try it free for a week' : 'See what you get';
   const PLUS_FEATURES = [
-    ['Post to your site', 'Notes, reposts, replies and likes, straight to your own WordPress site, Micro.blog, Pika or Tumblr, with copies to Mastodon and Bluesky.'],
-    ['Weeknotes', 'Publish your Weeknotes and What I read this week as posts, with a featured image.'],
-    ['Writing', 'Full posts, notes and Weeknotes, your ideas, the drafts on your site and a writing calendar, in one place.'],
-    ['Your blog', 'Visitors, RSS readers and search traffic for your blog, in Writing.'],
-    ['Chat', 'Read and answer your Bluesky messages, with an alert when someone writes.'],
+    ['write', 'Post to your site', 'Notes, posts, replies, likes and reposts, with copies to Mastodon and Bluesky'],
+    ['weeknotes', 'Weeknotes and What I read', 'Made from your week, posted in a tap'],
+    ['ideas', 'Ideas and drafts', 'Your ideas and your site’s drafts in one place'],
+    ['stats', 'Your blog', 'Visitors, RSS readers and search, every day'],
+    ['journal', 'Journal', 'Private, with photos, places and the weather'],
+    ['tumblr', 'Tumblr and Flickr', 'Write and schedule Tumblr posts, upload photos'],
+    ['chat', 'Chat', 'Your Bluesky messages, with an alert when someone writes'],
   ];
+  const PLUS_WHY = {
+    post: ['Post it to your site with Plus', 'Posting to your own site is part of The Reading Room Plus.', 'write'],
+    write: ['Write back to the web with Plus', 'Writing is part of The Reading Room Plus.', 'write'],
+    journal: ['Keep your journal with Plus', 'Journal is part of The Reading Room Plus.', 'journal'],
+    chat: ['Chat on Bluesky with Plus', 'Chat is part of The Reading Room Plus.', 'chat'],
+    tumblr: ['Post to Tumblr with Plus', 'Posting to Tumblr is part of The Reading Room Plus.', 'tumblr'],
+    flickr: ['Upload to Flickr with Plus', 'Uploading to Flickr is part of The Reading Room Plus.', 'tumblr'],
+    stats: ['See your blog’s numbers with Plus', 'Your blog’s stats are part of The Reading Room Plus.', 'stats'],
+  };
   function paintPlusRow() {
     const row = $('plusRow'); if (!row) return;
     row.hidden = !plusLive();
     const note = $('plusNote'); if (!note) return;
     note.textContent = plusSubscribed() ? (PLUS.exp ? `You have Plus. It renews or ends ${plusDate(dayKey(new Date(PLUS.exp)))}.` : 'You have Plus.')
       : plusGraceUntil() ? `Posting to your site is free for you until ${plusDate(plusGraceUntil())}.`
-      : 'Post to your site, Weeknotes and your blog’s stats';
+      : store.get('plusTrialSeen') === '1' && !plusHadIt() ? 'Writing, Journal and your blog’s stats. Free for a week.'
+      : 'Writing, Journal and your blog’s stats';
   }
   async function openPlus(why) {
-    const el = sheet('plusPanel', `<h2>The Reading Room Plus</h2>
-      <p>${why === 'post' ? 'Posting to your own site is part of Plus.' : 'For people who write on their own site.'} Reading, Café and My Day stay free.</p>
-      <ul class="plus-list">${PLUS_FEATURES.map(([t, d]) => `<li><b>${esc(t)}</b><span>${esc(d)}</span></li>`).join('')}</ul>
+    const [head, lead, first] = PLUS_WHY[why] || ['The Reading Room Plus', 'For people who write on their own site.', ''];
+    const feats = first ? [...PLUS_FEATURES.filter(f => f[0] === first), ...PLUS_FEATURES.filter(f => f[0] !== first)] : PLUS_FEATURES;
+    const el = sheet('plusPanel', `<h2>${esc(head)}</h2>
+      <p class="plus-lead">${esc(lead)} Reading, Café and My Day stay free.</p>
+      <p class="b-sub plus-get">What you get</p>
+      <ul class="plus-list">${feats.map(([, t, d]) => `<li><b>${esc(t)}</b><span>${esc(d)}</span></li>`).join('')}</ul>
       <div id="plusBuy" class="plus-buy"><p class="note">Getting the price from the App Store…</p></div>
       <p class="acct-note" id="plusMsg" aria-live="polite"></p>
-      <p class="note plus-fine">A yearly subscription. It renews automatically each year until you cancel, which you can do anytime in your Apple Account’s Subscriptions, at least a day before it renews. Payment goes through your Apple Account.
+      <p class="note plus-fine" id="plusFine">A yearly subscription. It renews automatically each year until you cancel, which you can do anytime in your Apple Account’s Subscriptions, at least a day before it renews. Payment goes through your Apple Account.
         <button class="linkish" type="button" data-mkurl="https://www.apple.com/legal/internet-services/itunes/dev/stdeula/">Terms of Use</button> · <button class="linkish" type="button" data-mkurl="https://readingroomapp.com/privacy/">Privacy</button></p>
-      <div class="row sheet-foot"><button class="btn" type="button" id="plusRestore">Restore purchases</button><button class="btn primary" type="button" id="plusDone">Done</button></div>`, 'The Reading Room Plus');
+      <div class="row sheet-foot"><button class="btn" type="button" id="plusRestore">Restore purchases</button><button class="btn primary" type="button" id="plusDone">${why ? 'Not now' : 'Done'}</button></div>`, 'The Reading Room Plus');
     const say = (t, err) => { $('plusMsg').textContent = t; $('plusMsg').classList.toggle('err', !!err); };
     const paint = async () => {
       const box = $('plusBuy');
@@ -6185,9 +6220,23 @@
       let p = null; try { p = await plusProduct(); } catch {}
       const grace = plusGraceUntil() ? `<p class="note">You already post to your site, so it stays free for you until ${esc(plusDate(plusGraceUntil()))}.</p>` : '';
       if (!p) { box.innerHTML = `${grace}<p class="note">The App Store isn’t answering right now. Try again in a little while.</p>`; return; }
-      const trial = plusTrial(p), price = p.formattedPrice || '';
-      box.innerHTML = `${grace}<p class="plus-price">${trial ? `Free for a week, then <b>${esc(price)}</b> a year` : `<b>${esc(price)}</b> a year`}</p>
-        <button class="btn primary plus-go" type="button" id="plusGo">${trial ? 'Try it free for a week' : `Subscribe for ${esc(price)} a year`}</button>`;
+      const per = plusTrial(p), price = p.formattedPrice || '';
+      store.set('plusTrialSeen', per ? '1' : '0');
+      const trial = per && !plusHadIt();
+      if (trial) {
+        const t = plusTrialLen(per), end = new Date(); end.setDate(end.getDate() + t.days);
+        const endDay = end.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+        box.classList.add('trial');
+        box.innerHTML = `${grace}<ol class="plus-steps">
+            <li><b>Today</b><span>Everything in Plus opens. You pay nothing.</span></li>
+            <li><b>${esc(endDay)}</b><span>Your year begins at ${esc(price)}, unless you cancel before then.</span></li></ol>
+          <button class="btn primary plus-go" type="button" id="plusGo">Start your free ${esc(t.label)}</button>
+          <p class="plus-then">Free for a ${esc(t.label)}, then ${esc(price)} a year</p>`;
+        $('plusFine').firstChild.textContent = `The free ${t.label} is for new subscribers. Cancel anytime in your Apple Account’s Subscriptions, at least a day before it ends, and you won’t be charged. After that, it renews each year until you cancel. Payment goes through your Apple Account. `;
+      } else {
+        box.innerHTML = `${grace}<p class="plus-price"><b>${esc(price)}</b> a year</p>
+          <button class="btn primary plus-go" type="button" id="plusGo">Subscribe for ${esc(price)} a year</button>`;
+      }
     };
     el.onclick = async e => {
       if (e.target.id === 'plusDone') { el.hidden = true; return; }
@@ -6214,7 +6263,7 @@
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) plusRefresh(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && (S.view === 'write' || S.view === 'site')) wrLoad(); });
-  document.addEventListener('click', e => { if (e.target.closest('[data-plus]')) openPlus(); });
+  document.addEventListener('click', e => { const b = e.target.closest('[data-plus]'); if (b) openPlus(b.dataset.plus || undefined); });
   setTimeout(() => { paintPlusRow(); plusRefresh(); }, 1500);
 
   // ------------------------------------------------------------ My Day app: 14-day trial, then a one-time unlock
@@ -10060,7 +10109,7 @@
           <div class="wr-acts"><button class="btn primary" type="button" data-tb="connect">Connect Tumblr</button></div></section>`
       : !plusOk() ? `<section class="b-panel wr-invite"><p class="b-sub">Tumblr</p><h2>Work your Tumblr from here with The Reading Room Plus</h2>
           <p>Write, queue and schedule posts, and see your numbers and who’s talking to you, next to your reading.</p>
-          <div class="wr-acts"><button class="btn primary" type="button" data-plus>See the price and try it free</button></div></section>`
+          <div class="wr-acts"><button class="btn primary" type="button" data-plus="tumblr">${plusCta()}</button></div></section>`
       : tbComposerHtml() + tbPeopleHtml() + tbNumbersHtml() + tbPostsHtml();
     $('list').innerHTML = `<section class="brief myday tumblr-tab" aria-label="Tumblr">${body}</section>`;
     $('main').scrollTop = y; $('listView').scrollTop = ly;
@@ -10105,7 +10154,7 @@
     if (k === 'kind') { tbKeep(); TB.kind = b.dataset.k; store.set('tbKind', TB.kind); tbPaint(); $('tbText')?.focus(); return; }
     if (k === 'photo') { tbKeep(); $('tbPhoto')?.click(); return; }
     if (k === 'nophoto') { TB.photo = ''; TB.alt = ''; tbPaint(); return; }
-    if (k === 'send') { if (!plusOk()) { openPlus(); return; } tbSend(b.dataset.when); return; }
+    if (k === 'send') { if (!plusOk()) { openPlus('tumblr'); return; } tbSend(b.dataset.when); return; }
     if (k === 'list') { TB.list = b.dataset.k; TB.items = null; TB.err = ''; TB.confirm = 0; tbPaint(); return; }
     if (k === 'reload') { TB.items = null; TB.err = ''; tbPaint(); return; }
     if (k === 'more') { tbLoadList(TB.page + 1); return; }
@@ -10120,7 +10169,7 @@
       TB.confirm = 0; tbPaint(); return;
     }
     if (k === 'publish') {
-      if (!plusOk()) { openPlus(); return; }
+      if (!plusOk()) { openPlus('tumblr'); return; }
       b.disabled = true;
       try { const r = await tauriInvoke('tumblr_publish', { id }); TB.items = (TB.items || []).filter(p => p.id !== id); TB.say = 'Posted to your Tumblr.'; TB.sayErr = false; TB.link = r?.url || ''; TBL.at = 0; }
       catch (err) { status(msg(err), true); }
@@ -10270,7 +10319,7 @@
   function flUploadHtml() {
     if (!plusOk()) return `<section class="b-panel wr-invite fl-up"><p class="b-sub">Upload to Flickr</p><h2>Upload photos with The Reading Room Plus</h2>
       <p>Send a photo to Flickr at the size you took it, with a title, a description, tags and who can see it. Everything else in this tab is free.</p>
-      <div class="wr-acts"><button class="btn primary" type="button" data-plus>See the price and try it free</button></div></section>`;
+      <div class="wr-acts"><button class="btn primary" type="button" data-plus="flickr">${plusCta()}</button></div></section>`;
     const d = flDraft(), F = FL.files;
     const see = [['public', 'Everyone'], ['friends', 'Friends'], ['family', 'Family'], ['both', 'Friends & family'], ['private', 'Only you']];
     const L = flAlbumsMineLoad(), mb = F.reduce((n, f) => n + f.size, 0) / 1048576;
@@ -10477,7 +10526,7 @@
       flLoad(true); flPaint(); return; }
     if (k === 'pick') { flKeep(); $('flFile')?.click(); return; }
     if (k === 'unpick') { FL.files.splice(+b.dataset.i, 1); flPaint(); return; }
-    if (k === 'send') { if (!plusOk()) { openPlus(); return; } flSend(); }
+    if (k === 'send') { if (!plusOk()) { openPlus('flickr'); return; } flSend(); }
   });
 
   // ---- Flickr's folders (David, Nov 26: "Folders? Albums? Search for other users pictures?"): the Flickr tab's
@@ -11823,7 +11872,7 @@
     if (!plusOk()) return `<section class="brief myday writing" aria-label="Chat"><section class="b-panel wr-invite"><p class="b-sub">The Reading Room Plus</p>
       <h2>Your Bluesky messages, beside your reading</h2>
       <p>Reading stays free. Plus adds Chat: read and answer your private messages on Bluesky here, with a count of new ones and an alert when someone writes.</p>
-      <div class="wr-acts"><button class="btn primary" type="button" data-plus>See the price and try it free</button></div></section></section>`;
+      <div class="wr-acts"><button class="btn primary" type="button" data-plus="chat">${plusCta()}</button></div></section></section>`;
     if (!SOC.accounts.bluesky) return `<div class="nb-col msg"><p class="sec-s">Connect Bluesky to see your private messages here.</p><button class="btn primary" type="button" id="talkConnect">Open Connections</button></div>`;
     if (MSG.needPw) return `<div class="nb-col msg"><div class="msg-card">
         <h2 class="sec-t">Your Bluesky messages</h2>
@@ -11891,7 +11940,7 @@
   // what: { post: { uri, cid, url, label } } for a Bluesky post, { link, title } for a page; nothing for New chat
   async function openChatTo(person, what) {
     if (!chatReady()) { status('Connect Bluesky first, in Settings › Connections.'); return; }
-    if (!plusOk()) { openPlus(); return; }
+    if (!plusOk()) { openPlus('chat'); return; }
     status(`Opening your chat with ${person.name || '@' + person.handle}…`);
     try {
       const c = await invoke('bsky_chat_start', { did: person.did, handle: person.handle || '' });
@@ -11917,7 +11966,7 @@
   let cpTimer = 0, cpWhat = null, cpFollows = null;
   function openChatPicker(what) {
     if (!chatReady()) { status('Connect Bluesky first, in Settings › Connections.'); return; }
-    if (!plusOk()) { openPlus(); return; }
+    if (!plusOk()) { openPlus('chat'); return; }
     cpWhat = what || null;
     const head = !what ? 'New chat' : what.post ? 'Send this post in Chat' : 'Send in Chat';
     const sub = !what ? 'Find someone on Bluesky by name or handle.' : `Pick who gets ${what.post ? 'the post' : `“${what.title || what.link}”`}. You can add a few words before it goes.`;
@@ -16277,7 +16326,7 @@
   function yourBlogHtml() { return homeBlogHtml(); } // Tumblr's numbers are in the Tumblr tab
   function homeBlogHtml() {
     if (!plusOk()) return SOC.accounts?.site && (onWp() || onTumblr()) ? `<section class="b-panel md-blog md-blog-invite" aria-label="Your blog"><div class="bp-head"><h3 class="b-sub">${onTumblr() ? 'Your Tumblr' : 'Your blog'}</h3></div>
-      <p class="day-note">${onTumblr() ? 'See your followers and the notes on your posts here' : 'See your blog’s visitors, RSS readers and search traffic here every day'} with The Reading Room Plus. <button class="b-link" type="button" data-plus>Try it free for a week</button></p></section>` : '';
+      <p class="day-note">${onTumblr() ? 'See your followers and the notes on your posts here' : 'See your blog’s visitors, RSS readers and search traffic here every day'} with The Reading Room Plus. <button class="b-link" type="button" data-plus="stats">${plusCta()}</button></p></section>` : '';
     if (!BLOG.busy && (!BLOG.data && !BLOG.failed || BLOG.failed && Date.now() - BLOG.at > 5 * 60 * 1000 || BLOG.data && Date.now() - BLOG.at > 30 * 60 * 1000)) setTimeout(() => loadBlog(), 0);
     const b = BLOG.data;
     const head = '<section class="b-panel md-blog md-blog-invite" aria-label="Your blog"><div class="bp-head"><h3 class="b-sub">Your blog</h3></div>';
@@ -18305,7 +18354,7 @@
       <p>Write about your day where you already start it. Your journal is private: it stays on your devices and in your own iCloud Drive.</p>
       <ul class="wr-feat"><li><b>Full entries</b><span>Photos, tags, places and the weather</span></li><li><b>Your questions</b><span>Yesterday’s page, filled in with your calendar and reading</span></li>
         <li><b>Look back</b><span>Calendar, On This Day, photos and a map</span></li><li><b>Bring Day One with you</b><span>Your whole Day One journal comes over</span></li></ul>
-      <div class="wr-acts"><button class="btn primary" type="button" data-plus>See the price and try it free</button></div></section>`;
+      <div class="wr-acts"><button class="btn primary" type="button" data-plus="journal">${plusCta()}</button></div></section>`;
   }
   const JN_MODES = [['timeline', 'Timeline'], ['calendar', 'Calendar'], ['otd', 'On This Day'], ['media', 'Photos'], ['map', 'Map']];
   function jnHomeHtml() {
