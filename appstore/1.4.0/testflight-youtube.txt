@@ -19,7 +19,7 @@ NEW: YOUTUBE COMMENTS
 - Each chip in Conversations › You shows how many are new since you last opened it.
 
 GOOD TO KNOW
-- Uploads start as Private until YouTube approves the app. Open the video on YouTube to make it public.
+- Uploads go out as Public, Unlisted or Private, whichever you pick.
 - Every tester shares one daily allowance from YouTube. Uploads use the most, so upload short test videos.
 - The app checks your channels when it opens and every 15 minutes.
 

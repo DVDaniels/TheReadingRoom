@@ -2795,7 +2795,6 @@
   // ---- Your channel (Plus): your own YouTube channel, managed from Videos the way Writing posts to your site.
   // Rust: ychannel.rs (youtube_channel, youtube_upload). Until YouTube audits the app, uploads from it are Private.
   const YT = { data: null, at: 0, busy: false, more: false, err: '', all: false, up: null };
-  const YT_AUDITED = false; // YouTube's API audit passed: uploads may go out Public/Unlisted straight away
   async function ytLoad(force) {
     if (YT.busy || (!force && YT.data && Date.now() - YT.at < 10 * 60 * 1000)) return;
     YT.busy = true; YT.err = '';
@@ -2962,7 +2961,7 @@
         YT.edit = null; status('Saved on YouTube.');
       } catch (err) {
         E.busy = false; E.sayErr = true;
-        E.say = /private|forbidden|not allowed|privacyStatus/i.test(msg(err)) && f.who !== 'private' && !YT_AUDITED ? `${msg(err)} Until YouTube finishes checking The Reading Room, it may keep videos Private when an app changes them.` : msg(err);
+        E.say = msg(err);
       }
       renderList(); return;
     }
@@ -2978,7 +2977,7 @@
     const vids = d.videos || [], list = YT.all ? vids : vids.slice(0, 4);
     const upLine = up ? `<div class="yt-up${up.err ? ' err' : ''}"><div class="yt-up-top"><b>${esc(up.title)}${up.channel && up.channel !== acct.channel ? ` <small>to ${esc(up.chName)}</small>` : ''}</b><span>${up.err ? esc(up.err) : up.done ? 'Uploaded.' : `${Math.round(100 * (up.sent || 0) / (up.total || 1))}% · ${mbs(up.sent)} of ${mbs(up.total)}`}</span></div>
       ${up.done || up.err ? '' : `<div class="yt-bar"><i style="width:${(100 * (up.sent || 0) / (up.total || 1)).toFixed(1)}%"></i></div>`}
-      ${up.err ? `<button class="b-link" type="button" data-yt="retry">Try again</button> <span class="tm-tip">It carries on where it stopped.</span>` : ''}${up.done && !YT_AUDITED ? `<p class="tm-tip">YouTube keeps uploads from The Reading Room Private for now. <button class="b-link" type="button" data-yt="open" data-url="${esc(up.done.studio)}">Make it public in YouTube Studio</button></p>` : ''}</div>` : '';
+      ${up.err ? `<button class="b-link" type="button" data-yt="retry">Try again</button> <span class="tm-tip">It carries on where it stopped.</span>` : ''}</div>` : '';
     return `<section class="b-panel yt-panel" aria-label="Your channel">${head}
       <div class="yt-top">${d.avatar ? `<img class="yt-av" src="${esc(d.avatar)}" alt="" referrerpolicy="no-referrer">` : ''}<div class="yt-stats"><b>${d.subscribers == null ? 'Hidden' : nfmt(d.subscribers)}</b> subscribers · <b>${nfmt(d.views)}</b> views · <b>${nfmt(d.count)}</b> videos</div>
         <div class="yt-topacts"><button class="btn primary" type="button" data-yt="upload"${up && !up.done && !up.err ? ' disabled' : ''}>Upload a video</button><button class="btn" type="button" data-yt="open" data-url="${esc(d.url)}">Open on YouTube</button></div></div>
@@ -3002,8 +3001,7 @@
       <label class="yt-f">Tags <input id="ytTags" placeholder="blogging, indie web" autocapitalize="off"><small>Separate them with commas.</small></label>
       <fieldset class="yt-f"><legend>Who can watch</legend>
         <label><input type="radio" name="ytVis" value="public" checked> Public</label> <label><input type="radio" name="ytVis" value="unlisted"> Unlisted</label> <label><input type="radio" name="ytVis" value="private"> Private</label>
-        <label class="yt-when"><input type="checkbox" id="ytSched"> Schedule it <input type="datetime-local" id="ytAt" disabled></label>
-        ${YT_AUDITED ? '' : '<small>For now YouTube makes every upload from The Reading Room Private, whatever you choose here. Once YouTube approves the app, your choice applies. Until then, make it public in YouTube Studio after it uploads.</small>'}</fieldset>
+        <label class="yt-when"><input type="checkbox" id="ytSched"> Schedule it <input type="datetime-local" id="ytAt" disabled></label></fieldset>
       <fieldset class="yt-f"><legend>Made for kids?</legend><small>YouTube asks this about every video.</small>
         <label><input type="radio" name="ytKids" value="no" checked> No, it’s not made for kids</label> <label><input type="radio" name="ytKids" value="yes"> Yes, it’s made for kids</label></fieldset>
       <p class="tm-tip" id="ytErr" role="alert"></p>
