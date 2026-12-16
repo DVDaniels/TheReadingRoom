@@ -11,7 +11,7 @@ CONNECT YOUR CHANNEL
 Have more than one channel? Add another from the YouTube tab or Settings. Each keeps its own sign-in.
 
 NEW: A YOUTUBE TAB (PLUS)
-Under Write in the sidebar, once your channel is connected: your videos, Upload, and Your numbers (views, watch time, subscribers, top videos, where viewers came from, what they searched). New comments on your videos show at the top, with Reply, and the YouTube row in the sidebar counts them.
+Under Write in the sidebar, once your channel is connected. It opens on Home: your channel, then Your numbers as pictures (views, watch time and subscribers for the last 28 days, a chart of views each day, your most-watched videos, how people found you), then your videos as picture cards with Edit and Numbers. Pages: Home, Playlists, Comments, Channel. New comments on your videos show at the top, with Reply, and the YouTube row in the sidebar counts them.
 
 NEW: YOUTUBE COMMENTS
 - Comment on a YouTube video from the reply box: Comment as (your channel) posts it under the video.
@@ -24,12 +24,12 @@ GOOD TO KNOW
 - The app checks your channels when it opens and every 15 minutes.
 
 PLEASE TRY
-- Connect your channel. Do your videos and numbers show?
+- Connect your channel. Do your numbers, the chart and your video cards show on Home?
 - Upload a short video as Private. Does the progress bar finish, and does it appear in Your videos?
 - Comment on a video from the app, then reply to it from another account. Does the reply show under the YouTube chip?
 - Reply to a comment on one of your videos from the app.
 - Edit a video (title, description, tags, who can see it, a date to go public), change its thumbnail, add it to a playlist, open its Numbers. Then delete a test video.
 - Playlists: make one, add, move and take out videos, rename it, delete it.
-- Comments: publish or remove a held one; hold or remove a recent one; edit and delete one you wrote.
+- Comments: do Held for review and Recent load, even if some of your videos have comments turned off? Publish or remove a held one; hold or remove a recent one; edit and delete one you wrote.
 - Channel: change the description, keywords and trailer; upload a banner; set and remove a watermark.
 - Disconnect, then connect again.
