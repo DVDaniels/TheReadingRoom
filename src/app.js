@@ -121,6 +121,7 @@
   const listOfFolder = id => S.lists.find(l => l.folder_id === id) || null;
   const LIST_MARK = '<span class="listmark" title="A followed list: feeds that join it are added for you" aria-label="Followed list"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h12M8 12h12M8 18h7"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg></span>';
   const DAY = 864e5;
+  let TABS_LAID = []; // the sidebar's groups and tabs as last drawn: [[group, [{ view, label, count, icon }]]] (tab bar, More, Jump)
 
   // ------------------------------------------------------------ iPhone and iPad
   // On iOS the page gets html.ios. On a phone-sized screen it shows one of three screens at a time:
@@ -393,7 +394,8 @@
     if (foldsIn(S.view)) { const F = folds(); list = list.filter(i => !F.hidden.has(i.id)); }
     S.hiddenMuted = 0;
     if (mutesApply()) { const before = list.length; list = list.filter(i => !isMuted(i)); S.hiddenMuted = before - list.length; }
-    if (S.unreadOnly && usesUnreadFilter()) list = list.filter(i => !i.read || S.keep.has(i.id));
+    if (musicOn()) list = list.filter(isMusicItem);
+    else if (S.unreadOnly && usesUnreadFilter()) list = list.filter(i => !i.read || S.keep.has(i.id));
     if (S.freeOnly && usesUnreadFilter() && S.view !== 'email' && S.view !== 'videos') list = list.filter(i => !paywall(i) || S.keep.has(i.id));
     if (S.view === 'videos' && S.vchan) list = list.filter(i => String(i.feed_id) === String(S.vchan));
     if (S.q) { const q = S.q.toLowerCase(); list = list.filter(i => (i.title + ' ' + i.summary + ' ' + (i.byline || '')).toLowerCase().includes(q)); }
@@ -413,6 +415,7 @@
     if (S.view === 'recent') list = [...list].sort((a, b) => (b.read_at || '').localeCompare(a.read_at || ''));
     else if (usesUnreadFilter()) list = collapseDuplicates(list);
     else S.also = new Map();
+    if (S.view === 'today' && lighterOn()) list = lighterSort(list);
     return list;
   }
   const unreadIn = view => S.items.filter(i => !i.read && inScope(i, view) && !(mutesApply(view) && isMuted(i)) && !isFolded(i, view)).length;
@@ -504,6 +507,8 @@
     };
     const plusBadge = plusLive() ? '<span class="wr-plus grp-plus" title="Writing, your site, your Journal, Tumblr, uploading to Flickr and Chat are part of The Reading Room Plus">Plus</span>' : '';
     const laid = navArrange(defs);
+    TABS_LAID = laid.map(([g, clusters]) => [g, clusters.flatMap(c => c.items).filter(it => it && it.view && !it.sub && !hid.has(it.view))]);
+    paintTabBar();
     if (ARR.on) { paintArrange(laid, plusBadge); return; }
     $('views').innerHTML = laid.map(([g, clusters]) => group(g, navGroupName(g), clusters.flatMap(c => c.items), g === 'write' ? plusBadge : '')).join('<hr class="nav-gap">');
     navRenames();
@@ -1039,17 +1044,18 @@
       : S.view === 'flickr' ? `<span class="sun tb-sun" aria-hidden="true">${ICONS.flickr}</span>Flickr`
       : S.view === 'site' ? `<span class="sun" aria-hidden="true">${siteIcon()}</span>${esc(siteTabName())}`
       : esc(viewName());
-    if ($('clock')) $('clock').hidden = S.view !== 'today';
+    if ($('clock')) $('clock').hidden = S.view !== 'today' || !bigClock();
     if (S.view === 'today') paintGoalChip();
     const a = S.lastRefresh ? ago(S.lastRefresh) : '';
     const when = S.refreshing ? (S.rTotal ? `Checking feeds… ${S.rDone} of ${S.rTotal}` : 'Checking feeds…') : S.lastRefresh ? (a === 'now' ? 'Checked just now' : `Checked ${a} ago`) : 'Not checked yet';
     const lead = S.view === 'saved' ? `${toGetTo().length} to get to · ${S.items.filter(i => i.saved && isDone(i)).length} done`
       : S.view === 'recent' ? `${S.items.filter(i => i.read_at).length} read recently`
       : S.view === 'annotated' ? `${S.highlights.length} ${S.highlights.length === 1 ? 'highlight' : 'highlights'} in ${new Set(S.highlights.map(h => h.item_id)).size} stories`
-      : S.view === 'today' ? `${unreadIn('today')} unread from the last 24 hours`
+      : S.view === 'today' ? (welcomeOn() ? welcomeSub() : bigClock() ? `${unreadIn('today')} unread from the last 24 hours` : `${new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })} · ${unreadIn('today')} unread`)
       : S.view === 'discover' ? discoverSub()
       : S.view === 'trending' ? `What your feeds are writing about ${trDays() === 1 ? 'today' : 'this week'}${trFolder() ? ` in ${folderById(trFolder())?.name || ''}` : ''}`
       : S.view === 'people' ? `${unreadIn('people')} unread from people you read`
+      : S.view === 'videos' && musicOn() ? (() => { const n = S.items.filter(isMusicItem).length, c = musicChannels().filter(u => S.feeds.some(f => f.url === u)).length; return c ? `${n} ${n === 1 ? 'song' : 'songs'} from ${c} music ${c === 1 ? 'channel' : 'channels'}` : 'Tap ♪ on a channel to add its videos here'; })()
       : S.view === 'videos' ? (S.vchan && feedById(S.vchan) ? `${S.items.filter(i => !i.read && isVideoItem(i) && String(i.feed_id) === String(S.vchan)).length} unwatched from ${feedById(S.vchan).title}` : `${unreadIn('videos')} unwatched from the channels you follow`)
       : S.view === 'guide' ? 'A five-minute introduction to RSS and this app'
       : S.view === 'search' ? (SR.q ? `Everything about “${SR.q}”` : 'What you follow, blogs, personal sites, the news and what people are saying')
@@ -1076,22 +1082,25 @@
     $('viewSub').textContent = ['discover', 'search', 'trending', 'guide', 'talk', 'chat', 'books', 'edition', 'email', 'myday', 'write', 'site', 'tumblr', 'flickr', 'journal'].includes(S.view) ? lead : S.view === 'jobs' ? `${lead} · ${when}` : `${lead}${muted} · ${when}`;
     paintTalkHead();
     syncWide();
-    $('fAll').setAttribute('aria-pressed', String(!S.unreadOnly));
-    $('fUnread').setAttribute('aria-pressed', String(S.unreadOnly));
+    $('fAll').setAttribute('aria-pressed', String(!S.unreadOnly && !musicOn()));
+    $('fUnread').setAttribute('aria-pressed', String(S.unreadOnly && !musicOn()));
+    $('fMusic').setAttribute('aria-pressed', String(musicOn()));
     $('fFree').setAttribute('aria-pressed', String(!!S.freeOnly));
     const onVid = S.view === 'videos';
     { const t = $('readerEmptyT'); if (t) t.textContent = onVid ? 'Pick a video to watch it here' : onMail ? 'Pick an email to read it here' : 'Pick a story to read it here'; }
     paintUpNext();
     $('fFree').hidden = onMail || onVid; // nothing to pay for in Videos
+    $('fMusic').hidden = !onVid || IOS; // music playlists are a Mac thing (David, Dec 12)
     // Videos speaks of watching: Unwatched first, then All; Mark all watched
     $('fUnread').textContent = onVid ? 'Unwatched' : 'Unread';
     $('fAll').textContent = onVid ? 'All videos' : 'All';
     if (onVid !== ($('seg').firstElementChild === $('fUnread'))) $('seg').insertBefore(onVid ? $('fUnread') : $('fAll'), $('seg').firstElementChild);
-    $('markAll').textContent = onVid ? 'Mark all watched' : 'Mark all read';
+    { const t = onVid ? 'Mark all watched' : 'Mark all read'; const b = $('markAll'); b.title = t; b.setAttribute('aria-label', t); b.dataset.moreLabel = t; }
     if (!onMail) $('q').placeholder = onVid ? 'Search videos' : 'Search stories';
     $('seg').hidden = !usesUnreadFilter();
     $('markAll').hidden = !usesUnreadFilter();
     $('refresh').querySelector('.lbl').textContent = S.refreshing ? 'Refreshing…' : 'Refresh';
+    paintTidy();
     paintHeadExtra();
     paintMoreBtn();
     paintRefreshBar();
@@ -1184,6 +1193,7 @@
     if (S.q) return ['No matches', 'Try a different word, or clear the search.'];
     if (S.view === 'email' && ['drafts', 'later'].includes(mailFolder())) return ['', ''];
     if (S.view === 'email') return MAIL.account ? (S.unreadOnly ? ['No unread email', 'Switch to “All” to see email you’ve read, or press Refresh.'] : ['No email yet', 'Press Refresh to check your inbox.']) : ['', ''];
+    if (S.view === 'videos' && musicOn()) return ['No music yet', 'Tap ♪ on any of Your channels above to mark it as music. Its videos show up here, ready to play one after another.'];
     if (S.view === 'videos') return S.vchan && S.unreadOnly ? ['You’ve watched everything from this channel', 'Switch to “All videos” to see them again.'] : S.unreadOnly && S.items.some(isVideoItem) ? ['You’ve watched everything', 'Switch to “All videos” to see the ones you’ve watched.'] : ['No videos yet', 'Follow a channel to start with above, or paste any YouTube channel’s address, or a link to one of its videos, into Add feed. Channels the people you read share show up above too.'];
     if (S.view === 'saved') return S.laterF === 'done' ? ['Nothing done yet', 'Check off a story you’ve finished and it moves here.'] : S.laterF && S.items.some(i => i.saved) ? ['Nothing here', S.laterF === 'week' ? 'You haven’t saved anything this week.' : `Nothing to get to is labeled ${laterName(S.laterF)}.`] : ['Nothing saved yet', 'Press the bookmark on any story to keep it here.'];
     if (S.view === 'recent') return ['Nothing read yet', 'Stories you open show up here, newest first.'];
@@ -1278,10 +1288,18 @@
       </div>
     </article>`;
   }
-  function homeHtml(list) {
+  // Today's sections, worked out in order so a post shows up in only one of them (David, Dec 12): the morning card
+  // first, then New in the Café, Top conversations, Something good and While you were away skip what's already shown.
+  function todayTopHtml() {
+    briefShown = new Set();
     const brief = briefHtml();
+    const good = goodHtml(), conv = convHtml(), cafe = cafeNewHtml(), welcome = welcomeHtml(); // who gets first pick
+    return welcome + brief + cafe + conv + good + goodWebHtml();
+  }
+  function homeHtml(list) {
+    const brief = todayTopHtml();
     const rest = list.filter(i => !briefShown.has(i.id));
-    if (!rest.length && !brief && !waitingHtml()) { const [t, d] = emptyText(); return `<div class="empty"><strong>${t}</strong><span>${d}</span></div>`; }
+    if (!rest.length && !brief && !waitingHtml()) { const [t, d] = emptyText(); return stopHtml() || `<div class="empty"><strong>${t}</strong><span>${d}</span></div>`; }
     const groups = new Map();
     for (const it of rest) {
       const fid = feedById(it.feed_id)?.folder_id;
@@ -1302,7 +1320,7 @@
         <div class="h-grid">${shown.map(cardHtml).join('')}</div>
       </section>`;
     }).join('');
-    return brief + waitingHtml() + sections;
+    return brief + waitingHtml() + sections + stopHtml();
   }
 
   // ---- Photo of the day from Flickr Explore (David, Dec 2), when your Flickr account is connected. Explore's top
@@ -1327,11 +1345,50 @@
     }
     const p = kept.photo;
     return `<figure class="b-potd"><button class="b-potd-pic" type="button" data-potd="open" title="Open the photo">
-        <img src="${esc(p.big || p.img)}" alt="${esc(p.title || 'Photo of the day')}" loading="lazy" referrerpolicy="no-referrer"></button>
+        <span class="b-potd-bg" aria-hidden="true" style="background-image:url('${esc(p.big || p.img)}')"></span><img src="${esc(p.big || p.img)}" alt="${esc(p.title || 'Photo of the day')}" loading="lazy" referrerpolicy="no-referrer"></button>
       <figcaption><span class="b-potd-k">Photo of the day · Flickr Explore</span><b>${esc(p.title || 'Untitled')}</b><span>by <button class="linkish" type="button" data-potd="person">${esc(p.name || 'a Flickr photographer')}</button></span></figcaption>
       ${jnHere() ? '<button class="b-potd-j" type="button" data-potd="journal" title="Start a journal entry with this photo">+ Journal</button>' : ''}
       <button class="b-potd-x" type="button" data-potd="hide" title="Hide for today" aria-label="Hide the photo of the day for today">×</button></figure>`;
   }
+  // Photo of the day sizing (David, Dec 12: "featured images ... should all look good and make sense"):
+  // the tile takes the photo's own shape, up to 30% taller on the wide Today layout where it sits beside the
+  // stories; the photo fills it when the shapes are close and shows whole on a blurred copy when they aren't
+  function fitPotd(fig) {
+    const img = fig && fig.querySelector('.b-potd-pic img'); if (!img || !img.naturalWidth) return;
+    const ar = img.naturalWidth / img.naturalHeight, w = fig.clientWidth || 1;
+    fig.style.setProperty('--potd-ar', ar.toFixed(3));
+    fig.style.setProperty('--potd-min', Math.min(w / ar, 640) + 'px');
+    fig.style.setProperty('--potd-max', Math.max(Math.min(w * 1.3 / ar, 720), Math.min(w / ar, 640)) + 'px');
+    requestAnimationFrame(() => { const pic = fig.querySelector('.b-potd-pic'); const box = pic.clientWidth / Math.max(1, pic.clientHeight);
+      const r = ar / box; fig.classList.toggle('fill', r <= 1.32 && r >= 1 / 1.12); });
+  }
+  // Featured pictures everywhere (David, Dec 12: "the picture fix may need to apply to all featured images"): when a
+  // picture's shape is far from its box (a tall photo in a wide tile, a wide one in a tall tile), show the whole
+  // picture, centred, on a blurred copy of itself instead of cutting most of it away
+  const PFIT_SEL = '.b-vpic > img, .cf-pic > img, .ux-pic > img, .trp-pic > img, .nb-picb > img.nb-pic';
+  function fitPic(img) {
+    const box = img.parentElement; if (!img.naturalWidth || !box) return;
+    const r = (img.naturalWidth / img.naturalHeight) / Math.max(.1, box.clientWidth / Math.max(1, box.clientHeight));
+    const whole = r > 1.45 || r < .8;
+    box.classList.toggle('pfit', whole);
+    if (whole) box.style.setProperty('--pfit', `url("${(img.currentSrc || img.src).replace(/"/g, '%22')}")`);
+  }
+  const PFIT_RO = typeof ResizeObserver === 'function' ? new ResizeObserver(es => es.forEach(e => { const i = e.target.querySelector(':scope > img'); if (i) fitPic(i); })) : null;
+  document.addEventListener('load', e => { if (e.target.matches?.(PFIT_SEL)) { fitPic(e.target); PFIT_RO?.observe(e.target.parentElement); } }, true);
+  // The row of people's posts never ends in a gap (David, Dec 12, iMac): the last tile stretches over the empty
+  // places, and a second video that would sit alone on its own row stays out
+  function fillPgrid(g) {
+    const kids = [...g.children]; kids.forEach(k => { k.style.gridColumn = ''; k.hidden = false; });
+    const cols = getComputedStyle(g).gridTemplateColumns.split(' ').filter(Boolean).length; if (cols < 2) return;
+    let shown = kids.slice(); const vids = shown.filter(k => k.classList.contains('b-vid'));
+    if (shown.length % cols === 1 && shown.length > cols && vids.length > 1) { vids[vids.length - 1].hidden = true; shown = shown.filter(k => k !== vids[vids.length - 1]); }
+    const rem = shown.length % cols;
+    if (rem) shown[shown.length - 1].style.gridColumn = `span ${cols - rem + 1}`;
+  }
+  const PG_RO = typeof ResizeObserver === 'function' ? new ResizeObserver(es => es.forEach(e => fillPgrid(e.target))) : null;
+  new MutationObserver(() => document.querySelectorAll('.b-pgrid:not([data-fill])').forEach(g => { g.dataset.fill = '1'; fillPgrid(g); PG_RO?.observe(g); })).observe(document.body, { childList: true, subtree: true });
+  const POTD_RO = typeof ResizeObserver === 'function' ? new ResizeObserver(es => es.forEach(e => fitPotd(e.target))) : null;
+  document.addEventListener('load', e => { const fig = e.target.closest?.('.b-potd'); if (fig && e.target.matches('.b-potd-pic img')) { fitPotd(fig); POTD_RO?.observe(fig); } }, true);
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-potd]'); if (!b) return;
     let kept = null; try { kept = JSON.parse(store.get('flPotd') || 'null'); } catch {}
@@ -1369,7 +1426,7 @@
     const potd = potdHtml();
     const pick = personLead || own[0] || withPic[0] || unread[0];
     const lead = potd ? null : pick;
-    const peopleShown = people.filter(i => i !== pick).slice(0, 3); // one row
+    const peopleShown = people.filter(i => i !== pick && !(videosOn() && isVideoItem(i))).slice(0, 3); // videos get their own tile // one row
     const seen = new Set([pick?.feed_id]);
     const more = potd && pick ? [pick] : [];
     const want = isHome() ? 4 : 3;
@@ -1425,7 +1482,7 @@
     const mineHtml = myPost && Date.now() - Date.parse(myPost.date) < 45 * DAY ? `<div class="b-mine">
         <span class="b-later-k">Latest on ${esc(mine.title)} · ${esc(ago(myPost.date))}${ago(myPost.date) === 'now' ? '' : ' ago'}</span>
         <button class="b-link b-oldest" data-open="${esc(myPost.id)}">${esc(myPost.title)}</button></div>` : '';
-    const inBriefHtml = inBrief.length ? `<div class="b-brief">${inBrief.map(i => `<button class="b-hl" data-open="${esc(i.id)}">
+    const inBriefHtml = inBrief.length ? `<div class="b-brief">${inBrief.map(i => `<button class="b-hl${isWeb(i.image) ? ' b-hl-pic' : ''}" data-open="${esc(i.id)}">${isWeb(i.image) ? `<img class="b-hl-img" src="${esc(i.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}
         <span class="b-hl-src">${src(i)} <time>${esc(ago(i.date))}</time></span><span class="b-hl-t">${esc(headline(i))}</span></button>`).join('')}</div>` : '';
     // No counting how much you read: only the passages you kept
     let statsHtml = '';
@@ -1435,13 +1492,27 @@
       const readWeek = S.items.filter(i => i.read_at && Date.now() - Date.parse(i.read_at) < 7 * DAY && isWeb(i.link) && !isEmailItem(i)).length;
       if (readWeek >= 3) statsHtml += `<p class="b-stats">${readWeek} posts read this week. <button class="b-link" data-roundup>Make a roundup</button> to pass the best ones on.</p>`;
     }
-    const peopleHtml = peopleShown.length ? `<div class="b-people"><h3 class="b-sub">From people you read</h3><div class="b-pgrid">${peopleShown.map(i => {
+    // Your latest video sits with the people's posts (David, Dec 12): newest unread first, else the newest
+    const vids = videosOn() ? S.items.filter(i => isVideoItem(i) && !isMuted(i) && !peopleShown.includes(i) && Date.now() - Date.parse(i.date) < 14 * DAY).sort((a, b) => b.date.localeCompare(a.date)) : [];
+    const vid = vids.find(i => !i.read) || vids[0];
+    // a second video when there is one (David, Dec 12: one video left the row half empty on the iMac); the last
+    // tile also stretches to the end of its row (CSS), so the row never ends in a gap
+    const vid2 = vid && (vids.find(i => i !== vid && !i.read) || vids.find(i => i !== vid));
+    const vList = [vid, vid2].filter(Boolean);
+    vList.forEach(v => briefShown.add(v.id));
+    const vTile = (v, k) => { const pic = isWeb(v.image) ? v.image : ytId(v.link) ? `https://i.ytimg.com/vi/${ytId(v.link)}/hqdefault.jpg` : '';
+      return `<button class="b-person b-vid" data-open="${esc(v.id)}" title="Play “${esc(v.title)}”">
+        <span class="b-vpic">${pic ? `<img src="${esc(pic)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}<span class="b-vplay" aria-hidden="true">▶</span></span>
+        <span class="b-pwho">${k ? 'Video' : 'Latest video'} · ${esc(feedById(v.feed_id)?.title || srcLabel(v))}<time>${esc(ago(v.date))}</time></span>
+        <span class="b-ptitle">${esc(v.title)}</span></button>`; };
+    const vidHtml = vList.map(vTile).join('');
+    const peopleHtml = (peopleShown.length || vid) ? `<div class="b-people"><h3 class="b-sub">From people you read</h3><div class="b-pgrid">${peopleShown.map(i => {
         const f = feedById(i.feed_id);
-        return `<button class="b-person" data-open="${esc(i.id)}">
+        return `<button class="b-person${isWeb(i.image) ? ' b-haspic' : ''}" data-open="${esc(i.id)}">${isWeb(i.image) ? `<span class="b-vpic"><img src="${esc(i.image)}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>` : ''}
           <span class="b-pwho"><span class="fav" style="background:hsl(${hueFor(f?.url || '')} 45% 42%)">${esc((f?.title || '?').trim()[0] || '?')}</span>${esc(f?.title || '')}<time>${esc(ago(i.date))}</time></span>
           <span class="b-ptitle">${esc(i.title)}</span>
           ${i.summary ? `<span class="b-psum">${esc(i.summary)}</span>` : ''}</button>`;
-      }).join('')}</div></div>` : '';
+      }).join('')}${vidHtml}</div></div>` : '';
     return `<section class="brief" aria-label="Today’s briefing">
       <div class="b-top"><h2>${esc(greeting())}</h2><p class="b-date">${esc(date)}</p>
         <button class="brief-x" id="briefClose" type="button" aria-label="Hide the briefing for today" title="Hide for today">×</button></div>
@@ -1558,12 +1629,12 @@
     if (isHome()) { $('list').innerHTML = homeHtml(visible()); return; }
     if (isPeopleHome()) { $('list').innerHTML = peopleHomeHtml(visible()); return; }
     const all = visible(), list = all.slice(0, S.shown);
-    const brief = S.view === 'email' ? mailBarHtml() : S.view === 'videos' ? myChannelsHtml() + (S.q || S.vchan ? '' : findChannelsHtml() + starterChannelsHtml() + sharedChannelsHtml()) : briefHtml() + waitingHtml();
+    const brief = S.view === 'email' ? mailBarHtml() : S.view === 'videos' ? (musicOn() && musicList().length ? `<div class="mu-bar"><button class="btn primary" type="button" data-music="all">▶ Play all</button><button class="btn" type="button" data-music="shuffle">⤮ Shuffle</button></div>` : '') + myChannelsHtml() + (S.q || S.vchan || musicOn() ? '' : findChannelsHtml() + starterChannelsHtml() + sharedChannelsHtml()) : todayTopHtml() + waitingHtml();
     const older = S.view === 'email' ? '' : olderHtml(new Set(all.map(i => i.id)));
     if (!list.length) {
       const [t, d] = emptyText();
       // Read later keeps its pills above an empty label, so you can always get back to All
-      $('list').innerHTML = (S.view === 'saved' && S.items.some(i => i.saved) ? laterBarHtml() : '') + everywhereHtml() + brief + (older || !t ? '' : `<div class="empty"><strong>${t}</strong><span>${d}</span>${S.view === 'saved' && S.laterF ? '<button class="btn" data-laterf="" style="margin-top:8px">Show all of Read later</button>' : ''}</div>`) + older + (S.view === 'email' ? mailOlderHtml() : '');
+      $('list').innerHTML = (S.view === 'saved' && S.items.some(i => i.saved) ? laterBarHtml() : '') + everywhereHtml() + brief + (S.view === 'today' && stopHtml() ? stopHtml() : older || !t ? '' : `<div class="empty"><strong>${t}</strong><span>${d}</span>${S.view === 'saved' && S.laterF ? '<button class="btn" data-laterf="" style="margin-top:8px">Show all of Read later</button>' : ''}</div>`) + older + (S.view === 'email' ? mailOlderHtml() : '');
       return;
     }
     if (S.view === 'email') {
@@ -1574,13 +1645,20 @@
     if (S.view === 'saved') { $('list').innerHTML = laterBarHtml() + laterListHtml(all, list) + older; return; }
     let out = everywhereHtml() + brief, lastDay = '';
     const groupBy = S.view === 'recent' ? i => dayLabel(i.read_at) : i => dayLabel(i.date);
-    for (const it of list) {
+    // On Today, posts already shown in the sections above don't repeat in the list (David, Dec 12)
+    const listed = S.view === 'today' && !S.q ? list.filter(i => !briefShown.has(i.id)) : list;
+    const th = S.view === 'recent' || S.view === 'annotated' ? new Map() : threadsIn(listed), inThread = new Set();
+    for (const it of listed) {
+      if (inThread.has(it.id)) continue;
       const day = groupBy(it);
       if (day !== lastDay) { if (lastDay) out += '</div>'; out += `<div class="daygroup"><h3>${esc(day)}</h3>`; lastDay = day; }
+      const t = th.get(it.id);
+      if (t) { out += threadHtml(t); t.ids.forEach(id => inThread.add(id)); continue; }
       out += storyHtml(it);
     }
     out += '</div>';
     if (all.length > list.length) out += `<button class="btn more" id="more">Show ${Math.min(60, all.length - list.length)} more</button>`;
+    else out += stopHtml();
     $('list').innerHTML = out + older;
   }
   // One story in a list. In Read later it also gets a checkbox (done) and its labels.
@@ -1597,6 +1675,7 @@
           ${alsoLine(it)}
           <button class="title" data-act="open">${esc(headline(it))}</button>
           ${it.summary && !quotes ? `<div class="summary">${esc(it.summary)}</div>` : ''}
+          ${quotes ? '' : detailsHtml(it)}
           ${quotes ? `<div class="quotes">${quotes}</div>` : ''}
           ${later ? laterChipsHtml(it) : ''}
         </div>
@@ -1891,6 +1970,7 @@
     const el = $('firstRun'); if (el) el.remove();
     document.body.classList.remove('fr-on');
     if (view) selectView(view);
+    if (!MYDAY_APP && !store.get('startPicked')) setTimeout(() => openStart(true), 500);
   }
   async function openFirstRun(step = 'welcome') {
     if ($('firstRun')) return;
@@ -4780,6 +4860,19 @@
   }
   // Your channels: every channel with videos here, favorites (starred) first. Tap one to see only its videos.
   const favChannels = () => Array.isArray(S.prefs.favChannels) ? S.prefs.favChannels : [];
+  // ---- Music (Mac, David, Dec 12): channels you mark with ♪ make up Videos › Music, which plays as a playlist in
+  // the corner player while you read. Kept in prefs (S.prefs.musicChannels: feed addresses), so it syncs.
+  function musicChannels() { return Array.isArray(S.prefs.musicChannels) ? S.prefs.musicChannels : []; }
+  function musicOn() { return S.view === 'videos' && !!S.music && !IOS; }
+  function isMusicItem(i) { if (!ytId(i.link)) return false; const f = feedById(i.feed_id); return !!f && musicChannels().includes(f.url); }
+  function toggleMusicChannel(url) {
+    const list = musicChannels(), on = list.includes(url);
+    S.prefs.musicChannels = on ? list.filter(u => u !== url) : [...list, url];
+    savePrefs();
+    const f = S.feeds.find(x => x.url === url);
+    status(on ? `${f?.title || 'That channel'} is out of Music.` : `${f?.title || 'That channel'} is in Music. Videos › Music plays its videos one after another.`);
+    renderHead(); renderList();
+  }
   function myChannelsHtml() {
     const by = new Map(); // feed id → { f, latest item, unwatched }
     for (const i of S.items) {
@@ -4790,17 +4883,18 @@
       if (!i.read) c.n++;
       by.set(f.id, c);
     }
-    if (by.size < 2 && !S.vchan) return '';
+    if (by.size < 2 && !S.vchan && !musicOn()) return '';
     const favs = favChannels(), rank = c => { const k = favs.indexOf(c.f.url); return k < 0 ? 1e6 : k; };
     const list = [...by.values()].sort((a, b) => rank(a) - rank(b) || (b.latest.date || '').localeCompare(a.latest.date || ''));
     const pic = c => { const id = ytId(c.latest.link || ''); const src = isWeb(c.latest.image) ? c.latest.image : id ? `https://i.ytimg.com/vi/${id}/mqdefault.jpg` : '';
       return src ? `<img src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span class="mc-letter" style="--h:${tileFor(c.f).split('|')[0]}">${esc((c.f.title || '?').trim()[0] || '?')}</span>`; };
+    const mus = c => musicChannels().includes(c.f.url);
     const tile = c => { const fav = favs.includes(c.f.url), on = String(S.vchan) === String(c.f.id);
       return `<div class="mychan${on ? ' on' : ''}${fav ? ' is-fav' : ''}"><button class="mc-pick" type="button" data-vchan="${esc(c.f.id)}" title="${on ? 'Show every channel' : `Show only ${esc(c.f.title)}`}" aria-pressed="${on}">
         <span class="mc-pic">${pic(c)}${c.n ? `<span class="mc-n">${c.n}</span>` : ''}</span><span class="mc-name">${esc(c.f.title)}</span></button>
-        <button class="mc-star" type="button" data-vfav="${esc(c.f.url)}" title="${fav ? 'Remove from favorites' : 'Favorite: keep this channel first'}" aria-label="${fav ? `Remove ${esc(c.f.title)} from favorites` : `Favorite ${esc(c.f.title)}`}" aria-pressed="${fav}">${fav ? '★' : '☆'}</button></div>`; };
+        <button class="mc-star" type="button" data-vfav="${esc(c.f.url)}" title="${fav ? 'Remove from favorites' : 'Favorite: keep this channel first'}" aria-label="${fav ? `Remove ${esc(c.f.title)} from favorites` : `Favorite ${esc(c.f.title)}`}" aria-pressed="${fav}">${fav ? '★' : '☆'}</button>${IOS ? '' : `<button class="mc-music" type="button" data-vmusic="${esc(c.f.url)}" title="${mus(c) ? 'Not music: take it out of Music' : 'This is music: add its videos to Music'}" aria-label="${mus(c) ? `Take ${esc(c.f.title)} out of Music` : `Add ${esc(c.f.title)} to Music`}" aria-pressed="${mus(c)}">♪</button>`}</div>`; };
     const cur = S.vchan && feedById(S.vchan);
-    return `<section class="mychans"><div class="mc-head"><h3>Your channels</h3><span class="note" title="${esc(CUES.favchan)}">${favs.length ? 'Your favorites come first.' : 'Tap ☆ to make a channel a favorite. Favorites come first.'}</span>${cur ? `<button class="linkish" type="button" data-vchan="">Show every channel</button>` : ''}</div>
+    return `<section class="mychans"><div class="mc-head"><h3>Your channels</h3><span class="note" title="${esc(CUES.favchan)}">${musicOn() ? 'Tap ♪ on a channel to put its videos in Music, or to take them out.' : favs.length ? 'Your favorites come first.' : 'Tap ☆ to make a channel a favorite. Favorites come first.'}</span>${cur ? `<button class="linkish" type="button" data-vchan="">Show every channel</button>` : ''}</div>
       <div class="mc-row">${list.map(tile).join('')}</div></section>`;
   }
   // Favorite channels also sit in the sidebar under Videos: one tap opens Videos showing just that channel
@@ -4898,6 +4992,7 @@
     const p = e.target.closest('[data-vplay]'); if (p) { e.preventDefault(); playShared(p.dataset.vplay, p.dataset.vtitle); return; }
     const pt = e.target.closest('[data-ptplay]'); if (pt) { e.preventDefault(); playPeerTube(pt.dataset.ptplay, pt.dataset.vtitle); return; }
     const st = e.target.closest('[data-vfav]'); if (st) { e.preventDefault(); toggleFavChannel(st.dataset.vfav); return; }
+    const mu = e.target.closest('[data-vmusic]'); if (mu) { e.preventDefault(); toggleMusicChannel(mu.dataset.vmusic); return; }
     const ch = e.target.closest('[data-vchan]'); if (ch) { e.preventDefault(); const v = ch.dataset.vchan; S.vchan = v && String(S.vchan) !== v ? v : null; S.shown = 60; renderRail(); renderHead(); renderList(); $('listView').scrollTo({ top: 0 }); }
   });
 
@@ -5143,12 +5238,19 @@
   // player can't be moved without starting over, so readingroomapp.com/play tells the app how far along it is
   // and the corner copy starts from there. A video file or an episode moves over as it is, still playing.
   // Video files can also go to picture in picture, and on the Mac any video can go to its own floating window.
-  const MINI = { kind: null, item: null, title: '', v: null, t: 0, url: null, el: null };
+  const MINI = { kind: null, item: null, title: '', v: null, t: 0, url: null, el: null, queue: null, done: false };
   window.addEventListener('message', e => {
     if (e.origin !== 'https://readingroomapp.com' || !e.data || e.data.rr !== 'yt') return;
     const f = [...document.querySelectorAll('iframe')].find(x => x.contentWindow === e.source); if (!f) return;
     f._t = Number(e.data.t) || 0; f._on = e.data.state === 1; f._v = String(e.data.v || '');
     if (f._on && MINI.kind && !$('mini').contains(f)) closeMini(); // one thing plays at a time
+    if (MINI.queue && $('mini').contains(f) && f._v === MINI.v) {
+      paintMiniPlay(f._on);
+      if (e.data.state === 0 && !MINI.done) { MINI.done = true; musicStep(1, true); } // ended: the next song
+      else if (e.data.error && !MINI.done) { // its owner doesn't let it play outside YouTube (101, 150) or it's gone
+        MINI.done = true; status(`Skipped “${MINI.title}”: it only plays on YouTube itself.`); musicStep(1, true);
+      }
+    }
   });
   const pipOk = v => !!v && v.tagName === 'VIDEO' && (document.pictureInPictureEnabled
     || (typeof v.webkitSupportsPresentationMode === 'function' && v.webkitSupportsPresentationMode('picture-in-picture')));
@@ -5158,7 +5260,7 @@
   }
   // the time to pick up a YouTube video from, if the mini player has it (and the mini player closes)
   function miniTime(v, itemId) {
-    if (MINI.kind !== 'yt' || MINI.v !== v || MINI.item !== itemId) return {};
+    if (MINI.kind !== 'yt' || MINI.queue || MINI.v !== v || MINI.item !== itemId) return {}; // music keeps its playlist going
     const f = $('mini').querySelector('iframe'), t = f && f._v === v ? f._t : MINI.t;
     closeMini();
     return { t, auto: 1 };
@@ -5181,9 +5283,14 @@
   };
   function openMini(o) {
     closeMini();
-    Object.assign(MINI, { t: 0, v: null, url: null, el: null, page: null }, o);
+    Object.assign(MINI, { t: 0, v: null, url: null, el: null, page: null, queue: null, done: false }, o);
     const box = $('mini'), vid = o.kind !== 'audio';
-    box.className = 'miniplayer ' + (vid ? 'is-video' : 'is-audio');
+    box.className = 'miniplayer ' + (vid ? 'is-video' : 'is-audio') + (o.queue ? ' is-music' : '');
+    if (o.queue) {
+      box.innerHTML = `<div class="mp-media"><div class="r-video">${ytPlayer(o.v, o.title, { t: o.t, auto: 1 })}</div></div>${musicRowHtml()}`;
+      miniCorner(box); box.hidden = false;
+      return;
+    }
     const btn = (k, label) => `<button type="button" class="icon" data-mini="${k}" aria-label="${esc(label)}" title="${esc(label)}">${MINI_ICONS[k]}</button>`;
     box.innerHTML = `<div class="mp-media"></div><div class="mp-row">
       <button type="button" class="mp-title linkish" data-mini="open" title="${esc(CUES.mini)}">${esc(o.title || 'Playing')}</button>
@@ -5203,7 +5310,7 @@
   (() => {
     const box = $('mini'); let d = null;
     box.addEventListener('pointerdown', e => {
-      if (!e.target.closest('.mp-row') || e.target.closest('button:not(.mp-title)') || e.button !== 0) return;
+      if (!e.target.closest('.mp-row, .mp-ctl') || e.target.closest('button:not(.mp-title)') || e.button !== 0) return;
       const r = box.getBoundingClientRect();
       d = { x: e.clientX, y: e.clientY, l: r.left, t: r.top, moved: false, id: e.pointerId };
     });
@@ -5226,15 +5333,101 @@
     window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end);
     box.addEventListener('click', e => { if (box.dataset.dragged) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
   })();
+  // ---- Music: the corner player plays Videos › Music as a playlist (Mac, David, Dec 12). YouTube's rules keep the
+  // picture showing (no sound-only or hidden player, at least 200 px tall), so the player is the video plus controls:
+  // shuffle, back, play/pause, next, repeat, and an Up next list. readingroomapp.com/play passes play/pause to the
+  // player and tells the app when a song ends or won't play, and the next one starts.
+  const MU_ICONS = {
+    shuffle: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h3c4 0 6 12 11 12h4"/><path d="M3 18h3c2 0 3-2 4-4M14 8c1-1 2-2 3-2h4"/><path d="m18 3 3 3-3 3M18 15l3 3-3 3"/></svg>',
+    prev: '<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M6 5v14" fill="none"/><path d="M19 5 9 12l10 7z"/></svg>',
+    next: '<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M18 5v14" fill="none"/><path d="M5 5l10 7-10 7z"/></svg>',
+    play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5l12 7-12 7z"/></svg>',
+    pause: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>',
+    repeat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11V9a3 3 0 0 1 3-3h13"/><path d="m17 3 3 3-3 3"/><path d="M20 13v2a3 3 0 0 1-3 3H4"/><path d="m7 21-3-3 3-3"/></svg>',
+    list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h11M4 12h11M4 18h7"/><path d="M18 13v7"/><circle cx="16.5" cy="20" r="1.8" fill="currentColor"/></svg>',
+  };
+  function musicList() { return S.items.filter(isMusicItem).sort((a, b) => (b.date || '').localeCompare(a.date || '')); }
+  const shuffled = a => { const x = a.slice(); for (let i = x.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [x[i], x[j]] = [x[j], x[i]]; } return x; };
+  // Play all (start = null), a song (start = its id), or Shuffle
+  function playMusic(start, shuffle) {
+    const orig = musicList().map(i => i.id); if (!orig.length) return;
+    let ids = orig;
+    if (shuffle) { ids = shuffled(orig); if (start) ids = [start, ...ids.filter(x => x !== start)]; }
+    const q = { ids, orig, i: start ? Math.max(0, ids.indexOf(start)) : 0, shuffle: !!shuffle, repeat: !!MINI.queue?.repeat, open: !!MINI.queue?.open };
+    musicAt(q);
+  }
+  function musicAt(q) {
+    // a song that's gone from the list (its feed was removed) is passed over
+    while (q.i < q.ids.length && !item(q.ids[q.i])) q.ids.splice(q.i, 1);
+    const it = item(q.ids[q.i]); if (!it) { closeMini(); return; }
+    openMini({ kind: 'yt', v: ytId(it.link), title: headline(it), item: it.id, queue: q, page: `https://www.youtube.com/watch?v=${ytId(it.link)}` });
+    if (!it.read) mark(it.id, { read: true }); // played counts as watched
+    if (musicOn()) paintUpNext();
+  }
+  // dir 1: next, -1: back. At the end the list stops, or starts over with repeat on.
+  function musicStep(dir, auto) {
+    const q = MINI.queue; if (!q) return;
+    let i = q.i + dir;
+    if (i >= q.ids.length) { if (!q.repeat) { if (auto) status('That’s the end of your music.'); MINI.done = false; return; } i = 0; }
+    if (i < 0) i = 0;
+    musicAt({ ...q, i });
+  }
+  function musicCmd(func, args = []) {
+    const f = $('mini').querySelector('iframe');
+    try { f?.contentWindow?.postMessage({ rr: 'cmd', func, args }, 'https://readingroomapp.com'); } catch {}
+  }
+  function paintMiniPlay(on) { const b = $('mini').querySelector('[data-mini="pp"]'); if (b && b.dataset.on !== String(on)) { b.dataset.on = String(on); b.innerHTML = on ? MU_ICONS.pause : MU_ICONS.play; b.title = b.ariaLabel = on ? 'Pause' : 'Play'; } }
+  function musicRowHtml() {
+    const q = MINI.queue, it = item(MINI.item), who = it ? feedById(it.feed_id)?.title || '' : '';
+    const btn = (k, label, icon, on) => `<button type="button" class="icon${on ? ' on' : ''}" data-mini="${k}" aria-label="${esc(label)}" title="${esc(label)}"${on !== undefined ? ` aria-pressed="${!!on}"` : ''}>${icon}</button>`;
+    const rest = q.ids.slice(q.i + 1).map(item).filter(Boolean), more = q.repeat && !rest.length ? q.ids.slice(0, q.i).map(item).filter(Boolean) : rest;
+    const pic = i => isWeb(i.image) ? i.image : `https://i.ytimg.com/vi/${ytId(i.link)}/mqdefault.jpg`;
+    return `<div class="mp-row"><button type="button" class="mp-title linkish" data-mini="open" title="Open Videos › Music"><b>${esc(MINI.title)}</b><small>${esc(who)} · ${q.i + 1} of ${q.ids.length}</small></button>
+      ${btn('upnext', q.open ? 'Hide Up next' : 'Up next', MU_ICONS.list, q.open)}${btn('close', 'Stop', MINI_ICONS.close)}</div>
+      <div class="mp-ctl">${btn('shuffle', q.shuffle ? 'Shuffle is on' : 'Shuffle', MU_ICONS.shuffle, q.shuffle)}${btn('prev', 'Back', MU_ICONS.prev)}<button type="button" class="icon mp-pp" data-mini="pp" data-on="true" aria-label="Pause" title="Pause">${MU_ICONS.pause}</button>${btn('next', 'Next song', MU_ICONS.next)}${btn('repeat', q.repeat ? 'Repeat is on' : 'Repeat', MU_ICONS.repeat, q.repeat)}</div>
+      ${q.open ? `<div class="mp-q"><p class="mp-qh"><span>Up next</span><span>${more.length ? `${more.length} ${more.length === 1 ? 'song' : 'songs'}` : 'Nothing after this one'}</span></p>${more.length ? `<ol>${more.slice(0, 30).map(i => `<li><button type="button" data-mini="jump" data-id="${esc(i.id)}"><img src="${esc(pic(i))}" alt="" loading="lazy" referrerpolicy="no-referrer"><span><b>${esc(headline(i))}</b><small>${esc(feedById(i.feed_id)?.title || '')}</small></span></button></li>`).join('')}</ol>` : ''}</div>` : ''}`;
+  }
+  function paintMusicRow() {
+    const box = $('mini'); if (!MINI.queue) return;
+    box.querySelectorAll('.mp-row, .mp-ctl, .mp-q').forEach(x => x.remove());
+    box.insertAdjacentHTML('beforeend', musicRowHtml());
+    const f = box.querySelector('iframe'); paintMiniPlay(f ? f._on !== false : true);
+  }
+  // the music controls; true when handled
+  function musicClick(k, b) {
+    const q = MINI.queue;
+    if (k === 'pp') { const f = $('mini').querySelector('iframe'), on = b.dataset.on === 'true'; musicCmd(on ? 'pauseVideo' : 'playVideo'); paintMiniPlay(!on); if (f) f._on = !on; return true; }
+    if (k === 'next') { musicStep(1); return true; }
+    if (k === 'prev') { const f = $('mini').querySelector('iframe'); if (f && f._t > 4) musicCmd('seekTo', [0, true]); else musicStep(-1); return true; }
+    if (k === 'shuffle') {
+      const cur = q.ids[q.i];
+      if (q.shuffle) { q.ids = q.orig.filter(x => q.ids.includes(x)); q.i = Math.max(0, q.ids.indexOf(cur)); q.shuffle = false; }
+      else { q.ids = [cur, ...shuffled(q.ids.filter(x => x !== cur))]; q.i = 0; q.shuffle = true; }
+      paintMusicRow(); return true;
+    }
+    if (k === 'repeat') { q.repeat = !q.repeat; paintMusicRow(); return true; }
+    if (k === 'upnext') { q.open = !q.open; paintMusicRow(); return true; }
+    if (k === 'jump') { const i = q.ids.indexOf(b.dataset.id); if (i >= 0) musicAt({ ...q, i }); return true; }
+    if (k === 'open') { S.music = true; selectView('videos'); return true; }
+    return false;
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-music]'); if (!b) return;
+    e.preventDefault();
+    const k = b.dataset.music;
+    if (k === 'all') playMusic(null, false); else if (k === 'shuffle') playMusic(null, true); else playMusic(k, !!MINI.queue?.shuffle);
+  });
   function closeMini() {
     if (!MINI.kind) return;
     if (MINI.el) { MINI.el.pause(); }
     const box = $('mini'); box.innerHTML = ''; box.hidden = true;
-    Object.assign(MINI, { kind: null, item: null, title: '', v: null, t: 0, url: null, el: null, page: null });
+    Object.assign(MINI, { kind: null, item: null, title: '', v: null, t: 0, url: null, el: null, page: null, queue: null, done: false });
+    if (musicOn()) paintUpNext();
   }
   $('mini').addEventListener('click', e => {
     const b = e.target.closest('[data-mini]'); if (!b) return;
     const k = b.dataset.mini;
+    if (MINI.queue && musicClick(k, b)) return;
     if (k === 'close') closeMini();
     else if (k === 'pip' && MINI.el) pip(MINI.el);
     else if (k === 'open') { if (item(MINI.item)) openReader(MINI.item); else if (isWeb(MINI.page)) invoke('open_external', { url: MINI.page }).catch(() => {}); else status('That story is no longer in your list.', true); }
@@ -7908,7 +8101,7 @@
     if (cmd && e.shiftKey && code === 'KeyJ') return go('spam');
     if (cmd && e.ctrlKey && code === 'KeyA') return go('archive');
     if (cmd && !e.shiftKey && (code === 'Backspace' || code === 'Delete')) return go('delete');
-    if (cmd && e.altKey && code === 'KeyF') { e.preventDefault(); $('q').focus(); return; }
+    if (cmd && e.altKey && code === 'KeyF') { e.preventDefault(); openQ(); return; }
     if (IOS && cmd && !e.shiftKey && code === 'KeyR') return go('reply');
     if (IOS && cmd && !e.shiftKey && code === 'KeyN') { e.preventDefault(); openMailCompose(); return; }
     if (cmd && !e.shiftKey && !e.altKey && code === 'KeyA' && S.view === 'email') { e.preventDefault(); for (const i of visible().slice(0, S.shown)) MAIL.sel.add(i.id); renderList(); }
@@ -8468,6 +8661,16 @@
   // out of the note to rewind the video and the note disappeared"). One per story, plus one for a new note; a photo
   // is kept only while the app is open.
   const NOTE_PH = new Map();
+  // RSS Club (David, Dec 12): a note can go in your site's RSS Club category instead of Notes, for posts only feed
+  // readers see. The switch shows only when your site already has an RSS Club category (slug rss-club); hiding those
+  // posts from the front page is your site's job (a plugin), so nobody sets anything up in the app.
+  let rssClubAsk = null;
+  const RSS_CLUB_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 11a8 8 0 0 1 8 8"/><path d="M5 5a14 14 0 0 1 14 14"/><circle cx="6" cy="18" r="1.3" fill="#fff"/></svg>';
+  function siteHasRssClub() {
+    if (WR.cats) return Promise.resolve(WR.cats.some(c => c.slug === 'rss-club'));
+    if (!rssClubAsk) rssClubAsk = invoke('site_categories').then(c => (c || []).some(x => x.slug === 'rss-club')).catch(() => { rssClubAsk = null; return false; });
+    return rssClubAsk;
+  }
   function openNote(it, give) {
     const wp = SOC.accounts.site; if (!wp) { openAccounts(); return; }
     const dkey = 'noteDraft:' + (it ? it.id : 'new');
@@ -8490,7 +8693,9 @@
       <div class="n-photo" id="nPhotoBox" hidden><img id="nPrev" alt=""><div><input class="n-field" id="nAlt" placeholder="Describe the photo for people who can’t see it" maxlength="1000"><button class="b-link" id="nPhotoX" type="button">Remove photo</button></div></div>
       ${postToChoice() ? `<div class="n-home n-pt">${postToHtml('data-npt', false)}</div>` : ''}
       <label class="n-home"${postToChoice() ? ' hidden' : ''}><input type="checkbox" id="nSite"${postToChoice() ? ' disabled' : ' checked'}><span class="slim-ini n-ini" style="background:hsl(${hueFor(wp.site)} 45% 42%)">${esc((wp.name || '?').trim()[0].toUpperCase())}</span>
-        <span><b>Post to ${esc(wp.site.replace(/^https?:\/\//, ''))}</b><small>As a note: without a title, its first words are used. It goes on your Notes page and in its feed.</small></span></label>
+        <span><b>Post to ${esc(wp.site.replace(/^https?:\/\//, ''))}</b><small id="nSiteSay">As a note: without a title, its first words are used. It goes on your Notes page and in its feed.</small></span></label>
+      <label class="n-home n-rss" id="nRssRow" hidden><input type="checkbox" id="nRss"><span class="n-ini n-rss-ic">${RSS_CLUB_ICON}</span>
+        <span><b>RSS Club</b><small>Only for people who read your feed. It goes in your RSS Club category, not on your front page or Notes page.</small></span></label>
       ${nets.length ? `<p class="n-also" id="nAlso">Also share a copy that links back to it</p>
       <div class="c-nets">${nets.map(n => `<label class="c-net"><input type="checkbox" value="${n}"${n === 'tumblr' ? '' : ' checked'}>${ICON_NET[n]}${NET[n]} <small>${esc(SOC.accounts[n].handle)}</small></label>`).join('')}</div>` : ''}
       <label class="c-net n-x"><input type="checkbox" id="nX"${store.get('noteX') === '1' ? ' checked' : ''}><span class="x-mark" aria-hidden="true">X</span>Then open X with a copy <small>you press Post there</small></label>
@@ -8505,6 +8710,17 @@
     const wirePt = () => el.querySelectorAll('[data-npt]').forEach(b => b.onclick = () => { npt = b.dataset.npt; store.set('postTo', npt); el.querySelector('.n-pt .post-to').outerHTML = postToHtml('data-npt', false); wirePt(); count(); });
     wirePt();
     const link = () => it ? it.link : ($('nLink').hidden ? '' : $('nLink').value.trim());
+    let rssOk = false, rssWere = null;
+    const rss = () => rssOk && toSite() && $('nRss').checked;
+    const siteSay = $('nSiteSay')?.textContent || '';
+    // RSS Club on: the copies start off (it's a secret for feed readers); off again: they come back as they were
+    const rssSet = on => {
+      const nets = [...el.querySelectorAll('.c-net input')];
+      if (on) { rssWere = nets.map(x => x.checked); nets.forEach(x => x.checked = false); }
+      else if (rssWere) { nets.forEach((x, i) => x.checked = rssWere[i]); rssWere = null; }
+      if ($('nSiteSay')) $('nSiteSay').textContent = on ? 'As an RSS Club note: only in your site’s feed. Feed readers see it; your front page and Notes page don’t.' : siteSay;
+      count();
+    };
     const count = () => {
       const n = [...text.value].length, picks = boxes();
       const room = Math.min(...picks.map(p => LIMIT[p] - (toSite() || link() ? (mastoLike(p) ? 25 : 40) : 0)), 99999);
@@ -8512,14 +8728,18 @@
       $('nRoom').textContent = !picks.length ? '' : toSite() ? (over ? 'Copies will be shortened, with the link to the full note' : `${room - n}`) : `${room - n}`;
       $('nRoom').classList.toggle('over', !toSite() && over);
       const home = toSite() || toTumblr();
-      $('nAlso').textContent = home ? 'Also share a copy that links back to it' : 'Post only to';
+      $('nAlso').textContent = rss() ? 'Copies are off, so it stays a secret for feed readers. You can still tick them.' : home ? 'Also share a copy that links back to it' : 'Post only to';
+      $('nPost').textContent = rss() ? 'Post to RSS Club' : 'Post';
       $('nDraft').hidden = !home;
+      $('nRssRow').hidden = !(rssOk && toSite());
       $('nPost').disabled = (!home && !picks.length && !$('nX').checked) || (!home && over) || (!text.value.trim() && !photo);
     };
     if (!nets.length) $('nAlso')?.remove();
     const also = $('nAlso'); if (!also) { const p = document.createElement('p'); p.id = 'nAlso'; p.hidden = true; el.querySelector('.n-home').after(p); }
     text.addEventListener('input', count); el.querySelectorAll('.c-net input, #nSite').forEach(x => x.addEventListener('change', count));
     $('nLink').addEventListener('input', count);
+    $('nRss').onchange = () => { rssSet($('nRss').checked); keep(); };
+    siteHasRssClub().then(ok => { rssOk = ok; if (ok && kept?.rss && !$('nRss').checked) { $('nRss').checked = true; rssSet(true); } count(); });
     $('nQuote')?.addEventListener('click', () => { text.value = `“${quote}”\n\n${text.value}`.trim() + (text.value ? '' : '\n\n'); text.focus(); count(); });
     $('nLinkBtn')?.addEventListener('click', () => { $('nLink').hidden = false; $('nLinkBtn').hidden = true; $('nLink').focus(); });
     $('nPhotoBtn').onclick = () => $('nPhoto').click();
@@ -8537,7 +8757,7 @@
     const say = (t, err) => { $('nNote').textContent = t; $('nNote').classList.toggle('err', !!err); };
     // Keep what's written as it's written, and bring it back next time
     const keep = () => {
-      const d = { title: $('nTitle').value, text: text.value, link: $('nLink').hidden ? '' : $('nLink').value, alt: $('nAlt').value };
+      const d = { title: $('nTitle').value, text: text.value, link: $('nLink').hidden ? '' : $('nLink').value, alt: $('nAlt').value, rss: $('nRss').checked };
       if (d.title.trim() || d.text.trim() || d.link.trim() || photo) store.set(dkey, JSON.stringify(d)); else store.set(dkey, '');
       if (photo) NOTE_PH.set(dkey, photo); else NOTE_PH.delete(dkey);
     };
@@ -8573,8 +8793,8 @@
       let home = '', onTumblrToo = false;
       try {
         if (toSite()) {
-          say(draft ? 'Saving the draft…' : `Posting to ${wp.site.replace(/^https?:\/\//, '')}…`);
-          const r = await invoke('site_note', { title: $('nTitle').value.trim(), text: words, link: link(), linkTitle: it ? headline(it) : '', photo, alt, draft, linkImage: it && isWeb(it.image) ? it.image : '', linkSite: it ? (srcLabel(it) || f?.title || '') : '' });
+          say(draft ? 'Saving the draft…' : `Posting to ${rss() ? 'RSS Club on ' : ''}${wp.site.replace(/^https?:\/\//, '')}…`);
+          const r = await invoke('site_note', { title: $('nTitle').value.trim(), text: words, link: link(), linkTitle: it ? headline(it) : '', photo, alt, draft, linkImage: it && isWeb(it.image) ? it.image : '', linkSite: it ? (srcLabel(it) || f?.title || '') : '', category: rss() ? 'rss-club' : null });
           if (draft && !toTumblr()) { forget(); el.hidden = true; status(`Saved as a draft on your site. Finish it in ${siteApp()} whenever you like.`); return; }
           home = r.url; forget();
         }
@@ -8613,7 +8833,7 @@
         const hostName = wp.site.replace(/^https?:\/\//, '');
         const xNote = toX ? ' X is open with your copy: press Post there.' : '';
         if (onTumblrToo) { status(`Posted to ${where.join(', ').replace(/, ([^,]*)$/, ' and $1')}.${shared.length ? ' Replies will show in Café.' : ''}${xNote}`); if (shared.length) setTimeout(() => { loadConversations(true); if (S.view === 'talk') renderList(); }, 4000); return; }
-        status(home ? `Posted to ${hostName}${shared.length ? `, then shared to ${shared.join(' and ')}` : ''}.${shared.length ? ' Replies will show in Café.' : ''}${xNote}` : shared.length ? `Posted to ${shared.join(' and ')}. Replies will show in Café.${xNote}` : xNote.trim());
+        status(home ? `Posted to ${rss() ? 'RSS Club on ' : ''}${hostName}${shared.length ? `, then shared to ${shared.join(' and ')}` : ''}.${shared.length ? ' Replies will show in Café.' : ''}${xNote}` : shared.length ? `Posted to ${shared.join(' and ')}. Replies will show in Café.${xNote}` : xNote.trim());
         if (shared.length) setTimeout(() => { loadConversations(true); if (S.view === 'talk') renderList(); }, 4000);
       } catch (err) { say(msg(err), true); $('nPost').disabled = $('nDraft').disabled = false; }
     };
@@ -8727,6 +8947,7 @@
       ${p.text ? `<p class="t-note">${esc(p.text)}</p>` : ''}
       <div class="t-meta"><button class="t-count linkish" data-talk="thread" data-net="${p.network}" data-id="${esc(p.id)}">${p.replies ? `${p.replies} ${p.replies === 1 ? 'reply' : 'replies'}` : 'No replies yet'}${p.replies ? (open ? ' ▴' : ' ▾') : ''}</button>
         ${p.reposts ? `<span>${p.reposts} ${p.network === 'mastodon' ? (p.reposts === 1 ? 'boost' : 'boosts') : (p.reposts === 1 ? 'repost' : 'reposts')}</span>` : ''}${p.likes ? `<span>${p.likes} ${p.network === 'mastodon' ? (p.likes === 1 ? 'favorite' : 'favorites') : (p.likes === 1 ? 'like' : 'likes')}</span>` : ''}
+        <button class="linkish" data-talk="reply" data-net="${p.network}" data-id="${esc(p.id)}" data-cid="${esc(p.cid || '')}" data-root="${esc(p.id)}" data-rootcid="${esc(p.cid || '')}" data-handle="">Reply</button>
         <button class="linkish" data-talk="open" data-url="${esc(p.url)}">Open on ${NET[p.network]}</button></div>
       </div>${pic}</div>
       <div class="n-box" data-box="${esc(p.id)}"></div>
@@ -9305,6 +9526,31 @@
         <div class="nb-acts"><button class="linkish" data-talk="open" data-url="${esc(r.url)}">Your reply</button></div></div></article>`;
     }).join('') + (list.length > (SOC.myRepShown || 20) ? `<button class="btn nb-more" data-talk="myrepmore">Show more</button>` : '');
   }
+
+  // ---- What's new in the Café, as a section on Today (David, Dec 12): answers to you first, then new notes
+  function cafeNewHtml() {
+    if (S.view !== 'today' || S.q || hiddenViews().has('talk') || store.get('cafeNewHidden') === new Date().toDateString()) return '';
+    const fresh = nbUnread();
+    const answers = myReplies().flatMap(r => answersTo(r).filter(i => !i.read).map(i => ({ i, r })));
+    const ansIds = new Set(answers.map(a => a.i.id));
+    const notes = fresh.filter(i => !ansIds.has(i.id) && !briefShown.has(i.id)).sort((a, b) => (isShort(b) - isShort(a)) || b.date.localeCompare(a.date));
+    const you = newYou();
+    const picks = [...answers.filter(a => !briefShown.has(a.i.id)).map(a => ({ i: a.i, k: `Answered your reply to ${a.r.title || hostOfU(a.r.to)}` })), ...notes.map(i => ({ i, k: '' }))].slice(0, 3);
+    if (!picks.length && !you) return '';
+    for (const p of picks) briefShown.add(p.i.id);
+    const counts = [answers.length ? `${answers.length} ${answers.length === 1 ? 'answer' : 'answers'} to you` : '', you ? `${you} new on Mastodon and Bluesky` : '',
+      fresh.length ? `${fresh.length} new in the Neighborhood` : ''].filter(Boolean).join(' · ');
+    const tile = ({ i, k }) => {
+      const sum = (i.summary || '').trim(), short = isShort(i);
+      return `<button type="button" class="cf-t${isWeb(i.image) ? ' cf-haspic' : ''}" data-open="${esc(i.id)}">${isWeb(i.image) ? `<span class="cf-pic"><img src="${esc(i.image)}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>` : ''}<span class="cf-who">${nbFace(nbWho(i), 'nb-av sm')}<b>${nbName(i)}</b><time>${esc(fmtWhen(i.date))}</time></span>
+        ${k ? `<span class="cf-k">${esc(k)}</span>` : ''}${short ? `<span class="cf-note">${esc(gdCut(sum, 150))}</span>` : `<span class="cf-title">${esc(headline(i))}</span>${sum ? `<span class="cf-sum">${esc(gdCut(sum, 110))}</span>` : ''}`}</button>`;
+    };
+    return `<section class="cf-new" aria-label="New in the Café"><div class="cf-head"><div><span class="ux-k">New in the Café</span>${counts ? `<p>${counts}</p>` : ''}</div>
+      <button class="btn round cf-go" type="button" data-view="talk">Open the Café</button>
+      <button type="button" class="gd-x" data-cafe-hide title="Hide for today" aria-label="Hide New in the Café for today">×</button></div>
+      ${picks.length ? `<div class="cf-grid n${picks.length}">${picks.map(tile).join('')}</div>` : ''}</section>`;
+  }
+  document.addEventListener('click', e => { if (e.target.closest('[data-cafe-hide]')) { store.set('cafeNewHidden', new Date().toDateString()); renderList(); } });
 
   // ---- Unread in the Neighborhood (for the count on Conversations) and Mark all as read
   function nbUnread() {
@@ -9962,7 +10208,13 @@
       if (!box.isConnected) return;
       const note = box.querySelector('.nb-rb-wm');
       if (wp && note) {
-        if (o?.webmention) {
+        // a post on Mastodon (or elsewhere on the fediverse): your site's ActivityPub plugin sends the reply into its thread
+        const fname = fediName(o?.fediverse);
+        if (o?.fediverse_thread) {
+          note.innerHTML = `<span class="nb-rb-yes">✓ Your reply will appear in the ${esc(fname)} thread</span>, where ${esc(f?.title || 'the writer')} and their readers see it (it can take a few minutes). It stays on ${esc(host)} too.`;
+        } else if (o?.fediverse && !o?.webmention) {
+          note.innerHTML = `This is a ${esc(fname)} post. Yours will stay on ${esc(host)}: with the ActivityPub plugin on your site, replies would appear in its thread.`;
+        } else if (o?.webmention) {
           note.innerHTML = `<span class="nb-rb-yes">✓ ${esc(theirHost)} shows replies from other sites.</span> Yours can appear under the post (they may approve it first).`;
         } else {
           note.innerHTML = vsite ? `${esc(vsite.name)} doesn’t take replies from other sites. Yours will stay on ${esc(host)}. To put the same words under the video, use Comment on ${esc(vsite.name)}.`
@@ -9995,8 +10247,12 @@
     };
   }
 
+  // Mastodon for a Mastodon-style address (server/@name/123), else the network in general
+  function fediName(u) { try { return /^\/@[^/]+\/\w+$/.test(new URL(u).pathname) ? 'Mastodon' : 'fediverse'; } catch { return 'fediverse'; } }
   // What happened to the Webmention the app sent after a reply or repost went up on your site
   function toldLine(r, who) {
+    // a reply your site sends into a Mastodon thread (the plugin's Reply block); a Webmention, if any, is a bonus
+    if (r?.thread) return `It will appear in the ${fediName(r.thread)} thread in a few minutes.${r.told === true ? ' Their site was told too.' : ''}`;
     const whose = /site$/i.test(who) ? who : `${who}’s site`;
     if (r?.told === true) return `${whose[0].toUpperCase()}${whose.slice(1)} was told, and may show it under the post (some approve replies first).`;
     if (r?.told === false && r.told_error) return `${whose[0].toUpperCase()}${whose.slice(1)} wasn’t told: ${r.told_error}`;
@@ -12390,12 +12646,26 @@
   function paintUpNext() {
     const box = $('readerEmpty'); if (!box) return;
     let up = box.querySelector('.upnext');
+    const pic = i => isWeb(i.image) ? i.image : ytId(i.link) ? `https://i.ytimg.com/vi/${ytId(i.link)}/hqdefault.jpg` : '';
+    const chan = i => feedById(i.feed_id)?.title || '';
+    if (musicOn()) {
+      // Videos › Music: Play all and Shuffle, and the songs, newest first; tap one to start the list there
+      const songs = musicList();
+      box.classList.toggle('has-upnext', true);
+      if (!up) { up = document.createElement('div'); up.className = 'upnext'; box.appendChild(up); }
+      const playing = MINI.queue ? MINI.v : null, chans = new Set(songs.map(i => i.feed_id)).size;
+      up.innerHTML = `<p class="un-k">♪ Music · ${chans} ${chans === 1 ? 'channel' : 'channels'} · ${songs.length} ${songs.length === 1 ? 'song' : 'songs'}</p>
+        <h3 class="mu-h">Your music videos</h3>
+        <p class="mu-p">From the channels you marked with ♪. They play one after another in the small player in the corner, which keeps going while you read anywhere in the app.</p>
+        ${songs.length ? `<div class="mu-acts"><button class="btn primary" type="button" data-music="all">▶ Play all</button><button class="btn" type="button" data-music="shuffle">⤮ Shuffle</button></div>
+        <ol class="un-list mu-list">${songs.slice(0, 60).map(i => `<li${ytId(i.link) === playing ? ' class="on"' : ''}><button type="button" data-music="${esc(i.id)}" title="Play from here">${pic(i) ? `<img src="${esc(pic(i))}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<span class="un-noimg"></span>'}<span><b>${esc(headline(i))}</b><small>${esc(chan(i))} · ${esc(ago(i.date))}</small></span>${ytId(i.link) === playing ? '<span class="mu-now" aria-label="Playing">♪</span>' : ''}</button></li>`).join('')}</ol>`
+        : '<p class="un-hint">Tap ♪ on any of Your channels on the left to add its videos here.</p>'}`;
+      return;
+    }
     const list = S.view === 'videos' ? visible().filter(i => isVideoItem(i) && !i.read) : [];
     box.classList.toggle('has-upnext', list.length > 0);
     if (!list.length) { up?.remove(); return; }
     if (!up) { up = document.createElement('div'); up.className = 'upnext'; box.appendChild(up); }
-    const pic = i => isWeb(i.image) ? i.image : ytId(i.link) ? `https://i.ytimg.com/vi/${ytId(i.link)}/hqdefault.jpg` : '';
-    const chan = i => feedById(i.feed_id)?.title || '';
     const [first, ...rest] = list;
     up.innerHTML = `<p class="un-k">Up next · ${list.length} you haven’t watched</p>
       <button class="un-big" type="button" data-upnext="${esc(first.id)}" title="Watch “${esc(headline(first))}”">${pic(first) ? `<img src="${esc(pic(first))}" alt="" referrerpolicy="no-referrer">` : ''}<span class="un-play" aria-hidden="true">▶</span></button>
@@ -12461,7 +12731,7 @@
     $('rSave').setAttribute('aria-pressed', String(!!it.saved));
     $('rTitle').textContent = headline(it);
     const when = new Date(it.date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
-    $('rMeta').innerHTML = `<span class="src">${esc(em ? 'Email' : f ? f.title : '')}</span><time datetime="${esc(it.date)}">${esc(when)}</time><span id="rByline"></span>`;
+    $('rMeta').innerHTML = `${!em && f ? `<button type="button" class="src r-who" data-wcard="${esc(f.id)}" title="About ${esc(f.title)}">${esc(f.title)}</button>` : `<span class="src">${esc(em ? 'Email' : '')}</span>`}<time datetime="${esc(it.date)}">${esc(when)}</time><span id="rByline"></span>`;
     const list = visible().slice(0, S.shown), i = list.findIndex(x => x.id === it.id);
     $('rPrev').disabled = i <= 0; $('rNext').disabled = i < 0 || i >= list.length - 1;
     renderNotes();
@@ -12484,9 +12754,10 @@
     if (shared) parts.push(shared);
     if (liked) parts.push(liked);
     if (reacts) parts.push(reacts);
-    if (!parts.length && !like) { el.hidden = true; el.innerHTML = ''; return; }
+    const ty = thanksEndHtml(it);
+    if (!parts.length && !like && !ty) { el.hidden = true; el.innerHTML = ''; return; }
     el.hidden = false;
-    el.innerHTML = `${parts.length || SOC.cmOpen === it.id ? '<h2>The conversation</h2>' : ''}${parts.join('')}${like ? `<div class="nb-acts r-talk-acts">${like}<button class="linkish" data-talk="nbrbox" data-id="${esc(it.id)}">${replyLbl(it.id)}</button>${repostBtn(it)}${cm}</div>${cmtsHtml(it)}<div class="n-box" data-box="nb:${esc(it.id)}"></div>` : ''}`;
+    el.innerHTML = ty + `${parts.length || SOC.cmOpen === it.id ? '<h2>The conversation</h2>' : ''}${parts.join('')}${like ? `<div class="nb-acts r-talk-acts">${like}<button class="linkish" data-talk="nbrbox" data-id="${esc(it.id)}">${replyLbl(it.id)}</button>${repostBtn(it)}${cm}</div>${cmtsHtml(it)}<div class="n-box" data-box="nb:${esc(it.id)}"></div>` : ''}`;
   }
 
   async function loadArticle(it, refetch = false) {
@@ -13306,7 +13577,10 @@
     const qc = e.target.closest('[data-qcard]');
     if (qc) { const h = S.highlights.find(x => String(x.id) === qc.dataset.qcard); if (h) openQuoteCard(h.text, item(S.readerId)); return; }
     const j = e.target.closest('[data-jump]');
-    if (j) $('rBody').querySelector(`mark[data-h="${j.dataset.jump}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    if (j) { $('rBody').querySelector(`mark[data-h="${j.dataset.jump}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
+    // Read next (and any other story card in the reader): the page-wide click handler skips the reader, so open it here
+    const op = e.target.closest('#rReadNext [data-open]');
+    if (op) openReader(op.dataset.open);
   });
 
   // ------------------------------------------------------------ clicks
@@ -13449,8 +13723,9 @@
     } catch (e) { status(msg(e), true); }
   }
 
-  $('fAll').onclick = () => { S.unreadOnly = false; S.shown = 60; render(); };
-  $('fUnread').onclick = () => { S.unreadOnly = true; S.shown = 60; render(); };
+  $('fAll').onclick = () => { S.unreadOnly = false; S.music = false; S.shown = 60; render(); };
+  $('fUnread').onclick = () => { S.unreadOnly = true; S.music = false; S.shown = 60; render(); };
+  $('fMusic').onclick = () => { S.music = true; S.vchan = null; S.shown = 60; render(); $('listView').scrollTo({ top: 0 }); };
   S.freeOnly = store.get('freeOnly') === '1';
   $('fFree').onclick = () => { S.freeOnly = !S.freeOnly; store.set('freeOnly', S.freeOnly ? '1' : ''); S.shown = 60; render(); };
   let qt; $('q').addEventListener('input', e => { clearTimeout(qt); qt = setTimeout(() => { S.q = e.target.value.trim(); S.shown = 60; searchOlder(); renderList(); }, 150); });
@@ -14071,7 +14346,7 @@
     $('clockTime').innerHTML = parts.map(p => p.type === 'second' ? `<span class="sec">${p.value}</span>`
       : p.type === 'dayPeriod' ? `<span class="ampm">${p.value}</span>` : esc(p.value)).join('');
     $('clockDate').textContent = now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
-    $('clock').hidden = S.view !== 'today';
+    $('clock').hidden = S.view !== 'today' || !bigClock();
   }
   tick(); setInterval(tick, 1000);
   // ---- weather under the date (Open-Meteo, for the town you choose)
@@ -17292,7 +17567,7 @@
   }
   function trendTileHtml() {
     if (hiddenViews().has('trending')) return '';
-    const days = trDays(), t = trendCompute(days, ''), top = t.list.slice(0, 5);
+    const days = trDays(), t = trendCompute(days, ''), top = t.list.slice(0, 3);
     const when = days === 1 ? 'today' : 'this week';
     const seg = `<div class="seg tr-seg" role="group" aria-label="How far back"><button type="button" data-trdays="1" aria-pressed="${days === 1}">Today</button><button type="button" data-trdays="7" aria-pressed="${days === 7}">This week</button></div>`;
     const head = `<div class="tr-tile-h"><h3 class="b-sub"><button class="tr-tile-go" type="button" data-view-go="trending" title="Open Trending: every topic your feeds share">Trending in your feeds</button></h3>${seg}<button class="b-link" type="button" data-view-go="trending">${t.list.length > top.length ? `See all ${t.list.length}` : 'Open Trending'}</button></div>`;
@@ -19415,6 +19690,721 @@
   $('rulesBtn').onclick = openRules;
   $('checkupBtn').onclick = openCheckup;
   $('yearBtn').onclick = () => openYear();
+
+  // ------------------------------------------------------------ Easier and more modern (David, Dec 11)
+  // Tidier headers: the title and one line under it, then round buttons. Search opens from its button, the
+  // All / Unread / Free to read filter is one menu, Mark all read is a check. The big clock on Today is a setting.
+  function bigClock() { try { return store.get('bigClock') === '1'; } catch { return false; } }
+  function placeWeather() {
+    // without the big clock, the weather (and the reading goal) sit after the line under the title
+    const big = bigClock(), head = $('viewSub')?.parentElement, wx = $('wx'), goal = $('goalChip');
+    if (!head || !wx) return;
+    if (big && wx.parentElement !== $('clock')) { $('clock').append(wx, goal); }
+    if (!big && wx.parentElement === $('clock')) {
+      let line = $('headLine'); if (!line) { line = document.createElement('div'); line.id = 'headLine'; line.className = 'head-line'; $('viewSub').after(line); }
+      line.append(wx, goal);
+    }
+    const line = $('headLine'); if (line) line.hidden = big || S.view !== 'today';
+  }
+  function openQ() {
+    const tools = $('q').closest('.tools'); tools.classList.add('q-keep'); paintTidy(); $('q').focus(); $('q').select();
+  }
+  // The round magnifier opens the story search in its place (it had no click handler, so it did nothing: David, Dec 12).
+  // Leaving the box empty folds it back into the button.
+  $('qBtn').addEventListener('click', e => { e.stopPropagation(); openQ(); });
+  $('q').addEventListener('blur', () => setTimeout(() => {
+    if ($('q').value || document.activeElement === $('q')) return;
+    $('q').closest('.tools')?.classList.remove('q-keep'); paintTidy();
+  }, 200));
+  $('q').addEventListener('keydown', e => { if (e.key === 'Escape' && !$('q').value) $('q').blur(); });
+  function paintTidy() {
+    const tools = $('q').closest('.tools'); if (!tools) return;
+    const onMail = S.view === 'email' && !!MAIL.account;
+    const open = onMail || !!$('q').value || tools.classList.contains('q-keep');
+    tools.classList.toggle('q-open', open);
+    // Today has its own search at the top of the page (David, Dec 12: "remove that search altogether")
+    $('qBtn').hidden = open || S.view === 'today';
+    $('qBtn').title = $('q').placeholder + ' (⌥⌘F)'; $('qBtn').setAttribute('aria-label', $('q').placeholder);
+    const pill = $('segPill'), vid = S.view === 'videos';
+    pill.hidden = $('seg').hidden;
+    const free = S.freeOnly && !$('fFree').hidden;
+    $('segPillT').textContent = (S.unreadOnly ? (vid ? 'Unwatched' : 'Unread') : (vid ? 'All videos' : 'All')) + (free ? ' · Free to read' : '');
+    pill.classList.toggle('on', S.unreadOnly || free);
+    if (pill.hidden) closeSegMenu();
+    document.body.classList.toggle('big-clock', bigClock());
+    placeWeather();
+    paintHeadQuote();
+    paintHeadSearch();
+  }
+  // Quote of the day, small, at the top right across from Today (David, Dec 12)
+  document.addEventListener('click', e => { if (e.target.closest('[data-hqjn]')) jnNew(); });
+  // Search with I'm feeling lucky in the middle of Today's header (David, Dec 12; wide windows only)
+  function paintHeadSearch() {
+    const f = $('headSearch'); if (!f) return;
+    const head = f.closest('.head'), w = head?.clientWidth || innerWidth;
+    // wide header: in the middle of the top row; medium: on the row with the buttons; narrow (iPhone): the Search tab
+    const on = S.view === 'today' && !S.q && !bigClock() && w >= 760;
+    f.hidden = !on; head?.classList.toggle('has-hs', on); head?.classList.toggle('hs-row', on && w < 1060);
+  }
+  if (window.ResizeObserver && $('headSearch')) new ResizeObserver(() => { paintHeadSearch(); paintHeadQuote(); }).observe($('headSearch').closest('.head'));
+  $('headSearch')?.addEventListener('submit', e => { e.preventDefault(); const q = $('hsQ').value.trim(); if (q.length > 1) { $('hsQ').value = ''; searchAll(q); } });
+  $('hsLucky')?.addEventListener('click', async () => {
+    const q = $('hsQ').value.trim(), b = $('hsLucky');
+    b.disabled = true; b.textContent = 'Feeling lucky…';
+    try { await feelingLucky(q); } finally { b.disabled = false; b.textContent = 'I’m feeling lucky'; }
+    if (SR.luckyErr) selectView('search'); // the reason shows on the Search page
+  });
+  window.addEventListener('resize', () => paintHeadSearch());
+  function paintHeadQuote() {
+    const el = $('headQuote'); if (!el) return;
+    // no room beside the title in a narrow list column (reader open); none on iPhone (David, Dec 12: too small, takes space)
+    const hw = el.closest('.head')?.clientWidth || innerWidth;
+    const q = S.view === 'today' && !S.q && !bigClock() && hw >= 520 && innerWidth > 760 && typeof quoteToday === 'function' ? quoteToday() : null;
+    el.hidden = !q;
+    if (!q) return;
+    const by = q.mine ? 'From a post you highlighted' + (q.by ? ' · ' + q.by : '') : (q.by || '');
+    // A small reminder to journal, until there's an entry for today (David, Dec 12)
+    let jn = '';
+    try { if (jnHere()) {
+      if (!JN.entries) { if (!JN.hqAsked) { JN.hqAsked = true; jnLoad().then(paintHeadQuote).catch(() => {}); } }
+      else if (!JN.entries.some(e => jnDay(e) === dayKey(new Date()))) jn = `<button class="linkish hq-jn" type="button" data-hqjn>${ICONS.journal}<span>Write in your journal today</span></button>`;
+    } } catch { setTimeout(paintHeadQuote, 0); } // the journal code isn't set up yet at start
+    const html = `<blockquote>“${esc(q.t)}”</blockquote>${by ? `<figcaption>${esc(by)}</figcaption>` : ''}${jn}`;
+    if (el.innerHTML !== html) el.innerHTML = html;
+  }
+  // the filter menu lives on the page itself: the pinned bar clips anything that hangs below it
+  function closeSegMenu() { const m = $('segMenu'); if (m) m.hidden = true; $('segPill')?.setAttribute('aria-expanded', 'false'); }
+  function openSegMenu() {
+    let m = $('segMenu');
+    if (!m) { m = document.createElement('div'); m.id = 'segMenu'; m.className = 'seg-menu'; m.setAttribute('role', 'menu'); document.body.append(m); }
+    const opts = [...$('seg').querySelectorAll('button')].filter(b => !b.hidden);
+    m.innerHTML = opts.map(b => `<button type="button" role="menuitemcheckbox" data-segf="${b.id}" aria-checked="${b.getAttribute('aria-pressed') === 'true'}"${b.id === 'fFree' ? ' class="seg-free"' : ''}>${esc(b.textContent)}</button>`).join('');
+    m.hidden = false;
+    const r = $('segPill').getBoundingClientRect();
+    m.style.left = Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8)) + 'px'; m.style.top = (r.bottom + 6) + 'px';
+    $('segPill').setAttribute('aria-expanded', 'true');
+    m.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
+  }
+  $('segPill').onclick = e => { e.stopPropagation(); if ($('segMenu') && !$('segMenu').hidden) closeSegMenu(); else openSegMenu(); };
+  document.addEventListener('click', e => {
+    const b = e.target.closest?.('[data-segf]');
+    if (b) { $(b.dataset.segf).click(); closeSegMenu(); return; }
+    if (!e.target.closest?.('#segMenu, #segPill')) closeSegMenu();
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('segMenu') && !$('segMenu').hidden) { e.stopPropagation(); closeSegMenu(); $('segPill').focus(); } }, true);
+  window.addEventListener('resize', closeSegMenu);
+  $('main').addEventListener('scroll', closeSegMenu, { passive: true });
+  $('setClock').checked = bigClock();
+  $('setClock').onchange = () => { store.set('bigClock', $('setClock').checked ? '1' : ''); tick(); renderHead(); };
+
+  // ---- iPhone: a tab bar along the bottom (Today, People, Café, Search and More), instead of going back to a long list.
+  // The four tabs are yours to choose in More › Edit (S.prefs.tabBar, synced). More holds every other tab, your
+  // feeds and folders (the sidebar screen), Settings, and Jump to anything.
+  const TB_DEFAULT = ['today', 'people', 'talk', 'search'];
+  const TB_MORE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/></svg>';
+  const TB_FEEDS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 19.5a.5.5 0 1 0 0-.01M5 11a8 8 0 0 1 8 8M5 4a15 15 0 0 1 15 15"/></svg>';
+  const TB_GEAR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg>';
+  const tbAll = () => TABS_LAID.flatMap(([, items]) => items);
+  const tbFind = v => tbAll().find(it => it.view === v);
+  const tbLabel = it => navName(it.view) || it.label;
+  const tbIcon = it => navIcon(navL().icons?.[it.view]) || it.icon || '<span class="tb-dot"></span>';
+  function tbViews() {
+    const have = new Set(tbAll().map(it => it.view)), out = [];
+    for (const v of [...(Array.isArray(S.prefs.tabBar) ? S.prefs.tabBar : []), ...TB_DEFAULT, ...have]) {
+      if (out.length >= 4) break;
+      if (have.has(v) && !out.includes(v)) out.push(v);
+    }
+    return out;
+  }
+  let TBE = { edit: false, pick: '' };
+  function paintTabBar() {
+    const bar = $('tabBar'); if (!bar) return;
+    const on = isPhone() && !MYDAY_APP;
+    bar.hidden = !on; document.body.classList.toggle('has-tabbar', on);
+    if (!on) return;
+    const views = tbViews(), here = String(S.view), moreOpen = !$('moreSheet').hidden || document.body.dataset.screen === 'feeds';
+    const inBar = views.includes(here) && !moreOpen;
+    bar.classList.toggle('tb-editing', TBE.edit);
+    bar.innerHTML = views.map((v, i) => {
+      const it = tbFind(v), n = Number(it.count) || 0;
+      return `<button type="button" data-tbv="${esc(v)}" data-tb-i="${i}" aria-current="${inBar && here === v}">${tbIcon(it)}<span class="tb-name">${esc(tbLabel(it))}</span>${n ? `<i class="tb-n">${fmtCount(n)}</i>` : ''}</button>`;
+    }).join('') + `<button type="button" data-tbv="more" aria-current="${!inBar}" aria-haspopup="dialog">${TB_MORE}<span class="tb-name">More</span></button>`;
+  }
+  $('tabBar').addEventListener('click', e => {
+    // data-tbv, not data-tb: the Tumblr tab's buttons use data-tb, and its handler took data-tb="talk" (Café here)
+    // for its own "See all in Café", so Café opened on You › Tumblr (David, Dec 14)
+    const b = e.target.closest('[data-tbv]'); if (!b) return;
+    const v = b.dataset.tbv;
+    if (TBE.edit && TBE.pick && v !== 'more') { // put the picked tab in this place
+      const views = tbViews(), i = Number(b.dataset.tbI), was = views.indexOf(TBE.pick);
+      if (was >= 0) views[was] = views[i];
+      views[i] = TBE.pick; S.prefs.tabBar = views; savePrefs(); TBE.pick = '';
+      paintTabBar(); paintMore(); return;
+    }
+    if (v === 'more') { if ($('moreSheet').hidden) openMore(); else closeMore(); return; }
+    closeMore();
+    if (String(S.view) === v && document.body.dataset.screen === 'list') { $('main').scrollTo({ top: 0, behavior: 'smooth' }); return; }
+    if (S.readerId) closeReader(true);
+    selectView(v); setScreen('list');
+  });
+  function openMore() { TBE.edit = false; TBE.pick = ''; hidePops(); paintMore(); $('moreSheet').hidden = false; paintTabBar(); }
+  function closeMore() { if ($('moreSheet').hidden) return; $('moreSheet').hidden = true; TBE.edit = false; TBE.pick = ''; paintTabBar(); }
+  function paintMore() {
+    const bar = new Set(tbViews());
+    const tile = (attrs, icon, name, n, on) => `<button type="button" class="ms-tile${on ? ' picked' : ''}" ${attrs}><span class="ms-ic">${icon}</span><span class="ms-name">${esc(name)}</span>${n ? `<i class="tb-n">${fmtCount(n)}</i>` : ''}</button>`;
+    const groups = TABS_LAID.map(([g, items]) => {
+      const left = TBE.edit ? items : items.filter(it => !bar.has(it.view));
+      if (!left.length) return '';
+      return `<h4>${esc(navGroupName(g))}${g === 'write' && plusLive() ? ' · Plus' : ''}</h4><div class="ms-grid">${left.map(it => tile(`data-ms="${esc(it.view)}"`, tbIcon(it), tbLabel(it), Number(it.count) || 0, TBE.edit && TBE.pick === it.view)).join('')}</div>`;
+    }).join('');
+    $('moreBody').innerHTML = `<div class="ms-head"><h3 id="moreTitle">${TBE.edit ? 'Choose your tabs' : 'More'}</h3><button class="linkish" type="button" data-ms-edit>${TBE.edit ? 'Done' : 'Edit'}</button></div>
+      ${TBE.edit ? `<p class="ms-hint">${TBE.pick ? `Now tap the place in the bar below where ${esc(tbLabel(tbFind(TBE.pick)))} should go.` : 'Tap a tab here, then tap the place in the bar below where it should go.'}</p>`
+        : `<button type="button" class="ms-jump" data-ms-jump><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>Jump to a tab, a writer, a story or a setting</button>`}
+      ${groups}
+      ${TBE.edit ? '<button class="linkish ms-reset" type="button" data-ms-reset>Use the original tabs</button>' : `<h4>Yours</h4><div class="ms-grid">${tile('data-ms-feeds', TB_FEEDS, 'Feeds and folders', unreadIn('all'))}${tile('data-ms-settings', TB_GEAR, 'Settings', 0)}</div>`}`;
+  }
+  $('moreSheet').addEventListener('click', e => {
+    if (e.target.id === 'moreSheet') { closeMore(); return; }
+    if (e.target.closest('[data-ms-edit]')) { TBE.edit = !TBE.edit; TBE.pick = ''; paintMore(); paintTabBar(); return; }
+    if (e.target.closest('[data-ms-reset]')) { delete S.prefs.tabBar; savePrefs(); TBE.pick = ''; paintMore(); paintTabBar(); return; }
+    if (e.target.closest('[data-ms-jump]')) { closeMore(); openJump(); return; }
+    if (e.target.closest('[data-ms-feeds]')) { closeMore(); if (S.readerId) closeReader(true); setScreen('feeds'); paintTabBar(); return; }
+    if (e.target.closest('[data-ms-settings]')) { closeMore(); $('settingsBtn').click(); return; }
+    const t = e.target.closest('[data-ms]'); if (!t) return;
+    if (TBE.edit) { TBE.pick = TBE.pick === t.dataset.ms ? '' : t.dataset.ms; paintMore(); return; }
+    closeMore(); if (S.readerId) closeReader(true); selectView(t.dataset.ms); setScreen('list'); paintTabBar();
+  });
+  // drag the sheet's handle down (or tap outside) to close it
+  { let y0 = null; const sh = $('moreSheet');
+    sh.addEventListener('touchstart', e => { y0 = e.target.closest('.ms-grab, .ms-head') ? e.touches[0].clientY : null; }, { passive: true });
+    sh.addEventListener('touchend', e => { if (y0 != null && e.changedTouches[0].clientY - y0 > 60) closeMore(); y0 = null; }, { passive: true }); }
+  phoneSize.addEventListener('change', () => { closeMore(); paintTabBar(); });
+  new MutationObserver(() => paintTabBar()).observe(document.body, { attributes: true, attributeFilter: ['data-screen'] });
+
+  // ---- Jump to anything: ⌘K (Mac, iPad with a keyboard) or More › the box at the top (iPhone). One box finds tabs,
+  // writers you follow, stories, and things to do, settings included.
+  const JP = { sel: 0, rows: [] };
+  const jpThemes = [['light', 'Light'], ['dark', 'Dark'], ['sepia', 'Sepia'], ['midnight', 'Midnight'], ['auto', 'System']];
+  function jumpActions() {
+    const mac = !IOS, have = new Set(tbAll().map(it => it.view));
+    const a = [
+      ['Follow a blog…', 'add feed subscribe new site rss', () => openAdd(), mac ? '⌘N' : ''],
+      ['New folder…', 'folder', () => openNewFolder(), mac ? '⇧⌘N' : ''],
+      ['Refresh all feeds', 'check update reload', () => refresh(), mac ? '⌘R' : ''],
+      usesUnreadFilter() ? ['Mark everything here read', 'mark all read clear', () => $('markAll').click(), ''] : null,
+      have.has('write') ? ['Write a blog post', 'new post writing note', () => selectView('write'), ''] : null,
+      ['Settings', 'preferences options', () => $('settingsBtn').click(), ''],
+      ['Arrange the sidebar', 'move rename tabs icons order', () => { $('arrangeBtn')?.click(); }, ''],
+      ['Choose what you see…', 'start simple just reading everything hide tabs sidebar', () => openStart(false), ''],
+      [glassOn() ? 'Turn off the glass look' : 'Turn on the glass look', 'glass look panels appearance modern', () => { store.set('glass', glassOn() ? '0' : ''); applyGlass(); }, ''],
+      ...jpThemes.map(([k, n]) => [`Appearance: ${n}`, `theme look ${k === 'auto' ? 'system automatic' : k} mode colors`, () => { typePrefs.theme = k; applyType(); status(`Appearance: ${n}.`); }, '']),
+      [bigClock() ? 'Hide the big clock on Today' : 'Show the big clock on Today', 'clock time date today', () => { store.set('bigClock', bigClock() ? '' : '1'); $('setClock').checked = bigClock(); tick(); renderHead(); }, ''],
+      mac && !isPhone() ? ['Show only icons in the sidebar', 'slim sidebar compact', () => $('railToggle').click(), '⌃⌘S'] : null,
+      ['Import a list of feeds (OPML)…', 'import opml', () => importOpml(), ''],
+      ['Export your feeds (OPML)…', 'export opml backup', () => exportOpml(), ''],
+      ['How The Reading Room works', 'help guide introduction', () => selectView('guide'), '']];
+    return a.filter(Boolean);
+  }
+  function jumpRows(q) {
+    q = q.trim().toLowerCase();
+    const has = (...xs) => !q || xs.some(x => String(x || '').toLowerCase().includes(q));
+    const rows = [];
+    const tabs = tbAll().filter(it => has(tbLabel(it), it.view));
+    if (S.feeds.length && has('all stories', 'everything')) tabs.push({ view: 'all', label: 'All stories', icon: ICONS.all || TB_FEEDS, count: unreadIn('all') });
+    for (const it of tabs.slice(0, q ? 6 : 5)) rows.push({ g: 'Go to', ic: tbIcon(it), t: tbLabel(it), sub: Number(it.count) ? `${fmtCount(it.count)} new` : '', run: () => { if (S.readerId) closeReader(true); selectView(it.view); if (isPhone()) setScreen('list'); } });
+    if (q) {
+      const feeds = S.feeds.filter(f => !isEmailFeed(f) && !isJobFeed(f) && has(f.title, f.url, f.site)).slice(0, 4);
+      for (const f of feeds) { const n = unreadIn(f.id); rows.push({ g: 'Writers and feeds', av: f, t: f.title, sub: `${bareHost(hostOfU(isWeb(f.site) ? f.site : f.url))}${n ? ` · ${n} new` : ''}`, run: () => { if (S.readerId) closeReader(true); selectView(String(f.id)); if (isPhone()) setScreen('list'); } }); }
+      const stories = S.items.filter(i => !isEmailItem(i) && has(headline(i))).sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))).slice(0, 4);
+      for (const i of stories) rows.push({ g: 'Stories', ic: ICONS.edition, t: headline(i), sub: `${srcLabel(i)} · ${ago(i.date)}`, run: () => openReader(i.id) });
+    }
+    for (const [t, k, run, kbd] of jumpActions().filter(([t, k]) => has(t, k)).slice(0, q ? 6 : 4)) rows.push({ g: 'Do', ic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>', t, kbd, run });
+    return rows;
+  }
+  function paintJump() {
+    const q = $('jumpQ').value;
+    JP.rows = jumpRows(q); JP.sel = Math.min(JP.sel, Math.max(0, JP.rows.length - 1));
+    let g = '', h = '';
+    JP.rows.forEach((r, i) => {
+      if (r.g !== g) { g = r.g; h += `<h5>${esc(g)}</h5>`; }
+      const lead = r.av ? `<span class="fav jp-av" style="background:hsl(${hueFor(r.av.url)} 45% 42%)">${esc((r.av.title || '?').trim()[0] || '?')}</span>` : `<span class="jp-ic">${r.ic || ''}</span>`;
+      h += `<button type="button" class="jp-row" role="option" data-jp="${i}" aria-selected="${i === JP.sel}">${lead}<span class="jp-t"><b>${esc(r.t)}</b>${r.sub ? `<small>${esc(r.sub)}</small>` : ''}</span>${r.kbd ? `<kbd>${esc(r.kbd)}</kbd>` : i === JP.sel && !IOS ? '<kbd>↩</kbd>' : ''}</button>`;
+    });
+    $('jumpList').innerHTML = h || `<p class="jp-none">Nothing called “${esc(q.trim())}”. <button type="button" class="linkish" data-jp-search>Search for it</button></p>`;
+    $('jumpList').querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+  }
+  function openJump() {
+    hidePops(); closeMore();
+    $('jumpQ').value = ''; JP.sel = 0; paintJump();
+    $('jumpPanel').hidden = false; $('jumpQ').focus();
+  }
+  function closeJump() { $('jumpPanel').hidden = true; }
+  function runJump(i) { const r = JP.rows[i]; if (!r) return; closeJump(); r.run(); }
+  $('jumpQ').addEventListener('input', () => { JP.sel = 0; paintJump(); });
+  $('jumpQ').addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const n = JP.rows.length; if (!n) return; JP.sel = (JP.sel + (e.key === 'ArrowDown' ? 1 : n - 1)) % n; paintJump(); }
+    else if (e.key === 'Enter') { e.preventDefault(); runJump(JP.sel); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeJump(); }
+  });
+  $('jumpList').addEventListener('click', e => {
+    if (e.target.closest('[data-jp-search]')) { const q = $('jumpQ').value.trim(); closeJump(); if (S.readerId) closeReader(true); selectView('search'); if (isPhone()) setScreen('list'); if (q) searchAll(q); return; }
+    const b = e.target.closest('[data-jp]'); if (b) runJump(Number(b.dataset.jp));
+  });
+  $('jumpList').addEventListener('mousemove', e => { const b = e.target.closest('[data-jp]'); if (b && Number(b.dataset.jp) !== JP.sel) { JP.sel = Number(b.dataset.jp); $('jumpList').querySelectorAll('[data-jp]').forEach(x => x.setAttribute('aria-selected', String(x === b))); } });
+  $('jumpPanel').addEventListener('mousedown', e => { if (e.target.id === 'jumpPanel') closeJump(); });
+  document.addEventListener('keydown', e => {
+    if (e.defaultPrevented || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.code !== 'KeyK') return;
+    if (e.target.closest?.('[contenteditable="true"]')) return; // the editors use ⌘K for a link
+    e.preventDefault();
+    if ($('jumpPanel').hidden) openJump(); else closeJump();
+  });
+
+  // ---- Glass look (Mac and iPad; on by default, Settings › Appearance turns it off for this device)
+  const glassOn = () => store.get('glass') !== '0';
+  function applyGlass() { document.body.classList.toggle('glass', glassOn() && !MYDAY_APP); $('setGlass').checked = glassOn(); }
+  $('setGlass').onchange = () => { store.set('glass', $('setGlass').checked ? '' : '0'); applyGlass(); };
+  applyGlass();
+
+  // ---- Start simple: "What do you want to see?" after the first-run writer picks, and any time from Settings.
+  // Each choice is a set of hidden tabs (S.prefs.hiddenViews, the same switches as Settings › Show in the sidebar).
+  const START_ALL = OPTIONAL_VIEWS.map(([v]) => v);
+  const START_SETS = [
+    ['reading', 'Just reading', 'Blogs and the people who write them, and the Café where they answer each other.', ['Today', 'People', 'Café', 'Search', 'Discover', 'Read later'], []],
+    ['more', 'Reading and more', 'Adds videos, a morning front page, what’s trending and your books.', ['+ Videos', '+ Morning Edition', '+ Trending', '+ Books'], ['videos', 'edition', 'trending', 'books']],
+    ['all', 'Everything', 'Email, My Day, Help Wanted, and the Plus tools for writing on your own site.', ['+ Email', '+ My Day', '+ Help Wanted', '+ Writing (Plus)'], START_ALL]];
+  const startHidden = key => { const shown = new Set(START_SETS.find(x => x[0] === key)[4]); return START_ALL.filter(v => !shown.has(v)); };
+  function startNow() {
+    const h = hiddenViews();
+    return (START_SETS.find(([k]) => { const want = new Set(startHidden(k)); return want.size === START_ALL.filter(v => h.has(v)).length && [...want].every(v => h.has(v)); }) || [''])[0];
+  }
+  let startPick = '';
+  function openStart(first) {
+    startPick = startNow() || (first ? 'reading' : '');
+    let el = $('startPanel');
+    if (!el) { el = document.createElement('div'); el.id = 'startPanel'; el.className = 'overlay start-panel'; document.body.append(el); }
+    el.dataset.first = first ? '1' : '';
+    paintStart(); el.hidden = false;
+    el.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
+  }
+  function paintStart() {
+    const el = $('startPanel'), first = el.dataset.first === '1';
+    el.innerHTML = `<div class="sheet start-sheet" role="dialog" aria-modal="true" aria-labelledby="startTitle">
+      <h2 id="startTitle">What do you want to see?</h2>
+      <p class="start-lede">Pick a starting point. Every part is still one switch away in Settings.</p>
+      <div class="start-opts" role="radiogroup" aria-label="What to show">${START_SETS.map(([k, t, d, chips]) => `<button type="button" class="start-opt" role="radio" data-start="${k}" aria-checked="${startPick === k}">
+        <span class="start-rd" aria-hidden="true"></span><b>${esc(t)}</b><span class="start-d">${esc(d)}</span><span class="start-chips">${chips.map(c => `<i>${esc(c)}</i>`).join('')}</span></button>`).join('')}</div>
+      <div class="start-foot"><span>${first ? 'You can come back to this in Settings.' : 'Your feeds and everything you saved stay as they are.'}</span>
+        ${first ? '' : '<button class="btn" type="button" data-start-x>Cancel</button>'}<button class="btn primary" type="button" data-start-go${startPick ? '' : ' disabled'}>${first ? 'Start reading' : 'Use this'}</button></div></div>`;
+  }
+  function closeStart() { const el = $('startPanel'); if (el) el.hidden = true; }
+  document.addEventListener('click', e => {
+    const el = $('startPanel'); if (!el || el.hidden || !el.contains(e.target)) return;
+    const o = e.target.closest('[data-start]');
+    if (o) { startPick = o.dataset.start; paintStart(); el.querySelector(`[data-start="${startPick}"]`)?.focus({ preventScroll: true }); return; }
+    if (e.target.closest('[data-start-x]') || (e.target === el && el.dataset.first !== '1')) { closeStart(); return; }
+    if (e.target.closest('[data-start-go]') && startPick) {
+      S.prefs.hiddenViews = startHidden(startPick); savePrefs(); store.set('startPicked', '1');
+      closeStart();
+      if (hiddenViews().has(String(S.view))) selectView('today');
+      renderRail(); renderHead(); paintShowSettings();
+      status(`${START_SETS.find(x => x[0] === startPick)[1]}. Change it any time in Settings.`);
+    }
+  });
+  document.addEventListener('keydown', e => {
+    const el = $('startPanel'); if (!el || el.hidden) return;
+    if (e.key === 'Escape' && el.dataset.first !== '1') { e.stopPropagation(); closeStart(); }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault(); const i = Math.max(0, START_SETS.findIndex(x => x[0] === startPick)), n = START_SETS.length;
+      startPick = START_SETS[(i + (e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : n - 1)) % n][0]; paintStart(); el.querySelector(`[data-start="${startPick}"]`)?.focus();
+    }
+  }, true);
+  $('setStart').onclick = () => { closeSettings(); openStart(false); };
+
+  // ------------------------------------------------------------ A positive place to visit (David, Dec 11)
+  // 6 Something good today: a card on Today with happy posts, picked on this device by their words (nothing is sent
+  //   anywhere), and a "Lighter today" switch that moves heavy news to the bottom of Today.
+  // 7 Say thanks: a short note to the writer from the reader, by the way they like to hear from readers.
+  // 8 A good place to stop: when nothing new is left on Today, say so, and what you read.
+  // 9 Welcome back: after two days or more away, the people you read most first, and no unread counts in the sidebar.
+  const GOOD_RE = /\b(garden|gardening|tomato(es)?|harvest|bloom(ing|ed)?|flowers?|sunrise|sunset|northern lights|aurora|rainbow|finished|first (time|marathon|10k|5k|book|novel)|finally|celebrat\w*|birthday|anniversary|wedding|married|new baby|grandchild\w*|puppy|kitten|thank(s| you|ful)|grateful|gratitude|joy(ful)?|happy|happiness|delight\w*|lovely|beautiful|wonderful|kindness|kind words|neighbou?rs?|friends?hip|recipe|baking|baked|bread|hike|hiking|walk(ed|ing)? in|trip to|vacation|holiday|back to writing|i'?m back|small wins?|good news|proud|made my day|music|painting|sketch\w*|photos? from|knit\w*|quilt\w*|volunteer\w*)\b/i;
+  const HEAVY_RE = /\b(died|dies|death|dead|killed|killing|murder\w*|shooting|shot dead|war|wars|invasion|bomb\w*|attack(s|ed)?|terror\w*|massacre|genocide|cancer|tumou?r|diagnos\w*|grief|grieving|funeral|obituary|suicide|overdose|abuse\w*|assault\w*|crash(ed)?|disaster|earthquake|flood(s|ing)?|wildfires?|hurricane|layoffs?|laid off|recession|crisis|collapse\w*|scandal|indict\w*|lawsuit|impeach\w*|election|trump|outrage\w*|riot\w*|protest(s|ers)?|pandemic|outbreak)\b/i;
+  const itWords = it => `${it.title || ''} ${it.summary || ''}`;
+  const isHeavy = it => HEAVY_RE.test(itWords(it));
+  const isGood = it => !isHeavy(it) && GOOD_RE.test(itWords(it));
+  const lighterOn = () => store.get('lighter') === '1';
+  function lighterSort(list) {
+    const light = [], heavy = [];
+    for (const it of list) (isHeavy(it) ? heavy : light).push(it);
+    S.heavyMoved = heavy.length;
+    return light.concat(heavy);
+  }
+  function goodHtml() {
+    if (S.view !== 'today' || S.q) return '';
+    const sw = `<div class="gd-swrow"><button type="button" class="gd-sw" data-good="lighter" role="switch" aria-checked="${lighterOn()}" title="Move news about wars, deaths, disasters and politics to the bottom of Today">
+      <span class="gd-tg" aria-hidden="true"></span>Lighter today${lighterOn() && S.heavyMoved ? `<span class="gd-swn"> · ${S.heavyMoved} heavy ${S.heavyMoved === 1 ? 'post' : 'posts'} moved down</span>` : ''}</button></div>`;
+    if (store.get('goodHidden') === new Date().toDateString() || welcomeOn()) return sw;
+    const pool = S.items.filter(i => inScope(i, 'today') && !isMuted(i) && isGood(i) && !briefShown.has(i.id)).sort((a, b) => (!!a.read - !!b.read) || String(b.date).localeCompare(String(a.date)));
+    const seen = new Set(), picks = [];
+    for (const it of pool) { if (seen.has(it.feed_id)) continue; seen.add(it.feed_id); picks.push(it); if (picks.length === 4) break; }
+    if (!picks.length) return sw;
+    for (const p of picks) briefShown.add(p.id);
+    const [top, ...more] = picks, f = feedById(top.feed_id);
+    const mins = Math.max(1, Math.round(String(top.summary || '').split(/\s+/).length / 40));
+    return sw + `<section class="gd-card" aria-label="Something good today">
+      <div class="gd-k">${GD_SUN} Something good today</div>
+      <button type="button" class="gd-x" data-good="hide" title="Hide for today" aria-label="Hide Something good for today">×</button>
+      <button type="button" class="gd-h" data-good-open="${esc(top.id)}">${esc(gdTitle(top, isPhone() ? 100 : 150))}</button>
+      ${top.title && top.summary ? `<p class="gd-p">${esc(gdCut(top.summary, 180))}</p>` : ''}
+      <div class="gd-who">${nbFace(f, 'nb-av sm')}<span>${esc(srcLabel(top))} · ${ago(top.date)}</span></div>
+      ${more.length ? `<div class="gd-row">${more.slice(0, 3).map(it => `<button type="button" class="gd-mini${isWeb(it.image) ? ' gd-haspic' : ''}" data-good-open="${esc(it.id)}">${isWeb(it.image) ? `<img class="gd-pic" src="${esc(it.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : nbFace(feedById(it.feed_id), 'nb-av md')}<span><b>${esc(gdTitle(it, 90))}</b><small>${esc(srcLabel(it))}</small></span></button>`).join('')}</div>` : ''}
+    </section>`;
+  }
+  const gdCut = (t, n) => { t = String(t || '').trim(); return t.length > n ? t.slice(0, n).replace(/\s+\S*$/, '') + '…' : t; };
+  // A post with a title shows it; a short note shows its own words, in quotes
+  const gdTitle = (it, n = 150) => it.title ? headline(it) : `“${gdCut(it.summary || headline(it), n)}”`;
+  const GD_SUN = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
+  const GD_HEART = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>';
+  document.addEventListener('click', e => {
+    const o = e.target.closest('[data-good-open]');
+    if (o) { const it = item(o.dataset.goodOpen); if (it) openReader(it.id); return; }
+    const b = e.target.closest('[data-good]'); if (!b) return;
+    if (b.dataset.good === 'hide') { store.set('goodHidden', new Date().toDateString()); renderList(); }
+    if (b.dataset.good === 'lighter') { store.set('lighter', lighterOn() ? '0' : '1'); renderList(); }
+  });
+
+  // ---- 8 A good place to stop
+  function readToday() {
+    const day = new Date().toDateString();
+    return S.items.filter(i => i.read_at && new Date(i.read_at).toDateString() === day && !isEmailItem(i));
+  }
+  function stopHtml() {
+    if (S.view !== 'today' || S.q || unreadIn('today') > 0) return '';
+    const read = readToday(), people = [...new Set(read.map(i => i.feed_id))].map(feedById).filter(Boolean);
+    const words = read.length
+      ? `You read ${read.length} ${read.length === 1 ? 'post' : 'posts'} from ${people.length} ${people.length === 1 ? 'person' : 'people'} today. Nothing else is waiting, so this is a good place to stop.`
+      : 'Nothing new is waiting, so this is a good place to stop.';
+    return `<section class="gp-stop" aria-label="That’s everything new">
+      <div class="gp-sun" aria-hidden="true">${GD_SUN.replace(/14/g, '30')}</div>
+      <h2>That’s everything new</h2>
+      <p>${words}</p>
+      ${people.length ? `<div class="gp-faces">${people.slice(0, 6).map(f => nbFace(f, 'nb-av md')).join('')}</div>` : ''}
+      <div class="gp-acts"><button type="button" class="btn" data-gp="note">Write a short note</button><button type="button" class="btn" data-gp="find">Find someone new</button></div>
+      <p class="gp-later">New posts will wait here for you.</p>
+    </section>`;
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-gp]'); if (!b) return;
+    if (b.dataset.gp === 'find') selectView('discover');
+    if (b.dataset.gp === 'note') { selectView('talk'); setTimeout(() => document.querySelector('#list .n-form textarea')?.focus(), 200); }
+  });
+
+  // ---- 7 Say thanks
+  const THANKS = ['This made my day', 'Thanks for writing this', 'I learned something here', 'I’m glad you’re still blogging'];
+  function thanksWeek() {
+    let l = []; try { l = JSON.parse(store.get('thanks') || '[]'); } catch {}
+    const wk = Date.now() - 7 * DAY;
+    return l.filter(x => x.at > wk);
+  }
+  function thanksOk(it) { return !!it && !isEmailItem(it) && !socialKind(it.link) && isWeb(it.link); }
+  // A heart at the end of the post, where you've just finished reading it (the reader's top bar is full)
+  function thanksEndHtml(it) {
+    if (!thanksOk(it)) return '';
+    const f = feedById(it.feed_id), who = (it.byline || f?.title || '').split(/[ ,]/)[0];
+    return `<div class="ty-end"><button type="button" class="ty-endb" data-ty-open>${GD_HEART}<span>Say thanks${who ? ` to ${esc(who)}` : ''}</span></button></div>`;
+  }
+  async function openThanks() {
+    const it = item(S.readerId); if (!thanksOk(it)) return;
+    const f = feedById(it.feed_id), who = (it.byline || f?.title || 'the writer').split(/[ ,]/)[0] || 'them';
+    const wk = thanksWeek().length;
+    const el = sheet('thanksSheet', `<div class="ty-top">${nbFace(f, 'nb-av md')}<div><h2>Thank ${esc(who)} for this post</h2>
+        <p class="note" id="tyHow">Finding how ${esc(f?.title || 'they')} likes to hear from readers…</p></div></div>
+      <div class="ty-chips" role="radiogroup" aria-label="Your note">${THANKS.map((t, n) => `<button type="button" class="ty-chip" role="radio" aria-checked="${n === 0}" data-ty="${esc(t)}">${esc(t)}</button>`).join('')}
+        <button type="button" class="ty-chip" role="radio" aria-checked="false" data-ty="">+ Write your own</button></div>
+      <textarea id="tyText" rows="3" hidden placeholder="Write a few words to ${esc(who)}"></textarea>
+      <div class="row sheet-foot"><span class="ty-count">${wk ? `You’ve thanked ${wk} ${wk === 1 ? 'writer' : 'writers'} this week ${GD_HEART}` : ''}</span>
+        <button class="btn" type="button" id="tyCancel">Cancel</button><button class="btn primary" type="button" id="tySend" disabled>Send thanks</button></div>`, 'Say thanks');
+    el.classList.add('ty-sheet');
+    let way = null;
+    const text = () => { const on = el.querySelector('.ty-chip[aria-checked="true"]'); return on?.dataset.ty ? on.dataset.ty : $('tyText').value.trim(); };
+    el.querySelector('.ty-chips').onclick = e => {
+      const c = e.target.closest('.ty-chip'); if (!c) return;
+      el.querySelectorAll('.ty-chip').forEach(x => x.setAttribute('aria-checked', x === c));
+      $('tyText').hidden = !!c.dataset.ty; if (!c.dataset.ty) $('tyText').focus();
+    };
+    $('tyCancel').onclick = () => { el.hidden = true; };
+    $('tySend').onclick = async () => {
+      const t = text(); if (!t || !way) return;
+      el.hidden = true;
+      const l = thanksWeek(); l.push({ at: Date.now(), feed: it.feed_id }); store.set('thanks', JSON.stringify(l.slice(-200)));
+      const body = `${t}\n\n—\nAbout “${headline(it)}”\n${it.link}`;
+      if (way.kind === 'mail' && MAIL.account) return openMailCompose({ to: way.to, subject: `Thank you for “${headline(it)}”`, body });
+      if (way.kind === 'mail') { try { await invoke('open_external', { url: `mailto:${way.to}?subject=${encodeURIComponent(`Thank you for “${headline(it)}”`)}&body=${encodeURIComponent(body)}` }); } catch (err) { status(msg(err), true); } return; }
+      let copied = false; try { await navigator.clipboard.writeText(t); copied = true; } catch {}
+      openWeb(way.url);
+      status(copied ? 'Your note is copied. Paste it into the comment box.' : `Copying didn’t work. Your note: ${t}`);
+    };
+    try {
+      let o = await invoke('reply_options', { itemId: it.id });
+      const addr = o.email && plainAddress(o.email.address);
+      way = o.comments ? { kind: 'web', url: o.comments, say: 'It goes to the comments on the post. Your note is copied for you to paste.' }
+        : addr ? { kind: 'mail', to: addr, say: `It goes by email to ${addr}.` }
+        : o.contact ? { kind: 'web', url: o.contact, say: 'It opens their contact page with your note copied.' } : null;
+    } catch {}
+    if (el.hidden) return;
+    $('tyHow').textContent = way ? way.say : `${f?.title || 'This writer'} doesn’t list a way to reach them on this post.`;
+    $('tySend').disabled = !way;
+  }
+  document.addEventListener('click', e => { if (e.target.closest('[data-ty-open]')) openThanks(); });
+
+  // ---- 9 Welcome back
+  const WB = { away: 0, on: false };
+  (() => {
+    const last = +store.get('wbSeen') || 0, now = Date.now();
+    if (last && now - last >= 2 * DAY && store.get('welcomeOff') !== '1') { WB.away = Math.floor((now - last) / DAY); WB.on = true; }
+    store.set('wbSeen', String(now));
+    setInterval(() => { if (!document.hidden) store.set('wbSeen', String(Date.now())); }, 5 * 60e3);
+    document.addEventListener('visibilitychange', () => { store.set('wbSeen', String(Date.now())); });
+  })();
+  const welcomeOn = () => WB.on && !MYDAY_APP;
+  const welcomeSub = () => `Welcome back. You were away ${WB.away} days.`;
+  function welcomeEnd() { WB.on = false; document.body.classList.remove('welcome'); renderRail(); renderHead(); renderList(); }
+  function welcomeHtml() {
+    if (!welcomeOn() || S.view !== 'today' || S.q) return '';
+    const reads = new Map();
+    for (const i of S.items) if (i.read_at) reads.set(i.feed_id, (reads.get(i.feed_id) || 0) + 1);
+    const fresh = S.items.filter(i => !i.read && inScope(i, 'today') && !isMuted(i) && !briefShown.has(i.id));
+    const best = new Map();
+    for (const i of fresh) if (!best.has(i.feed_id) || String(i.date) > String(best.get(i.feed_id).date)) best.set(i.feed_id, i);
+    const top = [...best.values()].sort((a, b) => (reads.get(b.feed_id) || 0) - (reads.get(a.feed_id) || 0)).slice(0, 3);
+    for (const t of top) briefShown.add(t.id);
+    const waiting = S.items.filter(i => !i.read && inScope(i, 'all') && !isMuted(i)).length;
+    return `<section class="gd-card wb-card" aria-label="While you were away">
+      <div class="gd-k">${GD_SUN} While you were away</div>
+      <button type="button" class="gd-x" data-wb="end" title="Back to the usual Today" aria-label="Close">×</button>
+      <div class="gd-h">${top.length ? `${top.length === 1 ? 'Someone' : top.length === 2 ? 'Two people' : 'Three people'} you read most wrote something new.` : 'Nothing piled up. Here’s what’s new today.'}</div>
+      ${top.length ? `<div class="gd-row">${top.map(it => `<button type="button" class="gd-mini${isWeb(it.image) ? ' gd-haspic' : ''}" data-good-open="${esc(it.id)}">${isWeb(it.image) ? `<img class="gd-pic" src="${esc(it.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : nbFace(feedById(it.feed_id), 'nb-av md')}<span><b>${esc(feedById(it.feed_id)?.title || srcLabel(it))}</b><small>${esc(gdTitle(it, 80))}</small></span></button>`).join('')}</div>` : ''}
+      <p class="gd-p wb-p">Older posts are set aside, not counted.${waiting ? ` <button type="button" class="linkish" data-wb="all">See all ${waiting}</button> any time.` : ''}</p>
+    </section>`;
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-wb]'); if (!b) return;
+    if (b.dataset.wb === 'all') { welcomeEnd(); selectView('all'); return; }
+    welcomeEnd();
+  });
+  if (welcomeOn()) document.body.classList.add('welcome');
+
+  // ------------------------------------------------------------ Useful information (David, Dec 11: "display information
+  // differently or add information that is useful"; "a positive portal to the internet, not like the social media ghettos")
+  // 1 Today at a glance: what's new in one line, then a few tiles (a conversation, someone back, most talked about, quiet
+  //   lately) and the quote of the day.  2 Story details: comments, who answered, "Back after".  3 Posts that answer each
+  //   other shown as one thread.  4 A writer card from the name over a post.  5 The good web today: Flickr's photo of the
+  //   day, NASA's picture, Wikipedia's featured article and picture, a painting from The Met, a site your writers link to.
+  const UX_FACES = fs => `<span class="ux-faces">${fs.filter(Boolean).slice(0, 4).map(f => nbFace(f, 'nb-av sm')).join('')}</span>`;
+  const firstName = f => (f?.title || '').split(/[ ,]/)[0];
+  const andList = a => a.length < 2 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
+  function quoteToday() {
+    const hs = S.highlights.filter(h => (h.text || '').trim().length > 30 && h.text.length < 260).slice(0, 60);
+    const pool = [...PL_QUOTES.map(([t, by]) => ({ t, by })), ...hs.map(h => { const it = S.items.find(i => i.id === h.item_id); return { t: h.text.replace(/\s+/g, ' ').trim(), by: it ? cardWriter(it) : '', mine: true }; })];
+    pool.sort((a, b) => { const h = x => { let n = 0; for (const ch of x.t) n = (n * 31 + ch.charCodeAt(0)) >>> 0; return n; }; return h(a) - h(b); });
+    const d = new Date(), day = Math.floor((d.getTime() - d.getTimezoneOffset() * 60000) / DAY);
+    return pool[((day % pool.length) + pool.length) % pool.length];
+  }
+  // Threads among a set of stories: each answer is joined to the post it answers, up to its first post
+  function threadRoot(it, x) { let r = it; for (let k = 0; k < 4 && x.replyTo.get(r.id); k++) r = x.replyTo.get(r.id); return r; }
+
+  // ---- 1 Today at a glance
+  // Top conversations (David, Dec 12; was "Today at a glance"): the posts the Café flags as Lively or Loved
+  // (more than 7 replies or 50 likes; busyTag), most talked about first. Last three days.
+  function convHtml() { // named apart from My Day's glanceHtml (a clash made this show twice)
+    if (S.view !== 'today' || S.q || store.get('glanceOff') === '1') return '';
+    const x = nbIndex(), uxPic = it => it && isWeb(it.image) ? `<span class="ux-pic"><img src="${esc(it.image)}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>` : '';
+    const talk = i => { const w = isWeb(i.link) ? WM.get(i.link) : null; return { r: (i.comments > 0 ? i.comments : 0) + (w?.reply || 0) + (x.answers.get(i.id) || []).length, l: w?.like || 0 }; };
+    const lively = S.items.filter(i => Date.now() - Date.parse(i.date) < 3 * DAY && !isMuted(i) && !isEmailItem(i) && !briefShown.has(i.id))
+      .map(i => ({ i, ...talk(i) })).filter(t => t.r > BUSY_REPLIES || t.l > BUSY_LIKES)
+      .sort((a, b) => (b.r + b.l / 6) - (a.r + a.l / 6)).slice(0, 3);
+    if (!lively.length) return '';
+    for (const t of lively) briefShown.add(t.i.id);
+    const tiles = lively.map(({ i, r, l }) => {
+      const ans = (x.answers.get(i.id) || []).map(nbWho), who = [nbWho(i), ...ans].filter((f, n, a) => f && a.indexOf(f) === n);
+      const label = r > BUSY_REPLIES && l > BUSY_LIKES ? `Lively · ${r} replies · ${l} likes` : r > BUSY_REPLIES ? `Lively · ${r} replies` : `Loved · ${l} likes`;
+      return `<button type="button" class="ux-t${isWeb(i.image) ? ' ux-haspic' : ''}" data-ux-open="${esc(i.id)}">${uxPic(i)}<span class="ux-k ux-lively">${NB_FLAME}${esc(label)}</span><b>${esc(gdTitle(i, 80))}</b>
+        <p>${who.length > 1 ? `${esc(firstName(who[0]))} started it. ${esc(andList(who.slice(1).map(firstName)))} answered on their blogs.` : esc(srcLabel(i))}</p>${UX_FACES(who)}</button>`;
+    });
+    return `<section class="ux-glance" aria-label="Top conversations">
+      <div class="ux-top"><span class="ux-big">Top conversations</span><span class="ux-sub">The lively ones in the Café</span>
+        <button class="b-link ux-more" type="button" data-view="talk">More in the Café</button></div>
+      <div class="ux-grid n${tiles.length}">${tiles.join('')}</div>
+    </section>`;
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-ux-open]'); if (!b) return;
+    const it = item(b.dataset.uxOpen); if (it) openReader(it.id);
+  });
+
+  // ---- 2 Story details, under the summary in a list
+  function detailsHtml(it) {
+    if (isEmailItem(it) || S.view === 'saved') return '';
+    const x = nbIndex(), plain = [], chips = [];
+    if (!it.title) plain.push('Note');
+    if (it.comments > 0) plain.push(`${it.comments} ${it.comments === 1 ? 'comment' : 'comments'}`);
+    const ans = (x.answers.get(it.id) || []).map(nbWho).filter((f, n, a) => f && a.indexOf(f) === n);
+    if (ans.length) chips.push(`<span class="ux-chip acc">${esc(andList(ans.slice(0, 3).map(firstName)))}${ans.length > 3 ? ' and more' : ''} answered this</span>`);
+    const to = x.replyTo.get(it.id);
+    if (to) chips.push(`<span class="ux-chip acc">Answers ${esc(nbWho(to)?.title || srcLabel(to))}</span>`);
+    if (x.back.get(it.id)) chips.push(`<span class="ux-chip warm">Back after ${x.back.get(it.id)} months</span>`);
+    else if (isGood(it)) chips.push('<span class="ux-chip warm">Something good</span>');
+    if (!plain.length && !chips.length) return '';
+    return `<div class="ux-line">${plain.length ? `<span class="ux-plain">${plain.join(' · ')}</span>` : ''}${chips.join('')}</div>`;
+  }
+
+  // ---- 3 Conversations as one thread, in lists of stories
+  function threadsIn(list) {
+    const x = nbIndex(), ids = new Set(list.map(i => i.id)), groups = new Map();
+    for (const it of list) {
+      const r = threadRoot(it, x);
+      if (!groups.has(r.id)) groups.set(r.id, new Set());
+      groups.get(r.id).add(it.id);
+      if (ids.has(r.id)) groups.get(r.id).add(r.id);
+    }
+    const out = new Map(); // first story shown → thread
+    for (const [rid, set] of groups) {
+      if (set.size < 2) continue;
+      const root = item(rid), posts = [root, ...(x.answers.get(rid) || []).filter(a => set.has(a.id))].filter(Boolean);
+      for (const a of [...set].map(item)) if (a && !posts.includes(a)) posts.push(a);
+      const first = list.find(i => set.has(i.id));
+      out.set(first.id, { root, posts, ids: set });
+    }
+    return out;
+  }
+  function threadHtml(t) {
+    const x = nbIndex(), who = t.posts.map(nbWho).filter((f, n, a) => f && a.indexOf(f) === n);
+    return `<section class="ux-th" aria-label="A conversation"><span class="ux-k">A conversation between ${who.length} blogs you read</span>
+      <h3>${esc(gdTitle(t.root, 90))}</h3>
+      ${t.posts.map(p => { const to = x.replyTo.get(p.id), f = nbWho(p);
+        return `<button type="button" class="ux-p${p.read ? ' read' : ''}" data-ux-open="${esc(p.id)}">${nbFace(f, 'nb-av sm')}<span><span class="ux-pw"><b>${esc(f?.title || srcLabel(p))}</b><time>${ago(p.date)}${to && p !== t.root ? ` · answering ${esc(firstName(nbWho(to)))}` : ''}</time></span>
+          ${p.title ? `<span class="ux-pt">${esc(headline(p))}</span>` : ''}<span class="ux-ps">${esc(gdCut(p.summary || '', 140))}</span></span></button>`; }).join('')}
+      <div class="ux-foot"><button type="button" class="btn primary" data-ux-open="${esc(t.root.id)}">Read from the start</button></div></section>`;
+  }
+
+  // ---- 4 Writer card: the name over a post
+  async function openWriterCard(fid, anchor) {
+    const f = feedById(fid); if (!f) return;
+    closeWriterCard();
+    const mine = S.items.filter(i => personId(i.feed_id) === personId(f.id) || i.feed_id === f.id);
+    const read = mine.filter(i => i.read).length, hl = S.highlights.filter(h => mine.some(i => i.id === h.item_id)).length;
+    const tags = new Map(); for (const i of mine) for (const t of (i.tags || '').split('\t').map(s => s.trim().toLowerCase()).filter(Boolean)) tags.set(t, (tags.get(t) || 0) + 1);
+    const topTags = [...tags].sort((a, b) => b[1] - a[1]).slice(0, 3).map(t => t[0]);
+    const per = f.recent >= 8 ? `${Math.round(f.recent / 4.3)}×` : f.recent > 0 ? `${f.recent}` : '0';
+    const perL = f.recent >= 8 ? 'posts a week' : 'posts this month';
+    const since = mine.length ? mine.reduce((a, b) => a.date < b.date ? a : b).date : '';
+    const host = (hostOfU(f.site) || hostOfU(f.url) || '').replace(/^www\./, '');
+    const el = document.createElement('div'); el.className = 'ux-wc'; el.id = 'writerCard'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', f.title);
+    el.innerHTML = `${isPhone() ? '<div class="ux-grip"></div>' : ''}<div class="ux-wh">${nbFace(f, 'nb-av')}<div><h4>${esc(f.title)}</h4><small>${esc(host)}</small></div>
+        <button type="button" class="gd-x" data-wc="close" aria-label="Close">×</button></div>
+      <div class="ux-st"><div><b>${per}</b><span>${perL}</span></div><div><b>${mine.length ? Math.round(read / mine.length * 100) : 0}%</b><span>of them you read</span></div><div><b>${hl}</b><span>${hl === 1 ? 'passage' : 'passages'} you highlighted</span></div></div>
+      ${since ? `<div class="ux-row"><span>Their oldest post here</span><b>${esc(new Date(since).toLocaleDateString([], { month: 'long', year: 'numeric' }))}</b></div>` : ''}
+      ${f.latest ? `<div class="ux-row"><span>Last post</span><b>${esc(agoWords(f.latest))}</b></div>` : ''}
+      ${topTags.length ? `<div class="ux-row"><span>Writes about</span><b>${esc(topTags.join(', '))}</b></div>` : ''}
+      <div class="ux-row" id="wcRoll"${isWeb(f.site) ? '' : ' hidden'}><span>On their blogroll</span><b>Looking…</b></div>
+      <div class="ux-row" id="wcReach"><span>Best way to reach them</span><b>Looking…</b></div>
+      <div class="ux-acts"><button type="button" class="btn" data-wc="all">All their posts</button>${isWeb(f.site) ? '<button type="button" class="btn" data-wc="site">Visit their site</button>' : ''}</div>`;
+    document.body.appendChild(el);
+    if (isPhone()) { el.classList.add('sheet-like'); const dim = document.createElement('div'); dim.className = 'ux-dim'; dim.id = 'writerDim'; document.body.appendChild(dim); }
+    else { const r = anchor.getBoundingClientRect(); el.style.left = Math.max(10, Math.min(r.left, innerWidth - el.offsetWidth - 14)) + 'px'; el.style.top = Math.min(r.bottom + 8, innerHeight - el.offsetHeight - 10) + 'px'; }
+    el.addEventListener('click', e => {
+      const b = e.target.closest('[data-wc]'); if (!b) return;
+      closeWriterCard();
+      if (b.dataset.wc === 'all') selectView(String(f.id));
+      if (b.dataset.wc === 'site') openWeb(f.site);
+    });
+    const it = mine.sort((a, b) => b.date.localeCompare(a.date))[0];
+    if (it) invoke('reply_options', { itemId: it.id }).then(o => {
+      const w = [o.comments ? 'Comments' : '', o.email ? 'email' : '', o.contact ? 'their contact page' : ''].filter(Boolean);
+      const t = document.querySelector('#wcReach b'); if (t) t.textContent = w.length ? w.join(', or ').replace(/^./, c => c.toUpperCase()) : 'Their site';
+    }).catch(() => { const r = $('wcReach'); if (r) r.hidden = true; });
+    else $('wcReach').hidden = true;
+    if (isWeb(f.site)) invoke('person_blogroll', { site: f.site }).then(list => {
+      const row = $('wcRoll'); if (!row) return;
+      if (!list?.length) { row.hidden = true; return; }
+      const hosts = new Set(S.feeds.map(x => bareHost(hostOfU(x.site) || '')));
+      const known = list.filter(e => hosts.has(bareHost(hostOfU(e.url || e.site || '') || ''))).length;
+      row.querySelector('b').textContent = `${list.length} ${list.length === 1 ? 'site' : 'sites'}${known ? `, ${known} you read` : ''}`;
+    }).catch(() => { const r = $('wcRoll'); if (r) r.hidden = true; });
+  }
+  function closeWriterCard() { $('writerCard')?.remove(); $('writerDim')?.remove(); }
+  document.addEventListener('click', e => {
+    const w = e.target.closest('[data-wcard]');
+    if (w) { e.preventDefault(); e.stopPropagation(); openWriterCard(+w.dataset.wcard, w); return; }
+    if ($('writerCard') && !e.target.closest('#writerCard')) closeWriterCard();
+  }, true);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('writerCard')) closeWriterCard(); });
+
+  // ---- 5 The good web today
+  const gwOn = () => S.view === 'today' && !S.q && store.get('goodWebOff') !== '1' && store.get('gwHidden') !== new Date().toDateString() && !MYDAY_APP;
+  let gwAsked = '';
+  function gwData() {
+    const d = new Date(), day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    let kept = null; try { kept = JSON.parse(store.get('goodWeb') || 'null'); } catch {}
+    if ((!kept || kept.day !== day) && gwAsked !== day) {
+      gwAsked = day;
+      tauriInvoke('good_web', { date: day }).then(items => {
+        if (!Array.isArray(items) || !items.length) return;
+        store.set('goodWeb', JSON.stringify({ day, items: items.filter(i => isWeb(i.url)) }));
+        if (S.view === 'today') renderList();
+      }).catch(() => {});
+    }
+    return kept?.day === day ? kept.items : (kept?.items || []);
+  }
+  function goodWebHtml() {
+    if (!gwOn()) return '';
+    const items = gwData();
+    let flickr = null; try { const k = JSON.parse(store.get('flPotd') || 'null'); if (k?.day === new Date().toDateString() && SOC.accounts?.flickr && !hiddenViews().has('flickr') && store.get('potdHidden') !== new Date().toDateString()) flickr = k.photo; } catch {}
+    if (store.get('briefHidden') !== new Date().toDateString()) flickr = null; // the photo leads the morning card instead (David, Dec 12)
+    const writers = nbIndex().writers.slice(0, 3);
+    if (!items.length && !flickr && !writers.length) return '';
+    // Four places, every one with a picture (David, Dec 12): a link without one borrows its page's own preview picture.
+    const tile = (src, title, text, img, icon, attrs) => {
+      const pic = isWeb(img) ? img : gwPic(attrs.match(/data-gw="([^"]+)"/)?.[1]);
+      return pic ? `<button type="button" class="ux-c pic" ${attrs} style="background-image:url('${esc(pic).replace(/'/g, '%27')}')"><span class="ux-src">${esc(src)}</span><b>${esc(title)}</b>${text ? `<small>${esc(text)}</small>` : ''}</button>`
+        : `<button type="button" class="ux-c" ${attrs}><span class="ux-ic" aria-hidden="true">${icon}</span><span class="ux-src">${esc(src)}</span><b>${esc(title)}</b>${text ? `<small>${esc(text)}</small>` : ''}</button>`;
+    };
+    const tiles = [];
+    if (flickr) tiles.push(tile('Flickr Explore · Photo of the day', flickr.title || 'Untitled', flickr.name ? `by ${flickr.name}` : '', flickr.big || flickr.img, '📷', 'data-potd="open"'));
+    const order = { nasa: 0, wikiimage: 1, wikipedia: 2, met: 3 };
+    for (const i of [...items].sort((a, b) => (order[a.kind] ?? 9) - (order[b.kind] ?? 9)))
+      tiles.push(tile(i.source, i.title, i.kind === 'met' ? i.text : gdCut(i.text || '', 90), i.image, i.kind === 'wikipedia' ? '📖' : '✨', `data-gw="${esc(i.url)}"`));
+    for (const w of writers) {
+      if (tiles.length >= 4) break;
+      const by = [...w.by].map(id => feedById(id)?.title).filter(Boolean);
+      const who = by.length > 2 ? `${by.slice(0, 2).join(', ')} and ${by.length - 2} more` : andList(by);
+      tiles.push(tile('Wander · a site your writers link to', w.host, who ? `Linked by ${who}` : '', '', '🧭', `data-gw="https://${esc(w.host)}/"`));
+    }
+    const shown = tiles.slice(0, tiles.length >= 4 ? 4 : tiles.length >= 2 ? 2 : 1);
+    return `<section class="ux-gw" aria-label="The good web today"><div class="ux-gwh"><div><span class="ux-k">Out on the good web today</span><h2>Places worth a visit</h2></div>
+      <button type="button" class="gd-x" data-gw-hide title="Hide for today" aria-label="Hide the good web for today">×</button></div>
+      <div class="ux-pg n${shown.length}">${shown.join('')}</div></section>`;
+  }
+  // A page's own preview picture (og:image), looked up once and kept on this device.
+  const GWP = (() => { try { return JSON.parse(store.get('gwPics') || '{}'); } catch { return {}; } })();
+  const gwAskedPic = new Set();
+  function gwPic(url) {
+    if (!isWeb(url)) return '';
+    if (url in GWP) return GWP[url];
+    if (!gwAskedPic.has(url)) {
+      gwAskedPic.add(url);
+      tauriInvoke('page_card', { url }).then(c => {
+        GWP[url] = isWeb(c?.image) ? c.image : '';
+        const keys = Object.keys(GWP); if (keys.length > 60) delete GWP[keys[0]];
+        store.set('gwPics', JSON.stringify(GWP));
+        if (GWP[url] && S.view === 'today') renderList();
+      }).catch(() => { GWP[url] = ''; });
+    }
+    return '';
+  }
+  document.addEventListener('click', e => {
+    if (e.target.closest('[data-gw-hide]')) { store.set('gwHidden', new Date().toDateString()); renderList(); return; }
+    const b = e.target.closest('[data-gw]'); if (b) openWeb(b.dataset.gw);
+  });
 
   // A thin line under the top bar once stories are scrolling beneath it.
   const scrollerOf = () => (isSplit() ? $('listView') : $('main'));

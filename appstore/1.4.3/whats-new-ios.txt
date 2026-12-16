@@ -1,0 +1,17 @@
+A new Today page, an easier app all around, and Email that works like Mail.
+
+NEW
+• Today puts your reading and the Café on one page: the Flickr photo of the day beside the latest posts from people you read, a short quote of the day, your latest video, New in the Café, Top conversations and Something good today. A post shows up only once.
+• Lighter today moves heavy news further down.
+• The good web today: Wikipedia's featured article, NASA's picture of the day and art from The Met.
+• A tab bar on iPhone with Today, People, Café, Search and More. Touch and hold a tile in More to put it in the bar.
+• Jump to anything finds tabs, writers, stories, actions and settings.
+• Tidier headers: the date, what's new and the weather on one line.
+• A glass look on iPad, and Start simple for new readers: Just reading, Reading and talking, or Everything.
+• Say thanks to a writer at the end of a post, and a Welcome back after time away.
+• Email works like Mail: whole conversations, flags kept on your mail server, smart mailboxes, Send Later, Undo Send, Remind Me, search tokens and Mail's swipes.
+• In the Café, your replies to Mastodon posts land in the post's thread, and your own posts in Café › You have a Reply button to add to the thread on Mastodon or Bluesky.
+
+ALSO
+• Writer cards, read times, and conversations shown as one thread.
+• Many fixes.

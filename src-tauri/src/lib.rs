@@ -21,6 +21,7 @@ mod watch;
 mod share;
 mod email;
 mod webmention;
+mod fedi;
 mod review;
 mod appicon;
 mod youtube;
@@ -31,6 +32,7 @@ mod journal;
 mod mybooks;
 mod speech;
 mod spell;
+mod goodweb;
 
 use futures::stream::{self, StreamExt};
 use rusqlite::Connection;
@@ -95,7 +97,7 @@ struct RefreshProgress {
     total: usize,
 }
 
-type Shared = Arc<AppState>;
+pub(crate) type Shared = Arc<AppState>;
 // Commands that take the database lock run with #[tauri::command(async)], off the main thread (David, Dec 2: the
 // app locked up opening a story on Today). A plain #[tauri::command] runs on the main thread, so while a refresh or
 // a sync round held the database, opening a story (which marks it read) froze the whole window until they let go.
@@ -3837,11 +3839,19 @@ async fn reply_options(state: State<'_, Shared>, item_id: String) -> Result<repl
     if !link.starts_with("http") {
         return Err("This story has no web page to reply to.".into());
     }
-    let mut opts = reply::find(&state.client, &link, &feed_url).await;
+    let (mut opts, fedi, home_fedi) = tokio::join!(
+        reply::find(&state.client, &link, &feed_url),
+        fedi::post_address(&state.client, &link),
+        fedi::home_federates(),
+    );
     // Some sites name their Webmention address only in the server's Link header, not in the page
     if !opts.webmention {
         opts.webmention = webmention::discover(&state.client, &link).await.is_some();
     }
+    // a post on Mastodon (or elsewhere on the fediverse): a reply from your site lands in its thread when your
+    // site runs the ActivityPub plugin
+    opts.fediverse_thread = fedi.is_some() && home_fedi;
+    opts.fediverse = fedi;
     Ok(opts)
 }
 
@@ -4342,6 +4352,7 @@ pub fn run() {
             social::people_likes,
             social::post_comments,
             person_blogroll,
+            goodweb::good_web,
             now_page,
             social::site_like,
             social::social_like,
