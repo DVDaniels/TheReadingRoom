@@ -51,8 +51,17 @@ final class ShareViewController: UIViewController {
             }
         }
         let ok = found.map { SharedStore.addToInbox(url: $0.absoluteString, title: title) } ?? false
-        label.text = found == nil ? "There’s no web page to save here." : ok ? "Saved to Read later ✓\nIt’s there next time you open The Reading Room." : "Couldn’t save this page. Try again."
+        let comment = found.map(isYourComment) ?? false
+        label.text = found == nil ? "There’s no web page to save here." : !ok ? "Couldn’t save this page. Try again."
+            : comment ? "Following replies to your comment ✓\nAnswers to you show up in Café › You." : "Saved to Read later ✓\nIt’s there next time you open The Reading Room."
         try? await Task.sleep(nanoseconds: ok ? 1_200_000_000 : 2_000_000_000)
         extensionContext?.completeRequest(returningItems: nil)
     }
+}
+
+/// A page shared right after you commented on it: its address points at your comment (#comment-123, or
+/// ?unapproved=123 while it waits for approval). The app follows the replies (Café › You) instead of saving it.
+func isYourComment(_ u: URL) -> Bool {
+    if let f = u.fragment, f.hasPrefix("comment-"), Int(f.dropFirst(8)) != nil { return true }
+    return URLComponents(url: u, resolvingAgainstBaseURL: false)?.queryItems?.contains { $0.name == "unapproved" && Int($0.value ?? "") != nil } ?? false
 }

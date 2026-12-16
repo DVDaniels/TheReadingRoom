@@ -7,9 +7,13 @@
   const addr = $('addr'), lock = document.querySelector('.lock');
   let url = '', editing = false;
   const nav = (action, extra = {}) => invoke('web_nav', { action, ...extra }).catch(() => {});
+  // the post you just commented on (Café › You follows the replies): its address without #comment-… or ?unapproved=…
+  let following = '';
+  const postOf = u => { try { const x = new URL(u); x.hash = ''; x.searchParams.delete('unapproved'); x.searchParams.delete('moderation-hash'); return x.href; } catch { return ''; } };
   function show(s) {
     if (!s) return;
     url = s.url || url;
+    $('replies').hidden = !following || postOf(url) !== following;
     document.body.classList.toggle('loading', !!s.loading);
     $('reload').title = s.loading ? 'Stop' : 'Reload (⌘R)';
     lock.style.visibility = url.startsWith('https:') ? 'visible' : 'hidden';
@@ -25,6 +29,7 @@
   $('browser').onclick = () => nav('browser');
   $('follow').onclick = () => nav('follow');
   $('reblog').onclick = () => nav('reblog');
+  $('replies').onclick = () => nav('replies');
   $('copy').onclick = async () => {
     try { await navigator.clipboard.writeText(url); } catch { const t = document.createElement('textarea'); t.value = url; document.body.append(t); t.select(); document.execCommand('copy'); t.remove(); }
     $('copy').style.color = 'var(--accent)'; setTimeout(() => { $('copy').style.color = ''; }, 900);
@@ -36,6 +41,7 @@
     if (e.key === ']') { e.preventDefault(); nav('forward'); }
   });
   T.event.listen('web-state', e => show(e.payload));
+  T.event.listen('web-following', e => { following = postOf(String(e.payload || '')); show({ url }); });
   T.event.listen('app-theme', e => { const t = e.payload; if (t && t !== 'auto') document.documentElement.dataset.theme = t; else document.documentElement.removeAttribute('data-theme'); });
   invoke('web_state').then(show).catch(() => {});
 })();

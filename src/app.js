@@ -7437,10 +7437,36 @@
       ${meta.unsub ? '<button class="linkish" type="button" data-mailact="unsub">Unsubscribe</button>' : ''}
       ${blog ? `<button class="linkish mh-blog" type="button" data-view="${esc(String(blog.id))}" title="See their posts">You follow their blog, ${esc(blog.title)}</button>` : ''}`;
     if (acts.textContent.trim()) head.after(acts);
+    paintMailComment(it, body, acts.textContent.trim() ? acts : head);
     acts.addEventListener('click', e => {
       const b = e.target.closest('[data-mailact]'); if (!b) return;
       if (b.dataset.mailact === 'unsub') mailUnsubscribe(it);
       if (b.dataset.mailact === 'feed') mailFollowFeed(it, b);
+    });
+  }
+  // A notice of a reply to a comment you left on someone's blog (WordPress, Jetpack and the like link the new
+  // comment: …/post/#comment-123): offer to follow that conversation in Café › You (David, Dec 16)
+  function paintMailComment(it, body, after) {
+    body.querySelector('.mail-yc')?.remove();
+    const mine = bareHost(hostOfU(SOC.accounts?.site?.site || myFeed()?.site || ''));
+    const link = [...body.querySelectorAll('a[href*="#comment-"]')].map(a => a.href).find(h => isWeb(h) && (!mine || bareHost(hostOfU(h)) !== mine));
+    if (!link || !/comment|repl/i.test(headline(it) + ' ' + (body.textContent || '').slice(0, 2000))) return;
+    const post = mcPost(link), had = mcFind(post);
+    const bar = document.createElement('div'); bar.className = 'mail-yc';
+    bar.innerHTML = had ? `<div><b>You’re following this conversation</b>Answers to your comment on ${esc(hostOfU(post))} show up in Café › You.</div><button class="btn" type="button" data-yc="show">Show in Café</button>`
+      : `<div><b>A reply to a comment you left?</b>Follow the conversation on ${esc(hostOfU(post))} in Café › You, so new answers show up there.</div><button class="btn primary" type="button" data-yc="follow">Follow in Café</button>`;
+    after.after(bar);
+    bar.addEventListener('click', async e => {
+      const b = e.target.closest('[data-yc]'); if (!b) return;
+      if (b.dataset.yc === 'follow') {
+        b.disabled = true; b.textContent = 'Following…';
+        // the email's link is to the answer: your comment is the one it answers, found by your name
+        const c = await followComment(post, '', true, mcCid(link));
+        status(c ? `Following “${c.title || hostOfU(post)}”. Answers to you show up in Café › You.` : 'Couldn’t follow that page.', !c);
+        paintMailComment(it, body, after);
+        return;
+      }
+      SOC.tab = 'you'; SOC.youChip = 'myreplies'; SOC.person = null; closeReader(true); selectView('talk');
     });
   }
   // The email as plain text, for quoting in a reply or a forward (without the earlier email it quotes)
@@ -9573,10 +9599,173 @@
     return ansIdx.m.get(i.id);
   }
   const newAnswers = () => myReplies().reduce((n, r) => n + answersTo(r).filter(i => !i.read).length, 0);
+
+  // ---- Comments you leave on other people's blogs (David, Dec 16: he learned of an answer only by email). Kept in
+  // prefs (synced), newest first: the post, your comment's number (#comment-123), what you wrote, and the answers
+  // found so far. Rust comment_thread reads the post's public comments (WordPress's comment list, or the post's
+  // comment feed); an answer is a comment whose parent is yours (with a feed, one that names you after yours).
+  // They come from the Mac's web window (you post a comment there), Safari's Share menu on a #comment- link, the
+  // + Add a comment you left sheet, and comment-notice emails. Checked every few hours, and when the Café opens.
+  const MC_EVERY = 3 * 3600e3, MC_MAX = 100;
+  const myComments = () => S.prefs.myComments || [];
+  const mcPost = u => { try { const x = new URL(u); x.hash = ''; ['unapproved', 'moderation-hash', 'replytocom'].forEach(k => x.searchParams.delete(k)); return x.href; } catch { return ''; } };
+  const mcCid = u => { try { const x = new URL(u); const m = /^comment-(\d+)$/.exec(x.hash.slice(1)); return m ? +m[1] : +(x.searchParams.get('unapproved') || x.searchParams.get('replytocom') || 0) || 0; } catch { return 0; } };
+  const mcSave = list => { S.prefs.myComments = list.slice(0, MC_MAX); savePrefs(); };
+  const mcFind = post => myComments().find(c => c.post === post);
+  // the names you comment under: learnt from your own comments as they're found, and your site's name
+  function mcNames() {
+    const n = new Set((S.prefs.commentNames || []).map(x => x.toLowerCase()));
+    const site = SOC.accounts?.site; if (site?.name) n.add(String(site.name).toLowerCase());
+    return n;
+  }
+  const mcNew = c => (c.ans || []).filter(a => !(c.seen || []).includes(a.id)).length;
+  const myCmNew = () => myComments().reduce((n, c) => n + mcNew(c), 0);
+  /** Follow a comment you left (or a post you commented on). Quiet: no status line (the web window says it). */
+  async function followComment(url, title, quiet, hint) {
+    const post = mcPost(url);
+    if (!isWeb(post)) { if (!quiet) status('That doesn’t look like a web address.', true); return null; }
+    const cid = mcCid(url);
+    const had = mcFind(post);
+    const c = had ? { ...had, cid: cid || had.cid, gone: false } : { post, cid, hint: hint || 0, title: title || '', at: new Date().toISOString(), ans: [], seen: [], others: 0, othersSeen: 0 };
+    mcSave([c, ...myComments().filter(x => x.post !== post)]);
+    if (S.view === 'talk') renderList();
+    await mcCheck(c.post, true);
+    return mcFind(post);
+  }
+  // Read the post's comments again and work out which answer you
+  async function mcCheck(post, force) {
+    const c = mcFind(post); if (!c) return;
+    if (!force && c.checked && Date.now() - Date.parse(c.checked) < MC_EVERY) return;
+    let t;
+    try { t = await invoke('comment_thread', { url: c.cid ? `${c.post}#comment-${c.cid}` : c.post }); }
+    catch (e) { t = null; const x = mcFind(post); if (x) { x.checked = new Date().toISOString(); x.err = msg(e); mcSave(myComments()); } return; }
+    if (!t) { const x = mcFind(post); if (x) { x.checked = new Date().toISOString(); x.err = 'The site didn’t answer.'; mcSave(myComments()); } return; }
+    const x = mcFind(post); if (!x) return; // stopped following meanwhile
+    x.checked = new Date().toISOString(); x.err = ''; x.how = t.how;
+    if (t.post && t.post !== x.post && !mcFind(t.post)) x.post = t.post; // where the site sent us
+    x.title = t.title || x.title; x.site = t.site_name || x.site || ''; x.writer = t.writer_name || x.writer || '';
+    const list = t.comments || [];
+    const names = mcNames();
+    let mine = x.cid ? list.find(m => m.id === x.cid) : null;
+    if (!x.cid && x.hint) { // an email's link to an answer: yours is the comment it answers
+      const h = list.find(m => m.id === x.hint);
+      if (h?.parent) mine = list.find(m => m.id === h.parent);
+      if (mine) x.cid = mine.id;
+    }
+    if (!x.cid) { // a post link: your newest comment there, by the names you comment under
+      mine = [...list].reverse().find(m => names.has((m.name || '').toLowerCase()));
+      if (mine) x.cid = mine.id;
+    }
+    if (mine) {
+      x.state = 'up'; x.text = mine.text; x.at = mine.date || x.at; x.me = mine.name;
+      if (mine.name && !(S.prefs.commentNames || []).some(n => n.toLowerCase() === mine.name.toLowerCase())) S.prefs.commentNames = [mine.name, ...(S.prefs.commentNames || [])].slice(0, 6);
+    } else x.state = x.cid ? (t.how === 'none' ? 'unknown' : 'hold') : 'notfound';
+    const meName = (x.me || '').toLowerCase();
+    const isMe = m => m.id === x.cid || (meName && (m.name || '').toLowerCase() === meName && Date.parse(m.date) >= Date.parse(x.at || 0));
+    const mineIds = new Set(list.filter(isMe).map(m => m.id));
+    const first = (x.me || '').split(/\s+/)[0];
+    const named = first && first.length > 1 ? new RegExp(`(^|[^\\p{L}])@?${first.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^\\p{L}]|$)`, 'iu') : null;
+    const after = m => !mineIds.has(m.id) && x.at && Date.parse(m.date) > Date.parse(x.at);
+    const ans = mine ? list.filter(m => !mineIds.has(m.id) && (mineIds.has(m.parent) || (t.how === 'feed' && after(m) && named && named.test(m.text || '')))) : [];
+    const ansIds = new Set(ans.map(a => a.id));
+    const others = mine ? list.filter(m => after(m) && !ansIds.has(m.id)) : (x.cid ? [] : list.filter(m => Date.parse(m.date) > Date.parse(x.at)));
+    x.ans = ans.slice(-20).map(a => ({ id: a.id, name: a.name, text: a.text, date: a.date, link: a.link, writer: !!a.writer }));
+    x.others = others.length; x.otherNames = [...new Set(others.map(o => o.name).filter(Boolean))].slice(-3);
+    x.last = [x.at, ...x.ans.map(a => a.date)].filter(Boolean).sort().pop() || x.at;
+    mcSave(myComments());
+    mcAlerts(x);
+    if (S.view === 'talk') { renderList(); renderRail(); } else renderRail();
+  }
+  // every followed comment that's due, a few at a time
+  let mcRunning = false;
+  async function mcCheckAll(force) {
+    if (mcRunning) return; mcRunning = true;
+    try {
+      const due = myComments().filter(c => !c.gone && (force || !c.checked || Date.now() - Date.parse(c.checked) > MC_EVERY))
+        .filter(c => Date.now() - Date.parse(c.last || c.at || 0) < 120 * DAY).slice(0, 12);
+      for (const c of due) await mcCheck(c.post, true);
+    } finally { mcRunning = false; }
+  }
+  // an alert for a new answer (the first check of a comment only remembers what's there)
+  function mcAlerts(c) {
+    const had = new Set(c.alerted || []);
+    const fresh = c.alerted ? (c.ans || []).filter(a => !had.has(a.id)) : [];
+    c.alerted = (c.ans || []).map(a => a.id).slice(-40); mcSave(myComments());
+    if (!fresh.length || S.prefs.youAlerts === false) return;
+    const a = fresh[fresh.length - 1];
+    invoke('notify', { title: fresh.length === 1 ? `${a.name || 'Someone'} answered your comment` : `${fresh.length} answers to your comment`, body: `On “${c.title || hostOfU(c.post)}”: ${clipT(a.text || '', 140)}`, id: 'you-mc:' + a.id }).catch(() => {});
+  }
+  function mcSeen() {
+    let changed = false;
+    for (const c of myComments()) {
+      const ids = (c.ans || []).map(a => a.id);
+      if (ids.some(id => !(c.seen || []).includes(id)) || (c.othersSeen || 0) !== (c.others || 0)) { c.seen = ids; c.othersSeen = c.others || 0; changed = true; }
+    }
+    if (changed) { mcSave(myComments()); renderHead(); renderRail(); }
+  }
+  // a face for a name: the writer you follow on that site when there is one, else a letter
+  const mcFace = (name, url, cls) => {
+    const h = bareHost(hostOfU(url || '')), f = h && S.feeds.find(x => bareHost(hostOfU(x.site || x.url)) === h);
+    if (f && name && (f.title || '').toLowerCase().includes(name.split(/\s+/)[0].toLowerCase())) return nbFace(f, cls);
+    return `<span class="${cls}" style="--h:${hueFor(name || url || '?')}" aria-hidden="true">${esc(((name || hostOfU(url) || '?').trim()[0] || '?').toUpperCase())}</span>`;
+  };
+  function mcCardHtml(c) {
+    const who = c.writer || c.site || hostOfU(c.post);
+    const whose = c.writer ? `${esc(c.writer)}’s post` : 'a post';
+    const fresh = new Set((c.ans || []).filter(a => !(c.seen || []).includes(a.id)).map(a => a.id));
+    const host = hostOfU(c.post);
+    const first = (c.writer || '').split(/\s+/)[0];
+    const state = c.state === 'hold' ? `<span class="yc-state">Waiting for ${esc(first || 'them')} to approve your comment</span><p class="yc-quiet">The app checks ${esc(host)} every few hours and tells you when it’s up or answered.</p>`
+      : c.state === 'notfound' ? `<p class="yc-quiet">Couldn’t spot your comment on this post yet. Open the post, find your comment and share its link (it ends in #comment-…) with <b>+ Add a comment you left</b>.</p>`
+      : c.state === 'unknown' || c.how === 'none' ? `<p class="yc-quiet">${esc(host)} doesn’t let apps read its comments, so the app can’t see answers here. Open the post to look.</p>`
+      : !c.checked ? '<p class="yc-quiet">Looking at the comments…</p>' : c.err && !c.state ? `<p class="yc-quiet">Couldn’t read the comments yet (${esc(c.err)}). The app tries again in a few hours.</p>` : '';
+    const ans = (c.ans || []).map(a => `<div class="yc-ans">${mcFace(a.name, a.writer ? c.post : '', 'nb-av sm')}<div><span class="who"><b>${esc(a.name || 'Someone')} answered you</b>${a.writer ? '<span class="yc-tag">Writer</span>' : ''} · ${esc(fmtWhen(a.date))}</span><p>${esc(a.text || '')}</p></div></div>`).join('');
+    const none = c.state === 'up' && !(c.ans || []).length ? '<p class="mr-wait">No answer yet</p>' : '';
+    const others = c.others ? `<button class="yc-others" data-talk="open" data-url="${esc(c.post)}#comments"><b>${c.others} more ${c.others === 1 ? 'comment' : 'comments'}</b> on this post since yours${c.otherNames?.length ? ' · ' + esc(c.otherNames.join(', ')) : ''}</button>` : '';
+    const mineLink = c.cid ? `${c.post}#comment-${c.cid}` : c.post;
+    return `<article class="yu-ev yc${fresh.size ? ' new' : ''}">${mcFace(who, c.post, 'nb-av md')}<div class="nb-main">
+      <div class="nb-by"><b>You</b><span>commented on ${whose}</span><time>${esc(fmtWhen(c.at))}</time><span class="yc-src">on ${esc(host)}</span></div>
+      <button class="yc-post" data-talk="open" data-url="${esc(mineLink)}">${esc(c.title || host)}</button>
+      ${c.text ? `<div class="yc-mine"><small>You wrote</small>${esc(clipT(c.text, 300))}</div>` : ''}
+      ${state}${ans}${none}${others}
+      <div class="nb-acts">${c.state === 'up' ? `<button class="linkish" data-talk="open" data-url="${esc(mineLink)}">Reply on their site</button>` : ''}<button class="linkish" data-talk="open" data-url="${esc(c.post)}">Open the post</button><button class="linkish" data-talk="mcstop" data-url="${esc(c.post)}">Stop following</button></div>
+    </div></article>`;
+  }
+  function mcAddSheet(prefill) {
+    const el = sheet('mcAdd', `<h2>Follow a comment you left</h2>
+      <p class="note">Paste the link to the post, or to your comment. The link in the email that told you about a reply works too.</p>
+      <form id="mcForm"><input id="mcUrl" type="url" placeholder="https://…/#comment-123" autocomplete="off" spellcheck="false" aria-label="Link to the post or your comment" value="${esc(prefill || '')}">
+      <div id="mcFound" class="yc-found" hidden></div>
+      <ul class="yc-ways"><li>On the Mac, comments you post in the app’s web window are followed for you.</li><li>On iPhone and iPad, after you comment in Safari, tap Share › The Reading Room.</li></ul>
+      <div class="sheet-acts"><button class="btn" type="button" data-mc="close">Cancel</button><button class="btn primary" type="submit" id="mcGo">Follow replies</button></div></form>`, 'Follow a comment you left');
+    const f = el.querySelector('#mcForm');
+    el.querySelector('[data-mc="close"]').onclick = () => { el.hidden = true; };
+    f.onsubmit = async e => {
+      e.preventDefault();
+      const u = $('mcUrl').value.trim();
+      if (!isWeb(u)) { status('Paste a link that starts with https://', true); return; }
+      $('mcGo').disabled = true; $('mcGo').textContent = 'Looking…';
+      const c = await followComment(u, '', false);
+      $('mcGo').disabled = false; $('mcGo').textContent = 'Follow replies';
+      if (!c) return;
+      const box = $('mcFound'); box.hidden = false;
+      const ok = c.err ? `<span class="bad">${esc(c.err)}</span>` : c.state === 'up' ? `<span class="ok">✓ Found your comment from ${esc(fmtWhen(c.at))}</span>`
+        : c.state === 'hold' ? '<span class="ok">✓ Following. Your comment is waiting for approval.</span>' : c.state === 'notfound' ? '<span class="bad">Following the post, but couldn’t spot your comment. A link to your comment (…#comment-123) works best.</span>'
+        : c.state === 'unknown' || c.how === 'none' ? `<span class="bad">This site doesn’t let apps read its comments.</span>` : '<span class="ok">✓ Following. The app checks for answers every few hours.</span>';
+      box.innerHTML = `${mcFace(c.writer || c.site, c.post, 'nb-av md')}<div><b>${esc(c.title || hostOfU(c.post))}</b>${esc([c.writer, hostOfU(c.post)].filter(Boolean).join(' · '))}${ok}</div>`;
+      $('mcGo').textContent = 'Done'; f.onsubmit = ev => { ev.preventDefault(); el.hidden = true; SOC.tab = 'you'; SOC.youChip = 'myreplies'; selectView('talk'); };
+    };
+    setTimeout(() => $('mcUrl')?.focus(), 50);
+  }
   function myRepliesHtml() {
-    const list = myReplies();
-    if (!list.length) return `<p class="note">Replies you post from your site show up here, with a note when the other person writes back on their blog.</p>`;
-    return list.slice(0, SOC.myRepShown || 20).map(r => {
+    // your replies from your site and the comments you left on other blogs, latest news first
+    const list = [...myReplies().map(r => ({ r, d: [r.at, ...answersTo(r).map(i => i.date)].sort().pop() })),
+      ...myComments().filter(c => !c.gone).map(c => ({ c, d: c.last || c.at }))].sort((a, b) => String(b.d).localeCompare(String(a.d)));
+    const intro = `<div class="yc-intro"><span>Comments you leave on other blogs, and replies you post from your site. You’ll hear here when someone answers.</span><button class="btn" type="button" data-talk="mcadd">+ Add a comment you left</button></div>`;
+    clearTimeout(SOC.mcSeenT); SOC.mcSeenT = setTimeout(() => { if (S.view === 'talk' && SOC.youChip === 'myreplies') mcSeen(); }, 2500);
+    if (!list.length) return intro + `<p class="note">Nothing yet. Replies you post from your site show up here, and comments you leave on other blogs once the app follows them.</p>`;
+    return intro + list.slice(0, SOC.myRepShown || 20).map(({ r, c }) => {
+      if (c) return mcCardHtml(c);
       const ans = answersTo(r);
       return `<article class="yu-ev mr${ans.some(i => !i.read) ? ' new' : ''}">
         <div class="nb-main"><div class="nb-by"><b>You</b><span>replied to ${esc(r.name || hostOfU(r.to))}</span><time>${esc(fmtWhen(r.at))}</time></div>
@@ -11798,7 +11987,7 @@
       SC.busy = false; scPaint();
     }
   }
-  const newYou = () => newReplies() + newComments() + (SOC.mentions || []).filter(n => Date.parse(n.created_at) > socialSeen()).length;
+  const newYou = () => newReplies() + newComments() + myCmNew() + (SOC.mentions || []).filter(n => Date.parse(n.created_at) > socialSeen()).length;
   function commentHtml(c) {
     const wm = c.kind !== 'comment';
     const what = wm ? (c.kind === 'like' ? 'liked' : c.kind === 'repost' ? 'reposted' : 'mentioned') : 'commented on';
@@ -11812,8 +12001,8 @@
   }
   function youHtml() {
     const chip = SOC.youChip || '';
-    const chips = `<div class="nb-chips">${YOU_CHIPS.filter(([k]) => k !== 'tumblr' || SOC.accounts.tumblr).filter(([k]) => k !== 'flickr' || SOC.accounts.flickr).filter(([k]) => k !== 'myreplies' || SOC.accounts.site).filter(([k]) => k !== 'comments' || (SOC.accounts.site && siteModerates())).filter(([k]) => !['replies', 'posts'].includes(k) || anySocial())
-      .map(([k, l]) => `<button class="nb-chip" data-talk="youchip" data-k="${k}" aria-pressed="${chip === k}">${l}${k === 'comments' && siteWaiting() ? ` <span class="tcount">${siteWaiting()}</span>` : ''}</button>`).join('')}${alertsBtn('you', S.prefs.youAlerts !== false, 'Alerts')}</div>`;
+    const chips = `<div class="nb-chips">${YOU_CHIPS.filter(([k]) => k !== 'tumblr' || SOC.accounts.tumblr).filter(([k]) => k !== 'flickr' || SOC.accounts.flickr).filter(([k]) => k !== 'myreplies' || SOC.accounts.site || myComments().length).filter(([k]) => k !== 'comments' || (SOC.accounts.site && siteModerates())).filter(([k]) => !['replies', 'posts'].includes(k) || anySocial())
+      .map(([k, l]) => `<button class="nb-chip" data-talk="youchip" data-k="${k}" aria-pressed="${chip === k}">${l}${k === 'comments' && siteWaiting() ? ` <span class="tcount">${siteWaiting()}</span>` : ''}${k === 'myreplies' && myCmNew() ? ` <span class="tcount">${myCmNew()}</span>` : ''}</button>`).join('')}${alertsBtn('you', S.prefs.youAlerts !== false, 'Alerts')}</div>`;
     const waiting = siteWaiting() && chip !== 'comments' ? `<button class="nb-ev wait" data-talk="youchip" data-k="comments">${siteWaiting()} ${siteWaiting() === 1 ? 'comment is' : 'comments are'} waiting for your approval</button>` : '';
     if (chip === 'myreplies') return chips + myRepliesHtml();
     if (chip === 'replies') return chips + repliesHtml();
@@ -11874,6 +12063,7 @@
   async function loadTalk() {
     SOC.checkedAt = new Date().toISOString();
     loadComments();
+    mcCheckAll(false);
     loadTheirLikes();
     if (!anySocial()) return;
     const tasks = [
@@ -12635,6 +12825,8 @@
     if (k === 'nblike') { const it = item(b.dataset.id); if (it) likePost(b, it); return; }
     if (k === 'nbreadall') { const ids = SOC.nbUnreadIds || []; if (ids.length) { mark(ids, { read: true }); status(`Marked ${ids.length} as read.`); } return; }
     if (k === 'myrepmore') { SOC.myRepShown = (SOC.myRepShown || 20) + 20; renderList(); return; }
+    if (k === 'mcadd') { mcAddSheet(''); return; }
+    if (k === 'mcstop') { const p = b.dataset.url; mcSave(myComments().filter(c => c.post !== p)); status('Stopped following that comment.'); renderList(); renderHead(); return; }
     if (k === 'cmts') { const it = item(b.dataset.id); if (it) toggleComments(it); return; }
     if (k === 'repost') { const it = item(b.dataset.id); if (it) openRepost(it); return; }
     if (k === 'groups') { const f = feedById(b.dataset.feed); if (f) groupMenu(f); return; }
@@ -12721,7 +12913,7 @@
   }
   // Every 15 minutes: replies, mentions and comments, so an alert comes on its own. On the Mac this runs with the
   // window in the background too (that's when an alert matters most); iPhone and iPad pause the page then anyway.
-  setInterval(() => { if (!document.hidden || !IOS) loadConversations(true); if (S.prefs.youAlerts !== false) loadComments(); }, 15 * 60 * 1000);
+  setInterval(() => { if (!document.hidden || !IOS) loadConversations(true); if (S.prefs.youAlerts !== false) loadComments(); mcCheckAll(false); }, 15 * 60 * 1000);
 
   // ------------------------------------------------------------ Write back: reply to the writer, not the algorithm
   let replyFor = null;
@@ -14515,6 +14707,9 @@
   // "Follow site" in the web window: open Add a feed with that page's address, ready to go
   // "Reblog" in the web window: a note about the page you're on
   listen('web-reblog', e => { const p = e.payload || {}; reblogPage(String(p.url || ''), String(p.title || '')); });
+  // you posted a comment in the web window: follow its replies (the toolbar shows "Following replies")
+  listen('web-commented', e => { const p = e.payload || {}; const u = String(p.url || ''); if (isWeb(u)) followComment(u, String(p.title || '').replace(/\s+[–—|-]\s+[^–—|-]+$/, ''), true).then(c => { if (c) status(`Following replies to your comment on “${c.title || hostOfU(c.post)}”. They show up in Café › You.`); }); });
+  listen('web-replies', () => { SOC.tab = 'you'; SOC.youChip = 'myreplies'; SOC.person = null; selectView('talk'); });
   listen('web-follow', e => { const u = String(e.payload || ''); if (!isWeb(u)) return; openAdd(); $('feedUrl').value = u; $('addForm').requestSubmit(); });
   // "Open in The Reading Room" on a website (readingroom://subscribe?url=…) or a feed:// link: ask, then follow
   async function followFromLink() {
@@ -18404,8 +18599,11 @@
   async function takeShared() {
     if (!onIOS()) return;
     try {
-      const n = await invoke('share_inbox');
+      const r = await invoke('share_inbox');
+      const n = typeof r === 'number' ? r : (r?.saved || 0);
       if (n) { status(`Saved ${n} ${n === 1 ? 'page' : 'pages'} from the Share menu to Read later.`); load(); }
+      // a page shared right after you commented on it (…#comment-123): follow the replies instead
+      for (const c of r?.comments || []) followComment(c.url, c.title, true).then(x => { if (x) status(`Following replies to your comment on “${x.title || hostOfU(x.post)}”. They show up in Café › You.`); });
     } catch { /* nothing waiting */ }
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) takeShared(); });
