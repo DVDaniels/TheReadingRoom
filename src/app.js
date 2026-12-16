@@ -387,7 +387,7 @@
   function paintShowSettings() {
     const h = hiddenViews();
     const sw = ([v, label, what]) => `<label class="set-switch"><span><b>${label}</b><small>${what}</small></span><input type="checkbox" role="switch" data-show="${v}"${h.has(v) ? '' : ' checked'}></label>`;
-    const el = $('setShow'); if (el) el.innerHTML = OPTIONAL_VIEWS.filter(x => !EXPERIMENTAL.includes(x[0])).map(sw).join('');
+    const el = $('setShow'); if (el) el.innerHTML = OPTIONAL_VIEWS.filter(x => !EXPERIMENTAL.includes(x[0]) && (x[0] !== 'channel' || ytShown())).map(sw).join('');
     const ex = $('setExp'); if (ex) ex.innerHTML = EXPERIMENTAL.map(v => OPTIONAL_VIEWS.find(x => x[0] === v)).filter(Boolean).map(sw).join('');
     document.querySelectorAll('#expList [data-exp]').forEach(li => { li.hidden = h.has(li.dataset.exp); });
     const list = $('expList'); if (list) list.hidden = ![...list.children].some(li => !li.hidden);
@@ -427,7 +427,7 @@
         ...mailNavItems()]) +
       '<hr class="nav-gap">' +
       // Read, then Write (David, Nov 22)
-      group('write', 'Write', [...wrNavItems(), tbNavItem(), chNavItem(), ...flNavItems()], plusLive() ? '<span class="wr-plus grp-plus" title="Writing, your site, Tumblr, YouTube and uploading to Flickr are part of The Reading Room Plus">Plus</span>' : '') +
+      group('write', 'Write', [...wrNavItems(), tbNavItem(), ...(ytShown() ? [chNavItem()] : []), ...flNavItems()], plusLive() ? '<span class="wr-plus grp-plus" title="Writing, your site, Tumblr, YouTube and uploading to Flickr are part of The Reading Room Plus">Plus</span>' : '') +
       '<hr class="nav-gap">' +
       group('explore', 'Explore', [
         { view: 'search', label: 'Search', count: '', icon: ICONS.search },
@@ -3054,6 +3054,10 @@
 
   // ---- the Your channel tab (Plus): your own YouTube channel, apart from Writing (David, Nov 26: "a separate tab that
   // you use to manage your videos"). Videos stays for watching the channels you follow.
+  // While Google's sign-in review is pending, only people on the app's Google test list can connect, so the YouTube
+  // tab (and its Show/Hide switch) appears only once a channel is connected (David, Dec 16). Connect stays in
+  // Settings › Connections, with a note on how to join the test.
+  function ytShown() { return !!SOC.accounts?.youtube || S.view === 'channel'; }
   function chNavItem() {
     const mark = '';
     const n = YT.up && !YT.up.done && !YT.up.err && YT.up.total ? `${Math.round(100 * YT.up.sent / YT.up.total)}%` : '';
@@ -4743,6 +4747,7 @@
         <form class="acct-form" id="tumblrCodeForm" hidden><input id="tumblrCode" placeholder="Paste the code" autocapitalize="off" spellcheck="false"><button class="btn primary" type="submit">Connect</button></form>`}</section>`;
   }
   // Your YouTube channel (Plus, under Videos)
+  const YT_TESTING = true; // Google's sign-in review not passed yet: only listed test users can connect
   function ytAcctHtml() {
     const y = SOC.accounts.youtube, all = y ? (y.channels?.length ? y.channels : [y]) : [];
     const form = `<form class="acct-form" id="ytForm"><button class="btn${y ? '' : ' primary'}" type="submit">${y ? 'Add another channel' : 'Connect YouTube'}</button></form>
@@ -4752,6 +4757,7 @@
         <ul class="yt-accts">${all.map(c => `<li>${c.avatar ? `<img src="${esc(c.avatar)}" alt="" referrerpolicy="no-referrer">` : ''}<span><b>${esc(c.name)}</b>${c.handle ? ` <small>${esc(c.handle)}</small>` : ''}</span><button class="btn" data-disconnect="youtube" data-ch="${esc(c.channel)}">Disconnect</button></li>`).join('')}</ul>
         <p class="tm-tip">To add a Brand Account channel you manage, press Add another channel and pick it on Google’s page.</p>${form}`
       : `<p>Manage your own YouTube channel from the app, in its own tab: upload, schedule, and see how your videos are doing. Press Connect YouTube, sign in on Google’s page and approve The Reading Room. A page then shows a code: paste it here.</p>
+        ${YT_TESTING ? '<p class="tm-tip">YouTube is being tested. Until Google finishes checking The Reading Room, only people on its test list can connect; anyone else sees “Access blocked” on Google’s page. To join, send your Google address with Send Beta Feedback in TestFlight. The YouTube tab appears once your channel is connected.</p>' : ''}
         ${form}`}</section>`;
   }
   // Flickr: its own tab (contacts' photos, comments, your photos; uploads with Plus). Flickr's page shows a code to paste.
