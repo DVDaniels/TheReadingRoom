@@ -14668,7 +14668,7 @@
   }
   $('shareMenu').addEventListener('click', e => { const b = e.target.closest('[data-share]'); if (b) share(b.dataset.share); });
   document.addEventListener('mousedown', e => {
-    if (!e.target.closest('.pop, .menu, [data-act="share"], #rShare, #rType, #rReply')) { $('shareMenu').hidden = true; $('replyMenu').hidden = true; $('notePop').hidden = true; $('typeMenu').hidden = true; }
+    if (!e.target.closest('.pop, .menu, [data-act="share"], [data-qshare], #rShare, #rType, #rReply')) { $('shareMenu').hidden = true; $('replyMenu').hidden = true; $('notePop').hidden = true; $('typeMenu').hidden = true; }
   });
 
   // reader toolbar and article clicks
@@ -16282,7 +16282,7 @@
     // spread your highlights among the shelf, then take one a day in turn
     pool.sort((a, b) => { const h = x => { let n = 0; for (const ch of x.t) n = (n * 31 + ch.charCodeAt(0)) >>> 0; return n; }; return h(a) - h(b); });
     const day = Math.floor((date.getTime() - date.getTimezoneOffset() * 60000) / DAY), q = pool[((day % pool.length) + pool.length) % pool.length];
-    return q ? `<blockquote class="dp-quote ag-quote"><span class="ag-qk">Quote of the day</span>“${esc(q.t)}”<small>${q.mine ? 'From a post you highlighted' + (q.by ? ' · ' + esc(q.by) : '') : esc(q.by)}</small></blockquote>` : '';
+    return q ? `<blockquote class="dp-quote ag-quote"><span class="ag-qk">Quote of the day</span>“${esc(q.t)}”<small>${q.mine ? 'From a post you highlighted' + (q.by ? ' · ' + esc(q.by) : '') : esc(q.by)}${qShareBtn(q)}</small></blockquote>` : '';
   }
   // ---- the Goals page (David, Dec 4: "There should be a goal setting page"): this season's goals as tiles you edit in
   // place, with progress and the +1 / did-it-today buttons; why they matter; rituals stay on the Daily page's tiles
@@ -20982,6 +20982,26 @@
   }
   // Quote of the day, small, at the top right across from Today (David, Dec 12)
   document.addEventListener('click', e => { if (e.target.closest('[data-hqjn]')) jnNew(); });
+  // A very small share button on the quote of the day (David, Dec 16: "That is sharable stuff").
+  // iPhone and iPad: the share sheet. Mac: Post as a Note, Bluesky, Mastodon, email or copy.
+  function qShareBtn(q) { return `<button class="q-share" type="button" data-qshare data-t="${esc(q.t)}" data-by="${esc(q.mine ? '' : q.by || '')}" title="Share this quote" aria-label="Share this quote">${ICONS.share}</button>`; }
+  function shareDayQuote(btn) {
+    const t = btn.dataset.t || '', by = btn.dataset.by || ''; if (!t) return;
+    const q = `“${t}”` + (by ? ` ~ ${by}` : '');
+    if (IOS && navigator.share) { navigator.share({ text: q }).catch(() => {}); return; }
+    const menu = $('replyMenu');
+    menu.innerHTML = `<p class="menu-head">Share this quote</p>${SOC.accounts?.site ? `<button type="button" data-q="note">${ICONS.notes}Post as a Note…</button>` : ''}<button type="button" data-q="bluesky">${shareIcon('bluesky')}Post to Bluesky…</button><button type="button" data-q="mastodon">${shareIcon('mastodon')}Post to Mastodon…</button><button type="button" data-q="email">Email…</button><button type="button" data-q="copy">Copy</button>`;
+    placeMenu(menu, btn);
+    menu.onclick = async e => {
+      const x = e.target.closest('[data-q]'); if (!x) return; menu.hidden = true; menu.onclick = null; const k = x.dataset.q;
+      if (k === 'copy') { await navigator.clipboard.writeText(q).then(() => status('Copied the quote.')).catch(() => {}); return; }
+      if (k === 'email') { if (MAIL.account) openMailCompose({ to: '', subject: 'Quote of the day', body: q }); else invoke('open_external', { url: `mailto:?subject=${encodeURIComponent('Quote of the day')}&body=${encodeURIComponent(q)}` }).catch(() => {}); return; }
+      const box = k === 'note' ? 'nText' : 'cText';
+      if (k === 'note') openNote(null); else openCompose(null, k);
+      setTimeout(() => { const el = $(box); if (el && !el.value.trim()) { el.value = q; el.dispatchEvent(new Event('input')); el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }, 60);
+    };
+  }
+  document.addEventListener('click', e => { const b = e.target.closest('[data-qshare]'); if (b) { e.preventDefault(); e.stopPropagation(); shareDayQuote(b); } }, true);
   // Search with I'm feeling lucky in the middle of Today's header (David, Dec 12; wide windows only)
   function paintHeadSearch() {
     const f = $('headSearch'); if (!f) return;
@@ -21013,7 +21033,7 @@
       if (!JN.entries) { if (!JN.hqAsked) { JN.hqAsked = true; jnLoad().then(paintHeadQuote).catch(() => {}); } }
       else if (!JN.entries.some(e => jnDay(e) === dayKey(new Date()))) jn = `<button class="linkish hq-jn" type="button" data-hqjn>${ICONS.journal}<span>Write in your journal today</span></button>`;
     } } catch { setTimeout(paintHeadQuote, 0); } // the journal code isn't set up yet at start
-    const html = `<blockquote>“${esc(q.t)}”</blockquote>${by ? `<figcaption>${esc(by)}</figcaption>` : ''}${jn}`;
+    const html = `<blockquote>“${esc(q.t)}”</blockquote><figcaption>${by ? `<span>${esc(by)}</span>` : ''}${qShareBtn(q)}</figcaption>${jn}`;
     if (el.innerHTML !== html) el.innerHTML = html;
   }
   // the filter menu lives on the page itself: the pinned bar clips anything that hangs below it
