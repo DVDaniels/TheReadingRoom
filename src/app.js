@@ -4921,6 +4921,21 @@
         <span class="yt-acts"><button class="linkish" type="button" data-yt="watch" data-id="${esc(v.id)}" data-title="${esc(v.title)}" data-priv="${v.privacy === 'private' ? 1 : 0}">Watch</button><button class="linkish" type="button" data-yt="edit" data-id="${esc(v.id)}"${YT.edit?.id === v.id ? ' aria-expanded="true"' : ''}>${YT.edit?.id === v.id ? 'Close' : 'Edit'}</button><button class="linkish" type="button" data-ytx="vstats" data-id="${esc(v.id)}">${YX.vs[v.id] ? 'Hide numbers' : 'Numbers'}</button></span>
         ${ytVideoStatsHtml(v.id)}${YT.edit?.id === v.id ? ytEditHtml(v) : ''}</div></li>`;
   }
+  // a video as a card in the Videos grid (David, Dec 16: "more user friendly, more visual"): the picture leads,
+  // with its length and who can see it on top. Editing or opening its numbers turns it back into a full-width row.
+  const ytLen = iso => { const m = /PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(iso || ''); if (!m) return ''; const [h, mi, se] = [+(m[1] || 0), +(m[2] || 0), +(m[3] || 0)];
+    return h ? `${h}:${String(mi).padStart(2, '0')}:${String(se).padStart(2, '0')}` : `${mi}:${String(se).padStart(2, '0')}`; };
+  function ytCard(v) {
+    const sched = v.publishAt && v.privacy === 'private';
+    const vis = sched ? `Goes public ${new Date(v.publishAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : YT_SEEN[v.privacy] || v.privacy || '';
+    const len = ytLen(v.duration), busy = v.state && v.state !== 'processed';
+    return `<li class="yt-card"><button class="yt-cpic" type="button" data-yt="watch" data-id="${esc(v.id)}" data-title="${esc(v.title)}" data-priv="${v.privacy === 'private' ? 1 : 0}" aria-label="Watch ${esc(v.title || 'this video')}">
+        <img src="${esc(v.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer"><span class="yt-play" aria-hidden="true"></span>
+        ${vis ? `<span class="yt-badge yt-b-${esc(sched ? 'sched' : v.privacy)}">${esc(vis)}</span>` : ''}${busy ? '<span class="yt-len">Processing</span>' : len ? `<span class="yt-len">${len}</span>` : ''}</button>
+      <b class="yt-ctitle" title="${esc(v.title || '')}">${esc(v.title || 'Untitled')}</b>
+      <span class="yt-cmeta"><b>${nfmt(v.views)}</b> views · ${nfmt(v.likes)} likes · ${esc(ytWhen(v.date))}</span>
+      <span class="yt-cacts"><button class="yt-ib" type="button" data-yt="edit" data-id="${esc(v.id)}">Edit</button><button class="yt-ib" type="button" data-ytx="vstats" data-id="${esc(v.id)}">Numbers</button></span></li>`;
+  }
   // Edit a video here (David, Nov 27: "edit and delete videos in the youtube tab … so you don't need to visit
   // YouTube"): title, description, tags, who can see it or a time to go public, made for kids, category, license,
   // embedding, like count; Delete with a can't-be-undone step. Rust: youtube_video_get / _edit / _delete (Plus).
@@ -5048,23 +5063,28 @@
       renderList(); return;
     }
   }
-  function ytChannelHtml() {
+  // Home: who you are on YouTube, your numbers, then every video as a card (David, Dec 16).
+  function ytOverviewHtml() {
     const acct = SOC.accounts?.youtube;
     if (!acct) return '';
-    if (!plusOk()) return `<section class="b-panel yt-panel"><div class="bp-head"><h3 class="b-sub">Your channel</h3></div><p class="day-note">Upload to ${esc(acct.name)} and keep an eye on your videos from here with The Reading Room Plus. <button class="b-link" type="button" data-plus>Try it free for a week</button></p></section>`;
     if (!YT.busy && (!YT.data && (!YT.at || Date.now() - YT.at > 5 * 60 * 1000) || YT.data && Date.now() - YT.at > 10 * 60 * 1000)) setTimeout(() => ytLoad(), 0);
-    const d = YT.data, up = YT.up;
-    const head = `<div class="bp-head"><h3 class="b-sub">Your videos</h3><span class="bp-meta">${esc(acct.name)}${YT.at ? ` · As of ${esc(new Date(YT.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }))}` : ''}</span></div>`;
-    if (!d) return `<section class="b-panel yt-panel" aria-label="Your channel">${head}<p class="day-note">${YT.err ? `Couldn’t get your channel just now. ${esc(YT.err)} <button class="b-link" type="button" data-yt="reload">Try again</button>` : 'Getting your channel from YouTube…'}</p></section>`;
-    const vids = d.videos || [], list = YT.all ? vids : vids.slice(0, 4);
+    const d = YT.data, up = YT.up, ch = d || {};
     const upLine = up ? `<div class="yt-up${up.err ? ' err' : ''}"><div class="yt-up-top"><b>${esc(up.title)}${up.channel && up.channel !== acct.channel ? ` <small>to ${esc(up.chName)}</small>` : ''}</b><span>${up.err ? esc(up.err) : up.done ? 'Uploaded.' : `${Math.round(100 * (up.sent || 0) / (up.total || 1))}% · ${mbs(up.sent)} of ${mbs(up.total)}`}</span></div>
       ${up.done || up.err ? '' : `<div class="yt-bar"><i style="width:${(100 * (up.sent || 0) / (up.total || 1)).toFixed(1)}%"></i></div>`}
       ${up.err ? `<button class="b-link" type="button" data-yt="retry">Try again</button> <span class="tm-tip">It carries on where it stopped.</span>` : ''}</div>` : '';
-    return `<section class="b-panel yt-panel" aria-label="Your channel">${head}
-      <div class="yt-top">${d.avatar ? `<img class="yt-av" src="${esc(d.avatar)}" alt="" referrerpolicy="no-referrer">` : ''}<div class="yt-stats"><b>${d.subscribers == null ? 'Hidden' : nfmt(d.subscribers)}</b> subscribers · <b>${nfmt(d.views)}</b> views · <b>${nfmt(d.count)}</b> videos</div>
-        <div class="yt-topacts"><button class="btn primary" type="button" data-yt="upload"${up && !up.done && !up.err ? ' disabled' : ''}>Upload a video</button><button class="btn" type="button" data-yt="open" data-url="${esc(d.url)}">Open on YouTube</button></div></div>
-      ${upLine}
-      ${vids.length ? `<ul class="yt-list">${list.map(ytRow).join('')}</ul>${vids.length > 4 ? `<button class="b-link" type="button" data-yt="all">${YT.all ? 'Show fewer' : `Show all ${nfmt(Math.max(d.count || 0, vids.length))}`}</button>` : ''}${YT.all && d.next ? ` <button class="b-link" type="button" data-yt="more"${YT.more ? ' disabled' : ''}>${YT.more ? 'Getting more from YouTube…' : `Show more · ${nfmt(vids.length)} of ${nfmt(Math.max(d.count || 0, vids.length))}`}</button>` : ''}` : '<p class="day-note">No videos on your channel yet. Upload your first one.</p>'}
+    const av = ch.avatar || (acct.channels || []).find(c => c.channel === acct.channel)?.avatar || '';
+    const hero = `<section class="yt-hero" aria-label="Your channel">${av ? `<img class="yt-hav" src="${esc(av)}" alt="" referrerpolicy="no-referrer">` : ''}
+      <div class="yt-hwho"><h2>${esc(ch.name || acct.name || 'Your channel')}</h2><p>${ch.handle ? `${esc(ch.handle)} · ` : ''}${d ? `<b>${ch.subscribers == null ? 'Hidden' : nfmt(ch.subscribers)}</b> subscribers · <b>${nfmt(ch.views)}</b> views in all · <b>${nfmt(ch.count)}</b> videos` : YT.err ? `Couldn’t get your channel just now. <button class="b-link" type="button" data-yt="reload">Try again</button>` : 'Getting your channel from YouTube…'}</p></div>
+      <div class="yt-topacts"><button class="btn primary" type="button" data-yt="upload"${up && !up.done && !up.err ? ' disabled' : ''}>Upload a video</button>${d?.url ? `<button class="btn" type="button" data-yt="open" data-url="${esc(d.url)}">Open on YouTube</button>` : ''}</div></section>`;
+    return hero + upLine + ytFreshHtml() + ytStatsHtml() + ytVideosHtml();
+  }
+  function ytVideosHtml() {
+    const d = YT.data; if (!d) return '';
+    const vids = d.videos || [], list = YT.all ? vids : vids.slice(0, 12), total = Math.max(d.count || 0, vids.length);
+    const when = YT.at ? ` · As of ${esc(new Date(YT.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }))}` : '';
+    return `<section class="yt-vids" aria-label="Your videos"><div class="yt-shead"><h3>Your videos <small>${nfmt(total)}</small></h3><span class="bp-meta">Newest first${when}</span></div>
+      ${vids.length ? `<ul class="yt-grid">${list.map(v => YT.edit?.id === v.id || YX.vs[v.id] ? ytRow(v) : ytCard(v)).join('')}</ul>
+      <div class="yt-more">${vids.length > 12 || d.next ? `<button class="b-link" type="button" data-yt="all">${YT.all ? 'Show fewer' : `Show all ${nfmt(total)}`}</button>` : ''}${YT.all && d.next ? ` <button class="b-link" type="button" data-yt="more"${YT.more ? ' disabled' : ''}>${YT.more ? 'Getting more from YouTube…' : `Show more · ${nfmt(vids.length)} of ${nfmt(total)}`}</button>` : ''}</div>` : '<p class="day-note">No videos on your channel yet. Upload your first one.</p>'}
     </section>`;
   }
   const mbs = n => n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(0.1, (n || 0) / 1e6).toFixed(n >= 1e8 ? 0 : 1)} MB`;
@@ -5151,8 +5171,10 @@
   // Rust (ychannel.rs): youtube_thumbnail, youtube_playlist*, youtube_comments_list, youtube_moderate,
   // youtube_comment_edit/_delete, youtube_channel_settings/_save, youtube_banner, youtube_watermark(_remove),
   // youtube_video_stats. All Plus, like the rest of the tab.
-  const YT_PAGES = [['videos', 'Videos'], ['playlists', 'Playlists'], ['comments', 'Comments'], ['numbers', 'Numbers'], ['channel', 'Channel']];
-  const YX = { page: store.get('ytPage') || 'videos', pl: { list: null, busy: false, err: '', open: null, form: null, say: '', sayErr: false },
+  // Numbers first, videos right under them (David, Dec 16: "There's a numbers page that should be front and center",
+  // "Video list can go directly underneath it. This would eliminate a page."): Home is both, and the tab opens on it.
+  const YT_PAGES = [['home', 'Home'], ['playlists', 'Playlists'], ['comments', 'Comments'], ['channel', 'Channel']];
+  const YX = { page: 'home', pl: { list: null, busy: false, err: '', open: null, form: null, say: '', sayErr: false },
     cm: { tab: 'held', held: null, recent: null, busy: false, err: '', edit: null, say: '', sayErr: false },
     set: { data: null, f: null, busy: false, err: '', say: '', sayErr: false, markWhen: 'start' }, vs: {}, pic: null };
   const ytCh = () => SOC.accounts?.youtube?.channel || null;
@@ -5165,9 +5187,8 @@
     switch (YX.page) {
       case 'playlists': return ytPlaylistsHtml();
       case 'comments': return ytCommentsHtml();
-      case 'numbers': return ytStatsHtml();
       case 'channel': return ytSettingsHtml();
-      default: return ytFreshHtml() + ytChannelHtml();
+      default: return ytOverviewHtml();
     }
   }
   const ytPaint = () => { if (S.view === 'channel') renderList(); };
@@ -5204,7 +5225,7 @@
     return `<div class="yt-vstats"><div class="yt-vbars" aria-label="Views each day">${d.days.map(x => `<i style="height:${Math.max(2, 100 * x.views / max)}%" title="${esc(x.day)}: ${nfmt(x.views)} views"></i>`).join('')}</div>
       <p class="yt-vnums"><b>${nfmt(d.views)}</b> views · <b>${nfmt(Math.round(d.minutes / 60))}</b> hours watched · average view <b>${mins(d.avgSeconds)}</b> · <b>${nfmt(d.likes)}</b> likes · <b>${nfmt(d.comments)}</b> comments · <b>${nfmt(d.shares)}</b> shares · <b>+${nfmt(d.subscribers)}</b> subscribers</p>
       ${d.sources.length ? `<p class="tm-tip">Found through: ${d.sources.map(s => `${esc(s.name)} ${nfmt(s.views)}`).join(' · ')}</p>` : ''}
-      <p class="tm-tip">The last 28 days, through ${esc(d.through)}. YouTube’s numbers run a day or two behind.</p></div>`;
+      <p class="tm-tip">The last 28 days, through ${esc(d.through ? blDay(d.through) : "")}. YouTube’s numbers run a day or two behind.</p></div>`;
   }
 
   // ---- Playlists
@@ -5309,7 +5330,7 @@
     const b = e.target.closest('[data-ytx]'); if (!b) return;
     const k = b.dataset.ytx, ch = ytCh();
     if (!plusOk()) { openPlus(); return; }
-    if (k === 'page') { YX.page = b.dataset.k; store.set('ytPage', YX.page); ytPaint(); $('main')?.scrollTo({ top: 0 }); return; }
+    if (k === 'page') { YX.page = b.dataset.k; ytPaint(); $('main')?.scrollTo({ top: 0 }); return; }
     // a video's numbers, thumbnail, playlist
     if (k === 'vstats') { const id = b.dataset.id; if (YX.vs[id]?.data && !YX.vs[id].err) { delete YX.vs[id]; ytPaint(); return; } const V = YX.vs[id] = { data: null, err: '' }; ytPaint();
       tauriInvoke('youtube_video_stats', { id, channel: ch }).then(d => { V.data = d; }).catch(err => { V.err = msg(err); }).finally(ytPaint); return; }
@@ -17690,31 +17711,55 @@
     finally { YTS.busy = false; YTS.at = Date.now(); if (S.view === 'channel') renderList(); }
   }
   document.addEventListener('click', e => { if (e.target.closest('[data-yts-retry]')) { YTS.err = ''; ytStatsLoad(true); renderList(); } });
+  // Your numbers, drawn (David, Dec 16: "more user friendly, more visual", stats like Your blog's): three tiles,
+  // views each day as a chart, then what was watched most and how people found you.
   function ytStatsHtml() {
     if (!plusOk() || !SOC.accounts?.youtube) return '';
     if (!YTS.busy && (!YTS.data && (!YTS.at || Date.now() - YTS.at > 5 * 60 * 1000) || YTS.data && Date.now() - YTS.at > 30 * 60 * 1000)) setTimeout(() => ytStatsLoad(), 0);
-    const y = YTS.data, head = '<section class="b-panel md-blog md-blog-invite" aria-label="Your numbers"><div class="bp-head"><h3 class="b-sub">Your numbers</h3></div>';
-    if (!y) return YTS.err ? `${head}<p class="day-note">Couldn’t get your channel’s numbers just now. ${esc(YTS.err)} <button class="b-link" type="button" data-yts-retry>Try again</button></p></section>` : `${head}<p class="day-note">Getting your channel’s numbers…</p></section>`;
-    const v = y.views || {}, days = v.days || [], max = Math.max(1, ...days.map(x => x.n));
-    const bars = days.map((x, i) => { const h = Math.max(2, Math.round(x.n / max * 46));
-      return `<rect x="${i * 10 + 1}" y="${48 - h}" width="7" height="${h}" rx="1.5" class="${i === days.length - 1 ? 'now' : ''}"><title>${esc(blDay(x.d))}: ${x.n} views</title></rect>`; }).join('');
-    const top = (y.top || []).slice(0, 4).map(t => `<li><button class="b-link" type="button" data-yt="watch" data-id="${esc(ytId(t.link) || '')}" data-title="${esc(t.title || '')}" data-url="${esc(t.link)}">${esc(t.title || 'A video')}</button><span class="bl-n">${nfmt(t.views)}</span></li>`).join('');
-    const net = (y.subs?.gained || 0) - (y.subs?.lost || 0);
-    const fmax = Math.max(1, ...(y.found || []).map(f => f.views));
-    const found = (y.found || []).map(f => `<li><span class="bl-app">${esc(f.name)}</span><span class="bl-hbar"><i style="width:${Math.round(f.views / fmax * 100)}%"></i></span><span class="bl-n">${nfmt(f.views)}</span></li>`).join('');
-    const q = (y.searches || []).slice(0, 4).map(x => `<li><span class="bl-q">${esc(x.q)}</span><span class="bl-n">${nfmt(x.views)}</span></li>`).join('');
+    const y = YTS.data;
+    if (!y) return `<section class="yt-num yt-num-wait" aria-label="Your numbers"><p class="day-note">${YTS.err ? `Couldn’t get your channel’s numbers just now. ${esc(YTS.err)} <button class="b-link" type="button" data-yts-retry>Try again</button>` : 'Getting your channel’s numbers…'}</p></section>`;
+    const v = y.views || {}, days = v.days || [], win = y.window || 28, net = (y.subs?.gained || 0) - (y.subs?.lost || 0);
     const through = y.through ? `, through ${esc(blDay(y.through))}` : '';
+    // a small line under a tile's number
+    const spark = (pts, cls = '') => { if (pts.length < 2) return ''; const mx = Math.max(1, ...pts), W = 100, H = 28, st = W / (pts.length - 1);
+      const xy = pts.map((n, i) => `${(i * st).toFixed(1)},${(H - 2 - n / mx * (H - 4)).toFixed(1)}`);
+      return `<svg class="yt-spark ${cls}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><path class="a" d="M0,${H} L${xy.join(' L')} L${W},${H} Z"/><path class="l" d="M${xy.join(' L')}"/></svg>`; };
+    const sign = n => `${n >= 0 ? '+' : '−'}${nfmt(Math.abs(n))}`;
+    const tiles = `<div class="yt-tiles">
+      <div class="yt-tile"><h4>Views</h4><p class="yt-tbig">${nfmt(v.total)}</p><p class="yt-tsub">${delta(v.total, v.prev, `vs. the ${win} days before`) || `last ${win} days`}</p>${spark(days.map(x => x.n))}</div>
+      <div class="yt-tile"><h4>Watch time</h4><p class="yt-tbig">${nfmt(y.hours?.total)} <small>hours</small></p><p class="yt-tsub">${delta(y.hours?.total, y.hours?.prev, `vs. the ${win} days before`) || `last ${win} days`}</p></div>
+      <div class="yt-tile"><h4>Subscribers</h4><p class="yt-tbig">${sign(net)}</p><p class="yt-tsub">${nfmt(y.subs?.gained)} new, ${nfmt(y.subs?.lost)} left${y.subs?.prevNet != null ? ` · ${sign(y.subs.prevNet)} the ${win} days before` : ''}</p></div></div>`;
+    // views each day: a filled line, the best day marked, dates under it
+    let chart = '';
+    if (days.length > 1) {
+      const mx = Math.max(1, ...days.map(x => x.n)), W = 600, H = 150, st = W / (days.length - 1), top = Math.ceil(mx * 1.1);
+      const xy = days.map((x, i) => [i * st, H - x.n / top * H]);
+      const line = xy.map(([a, b]) => `${a.toFixed(1)},${b.toFixed(1)}`).join(' L');
+      const bi = days.reduce((m, x, i) => x.n > days[m].n ? i : m, 0), [bx, by] = xy[bi];
+      const labels = [0, Math.floor((days.length - 1) / 2), days.length - 1].map(i => `<span>${esc(blDay(days[i].d))}</span>`).join('');
+      chart = `<div class="yt-chart"><div class="yt-chead"><h4>Views each day</h4><span>Best day ${esc(blDay(days[bi].d))}: <b>${nfmt(days[bi].n)}</b></span></div>
+        <div class="yt-cbox"><span class="yt-ymax">${nfmt(top)}</span><span class="yt-ymid">${nfmt(Math.round(top / 2))}</span>
+          <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Views each day, the last ${days.length} days">
+          <line class="g" x1="0" x2="${W}" y1="0.5" y2="0.5"/><line class="g" x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}"/><line class="g" x1="0" x2="${W}" y1="${H - .5}" y2="${H - .5}"/>
+          <path class="a" d="M0,${H} L${line} L${W},${H} Z"/><path class="l" d="M${line}"/>
+          ${days.map((x, i) => `<rect class="hit" x="${(i * st - st / 2).toFixed(1)}" y="0" width="${st.toFixed(1)}" height="${H}"><title>${esc(blDay(x.d))}: ${nfmt(x.n)} views</title></rect>`).join('')}</svg>
+          <i class="yt-dot" style="left:${(bx / W * 100).toFixed(2)}%;top:${(by / H * 100).toFixed(2)}%"></i></div>
+        <div class="yt-xl">${labels}</div></div>`;
+    }
+    const tmax = Math.max(1, ...(y.top || []).map(t => t.views));
+    const top = (y.top || []).slice(0, 5).map((t, i) => { const id = ytId(t.link) || t.id || '';
+      return `<li><button class="yt-trow" type="button" data-yt="watch" data-id="${esc(id)}" data-title="${esc(t.title || '')}" data-url="${esc(t.link)}"><span class="yt-rank">${i + 1}</span>${t.thumb ? `<img src="${esc(t.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}
+        <span class="yt-tt"><b>${esc(t.title || 'A video')}</b><span class="bl-hbar"><i style="width:${Math.round(t.views / tmax * 100)}%"></i></span></span><span class="yt-tn"><b>${nfmt(t.views)}</b> views${t.minutes ? `<small>${nfmt(Math.round(t.minutes / 60))} h watched</small>` : ''}</span></button></li>`; }).join('');
+    const fsum = Math.max(1, (y.found || []).reduce((a, f) => a + f.views, 0));
+    const found = (y.found || []).map((f, i) => `<li><span class="yt-fk k${i}"></span><span class="bl-app">${esc(f.name)}</span><span class="yt-fp">${Math.round(f.views / fsum * 100)}%</span></li>`).join('');
+    let acc = 0; const stack = (y.found || []).map((f, i) => { const w = f.views / fsum * 100; acc += w; return `<i class="k${i}" style="width:${w.toFixed(2)}%" title="${esc(f.name)}: ${nfmt(f.views)} views"></i>`; }).join('');
+    const q = (y.searches || []).slice(0, 5).map(x => `<li><span class="bl-q">“${esc(x.q)}”</span><span class="bl-n">${nfmt(x.views)}</span></li>`).join('');
     const when = YTS.at ? new Date(YTS.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : '';
-    return `<section class="b-panel md-blog yt-stats-panel" aria-label="Your numbers">
-      <div class="bp-head"><h3 class="b-sub">Your numbers</h3><span class="bp-meta">${esc(y.name || '')}${when ? ` · As of ${esc(when)}` : ''}</span></div>
-      <div class="bl-cols">
-        <div class="bl-col"><h4>Views</h4><p class="bl-big">${nfmt(v.total)} <small>${y.window || 28} days</small></p><p class="bl-sub">${delta(v.total, v.prev, `vs. the ${y.window || 28} days before`)}</p>
-          ${bars ? `<svg class="bl-bars" viewBox="0 0 ${days.length * 10} 48" preserveAspectRatio="none" role="img" aria-label="Views each day, the last ${days.length} days">${bars}</svg><p class="bl-cap">Views each day${through}.</p>` : ''}
-          ${top ? `<h5>Watched most</h5><ul class="bl-list">${top}</ul>` : ''}</div>
-        <div class="bl-col"><h4>Watch time</h4><p class="bl-big">${nfmt(y.hours?.total)} <small>hours</small></p><p class="bl-sub">${delta(y.hours?.total, y.hours?.prev, 'vs. the 28 days before')}</p>
-          <h4 class="yt-sub-h">Subscribers</h4><p class="bl-big">${net >= 0 ? '+' : '−'}${nfmt(Math.abs(net))} <small>${nfmt(y.subs?.gained)} new, ${nfmt(y.subs?.lost)} left</small></p>
-          ${y.subs?.prevNet != null ? `<p class="bl-sub">${y.subs.prevNet >= 0 ? '+' : '−'}${nfmt(Math.abs(y.subs.prevNet))} the 28 days before</p>` : ''}</div>
-        <div class="bl-col"><h4>How people found you</h4>${found ? `<ul class="bl-apps">${found}</ul>` : '<p class="bl-sub">Not enough views yet to say.</p>'}
+    return `<section class="yt-num" aria-label="Your numbers"><div class="yt-shead"><h3>Your numbers <small>last ${win} days</small></h3><span class="bp-meta">${when ? `As of ${esc(when)}` : ''}</span></div>
+      ${tiles}${chart}
+      <div class="yt-two">
+        <div class="yt-card2"><h4>Watched most</h4>${top ? `<ul class="yt-top5">${top}</ul>` : '<p class="bl-sub">Not enough views yet to say.</p>'}</div>
+        <div class="yt-card2"><h4>How people found you</h4>${found ? `<div class="yt-stack">${stack}</div><ul class="yt-found">${found}</ul>` : '<p class="bl-sub">Not enough views yet to say.</p>'}
           ${q ? `<h5>YouTube searches that brought them</h5><ul class="bl-list bl-qs">${q}</ul>` : ''}</div>
       </div>
       <p class="bl-cap">From YouTube Analytics${through}. YouTube’s numbers run a day or two behind. <button class="b-link" type="button" data-yt="open" data-url="${esc(y.studio)}">More in YouTube Studio</button></p></section>`;

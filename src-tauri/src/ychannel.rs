@@ -1102,9 +1102,37 @@ pub async fn youtube_playlist_move(item: String, playlist: String, video: String
 #[tauri::command]
 pub async fn youtube_comments_list(held: bool, channel: Option<String>) -> Result<Vec<Value>, String> {
     let ch = pick(channel.as_deref())?;
-    let path = format!("/commentThreads?part=snippet&maxResults=50&order=time&allThreadsRelatedToChannelId={}{}", urlencoding(&ch), if held { "&moderationStatus=heldForReview" } else { "" });
-    let r = api(&ch, reqwest::Method::GET, &path, None).await?;
-    Ok(r["items"].as_array().cloned().unwrap_or_default().iter().map(|t| {
+    let held_q = if held { "&moderationStatus=heldForReview" } else { "" };
+    let path = format!("/commentThreads?part=snippet&maxResults=50&order=time&allThreadsRelatedToChannelId={}{held_q}", urlencoding(&ch));
+    let items = match api(&ch, reqwest::Method::GET, &path, None).await {
+        Ok(r) => r["items"].as_array().cloned().unwrap_or_default(),
+        // YouTube refuses the whole-channel list when any one video (or the channel itself) has comments turned off
+        // (David, Dec 16: "YouTube said: … has disabled comments"). Then ask video by video, newest 25 uploads,
+        // skipping the ones with comments off. 1 unit each.
+        Err(e) if is_comments_off(&e) => {
+            let mut uploads = channel_of(&ch).map(|c| st(&c, "uploads")).unwrap_or_default();
+            if uploads.is_empty() {
+                let c = api(&ch, reqwest::Method::GET, "/channels?part=contentDetails&mine=true", None).await?;
+                uploads = st(&c["items"][0], "contentDetails.relatedPlaylists.uploads");
+            }
+            if uploads.is_empty() {
+                return Ok(Vec::new());
+            }
+            let list = api(&ch, reqwest::Method::GET, &format!("/playlistItems?part=contentDetails&maxResults=25&playlistId={uploads}"), None).await?;
+            let ids: Vec<String> = list["items"].as_array().cloned().unwrap_or_default().iter().map(|i| st(i, "contentDetails.videoId")).filter(|i| !i.is_empty()).collect();
+            let asks = ids.iter().map(|v| {
+                let path = format!("/commentThreads?part=snippet&maxResults=20&order=time&videoId={}{held_q}", urlencoding(v));
+                let ch = ch.clone();
+                async move { api(&ch, reqwest::Method::GET, &path, None).await.ok() }
+            });
+            let mut all: Vec<Value> = futures::future::join_all(asks).await.into_iter().flatten().flat_map(|r| r["items"].as_array().cloned().unwrap_or_default()).collect();
+            all.sort_by(|a, b| st(b, "snippet.topLevelComment.snippet.publishedAt").cmp(&st(a, "snippet.topLevelComment.snippet.publishedAt")));
+            all.truncate(50);
+            all
+        }
+        Err(e) => return Err(e),
+    };
+    Ok(items.iter().map(|t| {
         let c = &t["snippet"]["topLevelComment"];
         json!({
             "id": st(c, "id"), "video": st(t, "snippet.videoId"), "name": st(c, "snippet.authorDisplayName"), "avatar": st(c, "snippet.authorProfileImageUrl"),
