@@ -12515,6 +12515,9 @@
       const m = await invoke('bsky_chat_send', { id, text, request: !!c?.request, postUri: at?.uri || null, postCid: at?.cid || null });
       MSG.drafts[id] = ''; delete MSG.attach[id]; if (c) { c.request = false; c.last = m; }
       MSG.thread = [...(MSG.thread || []), m];
+      // empty the box itself too: the redraw below keeps whatever is in the box you're typing in, so a message sent
+      // while the cursor was still in it came back and looked unsent (David, Dec 16: "the send button does nothing")
+      const live = $('msgText'); if (live) live.value = '';
     } catch (e) { MSG.drafts[id] = text; status(msg(e), true); }
     finally { MSG.sending = false; }
     renderList(); msgToEnd(); setTimeout(() => $('msgText')?.focus(), 0);
@@ -12579,7 +12582,7 @@
       <div class="msg-thread" id="msgThread">${MSG.older ? '<button class="linkish msg-older" data-msg="older">Show earlier messages</button>' : ''}${bubbles}</div>
       ${MSG.attach[c.id] ? `<div class="msg-attach"><span>Sending ${esc(MSG.attach[c.id].label)}</span><button class="linkish" type="button" data-msg="unattach" aria-label="Don’t send it">Remove</button></div>` : ''}
       <form class="msg-form" id="msgForm"><textarea id="msgText" rows="2" maxlength="1000" placeholder="Write to ${esc(p.name || 'them')}" aria-label="Your message">${esc(draft)}</textarea>
-        <button class="btn primary" type="submit"${MSG.sending ? ' disabled' : ''}>${MSG.sending ? 'Sending…' : 'Send'}</button></form>
+        <button class="btn primary" type="button" data-msg="send"${MSG.sending ? ' disabled' : ''}>${MSG.sending ? 'Sending…' : 'Send'}</button></form>
       ${IOS ? '' : '<p class="note msg-hint">⌘-Return sends.</p>'}</div>`;
   }
   document.addEventListener('click', e => {
@@ -12589,6 +12592,7 @@
     if (k === 'back') { MSG.open = null; MSG.thread = null; renderHead(); renderList(); return; }
     if (k === 'refresh') { msgCheckNow(b); return; }
     if (k === 'new') { openChatPicker(); return; }
+    if (k === 'send') { msgSend(); return; }
     if (k === 'unattach') { delete MSG.attach[MSG.open]; renderList(); return; }
     if (k === 'older') { msgLoadOlder(); return; }
     if (k === 'retry') { MSG.err = ''; MSG.needPw = false; MSG.chats = null; renderList(); return; }
@@ -12596,6 +12600,9 @@
   });
   document.addEventListener('click', e => { const b = e.target.closest?.('[data-chatto]'); if (!b) return; e.preventDefault(); openChatTo({ did: b.dataset.chatto, handle: b.dataset.handle, name: b.dataset.name }); });
   document.addEventListener('submit', e => { if (e.target.id !== 'msgForm') return; e.preventDefault(); msgSend(); });
+  // Send is a plain button (not the form's submit), and pressing it leaves the cursor in the box, the same on Mac,
+  // iPhone and iPad
+  document.addEventListener('mousedown', e => { if (e.target.closest?.('[data-msg="send"]')) e.preventDefault(); });
   document.addEventListener('input', e => { if (e.target.id === 'msgText' && MSG.open) MSG.drafts[MSG.open] = e.target.value; });
   document.addEventListener('keydown', e => { if (e.target.id === 'msgText' && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); msgSend(); } });
   setTimeout(() => loadChats(true), 8000);
