@@ -18,6 +18,9 @@ pub struct Email {
 pub struct Link {
     pub label: String,
     pub url: String,
+    /// A post of theirs about this one (a reply lands in its thread), not just their account
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub post: bool,
 }
 
 #[derive(Serialize, Default, Debug)]
@@ -115,6 +118,10 @@ pub fn scan(html: &str, page: &url::Url, out: &mut Options) {
         }
         if rel.split_whitespace().any(|r| r == "me") {
             me_link(out, href);
+        } else {
+            // "Reply via: Email · Mastodon · Bluesky" in a post's footer: links that name the network, without rel="me",
+            // and "Discuss on Mastodon" links straight to the writer's post about this one
+            net_link(out, href, &text);
         }
         let Ok(u) = page.join(href) else { continue };
         let same_site = u.host_str().map(|h| h.trim_start_matches("www.") == host).unwrap_or(false);
@@ -162,7 +169,46 @@ fn me_link(out: &mut Options, href: &str) {
 
 fn push_social(out: &mut Options, label: &str, url: &str) {
     if !out.social.iter().any(|l| l.label == label) {
-        out.social.push(Link { label: label.into(), url: url.into() });
+        out.social.push(Link { label: label.into(), url: url.into(), post: false });
+    }
+}
+
+/// Which network a link points at, and whether it's one post there (a Mastodon toot or a Bluesky post) or an account.
+fn net_of(u: &url::Url) -> Option<(&'static str, bool)> {
+    let host = u.host_str().unwrap_or("");
+    let segs: Vec<&str> = u.path().trim_matches('/').split('/').filter(|s| !s.is_empty()).collect();
+    if host == "bsky.app" && segs.first() == Some(&"profile") && segs.len() >= 2 {
+        return match segs.len() {
+            2 => Some(("Bluesky", false)),
+            4 if segs[2] == "post" => Some(("Bluesky", true)),
+            _ => None,
+        };
+    }
+    if segs.first().map_or(false, |s| s.starts_with('@') && s.len() > 1) {
+        return match segs.len() {
+            1 => Some(("Mastodon", false)),
+            2 if segs[1].chars().all(|c| c.is_ascii_alphanumeric()) => Some(("Mastodon", true)),
+            _ => None,
+        };
+    }
+    None
+}
+
+/// A link in the page that says it's the way to reach the writer on Mastodon or Bluesky. Its words must name the
+/// network (or say reply/comment/discuss for a single post), so the people a post merely talks about aren't picked.
+fn net_link(out: &mut Options, href: &str, text: &str) {
+    let Ok(u) = url::Url::parse(href) else { return };
+    let Some((label, post)) = net_of(&u) else { return };
+    let names = text.contains(&label.to_lowercase()) || (label == "Mastodon" && (text.contains("fediverse") || text.contains("toot")));
+    let talky = ["reply", "replies", "comment", "discuss", "conversation", "respond"].iter().any(|w| text.contains(w));
+    if post && (names || talky) {
+        // the writer's own post about this one beats their account
+        out.social.retain(|l| l.label != label || l.post);
+        if !out.social.iter().any(|l| l.label == label) {
+            out.social.push(Link { label: label.into(), url: u.to_string(), post: true });
+        }
+    } else if !post && names {
+        push_social(out, label, u.as_str());
     }
 }
 
@@ -225,6 +271,37 @@ mod tests {
         assert!(o.webmention);
         assert_eq!(o.social.iter().map(|l| l.label.as_str()).collect::<Vec<_>>(), vec!["Mastodon", "Bluesky"]);
         assert_eq!(o.social[0].url, "https://fosstodon.org/@kev");
+    }
+
+    #[test]
+    fn reply_via_footer_without_rel_me() {
+        // the way Jim Nielsen's posts end: "Reply via: Email · Mastodon · Bluesky"
+        let page = url::Url::parse("https://blog.jim.example/2026/ease/").unwrap();
+        let html = r##"<p>A paragraph that mentions <a href="https://mastodon.social/@someoneelse">a friend</a>.</p>
+            <footer>Reply via: <a href="mailto:jim%2Bblog@mail.example?subject=Re:%20Ease">Email</a> ·
+            <a href="https://mastodon.social/@jim">Mastodon</a> · <a href="https://bsky.app/profile/jim.example">Bluesky</a></footer>"##;
+        let mut o = Options::default();
+        scan(html, &page, &mut o);
+        assert_eq!(o.email.as_ref().map(|e| e.address.as_str()), Some("jim+blog@mail.example"));
+        assert_eq!(o.social, vec![
+            Link { label: "Mastodon".into(), url: "https://mastodon.social/@jim".into(), post: false },
+            Link { label: "Bluesky".into(), url: "https://bsky.app/profile/jim.example".into(), post: false },
+        ]);
+    }
+
+    #[test]
+    fn discuss_on_mastodon_links_to_the_post() {
+        let page = url::Url::parse("https://a.example/p").unwrap();
+        let html = r#"<link rel="me" href="https://hachyderm.io/@ann">
+            <a href="https://hachyderm.io/@ann/113456789">Discuss on Mastodon</a>
+            <a href="https://bsky.app/profile/ann.example/post/3kxyz">Reply on Bluesky</a>
+            <a href="https://bsky.app/intent/compose?text=hi">Share on Bluesky</a>"#;
+        let mut o = Options::default();
+        scan(html, &page, &mut o);
+        assert_eq!(o.social, vec![
+            Link { label: "Mastodon".into(), url: "https://hachyderm.io/@ann/113456789".into(), post: true },
+            Link { label: "Bluesky".into(), url: "https://bsky.app/profile/ann.example/post/3kxyz".into(), post: true },
+        ]);
     }
 
     #[test]

@@ -1,0 +1,17 @@
+Books that work like Apple Books, answers to your comments, and fixes.
+
+NEW
+• Books work like Apple Books: Continue reading with big covers, a Library with collections, a book page, a full-window reader with themes and page turns, highlights in five colors, notes and a finished screen. The free classics now show their real covers.
+• Café › You › On your site: read, approve and answer comments on your own WordPress posts.
+• Follow the comments you leave on other blogs and see who answers, in Café › You › Your replies.
+• Share the quote of the day with one small button.
+• Journal: earlier and later buttons, arrow keys and swipes to move between entries.
+• A clearer Plus sheet that shows what you get and the free week.
+
+FIXED
+• On iPhone, Café opens on Everything, and Done buttons are no longer hidden under the tab bar.
+• The Café never runs wider than the iPhone screen.
+• Chat's Send button sends and empties the box.
+• Say thanks reaches the writer, never your own address.
+• Checking feeds no longer stalls while the Journal syncs.
+• The Mentions chip in Café › You works again.

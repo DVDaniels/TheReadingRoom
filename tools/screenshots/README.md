@@ -17,3 +17,5 @@ License): https://unsplash.com/photos/heirloom-tomatoes-in-a-blue-bowl-on-a-wood
 appstore/ppo/<name>/ holds screenshots for a product page test (.github/workflows/ppo.yml).
 
 aurora.jpg (northern lights over a lake) isn't a photo: it was drawn by a script (tools/screenshots/aurora.py; numpy noise, no outside images), so there's no license to track.
+
+1.4.4 (Dec 15, 2026): `python3 poster.py` makes appstore/1.4.4/screenshots: the "Written by people" poster first, then "Blogs that talk to each other", then the 1.4.3 shots (without its old 4 and 8). It needs out/<device>-s8.png from shootall.sh (for the Mac, copy mac-s2.png to mac-s8.png).

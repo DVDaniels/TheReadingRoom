@@ -1974,7 +1974,7 @@ async fn wp(method: reqwest::Method, path: &str, body: Option<Value>) -> Result<
     call(req).await.map_err(wp_fail)
 }
 
-#[derive(Serialize, Default)]
+#[derive(Serialize, Default, Clone)]
 pub struct SiteComment {
     pub id: i64,
     pub kind: String,
@@ -1985,14 +1985,30 @@ pub struct SiteComment {
     pub date: String,
     pub link: String,
     pub post_title: String,
+    /// On your own site (Café › You › On your site): the post's id and address, the comment it answers,
+    /// "hold" or "approved", and where a reply goes: "form" (a threaded comment), "webmention" (a note on your site
+    /// plus a Webmention to `source`) or "fediverse" (a threaded comment the ActivityPub plugin carries back).
+    /// Never the writer's email or IP address: they aren't even asked for (_fields).
+    pub post: i64,
+    pub post_link: String,
+    pub parent: i64,
+    pub status: String,
+    pub route: String,
+    pub source: String,
 }
 
 #[derive(Serialize, Default)]
 pub struct SiteComments {
+    /// Recent approved comments and Webmentions (not yours, and not your own site mentioning itself)
     pub comments: Vec<SiteComment>,
-    /// Comments waiting for you to approve them, and where to do that
+    /// How many are waiting for you to approve them (X-WP-Total), and where to do that
     pub waiting: usize,
     pub admin: String,
+    /// The comments waiting for approval, oldest last
+    pub held: Vec<SiteComment>,
+    /// The connected account can moderate comments (context=edit answered); when not, `why` says so for Settings
+    pub moderate: bool,
+    pub why: String,
 }
 
 /// A comment left on someone else's post, read from their site.
@@ -2158,50 +2174,270 @@ pub async fn people_likes(sites: Vec<String>) -> Vec<TheirLikes> {
     .await
 }
 
-/// The newest comments and Webmentions on your own WordPress site (not your own), with the post each is on,
-/// and how many are waiting for approval.
+/// The fields asked for when reading your site's comments. Asking only for these keeps the writer's email and IP
+/// address (which context=edit would otherwise send) from ever reaching the app.
+const COMMENT_FIELDS: &str = "id,post,parent,author,author_name,author_url,author_avatar_urls,date_gmt,content,link,type,status,meta";
+
+/// A WordPress call that also gives the X-WP-Total header (how many there are in all).
+async fn wp_list(path: &str) -> Result<(Value, Option<usize>), Fail> {
+    let s = secret_get("wordpress").ok_or((0, "Connect your site first.".to_string()))?;
+    let resp = wp_req(&s, reqwest::Method::GET, path)
+        .timeout(Duration::from_secs(25))
+        .send()
+        .await
+        .map_err(|_| (0, "Couldn't reach your site. Check your connection.".to_string()))?;
+    let code = resp.status().as_u16();
+    let total = resp.headers().get("x-wp-total").and_then(|h| h.to_str().ok()).and_then(|t| t.trim().parse().ok());
+    let text = resp.text().await.unwrap_or_default();
+    if code >= 400 {
+        return Err((code, text));
+    }
+    Ok((serde_json::from_str(&text).unwrap_or(Value::Null), total))
+}
+
+/// A comment's words as plain text with its paragraphs kept: comments come from strangers, so no HTML (and no
+/// remote images) ever reaches the screen. Links keep their words.
+pub(crate) fn comment_text(html: &str) -> String {
+    static BLOCK: OnceLock<regex::Regex> = OnceLock::new();
+    static BR: OnceLock<regex::Regex> = OnceLock::new();
+    static DROP: OnceLock<regex::Regex> = OnceLock::new();
+    static TAG: OnceLock<regex::Regex> = OnceLock::new();
+    let rx = |c: &'static OnceLock<regex::Regex>, p: &str| c.get_or_init(|| regex::Regex::new(p).unwrap());
+    let s = rx(&DROP, r"(?is)<(script|style|iframe|object|svg)\b.*?</(script|style|iframe|object|svg)>").replace_all(html, " ");
+    let s = rx(&BR, r"(?i)<br\s*/?>").replace_all(&s, "\n");
+    let s = rx(&BLOCK, r"(?i)</(p|div|li|blockquote|h[1-6]|pre)>").replace_all(&s, "\n\n");
+    let s = rx(&TAG, r"(?s)<[^>]*>").replace_all(&s, "");
+    let s = html_escape::decode_html_entities(&s);
+    crate::feeds::plain_lines(&s, 6000)
+}
+
+fn host_of(u: &str) -> String {
+    url::Url::parse(u).ok().and_then(|u| u.host_str().map(|h| h.trim_start_matches("www.").to_ascii_lowercase())).unwrap_or_default()
+}
+
+/// One comment from your site, read with context=edit. None for your own comments, and for your own site mentioning
+/// itself (on Dec 15, 2026 daviddaniels.com had 263 of those among 416 approved: they'd bury the real ones).
+fn own_comment(c: &Value, me: i64, home: &str) -> Option<SiteComment> {
+    if me != 0 && c["author"].as_i64() == Some(me) {
+        return None;
+    }
+    let kind = Some(st(c, "type")).filter(|t| !t.is_empty()).unwrap_or_else(|| "comment".into());
+    let source = st(c, "meta.webmention_source_url");
+    let url = st(c, "author_url");
+    // a mention, pingback or trackback from your own site
+    if kind != "comment" && !home.is_empty() && (host_of(&source) == home || (source.is_empty() && host_of(&url) == home)) {
+        return None;
+    }
+    let protocol = st(c, "meta.protocol").to_ascii_lowercase();
+    let route = if protocol == "activitypub" { "fediverse" } else if !source.is_empty() || protocol == "webmention" { "webmention" } else { "form" };
+    let link = st(c, "link");
+    let avatars = &c["author_avatar_urls"];
+    Some(SiteComment {
+        id: c["id"].as_i64().unwrap_or(0),
+        kind,
+        name: st(c, "author_name"),
+        url,
+        avatar: ["96", "48", "24"].iter().map(|k| st(avatars, k)).find(|u| !u.is_empty()).unwrap_or_default(),
+        text: comment_text(&st(c, "content.rendered")),
+        date: { let d = st(c, "date_gmt"); if d.is_empty() { d } else { format!("{d}Z") } },
+        post_link: link.split('#').next().unwrap_or("").to_string(),
+        link,
+        post_title: String::new(),
+        post: c["post"].as_i64().unwrap_or(0),
+        parent: c["parent"].as_i64().unwrap_or(0),
+        status: match st(c, "status").as_str() { "approved" | "approve" | "1" => "approved".into(), s => s.to_string() },
+        route: route.into(),
+        source,
+    })
+}
+
+/// Your own site's comments for Café › You › On your site: the ones waiting for approval, and recent approved
+/// comments and Webmentions (yours and your own site's self-mentions left out), with the post each is on.
+/// Mentions, pingbacks and fediverse replies need type=all (the default list only has plain comments).
+/// An account that can't moderate comments (401/403 on context=edit) gets moderate=false and the reason, and
+/// the plain public list instead, as before.
 #[tauri::command]
 pub async fn site_comments() -> Result<SiteComments, String> {
     if crate::tumblr::is_home() || crate::micropub::is_home() {
         return Ok(SiteComments::default()); // replies there stay on Tumblr or your Micropub site
     }
     let s = secret_get("wordpress").ok_or("Connect your site first.")?;
+    let home = host_of(&st(&s, "site"));
     let me = wp(reqwest::Method::GET, "/wp/v2/users/me", None).await.ok().map(|m| m["id"].as_i64().unwrap_or(0)).unwrap_or(0);
-    let list = wp(reqwest::Method::GET, "/wp/v2/comments?per_page=40&orderby=date&order=desc", None).await?;
     let mut out = SiteComments { admin: format!("{}/wp-admin/edit-comments.php?comment_status=moderated", st(&s, "site")), ..Default::default() };
-    let mut posts: Vec<i64> = Vec::new();
-    for c in list.as_array().cloned().unwrap_or_default() {
-        if me != 0 && c["author"].as_i64() == Some(me) { continue; }
-        let post = c["post"].as_i64().unwrap_or(0);
-        if post != 0 && !posts.contains(&post) { posts.push(post); }
-        let avatars = &c["author_avatar_urls"];
-        out.comments.push(SiteComment {
-            id: c["id"].as_i64().unwrap_or(0),
-            kind: Some(st(&c, "type")).filter(|t| !t.is_empty()).unwrap_or_else(|| "comment".into()),
-            name: st(&c, "author_name"),
-            url: st(&c, "author_url"),
-            avatar: ["96", "48", "24"].iter().map(|k| st(avatars, k)).find(|u| !u.is_empty()).unwrap_or_default(),
-            text: crate::feeds::plain(&st(&c, "content.rendered"), 600),
-            date: { let d = st(&c, "date_gmt"); if d.is_empty() { d } else { format!("{d}Z") } },
-            link: st(&c, "link"),
-            post_title: post.to_string(),
-        });
-    }
-    // The posts' titles, in one call
-    if !posts.is_empty() {
-        let ids = posts.iter().map(|p| p.to_string()).collect::<Vec<_>>().join(",");
-        if let Ok(v) = wp(reqwest::Method::GET, &format!("/wp/v2/posts?include={ids}&per_page=100&_fields=id,title"), None).await {
-            for p in v.as_array().cloned().unwrap_or_default() {
-                let (id, title) = (p["id"].as_i64().unwrap_or(0).to_string(), crate::feeds::plain(&st(&p, "title.rendered"), 200));
-                for c in out.comments.iter_mut().filter(|c| c.post_title == id) { c.post_title = title.clone(); }
+    match wp_list(&format!("/wp/v2/comments?status=hold&type=all&context=edit&per_page=50&orderby=date&order=desc&_fields={COMMENT_FIELDS}")).await {
+        Ok((v, total)) => {
+            out.moderate = true;
+            out.held = v.as_array().map(|a| a.iter().filter_map(|c| own_comment(c, me, &home)).collect()).unwrap_or_default();
+            out.waiting = total.unwrap_or(out.held.len()).max(out.held.len());
+            // recent approved ones: a few pages, since self-mentions can fill a whole page
+            for page in 1..=3 {
+                let path = format!("/wp/v2/comments?status=approve&type=all&context=edit&per_page=100&page={page}&orderby=date&order=desc&_fields={COMMENT_FIELDS}");
+                let Ok((v, total)) = wp_list(&path).await else { break };
+                let got = v.as_array().cloned().unwrap_or_default();
+                out.comments.extend(got.iter().filter_map(|c| own_comment(c, me, &home)));
+                if out.comments.len() >= 40 || got.len() < 100 || total.is_some_and(|t| t <= page * 100) {
+                    break;
+                }
             }
+            out.comments.truncate(40);
         }
-        for c in out.comments.iter_mut().filter(|c| c.post_title.parse::<i64>().is_ok()) { c.post_title.clear(); }
+        Err((code, body)) => {
+            out.why = match code {
+                401 | 403 => "The account connected for your site can’t moderate comments, so On your site is hidden. Connect an Editor or Administrator account to answer comments from Café.".into(),
+                _ => explain((code, body)),
+            };
+            if !matches!(code, 401 | 403) {
+                return Err(out.why);
+            }
+            // the public list, as before (plain comments only)
+            let list = wp(reqwest::Method::GET, "/wp/v2/comments?per_page=40&orderby=date&order=desc", None).await?;
+            out.comments = list.as_array().map(|a| a.iter().filter_map(|c| own_comment(c, me, &home)).collect()).unwrap_or_default();
+        }
     }
-    if let Ok(v) = wp(reqwest::Method::GET, "/wp/v2/comments?status=hold&per_page=50&context=edit&_fields=id", None).await {
-        out.waiting = v.as_array().map(|a| a.len()).unwrap_or(0);
+    // the posts' titles: all at once, then one by one (as a post, then as a page) for any the list left out
+    // (David, Dec 15: comments on 2011 posts said "your post"), and last of all from the post's address
+    let mut posts: Vec<i64> = out.held.iter().chain(out.comments.iter()).map(|c| c.post).filter(|p| *p != 0).collect();
+    posts.sort_unstable();
+    posts.dedup();
+    let mut titles: std::collections::HashMap<i64, (String, String)> = std::collections::HashMap::new();
+    use futures::StreamExt;
+    let keep = |p: &Value, titles: &mut std::collections::HashMap<i64, (String, String)>| {
+        let id = p["id"].as_i64().unwrap_or(0);
+        let title = crate::feeds::plain(&st(p, "title.rendered"), 200);
+        if id != 0 && !title.is_empty() { titles.insert(id, (title, st(p, "link"))); }
+    };
+    if !posts.is_empty() {
+        let ids = posts.iter().take(100).map(|p| p.to_string()).collect::<Vec<_>>().join(",");
+        if let Ok(v) = wp(reqwest::Method::GET, &format!("/wp/v2/posts?include={ids}&per_page=100&status=publish&_fields=id,title,link"), None).await {
+            for p in v.as_array().cloned().unwrap_or_default() { keep(&p, &mut titles); }
+        }
+        let missing: Vec<i64> = posts.iter().copied().filter(|p| !titles.contains_key(p)).take(30).collect();
+        let found: Vec<Value> = futures::stream::iter(missing.into_iter().map(|id| async move {
+            for kind in ["posts", "pages"] {
+                if let Ok(p) = wp(reqwest::Method::GET, &format!("/wp/v2/{kind}/{id}?_fields=id,title,link"), None).await {
+                    return Some(p);
+                }
+            }
+            None
+        }))
+        .buffer_unordered(6)
+        .filter_map(|x| async { x })
+        .collect()
+        .await;
+        for p in &found { keep(p, &mut titles); }
+    }
+    for c in out.held.iter_mut().chain(out.comments.iter_mut()) {
+        if let Some((title, link)) = titles.get(&c.post) {
+            c.post_title = title.clone();
+            if !link.is_empty() { c.post_link = link.clone(); }
+        } else {
+            c.post_title = title_from_address(&c.post_link);
+        }
     }
     Ok(out)
+}
+
+/// A post's title guessed from its address, for when your site won't say: ".../2011/05/air-show-photos/" → "Air show photos".
+fn title_from_address(link: &str) -> String {
+    let Ok(u) = url::Url::parse(link) else { return String::new() };
+    let slug = u.path_segments().and_then(|s| s.filter(|p| !p.is_empty()).last()).unwrap_or("").to_string();
+    if slug.is_empty() || slug.chars().all(|c| c.is_ascii_digit()) || slug.contains('.') {
+        return String::new();
+    }
+    let words = urlencoding_decode(&slug).replace(['-', '_'], " ");
+    let mut c = words.trim().chars();
+    match c.next() { Some(f) => f.to_uppercase().chain(c).collect(), None => String::new() }
+}
+fn urlencoding_decode(s: &str) -> String {
+    url::form_urlencoded::parse(s.as_bytes()).map(|(k, v)| if v.is_empty() { k.into_owned() } else { format!("{k}={v}") }).collect::<Vec<_>>().join("&")
+}
+
+#[derive(Serialize, Default)]
+pub struct SiteVisit {
+    /// The site answered with a real page (not an error or a domain-for-sale page): open `url`
+    pub ok: bool,
+    pub url: String,
+    /// Its feed, when it has one: the app offers Follow
+    pub feed: String,
+    /// When it's gone: the Wayback Machine's copy from around the comment's year
+    pub archive: String,
+    pub why: String,
+}
+
+/// Before "Visit their site" opens a commenter's blog: is it still there, and does it have a feed? Many commenters
+/// from years ago have let their domains lapse (David, Dec 15: comments from 2011), so a dead or parked site
+/// offers the Wayback Machine's copy instead of an error page or someone selling the domain.
+#[tauri::command]
+pub async fn site_visit_check(url: String, year: Option<i32>) -> Result<SiteVisit, String> {
+    let u = url::Url::parse(url.trim()).map_err(|_| "That isn't a web address.".to_string())?;
+    if !matches!(u.scheme(), "http" | "https") {
+        return Err("That isn't a web address.".into());
+    }
+    let year = year.filter(|y| (1996..=2100).contains(y)).map(|y| y.to_string()).unwrap_or_default();
+    let archive = format!("https://web.archive.org/web/{year}/{}", u.as_str());
+    let got = tokio::time::timeout(Duration::from_secs(12), crate::feeds::get(client(), u.as_str())).await;
+    let (body, final_url) = match got {
+        Ok(Ok((body, final_url, _))) => (body, final_url),
+        Ok(Err(e)) => return Ok(SiteVisit { url: u.to_string(), archive, why: e, ..Default::default() }),
+        Err(_) => return Ok(SiteVisit { url: u.to_string(), archive, why: "The site took too long to answer.".into(), ..Default::default() }),
+    };
+    let html = String::from_utf8_lossy(&body[..body.len().min(400_000)]).to_string();
+    if is_parked(&html, &final_url) {
+        return Ok(SiteVisit { url: final_url, archive, why: "That address is a domain-for-sale page now.".into(), ..Default::default() });
+    }
+    let feed = crate::feeds::discover(&html, &final_url).unwrap_or_default();
+    Ok(SiteVisit { ok: true, url: final_url, feed, ..Default::default() })
+}
+
+/// A domain parked or for sale, rather than the writer's site.
+fn is_parked(html: &str, final_url: &str) -> bool {
+    let h = html.to_ascii_lowercase();
+    let host = host_of(final_url);
+    const HOSTS: [&str; 8] = ["sedo.com", "afternic.com", "dan.com", "hugedomains.com", "godaddy.com", "parkingcrew.net", "bodis.com", "undeveloped.com"];
+    if HOSTS.iter().any(|p| host == *p || host.ends_with(&format!(".{p}"))) {
+        return true;
+    }
+    const SAID: [&str; 9] = ["this domain is for sale", "this domain may be for sale", "domain is for sale", "buy this domain", "parkingcrew", "sedoparking",
+        "the domain name is for sale", "window.park", "bodis.com"];
+    h.len() < 60_000 && SAID.iter().any(|p| h.contains(p))
+}
+
+/// Approve, unapprove, mark as spam, or move to the trash a comment on your site; "untrash" and "unspam" are the
+/// Undo. Nothing here deletes a comment for good: Trash is WordPress's DELETE without force, which only moves it
+/// to the trash (30 days there).
+#[tauri::command]
+pub async fn site_comment_set(id: i64, status: String) -> Result<String, String> {
+    if id <= 0 {
+        return Err("That comment is missing.".into());
+    }
+    let status = status.trim().to_ascii_lowercase();
+    let v = match status.as_str() {
+        "trash" => wp(reqwest::Method::DELETE, &format!("/wp/v2/comments/{id}?_fields=id,status"), None).await?,
+        "approved" | "hold" | "spam" | "unspam" | "untrash" => {
+            wp(reqwest::Method::POST, &format!("/wp/v2/comments/{id}?_fields=id,status"), Some(json!({ "status": status }))).await?
+        }
+        _ => return Err("That isn't something a comment can be set to.".into()),
+    };
+    Ok(match st(&v, "status").as_str() { "approve" | "1" => "approved".into(), s if s.is_empty() => status, s => s.to_string() })
+}
+
+/// Answer a comment on your site with a threaded comment under your name (POST /wp/v2/comments, signed in, so
+/// WordPress files it as yours). Plain words: WordPress makes the paragraphs and links when it shows comments. A comment still waiting is approved first: replying means it's welcome.
+/// For a fediverse comment the ActivityPub plugin carries this reply back to the thread.
+#[tauri::command]
+pub async fn site_comment_reply(post: i64, parent: i64, text: String, approve: Option<bool>) -> Result<String, String> {
+    if text.trim().is_empty() {
+        return Err("Write something first.".into());
+    }
+    if post <= 0 || parent <= 0 {
+        return Err("That comment is missing.".into());
+    }
+    if approve.unwrap_or(false) {
+        wp(reqwest::Method::POST, &format!("/wp/v2/comments/{parent}?_fields=id,status"), Some(json!({ "status": "approved" }))).await?;
+    }
+    let c = wp(reqwest::Method::POST, "/wp/v2/comments?_fields=id,link,status", Some(json!({ "post": post, "parent": parent, "content": esc_html(text.trim()) }))).await?;
+    Ok(st(&c, "link"))
 }
 
 #[derive(Serialize, Default)]
@@ -3926,4 +4162,46 @@ pub async fn gab_begin() -> Result<String, String> {
 #[tauri::command]
 pub async fn gab_finish(code: String) -> Result<Accounts, String> {
     masto_finish(code).await
+}
+
+#[cfg(test)]
+mod site_comment_tests {
+    use super::*;
+
+    #[test]
+    fn self_mentions_and_own_comments_are_left_out() {
+        let home = "daviddaniels.com";
+        let self_mention = json!({ "id": 1, "type": "mention", "author": 0, "meta": { "webmention_source_url": "https://www.daviddaniels.com/2026/12/01/x/" } });
+        assert!(own_comment(&self_mention, 7, home).is_none());
+        let mine = json!({ "id": 2, "type": "comment", "author": 7 });
+        assert!(own_comment(&mine, 7, home).is_none());
+        let theirs = json!({ "id": 3, "type": "mention", "author": 0, "status": "approved", "link": "https://daviddaniels.com/p/#comment-3",
+            "meta": { "webmention_source_url": "https://other.blog/post/" } });
+        let c = own_comment(&theirs, 7, home).unwrap();
+        assert_eq!((c.route.as_str(), c.source.as_str(), c.post_link.as_str()), ("webmention", "https://other.blog/post/", "https://daviddaniels.com/p/"));
+        let form = json!({ "id": 14976, "post": 36812, "type": "comment", "author": 0, "status": "hold", "author_email": "x@y.z", "author_ip": "1.2.3.4", "meta": {} });
+        let c = own_comment(&form, 7, home).unwrap();
+        assert_eq!((c.route.as_str(), c.status.as_str(), c.post), ("form", "hold", 36812));
+        let fedi = json!({ "id": 5, "type": "comment", "meta": { "protocol": "activitypub" } });
+        assert_eq!(own_comment(&fedi, 7, home).unwrap().route, "fediverse");
+        // the struct has nowhere to keep an email or IP address
+        let out = serde_json::to_string(&own_comment(&form, 7, home).unwrap()).unwrap();
+        assert!(!out.contains("x@y.z") && !out.contains("1.2.3.4"));
+    }
+
+    #[test]
+    fn titles_from_addresses_and_parked_domains() {
+        assert_eq!(title_from_address("https://daviddaniels.com/2011/05/29/air-show-photos/"), "Air show photos");
+        assert_eq!(title_from_address("https://daviddaniels.com/?p=12"), "");
+        assert_eq!(title_from_address("https://daviddaniels.com/2011/05/29/"), "");
+        assert!(is_parked("<html><body>This domain may be for sale!</body></html>", "https://techsavvy.example/"));
+        assert!(is_parked("<html></html>", "https://www.hugedomains.com/domain_profile.cfm?d=x"));
+        assert!(!is_parked("<html><body>My blog about photos</body></html>", "https://techsavvy.example/"));
+    }
+
+    #[test]
+    fn comment_words_are_plain_text_with_paragraphs() {
+        let t = comment_text("<p>Hi <a href=\"https://x.y\">there</a>!<br>Line two</p><p><img src=\"https://evil/x.png\">Second &amp; last</p><script>alert(1)</script>");
+        assert_eq!(t, "Hi there!\nLine two\n\nSecond & last");
+    }
 }

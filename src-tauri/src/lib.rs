@@ -33,6 +33,7 @@ mod mybooks;
 mod speech;
 mod spell;
 mod goodweb;
+mod mycomments;
 
 use futures::stream::{self, StreamExt};
 use rusqlite::Connection;
@@ -1700,21 +1701,38 @@ async fn save_url(app: AppHandle, url: String, title: Option<String>) -> Result<
     Ok(id)
 }
 
-/// Pages saved from Safari's Share menu while the app was closed: add them to Read later.
+#[derive(Serialize, Default)]
+struct Shared2 {
+    /// pages added to Read later
+    saved: usize,
+    /// comments of yours to follow (shared from a page whose address points at your comment: #comment-123)
+    comments: Vec<share::Shared>,
+}
+
+/// Pages saved from Safari's Share menu while the app was closed: add them to Read later. A page shared right
+/// after you commented on it (its address ends in #comment-123) is a comment to follow instead (Café › You).
 #[tauri::command]
-async fn share_inbox(app: AppHandle) -> Result<usize, String> {
+async fn share_inbox(app: AppHandle) -> Result<Shared2, String> {
     let waiting = share::take_inbox();
-    let mut n = 0;
-    for s in &waiting {
-        if save_page(&app, &s.url, &s.title).await.is_ok() {
-            n += 1;
+    let mut out = Shared2::default();
+    for s in waiting {
+        if url::Url::parse(&s.url).ok().as_ref().and_then(mycomments::comment_id).is_some() {
+            out.comments.push(s);
+        } else if save_page(&app, &s.url, &s.title).await.is_ok() {
+            out.saved += 1;
         }
     }
-    if n > 0 {
+    if out.saved > 0 {
         let st: Shared = app.state::<Shared>().inner().clone();
         changed(&st);
     }
-    Ok(n)
+    Ok(out)
+}
+
+/// The public comments on someone's post, to see who answered a comment you left there.
+#[tauri::command]
+async fn comment_thread(state: State<'_, Shared>, url: String) -> Result<mycomments::Thread, String> {
+    mycomments::thread(&state.client, &url).await
 }
 
 /// What the Home Screen widgets show (a small JSON summary made by the app).
@@ -2078,6 +2096,10 @@ fn web_page(app: &AppHandle) -> Option<tauri::Webview> {
 #[cfg(desktop)]
 static WEB_NOW: std::sync::Mutex<Option<WebState>> = std::sync::Mutex::new(None);
 
+/// When the comment form was last sent in the web window
+#[cfg(desktop)]
+static WEB_COMMENTED: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+
 #[cfg(desktop)]
 fn web_now() -> WebState {
     WEB_NOW.lock().map(|g| g.clone()).ok().flatten().unwrap_or(WebState { url: String::new(), title: String::new(), loading: false })
@@ -2155,9 +2177,29 @@ async fn open_web(app: AppHandle, url: String) -> Result<(), String> {
             }
             tauri::webview::NewWindowResponse::Deny
         })
+        // You just posted a comment (WordPress sends the form to wp-comments-post.php): the page it lands on
+        // (…#comment-123) is your comment, to follow in Café › You (David, Dec 16)
+        .on_navigation(|u| {
+            if mycomments::is_comment_post(u) {
+                if let Ok(mut g) = WEB_COMMENTED.lock() { *g = Some(std::time::Instant::now()); }
+            }
+            true
+        })
         .on_page_load(|wv, p| {
             let started = matches!(p.event(), tauri::webview::PageLoadEvent::Started);
             web_tell(wv.app_handle(), Some(p.url().to_string()), started.then(String::new), Some(started));
+            if !started && !mycomments::is_comment_post(p.url()) {
+                let just = WEB_COMMENTED.lock().ok().and_then(|mut g| g.take_if(|t| t.elapsed() < Duration::from_secs(120)).map(|_| ()));
+                if just.is_some() {
+                    let app = wv.app_handle().clone();
+                    let url = p.url().to_string();
+                    tauri::async_runtime::spawn(async move {
+                        let title = web_now().title;
+                        let _ = app.emit_to("main", "web-commented", WebState { url: url.clone(), title, loading: false });
+                        let _ = app.emit_to("webbar", "web-following", url);
+                    });
+                }
+            }
         })
         .on_document_title_changed(|wv, title| {
             web_tell(wv.app_handle(), None, Some(title), None);
@@ -2213,6 +2255,14 @@ async fn web_nav(app: AppHandle, action: String, url: Option<String>) -> Result<
             let u = web_now().url;
             if u.is_empty() { return Err("The page hasn't loaded yet.".into()); }
             let _ = app.emit_to("main", "web-follow", u);
+            if let Some(m) = app.get_webview_window("main") {
+                let _ = m.show();
+                let _ = m.set_focus();
+            }
+        }
+        // "Following replies": show them in Café › You
+        "replies" => {
+            let _ = app.emit_to("main", "web-replies", ());
             if let Some(m) = app.get_webview_window("main") {
                 let _ = m.show();
                 let _ = m.set_focus();
@@ -2339,7 +2389,8 @@ async fn open_player(_url: String, _title: String) -> Result<(), String> {
 /// Hand a link to the Mac: web pages to your browser, mailto: to Mail.
 #[tauri::command]
 fn open_external(app: AppHandle, url: String) -> Result<(), String> {
-    let ok = url.starts_with("https://") || url.starts_with("http://") || url.starts_with("mailto:");
+    // dict: opens a word in the Mac's own Dictionary (Look Up in Books)
+    let ok = url.starts_with("https://") || url.starts_with("http://") || url.starts_with("mailto:") || (cfg!(target_os = "macos") && url.starts_with("dict://"));
     if !ok {
         return Err("That link can't be opened.".into());
     }
@@ -2826,8 +2877,8 @@ fn journal_local(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 fn journal_sync_dir(state: &Shared) -> Option<PathBuf> {
-    let conn = state.db.lock().unwrap();
-    sync_dir(&conn).filter(|d| d.is_dir())
+    let dir = sync_dir(&state.db.lock().unwrap());
+    dir.filter(|d| d.is_dir()) // looked at without holding the database (iCloud can be slow to answer)
 }
 
 #[derive(Serialize)]
@@ -2900,8 +2951,7 @@ async fn journal_sync(app: AppHandle, state: State<'_, Shared>) -> Result<journa
         }
         #[cfg(not(mobile))]
         let _ = &app;
-        let conn = st.db.lock().unwrap();
-        journal::sync(&conn, &dir, &local.join("photos"), &local.join("audio"))
+        journal::sync(&st.db, &dir, &local.join("photos"), &local.join("audio"))
     })
     .await
     .map_err(err)?
@@ -3601,6 +3651,72 @@ async fn book_covers(state: State<'_, Shared>, slugs: Vec<String>) -> Result<std
     Ok(slugs.into_iter().take(500).filter_map(|s| db::get_meta(&conn, &format!("bookcover:{s}")).ok().flatten().map(|c| (s, c))).collect())
 }
 
+#[derive(serde::Deserialize)]
+struct CoverAsk { slug: String, #[serde(default)] title: String, #[serde(default)] author: String }
+
+/// The picture itself, when the bytes really are a picture (not a "thanks for downloading" page)
+async fn cover_picture(client: &reqwest::Client, url: &str) -> Option<String> {
+    use base64::Engine;
+    let (body, _, _) = feeds::get(client, url).await.ok()?;
+    let kind = if body.starts_with(&[0xFF, 0xD8, 0xFF]) { "jpeg" }
+        else if body.starts_with(&[0x89, b'P', b'N', b'G']) { "png" }
+        else if body.len() > 12 && &body[0..4] == b"RIFF" && &body[8..12] == b"WEBP" { "webp" }
+        else { return None };
+    if body.len() < 800 || body.len() > 3_000_000 { return None; }
+    Some(format!("data:image/{kind};base64,{}", base64::engine::general_purpose::STANDARD.encode(&body)))
+}
+
+/// Covers for the free classics, kept on this device as pictures. Standard Ebooks' cover addresses
+/// didn't show in the app (David, Dec 10 and 16), so the app downloads the picture itself: first the
+/// covers named on the book's page, then the book's download cover, then Open Library by title.
+#[tauri::command]
+async fn book_cover_urls(state: State<'_, Shared>, books: Vec<CoverAsk>) -> Result<std::collections::HashMap<String, String>, String> {
+    let mut out = std::collections::HashMap::new();
+    for b in books.into_iter().take(200) {
+        let slug = b.slug;
+        if slug.is_empty() || slug.starts_with("local/") || slug.contains("..") || !slug.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '/') { continue; }
+        let key = format!("bookcoverimg:{slug}");
+        if let Ok(Some(u)) = db::get_meta(&state.db.lock().unwrap(), &key) { out.insert(slug, u); continue; }
+        let mut tries: Vec<String> = Vec::new();
+        if let Ok((body, _, _)) = feeds::get(&state.client, &format!("https://standardebooks.org/ebooks/{slug}")).await {
+            let html = String::from_utf8_lossy(&body).to_string();
+            let mut from = 0;
+            while let Some(i) = html[from..].find("/images/covers/") {
+                let rest = &html[from + i..];
+                let end = rest.find(|c: char| c == '"' || c == '\'' || c == ' ' || c == ')' || c == '?' || c == ',' || c == '<').unwrap_or(rest.len());
+                let path = &rest[..end];
+                from += i + end.max(1);
+                // a page lists the cover and its wide hero picture; the cover sits beside it as cover.jpg
+                if let Some((dir, _)) = path.rsplit_once('/') {
+                    for name in ["cover.jpg", "cover@2x.jpg"] {
+                        let u = format!("https://standardebooks.org{dir}/{name}");
+                        if !tries.contains(&u) { tries.push(u); }
+                    }
+                }
+                if tries.len() >= 6 { break; }
+            }
+        }
+        tries.push(format!("https://standardebooks.org/ebooks/{slug}/downloads/cover.jpg"));
+        let mut got = None;
+        for u in &tries { if let Some(d) = cover_picture(&state.client, u).await { got = Some(d); break; } }
+        if got.is_none() && !b.title.is_empty() {
+            let q = reqwest::Url::parse_with_params("https://openlibrary.org/search.json",
+                &[("title", b.title.as_str()), ("author", b.author.as_str()), ("limit", "1"), ("fields", "cover_i")]).map(|u| u.to_string()).unwrap_or_default();
+            if let Ok((body, _, _)) = feeds::get(&state.client, &q).await {
+                if let Some(id) = serde_json::from_slice::<serde_json::Value>(&body).ok()
+                    .and_then(|v| v["docs"][0]["cover_i"].as_i64()) {
+                    got = cover_picture(&state.client, &format!("https://covers.openlibrary.org/b/id/{id}-M.jpg")).await;
+                }
+            }
+        }
+        if let Some(d) = got {
+            let _ = db::set_meta(&state.db.lock().unwrap(), &key, &d);
+            out.insert(slug, d);
+        }
+    }
+    Ok(out)
+}
+
 /// Keep a cover the page made (a PDF's first page)
 #[tauri::command]
 async fn book_cover_set(state: State<'_, Shared>, slug: String, data: String) -> Result<(), String> {
@@ -4249,6 +4365,7 @@ pub fn run() {
             journal_import_dayone,
             journal_weather,
             reply_options,
+            comment_thread,
             circles,
             social::social_accounts,
             social::bsky_connect,
@@ -4324,6 +4441,9 @@ pub fn run() {
             micropub::micropub_disconnect,
             social::site_avatar,
             social::site_comments,
+            social::site_comment_set,
+            social::site_comment_reply,
+            social::site_visit_check,
             social::people_likes,
             social::post_comments,
             person_blogroll,
@@ -4377,6 +4497,7 @@ pub fn run() {
             book_import,
             book_pdf,
             book_covers,
+            book_cover_urls,
             book_cover_set,
             book_forget,
             book_file,

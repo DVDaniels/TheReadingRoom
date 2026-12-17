@@ -10,6 +10,7 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct Photo {
@@ -188,11 +189,14 @@ pub struct Synced {
 /// Read the other devices' entries from the sync folder, keep the newer of each, and write any entry the folder
 /// doesn't have yet (or has an older copy of). Photos travel one way here (local to the folder); a photo that's
 /// only in the folder is copied down the first time it's shown.
-pub fn sync(conn: &Connection, sync: &Path, local_photos: &Path, local_audio: &Path) -> Result<Synced, String> {
+pub fn sync(db: &Mutex<Connection>, sync: &Path, local_photos: &Path, local_audio: &Path) -> Result<Synced, String> {
     let dir = entries_dir(sync);
     std::fs::create_dir_all(&dir).map_err(|_| "Couldn't make the Journal folder in your sync folder.".to_string())?;
     let mut out = Synced::default();
-    let mut in_folder: HashMap<String, String> = HashMap::new();
+    // Read the folder's files first, without holding the database: an entry that's only in iCloud is downloaded
+    // when it's read, and with hundreds of those that takes minutes. Holding the database all that time kept the
+    // feed check stuck at "0 of 118" and stories from opening (David, Dec 15).
+    let mut read: Vec<Entry> = Vec::new();
     if let Ok(rd) = std::fs::read_dir(&dir) {
         for f in rd.flatten() {
             let p = f.path();
@@ -201,16 +205,26 @@ pub fn sync(conn: &Connection, sync: &Path, local_photos: &Path, local_audio: &P
             }
             let Ok(text) = std::fs::read_to_string(&p) else { continue };
             let Ok(e) = serde_json::from_str::<Entry>(&text) else { continue };
-            if !safe_id(&e.id) {
-                continue;
+            if safe_id(&e.id) {
+                read.push(e);
             }
+        }
+    }
+    let lock = || db.lock().unwrap_or_else(|p| p.into_inner());
+    let mut in_folder: HashMap<String, String> = HashMap::new();
+    // then take the changes in, a few at a time, letting go of the database in between
+    for chunk in read.chunks(50) {
+        let conn = lock();
+        for e in chunk {
             in_folder.insert(e.id.clone(), e.modified.clone());
-            if merge(conn, &e).map_err(|e| e.to_string())? {
+            if merge(&conn, e).map_err(|e| e.to_string())? {
                 out.got += 1;
             }
         }
     }
-    for e in every(conn).map_err(|e| e.to_string())? {
+    let mine = every(&lock()).map_err(|e| e.to_string())?;
+    // and write this device's newer entries to the folder without the database
+    for e in mine {
         let newer = match in_folder.get(&e.id) {
             Some(m) => m.as_str() < e.modified.as_str(),
             None => true,
@@ -541,24 +555,24 @@ mod tests {
         let (au1, au2) = (tmp.join("a1"), tmp.join("a2"));
         std::fs::create_dir_all(&au1).unwrap();
         std::fs::write(au1.join("rec.m4a"), b"m4a").unwrap();
-        let (mac, phone) = (db(), db());
+        let (mac, phone) = (Mutex::new(db()), Mutex::new(db()));
         let mut e = entry("e1", "2026-12-01T10:00:00Z", "from the Mac");
         e.audio = vec![Audio { name: "rec.m4a".into(), secs: 3.5, text: "hello".into(), heard: true }];
-        put(&mac, &e).unwrap();
+        put(&mac.lock().unwrap(), &e).unwrap();
         let r = sync(&mac, &folder, &ph1, &au1).unwrap();
         assert_eq!((r.got, r.sent), (0, 1));
         assert!(photos_dir(&folder).join("abc.jpg").exists());
         assert!(audio_dir(&folder).join("rec.m4a").exists());
         let r = sync(&phone, &folder, &ph2, &au2).unwrap();
         assert_eq!(r.got, 1);
-        assert_eq!(all(&phone).unwrap()[0].text, "from the Mac");
-        assert_eq!(all(&phone).unwrap()[0].audio[0].text, "hello");
+        assert_eq!(all(&phone.lock().unwrap()).unwrap()[0].text, "from the Mac");
+        assert_eq!(all(&phone.lock().unwrap()).unwrap()[0].audio[0].text, "hello");
         // the phone changes it; the Mac picks that up
-        put(&phone, &entry("e1", "2026-12-01T11:00:00Z", "edited on the phone")).unwrap();
+        put(&phone.lock().unwrap(), &entry("e1", "2026-12-01T11:00:00Z", "edited on the phone")).unwrap();
         sync(&phone, &folder, &ph2, &au2).unwrap();
         let r = sync(&mac, &folder, &ph1, &au1).unwrap();
         assert_eq!(r.got, 1);
-        assert_eq!(all(&mac).unwrap()[0].text, "edited on the phone");
+        assert_eq!(all(&mac.lock().unwrap()).unwrap()[0].text, "edited on the phone");
         let _ = std::fs::remove_dir_all(&tmp);
     }
 

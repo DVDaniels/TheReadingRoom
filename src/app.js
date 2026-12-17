@@ -35,6 +35,8 @@
   // a reload meanwhile mustn't bring them back
   const mailHide = new Set();
   const SOC = { accounts: {}, conv: null, loading: false, open: new Set(), threads: new Map(), whole: new Map(), rootOf: new Map(), wideOpen: new Set(), err: [], tab: 'blogs', profiles: null, followers: null, shared: null, mentions: null, readers: null, theirBlogs: null };
+  // Café › You › On your site: comments hidden while Spam/Trash wait for Undo, the one being answered, the reply hint
+  const SC = { gone: new Set(), pending: null, reply: '', busy: false, hint: '' };
   const NET = { bluesky: 'Bluesky', mastodon: 'Mastodon', gab: 'Gab', tumblr: 'Tumblr' };
   // the networks you can share copies to and talk on. Gab (a version of Mastodon) was tried Nov 26 and taken out: gab.com
   // turns away outside apps, so it's left out here; the Rust side (MASTO_KEY "gab") stays, switched off with no way to connect.
@@ -1535,6 +1537,7 @@
     const nm = a => a?.name || a?.handle || 'Someone';
     for (const n of SOC.conv?.replies || []) if (fresh(n.created_at)) out.push({ date: n.created_at, who: nm(n.author), face: n.author?.avatar, title: `${nm(n.author)} replied to you`, sub: clip(n.text), go: 'you', tag: 'Café' });
     for (const n of SOC.mentions || []) if (fresh(n.created_at)) out.push({ date: n.created_at, who: nm(n.author), face: n.author?.avatar, title: `${nm(n.author)} mentioned your blog`, sub: clip(n.text), go: 'you', tag: 'Café' });
+    for (const c of SOC.comments?.held || []) if (!SC.gone.has(c.id)) out.push({ date: c.date, who: c.name || 'Someone', face: c.avatar, title: `${c.name || 'Someone'} commented on ${c.post_title ? `“${c.post_title}”` : 'your post'}: waiting for your approval`, sub: clip(c.text), go: 'you', tag: 'Café' });
     for (const c of SOC.comments?.comments || []) if (fresh(c.date) && (c.kind === 'comment' || c.kind === 'mention')) out.push({ date: c.date, who: c.name || 'Someone', face: c.avatar,
       title: `${c.name || 'Someone'} ${c.kind === 'comment' ? 'commented on' : 'mentioned'} ${c.post_title ? `“${c.post_title}”` : 'your post'}`, sub: clip(c.text), go: 'you', tag: 'Café' });
     for (const c of SOC.tumblr || []) if (fresh(c.date) && TUMBLR_SAID[c.kind]) out.push({ date: c.date, who: c.name || 'Someone', face: c.avatar, title: `${c.name || 'Someone'} ${TUMBLR_SAID[c.kind]}${['tumblr-reply', 'tumblr-reblog_with_content'].includes(c.kind) ? (c.post_title ? ` “${c.post_title}”` : ' your post') : ''} on Tumblr`, sub: clip(c.text), go: 'you', tag: 'Café' });
@@ -1608,10 +1611,13 @@
       // background redraws (pictures, accounts, new replies) must not wipe a reply you're writing
       const nform = document.querySelector('#list .n-form textarea');
       if (nform && nform.value.trim()) return;
-      const open = document.querySelector('#list .nb-rbox textarea');
+      const open = document.querySelector('#list .nb-rbox:not(.sc-rbox) textarea');
       const keep = open && { id: open.closest('.n-box').dataset.box.slice(3), text: open.value, focus: document.activeElement === open, at: open.selectionStart };
+      // a reply to a comment on your site (On your site): its words are kept as a draft; keep the caret too
+      const sc = $('scText'), scKeep = sc && document.activeElement === sc && { at: sc.selectionStart };
       $('list').innerHTML = talkHtml();
       if (keep) { const it = item(keep.id); if (it) nbReplyBox(null, it, keep); }
+      if (scKeep && $('scText')) { const t = $('scText'); t.focus({ preventScroll: true }); try { t.setSelectionRange(scKeep.at, scKeep.at); } catch {} }
       return;
     }
     if (S.view === 'jobs') { $('list').innerHTML = jobsHtml(); return; }
@@ -1737,7 +1743,7 @@
   // A picture that fails to load turns into that tile.
   document.addEventListener('error', e => {
     const img = e.target;
-    if (img.tagName === 'IMG' && img.closest?.('.cover')) { img.remove(); return; }
+    if (img.tagName === 'IMG' && img.closest?.('.cover, .bk-cv, .bc-cover')) { BAD_COVERS.add(img.getAttribute('src')); img.remove(); return; }
     if (img.tagName === 'IMG' && img.classList.contains('nb-tile-img')) { img.closest('.nb-tile')?.classList.add('no-pic'); return; }
     if (img.tagName === 'IMG' && img.classList.contains('ed-hero')) { img.closest('.ed-lead')?.classList.add('no-pic'); img.remove(); return; }
     if (img.tagName === 'IMG' && img.classList.contains('ed-pic')) {
@@ -1763,13 +1769,16 @@
 
   // Notes fade on their own after a few seconds; problems stay until the next note.
   let statusTimer = 0;
+  let rvReadStart = 0; // when the open story was opened (for the rating prompt, further down)
+  let lastErrAt = 0; // when the app last showed an error (the rating prompt never follows one)
   function status(text, err) {
     const el = $('status'); el.textContent = text || ''; el.classList.toggle('err', !!err);
+    if (text && err) lastErrAt = Date.now();
     clearTimeout(statusTimer);
     if (text) statusTimer = setTimeout(() => { if (el.textContent === text) { el.textContent = ''; el.classList.remove('err'); } }, err ? 20000 : 6000);
     el.title = text && err ? 'Click to clear' : '';
   }
-  function showBanner(html, err, kind = 'feed-error') { const b = $('banner'); b.hidden = false; b.className = 'banner' + (err ? ' err' : ''); b.dataset.kind = kind; b.innerHTML = html; }
+  function showBanner(html, err, kind = 'feed-error') { if (err) lastErrAt = Date.now(); const b = $('banner'); b.hidden = false; b.className = 'banner' + (err ? ' err' : ''); b.dataset.kind = kind; b.innerHTML = html; }
   function hideBanner() { const b = $('banner'); b.hidden = true; b.dataset.kind = ''; }
 
   // ------------------------------------------------------------ data
@@ -2459,7 +2468,7 @@
     { slug: 'jane-austen/pride-and-prejudice', title: 'Pride and Prejudice', author: 'Jane Austen', why: 'The sharpest, funniest love story in English, and still the one to beat.' },
     { slug: 'arthur-conan-doyle/the-adventures-of-sherlock-holmes', title: 'The Adventures of Sherlock Holmes', author: 'Arthur Conan Doyle', why: 'Twelve short mysteries. Each one is perfect for an evening.' },
   ];
-  const B = { open: null, chapters: null, ch: 0, loading: false, err: '', toc: false, adding: false, addErr: '', mode: store.get('booksMode') || 'read',
+  const B = { seCovers: {}, open: null, chapters: null, ch: 0, loading: false, err: '', toc: false, adding: false, addErr: '', mode: store.get('booksMode') || 'read',
     pdf: null, covers: {}, coversAsked: new Set(), importing: '', importErr: '', store: undefined };
   // Books you added yourself (EPUB or PDF files): their slug is local/<id>, and the file lives on your devices, not on a website
   const isLocal = slug => (slug || '').startsWith('local/');
@@ -2488,12 +2497,23 @@
     } catch (e) { B.addErr = msg(e).replace('the book', 'that book'); }
     B.adding = false; renderList();
   }
-  const coverOf = b => isLocal(b.slug) ? (B.covers[b.slug] || '') : `https://standardebooks.org/ebooks/${b.slug}/downloads/cover.jpg`;
-  const coverImg = (b, lazy) => coverOf(b) ? `<img src="${esc(coverOf(b))}" alt=""${lazy ? ' loading="lazy"' : ''} referrerpolicy="no-referrer">` : '';
+  const coverOf = b => isLocal(b.slug) ? (B.covers[b.slug] || '') : (B.seCovers[b.slug] || '');
+  const BAD_COVERS = new Set();
+  const coverImg = (b, lazy) => coverOf(b) && !BAD_COVERS.has(coverOf(b)) ? `<img src="${esc(coverOf(b))}" alt=""${lazy ? ' loading="lazy"' : ''} referrerpolicy="no-referrer">` : '';
   // Where you are in a book, in words: parts for books, pages for PDFs
   const posWords = (b, p) => isPdf(b) ? `Page ${p.ch + 1} of ${p.of}` : `Part ${p.ch + 1} of ${p.of}`;
   // The covers of books you added are kept on this device; fetch the ones not asked for yet
   function loadCovers() {
+    // Free classics: the cover's address comes from the book's page on Standard Ebooks (looked up once, then kept)
+    const se = allBooks().filter(b => !isLocal(b.slug) && !B.seCovers[b.slug] && !B.coversAsked.has(b.slug)).map(b => b.slug);
+    if (se.length) {
+      se.forEach(x => B.coversAsked.add(x));
+      invoke('book_cover_urls', { books: se.map(x => { const b = allBooks().find(y => y.slug === x) || {}; return { slug: x, title: b.title || '', author: b.author || '' }; }) }).then(got => {
+        if (!got || !Object.keys(got).length) return;
+        Object.assign(B.seCovers, got);
+        if (S.view === 'books' && !B.open) renderList();
+      }).catch(() => {});
+    }
     const want = allBooks().filter(b => isLocal(b.slug) && !B.covers[b.slug] && !B.coversAsked.has(b.slug)).map(b => b.slug);
     if (!want.length) return;
     want.forEach(x => B.coversAsked.add(x));
@@ -2532,6 +2552,9 @@
     const b = bookOf(slug); if (!b) return;
     // Opening a book doesn't move it: it stays on the shelf it was on until you move it
     if (!(S.prefs.shelfOf || {})[slug] && !(S.prefs.finished || {})[slug]) { S.prefs.shelfOf = { ...(S.prefs.shelfOf || {}), [slug]: shelfOf(slug) }; savePrefs(); }
+    B.detail = null; B.menu = false;
+    // When you first opened it, for its book page
+    if (!bookPos(slug)?.start) { const p = bookPos(slug) || {}; S.prefs.books = { ...(S.prefs.books || {}), [slug]: { ...p, start: new Date().toISOString(), ...(p.ch == null ? { ch: 0, of: 0 } : {}) } }; savePrefs(); }
     if (isPdf(b)) return openPdf(slug, ch);
     B.pdf = null;
     B.open = slug; B.chapters = null; B.loading = true; B.err = ''; B.toc = false;
@@ -2539,6 +2562,8 @@
     try {
       const html = await invoke('book_text', { slug });
       B.chapters = parseBook(html, slug);
+      B.chLen = B.chapters.map((c, i) => bookChapterText(i).length);
+      store.set(`bookWords:${slug}`, String(Math.round(B.chLen.reduce((a, n) => a + n, 0) / 5.8)));
       // a book with no parts we can show (an odd EPUB, or a page that isn't a book) says so, instead of a blank page
       if (!B.chapters.length) throw new Error(isLocal(slug) ? 'This book has no text the reader can show. It may be pictures only, or a kind of EPUB it doesn’t know yet.' : 'The book’s text didn’t come through. Try again in a little while.');
       const pos = bookPos(slug);
@@ -2553,13 +2578,19 @@
   // Wide windows show two pages side by side, like an open book.
   const BOOK_GAP = 64;
   const bookSize = () => Number(store.get('bookSize')) || (isPhone() ? 18 : 20);
+  // The book fills the whole window, like Apple Books: the sidebar and the app's header step aside
+  function stageFill() {
+    const st = $('bkStage'); if (!st) return;
+    Object.assign(st.style, { left: '0px', top: '0px', width: window.innerWidth + 'px', height: window.innerHeight + 'px' });
+  }
+  const curFrac = () => bookScrolls() ? (B.sfrac || 0) : B.pages > 1 ? B.page / (B.pages - 1) : 0;
+  const bookScrolls = () => !B.pdf && bookLook().turn === 'scroll';
   function bookGeom() {
     const st = $('bkStage'); if (!st) return null;
-    const r = $('main').getBoundingClientRect();
-    Object.assign(st.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+    stageFill();
     const vp = $('bkVp'), pg = $('bkPages'); if (!vp || !pg) return null;
-    const cs = getComputedStyle(vp), W = vp.clientWidth, H = vp.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - 6;
-    const spread = W >= 1000;
+    const cs = getComputedStyle(vp), W = vp.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), H = vp.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - 6;
+    const spread = W >= 1000 && !bookScrolls();
     const colW = spread ? Math.min(560, (W - BOOK_GAP) / 2) : Math.min(W, 680);
     const pageW = spread ? colW * 2 + BOOK_GAP : colW;
     return { W, H, colW, pageW, pg, vp, spread };
@@ -2567,54 +2598,127 @@
   function layoutBook() {
     if (B.pdf) return layoutPdf();
     const g = bookGeom(); if (!g) return;
-    const { H, colW, pageW, pg, spread } = g;
+    const { H, colW, pageW, pg, spread, vp } = g, L = bookLook();
     paintBookMarks();
-    Object.assign(pg.style, { height: H + 'px', width: pageW + 'px', columnWidth: colW + 'px', columnGap: BOOK_GAP + 'px', fontSize: bookSize() + 'px', lineHeight: String(LEADS[bookLook().lead] || 1.6), transition: 'none' });
-    // Only the page (or the two-page spread) shows; the pages before and after stay out of sight
-    Object.assign($('bkClip').style, { width: pageW + 'px', height: H + 'px' });
-    pg.classList.toggle('spread', spread);
-    const step = pageW + BOOK_GAP;
-    B.pages = Math.max(1, Math.ceil((pg.scrollWidth + BOOK_GAP - 4) / step));
-    if (B.want != null) { B.page = B.want === 'last' ? B.pages - 1 : Math.round(B.want * (B.pages - 1)); B.want = null; }
-    B.page = Math.max(0, Math.min(B.pages - 1, B.page || 0));
-    pg.style.transform = `translateX(${-B.page * step}px)`;
+    const base = { fontSize: bookSize() + 'px', lineHeight: String(LEADS[L.lead] || 1.6), transition: 'none' };
+    if (bookScrolls()) {
+      // Scroll: the chapter is one long page you scroll down
+      Object.assign(pg.style, base, { height: 'auto', width: colW + 'px', columnWidth: 'auto', columnCount: 'auto', columnGap: 'normal', transform: 'none' });
+      Object.assign($('bkClip').style, { width: colW + 'px', height: 'auto' });
+      vp.classList.add('bk-scroll'); pg.classList.remove('spread');
+      B.pages = 1; B.page = 0;
+      const want = B.want === 'last' ? 1 : B.want != null ? B.want : (B.sfrac || 0); B.want = null;
+      vp.scrollTop = want * Math.max(0, vp.scrollHeight - vp.clientHeight);
+      B.cols = 1;
+    } else {
+      vp.classList.remove('bk-scroll');
+      Object.assign(pg.style, base, { height: H + 'px', width: pageW + 'px', columnWidth: colW + 'px', columnCount: 'auto', columnGap: BOOK_GAP + 'px' });
+      // Only the page (or the two-page spread) shows; the pages before and after stay out of sight
+      Object.assign($('bkClip').style, { width: pageW + 'px', height: H + 'px' });
+      pg.classList.toggle('spread', spread);
+      const step = pageW + BOOK_GAP;
+      B.pages = Math.max(1, Math.ceil((pg.scrollWidth + BOOK_GAP - 4) / step));
+      if (B.want != null) { B.page = B.want === 'last' ? B.pages - 1 : Math.round(B.want * (B.pages - 1)); B.want = null; }
+      B.page = Math.max(0, Math.min(B.pages - 1, B.page || 0));
+      pg.style.transform = `translateX(${-B.page * step}px)`;
+      B.cols = spread ? 2 : 1;
+      // How many letters fit on a page, from a chapter long enough to tell; it numbers the pages of the whole book
+      const len = (B.chLen || [])[B.ch] || 0;
+      if (len > 2500 && B.pages > 1) B.cpp = len / (B.pages * B.cols - (spread ? 0.5 : 0));
+      else if (!B.cpp) B.cpp = Math.max(400, (colW / (bookSize() * 0.47)) * (H / (bookSize() * (LEADS[L.lead] || 1.6))) * 0.86);
+    }
     requestAnimationFrame(() => { pg.style.transition = ''; });
-    paintBookFoot(); paintBookGoal();
+    paintBookFoot(); paintBookGoal(); wakeControls();
     if (B.after) { const f = B.after; B.after = null; f(); }
   }
+  // Page numbers for the whole book: each chapter starts on a new page
+  function bookPageNums() {
+    const cpp = B.cpp || 1500, lens = B.chLen || [], per = lens.map(n => Math.max(1, Math.ceil(n / cpp)));
+    const before = per.slice(0, B.ch).reduce((a, n) => a + n, 0), total = per.reduce((a, n) => a + n, 0) || 1;
+    let here, inCh;
+    if (bookScrolls()) { inCh = per[B.ch] || 1; here = before + Math.min(inCh, 1 + Math.floor((B.sfrac || 0) * inCh)); }
+    else { inCh = B.pages * (B.cols || 1); here = before + B.page * (B.cols || 1) + 1; }
+    const left = bookScrolls() ? Math.max(0, inCh - (here - before)) : Math.max(0, (B.pages - 1 - B.page) * (B.cols || 1));
+    return { here, total: Math.max(total, here + left), left, per, before };
+  }
   function paintBookFoot() {
-    const c = B.chapters[B.ch];
-    // About 230 words a minute: what's left of this chapter after the page you're on
-    const words = bookChapterText(B.ch).split(' ').length, left = Math.round(words * (1 - (B.page + 1) / B.pages) / 230);
-    const leftWords = B.page >= B.pages - 1 ? 'end of chapter' : left < 1 ? 'under a minute left in chapter' : `${left} min left in chapter`;
-    if ($('bkWhere')) $('bkWhere').innerHTML = `<b>${esc(c.name)}</b><span>Page ${B.page + 1} of ${B.pages} · ${leftWords}</span>`;
-    if ($('bkPrev')) $('bkPrev').disabled = B.page === 0 && B.ch === 0;
-    if ($('bkNext')) { const end = B.page >= B.pages - 1 && B.ch >= B.chapters.length - 1; $('bkNext').disabled = end; $('bkNext').textContent = end ? 'The end' : B.page >= B.pages - 1 ? 'Next chapter →' : 'Next →'; }
-    const frac = B.pages > 1 ? B.page / (B.pages - 1) : 0;
+    const c = B.chapters[B.ch]; if (!c) return;
+    const n = bookPageNums(), two = B.cols === 2 && !bookScrolls();
+    const leftWords = n.left === 0 ? 'Last page of this chapter' : `${n.left} ${n.left === 1 ? 'page' : 'pages'} left in this chapter`;
+    if ($('bkWhere')) $('bkWhere').innerHTML = `<span>${isPhone() ? '' : `${esc(c.name)} · `}Page ${n.here}${two ? `–${n.here + 1}` : ''} of ${n.total} · ${leftWords}</span>`;
+    if ($('bkPnL')) $('bkPnL').textContent = String(n.here);
+    if ($('bkPnR')) $('bkPnR').textContent = two ? String(n.here + 1) : '';
+    const sc = $('bkScrub'); if (sc && document.activeElement !== sc) { sc.max = String(n.total); sc.value = String(n.here); sc.style.setProperty('--p', `${100 * (n.here - 1) / Math.max(1, n.total - 1)}%`); }
+    const atStart = B.page === 0 && B.ch === 0 && (!bookScrolls() || !(B.sfrac > 0.01)), atEnd = B.ch >= B.chapters.length - 1 && (bookScrolls() ? B.sfrac > 0.99 : B.page >= B.pages - 1);
+    document.querySelectorAll('.bk-edge.l').forEach(x => x.disabled = atStart); document.querySelectorAll('.bk-edge.r').forEach(x => x.disabled = atEnd);
+    const frac = bookScrolls() ? (B.sfrac || 0) : B.pages > 1 ? B.page / (B.pages - 1) : 0;
     store.set(`bookPage:${B.open}:${B.ch}`, frac.toFixed(4));
+    paintRibbon();
     // The last page of the last real chapter (before the endnotes and the note about this edition) finishes the book
     const lastReal = B.chapters.reduce((k, c, i) => /endnotes|about this edition|colophon/i.test(c.name) ? k : i, 0);
-    if (B.ch >= lastReal && B.page >= B.pages - 1 && B.ch > 0) markFinished(B.open);
+    if (B.ch >= lastReal && (bookScrolls() ? B.sfrac > 0.97 : B.page >= B.pages - 1) && B.ch > 0) markFinished(B.open, true);
   }
+  // Drag the slider under the page to go anywhere in the book
+  document.addEventListener('input', e => {
+    if (e.target.id !== 'bkScrub' || !B.chapters) return;
+    const n = bookPageNums(), to = Number(e.target.value); let j = 0, acc = 0;
+    while (j < n.per.length - 1 && acc + n.per[j] < to) { acc += n.per[j]; j++; }
+    e.target.style.setProperty('--p', `${100 * (to - 1) / Math.max(1, n.total - 1)}%`);
+    if ($('bkWhere')) $('bkWhere').innerHTML = `<span><b>Page ${to}</b> · ${esc(B.chapters[j].name)}</span>`;
+  });
+  document.addEventListener('change', e => {
+    if (e.target.id !== 'bkScrub' || !B.chapters) return;
+    const n = bookPageNums(), to = Number(e.target.value); let j = 0, acc = 0;
+    while (j < n.per.length - 1 && acc + n.per[j] < to) { acc += n.per[j]; j++; }
+    const frac = n.per[j] > 1 ? (to - acc - 1) / (n.per[j] - 1) : 0;
+    e.target.blur();
+    if (j === B.ch) { B.want = frac; layoutBook(); } else goChapter(j, frac);
+  });
   function flip(d) {
-    bkPop.hidden = true;
+    bkPop.hidden = true; bkPopMark = null;
     if (B.pdf) return pdfFlip(d);
     if (!B.chapters || B.loading) return;
     const g = bookGeom(); if (!g) return;
+    if (bookScrolls()) {
+      const vp = g.vp, max = vp.scrollHeight - vp.clientHeight;
+      if (d > 0 && vp.scrollTop < max - 4) vp.scrollBy({ top: vp.clientHeight - 70, behavior: 'smooth' });
+      else if (d < 0 && vp.scrollTop > 4) vp.scrollBy({ top: -(vp.clientHeight - 70), behavior: 'smooth' });
+      else if (d > 0 && B.ch < B.chapters.length - 1) goChapter(B.ch + 1, 0);
+      else if (d < 0 && B.ch > 0) goChapter(B.ch - 1, 'last');
+      return;
+    }
     if (d > 0 && B.page < B.pages - 1) B.page++;
     else if (d < 0 && B.page > 0) B.page--;
     else if (d > 0 && B.ch < B.chapters.length - 1) return goChapter(B.ch + 1, 0);
     else if (d < 0 && B.ch > 0) return goChapter(B.ch - 1, 'last');
     else return;
+    turnEffect(d);
     g.pg.style.transform = `translateX(${-B.page * (g.pageW + BOOK_GAP)}px)`;
     paintBookFoot();
+    if (IOS) bookIdle(true);
   }
+  // Slide moves the page across; Curl lifts it over from the edge, with a shadow
+  function turnEffect(d) {
+    const clip = $('bkClip'), pg = $('bkPages'); if (!clip || !pg) return;
+    const t = bookLook().turn;
+    if (t === 'curl') {
+      pg.style.transition = 'none'; requestAnimationFrame(() => { pg.style.transition = ''; });
+      clip.classList.remove('curl-n', 'curl-p'); void clip.offsetWidth; clip.classList.add(d > 0 ? 'curl-n' : 'curl-p');
+    }
+  }
+  // Scrolling a chapter (Scroll page turn) keeps your place and the page numbers
+  let bkScrollT;
+  document.addEventListener('scroll', e => {
+    if (e.target.id !== 'bkVp' || !bookScrolls()) return;
+    const vp = e.target, max = vp.scrollHeight - vp.clientHeight; B.sfrac = max > 0 ? vp.scrollTop / max : 0;
+    clearTimeout(bkScrollT); bkScrollT = setTimeout(() => B.chapters && paintBookFoot(), 120);
+  }, true);
   function goChapter(i, at) {
     if (!B.chapters) return;
     B.ch = Math.max(0, Math.min(B.chapters.length - 1, i)); B.toc = false;
-    B.page = 0; B.want = at === 'last' ? 'last' : at === undefined ? (Number(store.get(`bookPage:${B.open}:${B.ch}`)) || 0) : at;
+    B.page = 0; B.sfrac = 0; B.want = at === 'last' ? 'last' : at === undefined ? (Number(store.get(`bookPage:${B.open}:${B.ch}`)) || 0) : at;
     const books = { ...(S.prefs.books || {}) };
-    books[B.open] = { ch: B.ch, of: B.chapters.length, at: new Date().toISOString() };
+    books[B.open] = { ...(books[B.open] || {}), ch: B.ch, of: B.chapters.length, at: new Date().toISOString() };
     S.prefs.books = books; savePrefs();
     renderList();
   }
@@ -2622,17 +2726,17 @@
     if (B.pdf) return pdfZoom(d);
     const size = Math.max(14, Math.min(32, bookSize() + d));
     store.set('bookSize', String(size));
-    B.want = B.pages > 1 ? B.page / (B.pages - 1) : 0; // stay at the same place in the chapter
+    B.want = curFrac(); // stay at the same place in the chapter
     layoutBook(); paintLookSize();
   }
   // The number between − and + in the Aa panel (text size, or a PDF's zoom) follows each press
   function paintLookSize() { const n = document.querySelector('.bk-look .bl-size span'); if (n) n.textContent = B.pdf ? `${Math.round(B.pdf.zoom * 100)}%` : bookSize(); }
-  window.addEventListener('resize', () => { if (S.view === 'books' && B.open && B.pdf) { layoutPdf(); return; } if (S.view === 'books' && B.open && B.chapters) { B.want = B.pages > 1 ? B.page / (B.pages - 1) : 0; layoutBook(); } });
+  window.addEventListener('resize', () => { if (S.view === 'books' && B.open && B.pdf) { layoutPdf(); return; } if (S.view === 'books' && B.open && B.chapters) { B.want = curFrac(); layoutBook(); } });
   document.addEventListener('keydown', e => {
     if (S.view !== 'books' || !B.open || !B.chapters || e.target.closest('input, textarea, select') || e.metaKey || e.ctrlKey) return;
     if (['ArrowRight', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); e.stopPropagation(); flip(e.shiftKey && e.key === ' ' ? -1 : 1); }
     else if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); e.stopPropagation(); flip(-1); }
-    else if (e.key === 'Escape' && (B.look || B.toc)) { e.stopPropagation(); B.look = false; B.toc = false; renderList(); }
+    else if (e.key === 'Escape' && (B.look || B.toc || B.menu || B.notes)) { e.stopPropagation(); B.look = false; B.toc = false; B.menu = false; if (B.notes) { B.notes = false; B.want = curFrac(); } renderList(); }
     else if (e.key === 'Escape') { e.stopPropagation(); closePdf(); B.open = null; renderHead(); renderList(); }
   }, true);
   // Tap the right or left edge of the page, or swipe, to turn it
@@ -2653,41 +2757,158 @@
     S.prefs.reading = opened[0][0]; savePrefs();
     return S.prefs.reading;
   }
-  function currentHtml(slug) {
-    const b = bookOf(slug), p = bookPos(slug), pct = p && p.of ? Math.round(100 * (p.ch + 1) / p.of) : 0;
-    const when = p?.at ? (() => { const d = Math.floor((Date.now() - Date.parse(p.at)) / DAY); return d <= 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`; })() : '';
-    return `<section class="now-reading" data-shelf="current">
-      <button class="cover big" data-book="open" data-slug="${esc(slug)}" aria-label="Continue ${esc(b.title)}">${coverImg(b)}<span class="cv-fallback"><b>${esc(b.title)}</b><i>${esc(b.author)}</i></span></button>
-      <div class="nr-body"><p class="nr-k">Currently reading <button class="nr-change" data-book="choose" aria-haspopup="menu">Change</button></p><h2>${esc(b.title)}</h2><p class="by">${esc(b.author)}</p>
-        <p class="why">${esc(b.why)}</p>
-        ${p ? `<div class="bk-prog nr-prog"><span style="width:${pct}%"></span></div><p class="bk-pos">${posWords(b, p)} · ${pct}%${when ? ` · last read ${when}` : ''}</p>` : '<p class="bk-pos">Not started yet</p>'}
-        <div class="bk-acts"><button class="btn primary" data-book="open" data-slug="${esc(slug)}">${p ? 'Continue reading' : 'Start reading'}</button>
-          ${p ? `<button class="btn" data-book="toc-open" data-slug="${esc(slug)}">Contents</button>` : ''}
-          <button class="btn" data-book="menu" data-slug="${esc(slug)}" aria-haspopup="menu">Share…</button></div></div></section>`;
+  // ---- Books, the way Apple Books does it: Home (what you're reading, what's next), Library (every book, in collections), Listen
+  const bookMode = () => B.mode === 'listen' ? 'listen' : B.mode === 'library' ? 'library' : 'home';
+  const SHELF_NAMES = { now: 'Reading now', next: 'Want to Read', done: 'Finished' };
+  const bookPct = slug => { const p = bookPos(slug); return p && p.of ? Math.round(100 * (p.ch + 1) / p.of) : 0; };
+  const bookAddedAt = b => (S.prefs.myBooks || []).find(m => m.slug === b.slug)?.added || '';
+  // New: added in the last two weeks and never opened
+  const bookIsNew = b => { const a = bookAddedAt(b); return !!a && !bookPos(b.slug) && Date.now() - Date.parse(a) < 14 * DAY; };
+  const lastRead = slug => bookPos(slug)?.at || (S.prefs.finished || {})[slug] || '';
+  const bookCols = () => S.prefs.bookCols || [];
+  function saveBookCols(list) { S.prefs.bookCols = list; savePrefs(); }
+  const ICB = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const BI = {
+    more: ICB('<circle cx="6" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18" cy="12" r="1.3"/>'), chev: ICB('<path d="m9 6 6 6-6 6"/>'), back: ICB('<path d="m15 6-6 6 6 6"/>'),
+    plus: ICB('<path d="M12 5v14M5 12h14"/>'), check: ICB('<path d="m5 12 5 5 9-10"/>'), x: ICB('<path d="M6 6l12 12M18 6 6 18"/>'),
+    search: ICB('<circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/>'), lib: ICB('<path d="M5 4h3v16H5zM10 4h3v16h-3zM15 5l3-.6 2.6 15-3 .6z"/>'),
+    home: ICB('<path d="M4 11 12 4l8 7v9h-5v-6H9v6H4z"/>'), listen: ICB('<path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="14" width="4" height="6" rx="1.5"/><rect x="17" y="14" width="4" height="6" rx="1.5"/>'),
+    toc: ICB('<path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r=".9"/><circle cx="4" cy="12" r=".9"/><circle cx="4" cy="18" r=".9"/>'),
+    notes: ICB('<path d="M5 4h11l3 3v13H5z"/><path d="M9 10h6M9 14h6"/>'), mark: ICB('<path d="M7 3h10v18l-5-4-5 4z"/>'),
+    share: ICB('<path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/>'), menu: ICB('<path d="M4 7h16M4 12h16M4 17h10"/>'),
+    goal: ICB('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
+  };
+  function modeTabs() {
+    const m = bookMode();
+    return `<div class="seg2 bk-modes" role="tablist" aria-label="Books">${[['home', 'Home'], ['library', 'Library'], ['listen', 'Listen']].map(([k, t]) => `<button type="button" data-book="mode" data-m="${k}" aria-pressed="${m === k}">${t}</button>`).join('')}</div>`;
+  }
+  // iPhone: Home, Library, Listen and Search in a bar at the bottom, like Apple Books
+  function bookTabBar() {
+    if (!isPhone()) return '';
+    const m = bookMode(), t = (k, label, icon, on) => `<button type="button" data-book="${k === 'search' ? 'tabsearch' : 'mode'}" data-m="${k}"${on ? ' aria-current="page"' : ''}>${icon}<span>${label}</span></button>`;
+    return `<nav class="bk-tabbar" aria-label="Books">${t('home', 'Home', BI.home, m === 'home')}${t('library', 'Library', BI.lib, m === 'library' && !B.searching)}${t('listen', 'Listen', BI.listen, m === 'listen')}${t('search', 'Search', BI.search, m === 'library' && B.searching)}</nav>`;
   }
   function shelfHtml() {
-    const sw = `<div class="seg2" role="tablist"><button data-book="mode" data-m="read" aria-pressed="${B.mode !== 'listen'}">Read</button><button data-book="mode" data-m="listen" aria-pressed="${B.mode === 'listen'}">Listen</button></div>`;
-    if (B.mode === 'listen') return goalHtml() + sw + listenHtml();
-    const cur = currentBook();
     loadCovers(); askStorefront();
-    const lay = `<div class="seg2 lay-seg" role="tablist" aria-label="Show books as"><button data-book="layout" data-l="shelf" aria-pressed="${bookLayout() === 'shelf'}" title="Covers on shelves"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M5 4h3v14H5zM9.5 6h3v12h-3zM14 4.5l3-.6 2.6 13.6-3 .6z"/><path d="M3 20h18"/></svg></button><button data-book="layout" data-l="list" aria-pressed="${bookLayout() === 'list'}" title="A list with notes about each book"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3.5" y="4.5" width="5" height="6.5" rx="1"/><rect x="3.5" y="13" width="5" height="6.5" rx="1"/><path d="M11.5 6h9M11.5 9.5h6M11.5 14.5h9M11.5 18h6"/></svg></button></div>`;
-    const top = `<div class="bk-segs">${sw}${lay}</div>`;
-    if (bookLayout() === 'shelf') return goalHtml() + top + (cur ? currentHtml(cur) : '') + bookcaseHtml(cur)
-      + `<div class="shelf-intro"><p>Free classics, beautifully produced by <a href="https://standardebooks.org/">Standard Ebooks</a> and free of copyright in the US, and the books you bring yourself. Each one reads without a connection, and the app remembers your place.</p></div>`
-      + addHtml();
-    return goalHtml() + top + (cur ? currentHtml(cur) : '') + `<div class="shelf-intro"><p>Free classics, beautifully produced by <a href="https://standardebooks.org/">Standard Ebooks</a> and free of copyright in the US, and the books you bring yourself. Each one reads without a connection, and the app remembers your place.</p></div>
-      ${cur ? '<h2 class="sec-h shelf-h">Your shelf</h2>' : ''}<div class="shelf">${allBooks().filter(b => b.slug !== cur).map(b => {
-        const p = bookPos(b.slug), pct = p && p.of ? Math.round(100 * (p.ch + 1) / p.of) : 0;
-        return `<article class="book"><button class="cover" data-book="open" data-slug="${esc(b.slug)}" aria-label="Read ${esc(b.title)}">
-            ${coverImg(b, true)}<span class="cv-fallback"><b>${esc(b.title)}</b><i>${esc(b.author)}</i></span></button>
-          <div class="book-body"><h3>${(S.prefs.finished || {})[b.slug] ? '<span class="bk-fin" title="Finished">✓</span> ' : ''}${esc(b.title)}</h3><p class="by">${esc(b.author)}</p><p class="why">${esc(b.why)}</p>
-          ${p ? `<div class="bk-prog"><span style="width:${pct}%"></span></div><p class="bk-pos">${posWords(b, p)} · ${pct}%</p>` : ''}
-          <div class="bk-acts"><button class="btn ${p ? '' : 'primary'}" data-book="open" data-slug="${esc(b.slug)}">${p ? 'Continue reading' : 'Read'}</button>
-          <button class="btn ghost-x" data-book="menu" data-slug="${esc(b.slug)}" aria-haspopup="menu">Share…</button>
-          ${cur ? `<button class="btn ghost-x" data-book="current" data-slug="${esc(b.slug)}" title="Show this book at the top of your shelf">Set as currently reading</button>` : ''}
-          ${BOOKS.some(x => x.slug === b.slug) ? '' : `<button class="btn ghost-x" data-book="remove" data-slug="${esc(b.slug)}" title="Take it off your shelf">Remove</button>`}</div></div></article>`;
-      }).join('')}</div>
-      ` + addHtml();
+    const m = bookMode(), top = isPhone() ? '' : modeTabs();
+    let body;
+    if (m === 'listen') body = goalHtml() + listenHtml();
+    else if (m === 'library') body = libraryHtml();
+    else body = bookHomeHtml();
+    return `<div class="bk-shell${isPhone() ? ' bk-phone' : ''}">${top}${body}</div>${bookTabBar()}${B.detail && bookOf(B.detail) ? bookPageHtml(B.detail) : ''}`;
+  }
+  // A cover with its spine shadow; the picture, or the title in type when there's none
+  const bkCover = (b, lazy) => `<span class="bk-cv" style="--hue:${bookHue(b)}">${coverImg(b, lazy)}<span class="cv-fallback"><b>${esc(b.title)}</b><i>${esc(b.author)}</i></span></span>`;
+  // Home: the books you're reading (the current one first), then the ones you want to read, then your goal
+  function readingNowList() {
+    const cur = currentBook();
+    const list = allBooks().filter(b => shelfOf(b.slug) === 'now' || b.slug === cur).sort((a, b) => (b.slug === cur) - (a.slug === cur) || lastRead(b.slug).localeCompare(lastRead(a.slug)));
+    return list;
+  }
+  function bookHomeHtml() {
+    const now = readingNowList(), next = allBooks().filter(b => shelfOf(b.slug) === 'next' && b.slug !== currentBook()), done = allBooks().filter(b => shelfOf(b.slug) === 'done').sort((a, b) => lastRead(b.slug).localeCompare(lastRead(a.slug)));
+    const cont = b => { const p = bookPos(b.slug), pct = bookPct(b.slug);
+      return `<div class="hm-cont"><button class="hm-cv" type="button" data-book="open" data-slug="${esc(b.slug)}" aria-label="${p ? 'Continue' : 'Start'} ${esc(b.title)}" title="${esc(b.title)} · ${esc(b.author)}">${bkCover(b)}</button>
+        <div class="hm-bar"><i style="width:${pct}%"></i></div>
+        <div class="hm-meta"><span>${p ? `<b>${pct}%</b>` : 'Not started'}</span><button type="button" class="hm-more" data-book="menu" data-slug="${esc(b.slug)}" aria-haspopup="menu" aria-label="More for ${esc(b.title)}">${BI.more}</button></div></div>`; };
+    const small = (b, k) => `<div class="hm-small"><button class="hm-cv" type="button" data-book="page" data-slug="${esc(b.slug)}" aria-label="${esc(b.title)}" title="${esc(b.title)} · ${esc(b.author)}">${bkCover(b, true)}${bookIsNew(b) ? '<b class="bk-new">New</b>' : ''}${k === 'done' ? `<span class="bk-donebadge" title="Finished">${BI.check}</span>` : ''}</button>
+        <div class="hm-meta"><span>${esc(b.author.split(' ').slice(-1)[0] || '')}</span><button type="button" class="hm-more" data-book="menu" data-slug="${esc(b.slug)}" aria-haspopup="menu" aria-label="More for ${esc(b.title)}">${BI.more}</button></div></div>`;
+    const head = (t, lib) => `<h2 class="hm-h"><button type="button" class="hm-link" data-book="libgo" data-l="${lib}">${t}${BI.chev}</button></h2>`;
+    return `${head('Continue', 'now')}
+      ${now.length ? `<div class="hm-row hm-big" data-shelf="now">${now.map(cont).join('')}</div>` : `<p class="hm-empty">Nothing open right now. Pick a book from Want to Read, or find one in your Library.</p>`}
+      ${head('Want to Read', 'next')}
+      ${next.length ? `<div class="hm-row" data-shelf="next">${next.map(b => small(b, 'next')).join('')}</div>` : `<p class="hm-empty">Books you want to read next wait here. Use ••• on any book, then Want to Read.</p>`}
+      ${goalOn() ? `${head('Reading goal', 'done')}${goalStripHtml()}` : goalHtml()}
+      ${done.length ? `${head('Finished', 'done')}<div class="hm-row" data-shelf="done">${done.slice(0, 10).map(b => small(b, 'done')).join('')}</div>` : ''}
+      <p class="hm-foot">Add an EPUB or PDF you own, or a free classic, from <button type="button" class="b-link" data-book="libgo" data-l="all" data-add="1">your Library</button>.</p>`;
+  }
+  // The goal, small: today's ring, the streak, and this year's books as covers
+  function goalStripHtml() {
+    const g = goalCfg(), today = dayMins(dayKey()) + unsaved / 60, s = streak(), mins = Math.floor(today), hit = today >= g.mins;
+    const yr = new Date().getFullYear(), fin = allBooks().filter(b => ((S.prefs.finished || {})[b.slug] || '').startsWith(String(yr))).sort((a, b) => S.prefs.finished[a.slug].localeCompare(S.prefs.finished[b.slug]));
+    const n = finishedThisYear(), slots = Math.max(0, Math.min(12, g.books || 0) - fin.length);
+    return `<section class="goal-strip" aria-label="Reading goal"><div class="g-today gs-ring">${ring(today / g.mins, 64, 6)}<div class="g-num"><b>${mins}</b></div></div>
+      <div class="gs-text"><h3>${hit ? 'Today’s goal: done' : `${mins} of ${g.mins} minutes today`}</h3><p>${hit ? `${mins} minutes today.` : `${Math.max(1, Math.ceil(g.mins - today))} more to go.`}${s ? ` <b class="g-streak">${s}-day streak</b>` : ''}</p></div>
+      <div class="gs-year" title="Books finished this year"><span class="gs-lab">Books this year</span><span class="gs-covers">${fin.slice(-8).map(b => `<span class="gs-cv">${bkCover(b, true)}</span>`).join('')}${'<span class="gs-slot"></span>'.repeat(Math.min(slots, 8 - Math.min(8, fin.length)))}</span><b>${n}${g.books ? ` of ${g.books}` : ''}</b></div>
+      <button class="btn" type="button" data-goal="edit">Change goal</button></section>`;
+  }
+  // ---- Library: a grid of covers, collections down the side, sort, search, and Edit to change several at once
+  const LIB_BUILTIN = [['all', 'All'], ['next', 'Want to Read'], ['now', 'Reading now'], ['done', 'Finished'], ['free', 'Free classics'], ['own', 'Your books'], ['pdf', 'PDFs']];
+  const libKey = () => { const k = store.get('booksLib') || 'all'; return k.startsWith('col:') && !bookCols().some(c => 'col:' + c.id === k) ? 'all' : k; };
+  const libSort = () => store.get('booksSort') || 'recent';
+  function libBooks(k) {
+    const all = allBooks();
+    if (k === 'all') return all;
+    if (k === 'next' || k === 'now' || k === 'done') return all.filter(b => shelfOf(b.slug) === k || (k === 'now' && b.slug === currentBook() && shelfOf(b.slug) !== 'done'));
+    if (k === 'free') return all.filter(b => !isLocal(b.slug));
+    if (k === 'own') return all.filter(b => isLocal(b.slug));
+    if (k === 'pdf') return all.filter(isPdf);
+    const c = bookCols().find(x => 'col:' + x.id === k); return c ? c.slugs.map(bookOf).filter(Boolean) : [];
+  }
+  const libName = k => (LIB_BUILTIN.find(x => x[0] === k) || [])[1] || bookCols().find(x => 'col:' + x.id === k)?.name || 'All';
+  function sortBooks(list) {
+    const s = libSort(), key = b => b.title.replace(/^(the|a|an) /i, '');
+    if (s === 'title') return list.slice().sort((a, b) => key(a).localeCompare(key(b)));
+    if (s === 'author') return list.slice().sort((a, b) => (a.author.split(' ').pop() || '').localeCompare(b.author.split(' ').pop() || '') || key(a).localeCompare(key(b)));
+    return list.slice().sort((a, b) => (lastRead(b.slug) || bookAddedAt(b)).localeCompare(lastRead(a.slug) || bookAddedAt(a)));
+  }
+  function libraryHtml() {
+    const k = libKey(), q = (B.q || '').trim().toLowerCase();
+    let list = sortBooks(libBooks(k));
+    if (q) list = list.filter(b => `${b.title} ${b.author}`.toLowerCase().includes(q));
+    const side = `<nav class="lib-side" aria-label="Collections"><p>Library</p>${LIB_BUILTIN.map(([id, t]) => { const n = libBooks(id).length; return id === 'pdf' && !n ? '' : `<button type="button" data-book="lib" data-l="${id}"${k === id ? ' aria-current="true"' : ''}>${t}<span>${n}</span></button>`; }).join('')}
+      <button type="button" data-book="mode" data-m="listen">Audiobooks<span>${allAudio().length}</span></button>
+      <p>My collections</p>${bookCols().map(c => `<button type="button" data-book="lib" data-l="col:${esc(c.id)}"${k === 'col:' + c.id ? ' aria-current="true"' : ''}>${esc(c.name)}<span>${c.slugs.filter(bookOf).length}</span></button>`).join('')}
+      ${B.newCol ? `<form class="lib-newcol" id="newColForm"><input id="newColName" placeholder="Name" maxlength="40" autocomplete="off"><button class="btn primary" type="submit">Add</button></form>` : `<button type="button" class="lib-add" data-book="newcol">${BI.plus}New collection</button>`}</nav>`;
+    const sortName = { recent: 'Recent', title: 'Title', author: 'Author' }[libSort()];
+    const shelfLook = store.get('booksLayout') === 'shelf';
+    const tools = `<div class="lib-top"><h2>${esc(libName(k))}</h2>
+      <label class="lib-search">${BI.search}<input id="libSearch" type="search" placeholder="Search your library" value="${esc(B.q || '')}" autocomplete="off" spellcheck="false"></label>
+      <button class="btn" type="button" data-book="sort" aria-haspopup="menu">Sort: ${sortName}</button>
+      ${k === 'all' && !q ? `<button class="btn" type="button" data-book="layout" data-l="${shelfLook ? 'grid' : 'shelf'}" aria-pressed="${shelfLook}" title="Covers standing on wooden shelves">${BI.lib}<span>Shelf look</span></button>` : ''}
+      <button class="btn${B.edit ? ' primary' : ''}" type="button" data-book="edit">${B.edit ? 'Done' : 'Edit'}</button>
+      ${k.startsWith('col:') ? `<button class="btn" type="button" data-book="colmenu" data-id="${esc(k.slice(4))}" aria-haspopup="menu" aria-label="Rename or delete this collection">${BI.more}</button>` : ''}</div>`;
+    const cell = b => { const p = bookPos(b.slug), done = shelfOf(b.slug) === 'done', sel = B.edit && B.sel?.has(b.slug);
+      return `<div class="lib-book${sel ? ' sel' : ''}"><button class="hm-cv" type="button" data-book="${B.edit ? 'pick' : 'page'}" data-slug="${esc(b.slug)}" aria-label="${esc(b.title)}"${B.edit ? ` aria-pressed="${!!sel}"` : ''} title="${esc(b.title)} · ${esc(b.author)}">${bkCover(b, true)}${bookIsNew(b) ? '<b class="bk-new">New</b>' : ''}${B.edit ? `<span class="lib-tick">${sel ? BI.check : ''}</span>` : ''}</button>
+        <div class="hm-meta">${done ? `<span class="lib-done">${BI.check}Finished</span>` : p ? `<span>${bookPct(b.slug)}%</span>` : `<span>${isPdf(b) ? 'PDF' : ''}</span>`}<button type="button" class="hm-more" data-book="menu" data-slug="${esc(b.slug)}" aria-haspopup="menu" aria-label="More for ${esc(b.title)}">${BI.more}</button></div></div>`; };
+    const grid = shelfLook && !q && k === 'all' ? bookcaseHtml(null)
+      : list.length ? `<div class="lib-grid">${list.map(cell).join('')}</div>`
+      : `<p class="hm-empty">${q ? `No books match “${esc(B.q)}”.` : k.startsWith('col:') ? 'This collection is empty. Use ••• on a book, then Add to collection.' : 'No books here yet.'}</p>`;
+    const n = B.edit ? (B.sel?.size || 0) : 0;
+    const editBar = B.edit ? `<div class="lib-editbar" role="toolbar" aria-label="Selected books"><span>${n ? `${n} selected` : 'Choose books'}</span>
+      ${['next', 'now', 'done'].map(t => `<button class="btn" type="button" data-book="bulk" data-to="${t}"${n ? '' : ' disabled'}>${SHELF_NAMES[t]}</button>`).join('')}
+      <button class="btn" type="button" data-book="bulkcol" aria-haspopup="menu"${n ? '' : ' disabled'}>Add to collection…</button>
+      ${k.startsWith('col:') ? `<button class="btn" type="button" data-book="bulkout"${n ? '' : ' disabled'}>Take out of ${esc(libName(k))}</button>` : ''}
+      <button class="btn danger-x" type="button" data-book="bulkdel"${n && [...B.sel].some(x => !BOOKS.some(b => b.slug === x)) ? '' : ' disabled'}>Remove</button></div>` : '';
+    return `<div class="lib${isPhone() ? ' lib-phone' : ''}">${side}<div class="lib-main">${tools}${grid}${editBar}
+      ${k === 'all' && !q ? `<div class="shelf-intro"><p>Free classics, beautifully produced by <a href="https://standardebooks.org/">Standard Ebooks</a> and free of copyright in the US, and the books you bring yourself. Each one reads without a connection, and the app remembers your place.</p></div>${addHtml()}` : ''}</div></div>`;
+  }
+  // ---- A book's page: the cover big, where you are, how long it is, your highlights
+  const bookWords = slug => Number(store.get(`bookWords:${slug}`)) || 0;
+  function bookPageHtml(slug) {
+    const b = bookOf(slug), p = bookPos(slug), pct = bookPct(slug), where = shelfOf(slug), words = bookWords(slug);
+    const marks = bookMarks(slug).filter(m => m.kind !== 'bm'), noted = marks.filter(m => m.note).length;
+    const mins = words ? Math.round(words / 230) : 0, left = words ? Math.round(words * (1 - pct / 100) / 230) : 0;
+    const hrs = m => m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}` : `${m} min`;
+    const cols = bookCols().filter(c => c.slugs.includes(slug));
+    const kind = isLocal(slug) ? (isPdf(b) ? 'Your PDF' : 'Your book') : 'Free classic · Standard Ebooks';
+    const start = p?.start || '', when = d => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    const fact = (k, big, small) => `<div><small>${k}</small><b>${big}</b><span>${small}</span></div>`;
+    return `<div class="overlay bk-page-dim" id="bkPageDim"><div class="bk-pagesheet" role="dialog" aria-label="${esc(b.title)}">
+      <button type="button" class="bk-x" data-book="pagex" aria-label="Close">${BI.x}</button>
+      <div class="bpg-top"><button type="button" class="hm-cv bpg-cv" data-book="open" data-slug="${esc(slug)}" aria-label="Read ${esc(b.title)}">${bkCover(b)}</button><div class="bpg-text">
+        <p class="bpg-k">${kind}</p><h2>${esc(b.title)}</h2><p class="bpg-by">${esc(b.author)}</p>
+        <div class="bpg-btns"><button class="btn primary" type="button" data-book="open" data-slug="${esc(slug)}">${where === 'done' ? 'Read again' : p ? `Continue · ${pct}%` : 'Start reading'}</button>
+          <button class="btn" type="button" data-book="shelfmenu" data-slug="${esc(slug)}" aria-haspopup="menu">${BI.check}${SHELF_NAMES[where]}</button>
+          <button class="btn" type="button" data-book="colpick" data-slug="${esc(slug)}" aria-haspopup="menu">${BI.plus}${cols.length ? esc(cols.map(c => c.name).join(', ')) : 'Add to collection'}</button>
+          <button class="btn bk-ico" type="button" data-book="menu" data-slug="${esc(slug)}" aria-haspopup="menu" aria-label="Share and more">${BI.share}</button></div>
+        <p class="bpg-desc">${esc(b.why || '')}</p></div></div>
+      <div class="bpg-facts">${fact('Length', isPdf(b) ? (p?.of ? `${p.of} pages` : 'PDF') : p?.of ? `${p.of} parts` : '—', mins ? `about ${hrs(mins)}` : p ? '' : 'open it to see')}
+        ${fact('Left', where === 'done' ? 'Finished' : words && p ? hrs(left) : p ? `${100 - pct}%` : 'All of it', where === 'done' ? when((S.prefs.finished || {})[slug]) : words && p ? 'at about 230 words a minute' : '')}
+        ${fact('Your highlights', String(marks.length), noted ? `${noted} with a note` : marks.length ? 'none with notes' : 'select text to add one')}
+        ${fact(start ? 'Started' : 'Last read', start ? when(start) : p?.at ? when(p.at) : '—', p?.at ? `last read ${(() => { const d = Math.floor((Date.now() - Date.parse(p.at)) / DAY); return d <= 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`; })()}` : 'not opened yet')}</div>
+      ${marks.length ? `<button type="button" class="bpg-hl" data-book="pagemark" data-slug="${esc(slug)}" data-id="${esc(marks[0].id)}"><i class="hlc-${esc(marks[0].color || 'y')}"></i><q>${esc(marks[0].text.length > 160 ? marks[0].text.slice(0, 157) + '…' : marks[0].text)}</q></button>` : ''}
+    </div></div>`;
   }
   function addHtml() {
     return `
@@ -2700,7 +2921,6 @@
       <p class="hw-foot">More free books: <a href="https://standardebooks.org/ebooks">Standard Ebooks</a> and <a href="https://www.gutenberg.org/">Project Gutenberg</a>. Standard Ebooks’ editions are dedicated to the public domain (CC0). Outside the US, check your country’s copyright rules.</p>`;
   }
   // ---- The bookcase: covers standing on shelves, in three rows: Reading now, Up next, Finished
-  const bookLayout = () => store.get('booksLayout') === 'list' ? 'list' : 'shelf';
   function shelfOf(slug) {
     if ((S.prefs.finished || {})[slug]) return 'done';
     const pick = (S.prefs.shelfOf || {})[slug];
@@ -2710,7 +2930,7 @@
   // A cover with no picture still looks like a book: a color of its own, from its title
   const bookHue = b => [...(b.title || '')].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
   function bookcaseHtml(cur) {
-    const rows = [['now', 'Reading now'], ['next', 'Up next'], ['done', 'Finished']];
+    const rows = [['now', 'Reading now'], ['next', 'Want to Read'], ['done', 'Finished']];
     const books = allBooks().filter(b => b.slug !== cur);
     return `<section class="bookcase" aria-label="Your bookshelf">${rows.map(([k, name]) => {
       const list = books.filter(b => shelfOf(b.slug) === k);
@@ -2743,8 +2963,10 @@
       <button type="button" data-bm="copy">${ic('<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>')}Copy link</button>
       <button type="button" data-bm="${IOS ? 'sheet' : 'email'}">${IOS ? ic('<path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/>') + 'Messages, Mail and more…' : ic('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>') + 'Email'}</button>
       <p class="menu-note">${own ? 'A book you bought is licensed to you, so sending the file would be copying it. Links send friends to where they can get their own copy.' : 'A free classic from Standard Ebooks, in the public domain, so anyone can download it.'}</p>
+      <hr>${B.detail === slug ? '' : `<button type="button" data-bm="page">${ic('<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6"/>')}Go to book page</button>`}
+      <button type="button" data-bm="cols">${ic('<path d="M12 5v14M5 12h14"/>')}Add to collection…</button>
       <hr><p class="menu-head">Move to</p>
-      ${[['now', 'Reading now'], ['next', 'Up next'], ['done', 'Finished']].map(([k, t]) => `<button type="button" data-bm="move" data-to="${k}"${k === where ? ' aria-current="true"' : ''}>${k === where ? '✓ ' : ''}${t}</button>`).join('')}
+      ${[['now', 'Reading now'], ['next', 'Want to Read'], ['done', 'Finished']].map(([k, t]) => `<button type="button" data-bm="move" data-to="${k}"${k === where ? ' aria-current="true"' : ''}>${k === where ? '✓ ' : ''}${t}</button>`).join('')}
       <button type="button" data-bm="current">Set as currently reading</button>
       ${BOOKS.some(x => x.slug === slug) ? '' : '<hr><button type="button" class="danger" data-bm="remove">Remove from your shelf</button>'}`;
     placeMenu(menu, anchor);
@@ -2797,7 +3019,7 @@
     const to = t.dataset.shelf;
     if (to === 'current') bookShare('current', d.slug);
     else if (to !== shelfOf(d.slug) || S.prefs.reading === d.slug) bookShare('move', d.slug, to);
-    status(`${bookOf(d.slug)?.title || 'The book'} is on ${to === 'current' ? 'Currently reading' : { now: 'Reading now', next: 'Up next', done: 'Finished' }[to]}.`);
+    status(`${bookOf(d.slug)?.title || 'The book'} is on ${to === 'current' ? 'Currently reading' : SHELF_NAMES[to]}.`);
   };
   document.addEventListener('pointerup', bcEnd); document.addEventListener('pointercancel', bcEnd);
   ['pointerup', 'pointercancel', 'pointermove'].forEach(t => document.addEventListener(t, e => { if (bcHold && bcHold !== 'fired' && (t !== 'pointermove' || Math.abs(e.movementX) + Math.abs(e.movementY) > 6)) { clearTimeout(bcHold); bcHold = null; } }, { passive: true }));
@@ -2843,7 +3065,7 @@
     const b = bookOf(slug), it = bookItem(b);
     if (kind === 'note') {
       if (!SOC.accounts?.site) { openAccounts(); status('Connect your site first, then write your note.'); return; }
-      const words = `${shelfOf(slug) === 'done' ? 'Just finished' : 'Reading'} ${b.title} by ${b.author}. `;
+      const words = `${shelfOf(slug) === 'done' ? 'Just finished' : 'Reading'} ${b.title} by ${b.author}.${{ loved: ' Loved it.', liked: ' Liked it.' }[(S.prefs.bookReact || {})[slug]] || ''} `;
       const write = async (item, cover) => {
         const give = cover ? { photo: cover, alt: `The cover of ${b.title} by ${b.author}` } : null;
         openNote(item, give);
@@ -2897,59 +3119,143 @@
       S.prefs.finished = fin; S.prefs.shelfOf = of; if (S.prefs.reading === slug) S.prefs.reading = '';
       savePrefs(); renderList(); return;
     }
+    if (kind === 'page') { B.detail = slug; renderList(); return; }
+    if (kind === 'cols') { colPicker(anchor, [slug]); return; }
     if (kind === 'current') { S.prefs.reading = slug; const of = { ...(S.prefs.shelfOf || {}) }; delete of[slug]; S.prefs.shelfOf = of; savePrefs(); renderList(); $('main').scrollTo({ top: 0, behavior: 'smooth' }); return; }
     if (kind === 'remove') { const x = document.createElement('button'); x.dataset.book = 'remove'; x.dataset.slug = slug; bookAction(x); }
   }
   function bookHtml() {
-    const b = bookOf(B.open), L = bookLook();
-    const bar = `<div class="bk-bar"><button class="btn" data-book="shelf">← Books</button><div class="bk-name"><b>${esc(b.title)}</b><span>${esc(b.author)}</span></div>
-      <div class="bk-tools">${B.chapters ? `<span class="bk-goal-t" id="bkGoalT" title="Today’s reading goal"></span>
-        <button class="btn bk-aa" data-book="look" aria-expanded="${!!B.look}" title="Theme, font and spacing">Aa</button>
-        <button class="btn" data-book="toc" aria-expanded="${!!B.toc}">${B.pdf ? 'Contents' : 'Contents'}</button>` : ''}</div><div class="bk-goal" aria-hidden="true"><span id="bkGoalFill"></span></div></div>`;
+    const b = bookOf(B.open), L = bookLook(), ready = B.chapters && !B.loading && !B.err, phone = isPhone();
+    const tb = (k, icon, label, extra = '') => `<button class="bk-tb" type="button" data-book="${k}" aria-label="${label}" title="${label}"${extra}>${icon}</button>`;
+    const marked = ready && !!pageBookmark();
+    const bar = `<div class="bk-bar" data-tauri-drag-region>
+      <div class="bk-tl">${phone ? tb('shelf', BI.x, 'Close the book') : `${tb('shelf', BI.lib, 'Back to your Library')}${ready ? tb('toc', BI.toc, 'Contents', ` aria-expanded="${B.toc === 'toc' || B.toc === true}"`) + (B.pdf ? '' : tb('notes', BI.notes, 'Notes and highlights', ` aria-pressed="${!!B.notes}"`)) : ''}`}</div>
+      <div class="bk-name" data-tauri-drag-region><b>${esc(b.title)}</b><span>${phone && ready && B.chapters[B.ch] && !B.pdf ? esc(B.chapters[B.ch].name) : esc(b.author)}</span></div>
+      <div class="bk-tools">${ready ? `${phone ? '' : `<span class="bk-goal-t" id="bkGoalT" title="Today’s reading goal"></span>
+        <button class="bk-tb bk-aa" type="button" data-book="look" aria-expanded="${!!B.look}" title="Themes &amp; Settings">Aa</button>${tb('tab', BI.search, 'Search this book', ' data-t="find"')}`}
+        ${tb('bm', BI.mark, marked ? 'Remove the bookmark' : 'Bookmark this page', ` id="bkBmBtn" aria-pressed="${marked}"`)}` : ''}</div><div class="bk-goal" aria-hidden="true"><span id="bkGoalFill"></span></div></div>`;
     let inner;
     if (B.loading) inner = `<div class="empty"><strong>Opening ${esc(b.title)}…</strong><span>${isLocal(b.slug) ? 'Getting the book ready.' : 'Downloading the book once. After this it opens without a connection.'}</span></div>`;
     else if (B.err) inner = `<div class="empty"><strong>Couldn’t open the book</strong><span>${esc(B.err)}</span><button class="btn primary" data-book="open" data-slug="${esc(b.slug)}">Try again</button></div>`;
     else if (B.pdf) inner = pdfInnerHtml();
-    else inner = `<div class="bk-vp" id="bkVp"><div class="bk-clip" id="bkClip"><div class="bk-text bk-pages" id="bkPages">${B.chapters[B.ch].html}</div></div></div>
-      <div class="bk-foot"><button class="btn" id="bkPrev" data-book="flip" data-d="-1">← Previous</button><div class="bk-where" id="bkWhere"></div><button class="btn primary" id="bkNext" data-book="flip" data-d="1">Next →</button></div>`;
-    const panel = B.chapters && !B.loading && !B.err && B.toc ? bookPanelHtml() : '';
-    const look = B.chapters && !B.loading && !B.err && B.look ? bookLookHtml() : '';
-    return `<div class="bk-stage" id="bkStage" data-bt="${esc(L.theme)}" data-bf="${esc(L.font)}">${bar}${panel}${look}${inner}</div>`;
+    else inner = `<div class="bk-vp" id="bkVp"><div class="bk-clip" id="bkClip"><div class="bk-text bk-pages" id="bkPages">${B.chapters[B.ch].html}</div></div>
+        <button class="bk-edge l" type="button" data-book="flip" data-d="-1" aria-label="Previous page">${BI.back}</button><button class="bk-edge r" type="button" data-book="flip" data-d="1" aria-label="Next page">${BI.chev}</button>
+        <span class="bk-rib" id="bkRib" hidden></span></div>
+      <div class="bk-foot"><span class="bk-pn" id="bkPnL"></span><div class="bk-mid"><input type="range" class="bk-scrub" id="bkScrub" min="1" max="2" value="1" aria-label="Where you are in the book"><div class="bk-where" id="bkWhere"></div></div><span class="bk-pn r" id="bkPnR"></span>
+        ${phone ? `<button class="bk-menubtn" type="button" data-book="rmenu" aria-label="Contents, settings and more" aria-expanded="${!!B.menu}">${BI.menu}</button>` : ''}</div>`;
+    const panel = ready && B.toc ? bookPanelHtml() : '';
+    const look = ready && B.look ? bookLookHtml() : '';
+    const notes = ready && B.notes && !B.pdf ? notesHtml() : '';
+    const menu = ready && B.menu ? readerMenuHtml() : '';
+    return `<div class="bk-stage${B.notes && !B.pdf && !phone ? ' notes-on' : ''}${B.idle ? ' bk-idle' : ''}" id="bkStage" data-bt="${esc(bookTheme())}" data-bf="${esc(L.font)}"${L.bold ? ' data-bold' : ''}${L.just ? ' data-just' : ''} data-ls="${esc(L.ls)}" data-ws="${esc(L.ws)}" style="--bk-font:${(BOOK_FONTS[L.font] || BOOK_FONTS.serif)[1]}">${bar}${panel}${look}${notes}${menu}${inner}<div class="bk-toast" id="bkToast" role="status" hidden></div></div>`;
   }
-
-  // A tap anywhere outside the Aa or Contents panel closes it (and does nothing else)
+  // iPhone: one round button for everything, like Apple Books
+  function readerMenuHtml() {
+    const marked = !!pageBookmark();
+    return `<div class="bk-rmenu" role="menu">
+      <button type="button" data-book="toc">Contents${BI.toc}</button>
+      ${B.pdf ? '' : `<button type="button" data-book="tab" data-t="find">Search Book${BI.search}</button>`}
+      <button type="button" data-book="look">Themes &amp; Settings<b class="bk-aa">Aa</b></button>
+      ${B.pdf ? '' : `<button type="button" data-book="notes">Notes &amp; Highlights${BI.notes}</button>`}
+      <div class="bk-rm3"><button type="button" data-book="menu" data-slug="${esc(B.open)}">${BI.share}<span>Share</span></button><button type="button" data-book="bm" aria-pressed="${marked}">${BI.mark}<span>${marked ? 'Marked' : 'Bookmark'}</span></button><button type="button" data-goal="edit">${BI.goal}<span>Goal</span></button></div></div>`;
+  }
+  // A tap anywhere outside the Aa, Contents or menu panel closes it (and does nothing else)
   document.addEventListener('click', e => {
-    if (S.view !== 'books' || !B.open || !(B.look || B.toc)) return;
-    if (!e.target.closest('#bkStage') || e.target.closest('.bk-look, .bk-panel, [data-book="look"], [data-book="toc"]')) return;
-    e.preventDefault(); e.stopPropagation(); B.look = false; B.toc = false; renderList();
+    if (S.view !== 'books' || !B.open || !(B.look || B.toc || B.menu || (B.notes && isPhone()))) return;
+    if (!e.target.closest('#bkStage') || e.target.closest('.bk-look, .bk-panel, .bk-rmenu, .bk-notes, [data-book="look"], [data-book="toc"], [data-book="rmenu"], [data-book="notes"], [data-book="tab"]')) return;
+    e.preventDefault(); e.stopPropagation(); B.look = false; B.toc = false; B.menu = false; if (isPhone()) B.notes = false; renderList();
   }, true);
-  // ---- The reader's look: a theme (paper, sepia, night, or the app's own), a font and line spacing. Kept on this device.
+  // ---- The controls step out of the way while you read: they fade when the mouse rests, and a tap in the middle brings them back (iPhone, iPad)
+  let bkIdleT;
+  function bookIdle(on) {
+    B.idle = on; $('bkStage')?.classList.toggle('bk-idle', on);
+  }
+  function wakeControls() {
+    if (S.view !== 'books' || !B.open) return;
+    if (B.idle) bookIdle(false);
+    clearTimeout(bkIdleT);
+    if (!IOS) bkIdleT = setTimeout(() => { if (B.open && !B.look && !B.toc && !B.menu && !document.querySelector('.bk-bar:hover, .bk-foot:hover, .bk-notes:hover') && bkPop.hidden) bookIdle(true); }, 2600);
+  }
+  document.addEventListener('mousemove', e => { if (!IOS && S.view === 'books' && B.open && (Math.abs(e.movementX) + Math.abs(e.movementY) > 2)) wakeControls(); }, { passive: true });
+  document.addEventListener('click', e => {
+    if (!IOS || S.view !== 'books' || !B.open || !e.target.closest('#bkVp') || e.target.closest('.bk-edge, a, mark, button') || !window.getSelection()?.isCollapsed) return;
+    const r = $('bkVp').getBoundingClientRect(), x = (e.clientX - r.left) / r.width;
+    if (x < 0.25) flip(-1); else if (x > 0.75) flip(1); else { bookIdle(!B.idle); B.menu = false; }
+  });
+  // A short note at the bottom of the page (the app's own status line is under the book)
+  let bkToastT;
+  function bookToast(text) {
+    const t = $('bkToast'); if (!t || !text) return;
+    t.textContent = text; t.hidden = false; clearTimeout(bkToastT); bkToastT = setTimeout(() => { t.hidden = true; }, 4200);
+  }
+  // ---- Bookmarks: the ribbon on the page you marked
+  function pageBookmark() {
+    if (!B.open || !B.chapters) return null;
+    const list = bookMarks(B.open).filter(m => m.kind === 'bm');
+    if (B.pdf) { const P = B.pdf, last = P.page + (P.shown || 1) - 2; return list.find(m => m.ch >= P.page - 1 && m.ch <= last) || null; }
+    if (bookScrolls()) return list.find(m => m.ch === B.ch && Math.abs((m.f || 0) - (B.sfrac || 0)) < 0.04) || null;
+    return list.find(m => m.ch === B.ch && Math.round((m.f || 0) * Math.max(0, B.pages - 1)) === B.page) || null;
+  }
+  function paintRibbon() {
+    const on = !!pageBookmark(), r = $('bkRib'), btn = $('bkBmBtn');
+    if (r) r.hidden = !on;
+    if (btn) { btn.setAttribute('aria-pressed', String(on)); btn.title = btn.ariaLabel = on ? 'Remove the bookmark' : 'Bookmark this page'; }
+  }
+  function toggleBookmark() {
+    const had = pageBookmark(), list = bookMarks(B.open);
+    if (had) { saveBookMarks(B.open, list.filter(m => m.id !== had.id)); paintRibbon(); refreshNotes(); bookToast('Bookmark removed.'); return; }
+    let m;
+    if (B.pdf) m = { id: Math.random().toString(36).slice(2, 10), kind: 'bm', ch: B.pdf.page - 1, f: 0, text: `Page ${B.pdf.page}`, at: new Date().toISOString() };
+    else {
+      const f = curFrac(), t = bookChapterText(B.ch), i = Math.floor(f * Math.max(0, t.length - 200));
+      m = { id: Math.random().toString(36).slice(2, 10), kind: 'bm', ch: B.ch, f, text: t.slice(i, i + 90).replace(/^\S*\s/, '').trim() + '…', at: new Date().toISOString() };
+    }
+    saveBookMarks(B.open, [...list, m]); paintRibbon(); refreshNotes(); bookToast('Bookmarked. Find it in Notes.');
+  }
+  function refreshNotes() { const n = document.querySelector('.bk-notes'); if (n) n.outerHTML = notesHtml(); }
+  // ---- Themes & Settings: a theme, a font, text size, page turn, and spacing. Kept on this device.
   const LEADS = { tight: 1.45, normal: 1.6, loose: 1.85 };
-  function bookLook() { let l = {}; try { l = JSON.parse(store.get('bookLook') || '{}'); } catch {} return { theme: 'app', font: 'serif', lead: 'normal', ...l }; }
+  const BOOK_THEMES = [['app', 'Original'], ['paper', 'Paper'], ['sepia', 'Sepia'], ['quiet', 'Quiet'], ['bold', 'Bold'], ['night', 'Night']];
+  const BOOK_FONTS = {
+    serif: ['Newsreader', 'var(--font-read)'], newyork: ['New York', 'ui-serif, "New York", Georgia, serif'], iowan: ['Iowan', '"Iowan Old Style", Palatino, Georgia, serif'],
+    palatino: ['Palatino', 'Palatino, "Palatino Linotype", "Book Antiqua", Georgia, serif'], georgia: ['Georgia', 'Georgia, serif'], charter: ['Charter', 'Charter, "Bitstream Charter", Georgia, serif'],
+    sans: ['Geist', 'var(--font-sans-read)'], system: ['San Francisco', '-apple-system, system-ui, "Segoe UI", sans-serif'],
+  };
+  function bookLook() { let l = {}; try { l = JSON.parse(store.get('bookLook') || '{}'); } catch {} return { theme: 'app', font: 'serif', lead: 'normal', ls: 'normal', ws: 'normal', turn: 'slide', bold: false, just: true, auto: false, ...l }; }
+  // Match the time of day: Night from 7 in the evening to 7 in the morning
+  const bookTheme = () => { const L = bookLook(), h = new Date().getHours(); return L.auto && (h >= 19 || h < 7) ? 'night' : L.theme; };
   function setBookLook(k, v) {
+    if (['bold', 'just', 'auto'].includes(k)) v = v === '1' || v === true;
     const l = { ...bookLook(), [k]: v }; store.set('bookLook', JSON.stringify(l));
     if (B.pdf) { renderList(); return; }
-    B.want = B.pages > 1 ? B.page / (B.pages - 1) : 0; // stay at the same place in the chapter
+    B.want = curFrac(); // stay at the same place in the chapter
     renderList();
   }
   function bookLookHtml() {
     const L = bookLook(), seg = (k, opts) => `<div class="seg2 bl-seg">${opts.map(([v, t]) => `<button type="button" data-book="lookset" data-k="${k}" data-v="${v}" aria-pressed="${L[k] === v}">${t}</button>`).join('')}</div>`;
-    return `<div class="bk-look" role="dialog" aria-label="Reading look">
-      <div class="bk-pop-head"><b>Reading look</b><button type="button" class="b-link" data-book="panelx">Done</button></div>
-      <p class="bl-h">Theme</p><div class="bl-themes">${[['app', 'App'], ['paper', 'Paper'], ['sepia', 'Sepia'], ['night', 'Night']].map(([v, t]) => `<button type="button" class="bl-th bl-${v}" data-book="lookset" data-k="theme" data-v="${v}" aria-pressed="${L.theme === v}"><span>Aa</span>${t}</button>`).join('')}</div>
-      ${B.pdf ? `<p class="bl-h">Zoom</p><div class="bl-size"><button class="btn" type="button" data-book="font" data-d="-1" aria-label="Zoom out">−</button><span>${Math.round(B.pdf.zoom * 100)}%</span><button class="btn" type="button" data-book="font" data-d="1" aria-label="Zoom in">+</button></div>`
-        : `<p class="bl-h">Font</p>${seg('font', [['serif', 'Serif'], ['sans', 'Sans']])}
-      <p class="bl-h">Text size</p><div class="bl-size"><button class="btn" type="button" data-book="font" data-d="-2" aria-label="Smaller text">A<small>−</small></button><span>${bookSize()}</span><button class="btn big" type="button" data-book="font" data-d="2" aria-label="Larger text">A<small>+</small></button></div>
-      <p class="bl-h">Line spacing</p>${seg('lead', [['tight', 'Tight'], ['normal', 'Normal'], ['loose', 'Loose']])}`}
+    const tog = (k, t) => `<div class="bl-row"><span>${t}</span><button type="button" class="bl-tog" role="switch" aria-checked="${!!L[k]}" data-book="lookset" data-k="${k}" data-v="${L[k] ? '0' : '1'}" aria-label="${t}"></button></div>`;
+    return `<div class="bk-look" role="dialog" aria-label="Themes and settings">
+      <div class="bk-pop-head"><b>Themes &amp; Settings</b><button type="button" class="b-link" data-book="panelx">Done</button></div>
+      ${B.pdf ? `<div class="bl-size"><button class="btn" type="button" data-book="font" data-d="-1" aria-label="Zoom out">−</button><span>${Math.round(B.pdf.zoom * 100)}%</span><button class="btn" type="button" data-book="font" data-d="1" aria-label="Zoom in">+</button></div>`
+        : `<div class="bl-size"><button class="btn" type="button" data-book="font" data-d="-2" aria-label="Smaller text"><span class="bl-a" style="font-size:14px">A</span></button><span>${bookSize()}</span><button class="btn" type="button" data-book="font" data-d="2" aria-label="Larger text"><span class="bl-a" style="font-size:21px">A</span></button></div>`}
+      <div class="bl-themes">${BOOK_THEMES.map(([v, t]) => `<button type="button" class="bl-th bl-${v}" data-book="lookset" data-k="theme" data-v="${v}" aria-pressed="${L.theme === v}"><span>Aa</span>${t}</button>`).join('')}</div>
+      ${tog('auto', 'Match the time of day')}
+      ${B.pdf ? '' : `<p class="bl-h">Font</p><div class="bl-fonts">${Object.entries(BOOK_FONTS).map(([k, [n, f]]) => `<button type="button" data-book="lookset" data-k="font" data-v="${k}" aria-pressed="${L.font === k}" style="font-family:${esc(f)}">${n}</button>`).join('')}</div>
+      <p class="bl-h">Page turn</p>${seg('turn', [['slide', 'Slide'], ['curl', 'Curl'], ['scroll', 'Scroll']])}
+      ${tog('bold', 'Bold text')}${tog('just', 'Justify text')}
+      <p class="bl-h">Line spacing</p>${seg('lead', [['tight', 'Tight'], ['normal', 'Normal'], ['loose', 'Loose']])}
+      <p class="bl-h">Character spacing</p>${seg('ls', [['normal', 'Normal'], ['wide', 'Wide']])}
+      <p class="bl-h">Word spacing</p>${seg('ws', [['normal', 'Normal'], ['wide', 'Wide']])}`}
     </div>`;
   }
 
   // ---- The Contents panel: the book's parts, your highlights and notes, and search
   function bookPanelHtml() {
     const tab = B.toc === true ? 'toc' : B.toc, marks = bookMarks(B.open);
-    const tabs = `<div class="seg2 bp-tabs" role="tablist">${[['toc', 'Contents'], ...(B.pdf ? [] : [['marks', `Highlights${marks.length ? ` (${marks.length})` : ''}`]]), ['find', 'Search']].map(([k, t]) => `<button type="button" data-book="tab" data-t="${k}" aria-pressed="${tab === k}">${t}</button>`).join('')}</div>`;
+    const tabs = `<div class="seg2 bp-tabs" role="tablist">${[['toc', 'Contents'], ...(B.pdf ? [['marks', 'Bookmarks']] : []), ['find', 'Search']].map(([k, t]) => `<button type="button" data-book="tab" data-t="${k}" aria-pressed="${tab === k}">${t}</button>`).join('')}</div>`;
     let body;
-    if (tab === 'marks') body = marks.length ? marks.map(m => `<div class="bp-mark"><button type="button" data-book="markgo" data-id="${esc(m.id)}"><q>${esc(m.text.length > 220 ? m.text.slice(0, 215) + '…' : m.text)}</q>${m.note ? `<span class="bp-note">${esc(m.note)}</span>` : ''}<small>${esc((B.chapters[m.ch] || {}).name || '')}</small></button>
+    if (tab === 'marks' && B.pdf) { const bms = marks.filter(m => m.kind === 'bm').sort((a, b) => a.ch - b.ch); body = bms.length ? bms.map(m => `<button type="button" data-book="bmgo" data-id="${esc(m.id)}">Page ${m.ch + 1}<small> · ${esc(new Date(m.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }))}</small></button>`).join('') : '<p class="bp-empty">Bookmark a page with the ribbon button at the top. Your bookmarks are kept here.</p>'; }
+    else if (tab === 'marks') body = marks.length ? marks.map(m => `<div class="bp-mark"><button type="button" data-book="markgo" data-id="${esc(m.id)}"><q>${esc(m.text.length > 220 ? m.text.slice(0, 215) + '…' : m.text)}</q>${m.note ? `<span class="bp-note">${esc(m.note)}</span>` : ''}<small>${esc((B.chapters[m.ch] || {}).name || '')}</small></button>
         <div class="bp-acts"><button class="b-link" type="button" data-book="marknote" data-id="${esc(m.id)}">${m.note ? 'Edit note' : 'Add note'}</button>${SOC.accounts?.site ? `<button class="b-link" type="button" data-book="markpost" data-id="${esc(m.id)}">Post as a Note</button>` : ''}<button class="b-link" type="button" data-book="markdel" data-id="${esc(m.id)}">Remove</button></div></div>`).join('')
       : '<p class="bp-empty">Select a passage while you read, then choose Highlight or Add note. Your highlights are kept here and on your other devices.</p>';
     else if (tab === 'find') body = `<form class="bp-find" id="bkFindForm"><input id="bkFind" type="search" placeholder="Search this book" value="${esc(B.find?.q || '')}" autocomplete="off" spellcheck="false"><button class="btn" type="submit">Search</button></form>
@@ -2995,6 +3301,7 @@
   function bookGoTo(ch, find) {
     B.after = () => {
       const g = bookGeom(), el = find(); if (!g || !el) return;
+      if (bookScrolls()) { el.scrollIntoView({ block: 'center' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1800); return; }
       const x = el.getBoundingClientRect().left - g.pg.getBoundingClientRect().left;
       B.page = Math.max(0, Math.min(B.pages - 1, Math.floor(x / (g.pageW + BOOK_GAP))));
       g.pg.style.transform = `translateX(${-B.page * (g.pageW + BOOK_GAP)}px)`; paintBookFoot();
@@ -3031,29 +3338,47 @@
   function saveBookMarks(slug, list) { S.prefs.bookMarks = { ...(S.prefs.bookMarks || {}), [slug]: list }; if (!list.length) delete S.prefs.bookMarks[slug]; savePrefs(); }
   function paintBookMarks() {
     const pg = $('bkPages'); if (!pg || pg.dataset.marked) return; pg.dataset.marked = '1';
-    for (const m of bookMarks(B.open).filter(m => m.ch === B.ch)) markText(pg, m.text, m.n || 0, { class: 'bk-hl' + (m.note ? ' noted' : ''), 'data-mark': m.id, title: m.note || '' });
+    for (const m of bookMarks(B.open).filter(m => m.ch === B.ch && m.kind !== 'bm')) markText(pg, m.text, m.n || 0, { class: `bk-hl hlc-${m.color || 'y'}` + (m.note ? ' noted' : ''), 'data-mark': m.id, title: m.note || '' });
     if (B.findMark) { const f = B.findMark; B.findMark = null; if (f.ch === B.ch) markText(pg, f.q, f.n, { class: 'bk-found' }); }
   }
-  let bkSel = null;
-  const bkPop = (() => { const el = document.createElement('div'); el.className = 'pop bk-selpop'; el.hidden = true; el.setAttribute('role', 'toolbar'); el.setAttribute('aria-label', 'Highlight');
-    el.innerHTML = '<button type="button" data-bksel="hl">Highlight</button><button type="button" data-bksel="note">Add note</button><button type="button" data-bksel="post">Post as a Note</button>'; document.body.appendChild(el); return el; })();
+  // ---- Highlights: five colors and an underline, a note, Look Up, Copy, Share
+  const HL_COLORS = [['y', 'Yellow'], ['g', 'Green'], ['b', 'Blue'], ['p', 'Pink'], ['v', 'Purple']];
+  let bkSel = null, bkPopMark = null;
+  const bkPop = (() => { const el = document.createElement('div'); el.className = 'pop bk-selpop'; el.hidden = true; el.setAttribute('role', 'toolbar'); el.setAttribute('aria-label', 'Highlight'); document.body.appendChild(el); return el; })();
+  function paintBkPop(m) {
+    const cur = m ? (m.color || 'y') : '';
+    bkPop.innerHTML = `<span class="hl-dots">${HL_COLORS.map(([c, t]) => `<button type="button" class="hl-dot hlc-${c}" data-bksel="c" data-c="${c}" aria-label="${t}"${cur === c ? ' aria-pressed="true"' : ''}></button>`).join('')}<button type="button" class="hl-dot hl-u" data-bksel="c" data-c="u" aria-label="Underline"${cur === 'u' ? ' aria-pressed="true"' : ''}>U</button></span>
+      <span class="hl-sep"></span><button type="button" data-bksel="note">${m?.note ? 'Edit note' : 'Note'}</button><button type="button" data-bksel="look">Look Up</button><button type="button" data-bksel="copy">Copy</button><button type="button" data-bksel="share">Share</button>
+      ${SOC.accounts?.site ? '<button type="button" data-bksel="post">Post as a Note</button>' : ''}${m ? '<button type="button" data-bksel="del">Remove</button>' : ''}`;
+  }
   function checkBookSelection() {
     if (S.view !== 'books' || !B.open || B.pdf || !B.chapters) { bkPop.hidden = true; return; }
     const sel = window.getSelection(), pg = $('bkPages');
-    if (!sel || sel.isCollapsed || !pg) { bkPop.hidden = true; return; }
+    if (!sel || sel.isCollapsed || !pg) { if (!bkPopMark) bkPop.hidden = true; return; }
     const range = sel.getRangeAt(0); if (!pg.contains(range.commonAncestorContainer)) { bkPop.hidden = true; return; }
     const text = range.toString().replace(/\s+/g, ' ').trim(); if (text.length < 2) return;
     // which time this text appears in the chapter (so the same words elsewhere aren't marked)
     const before = document.createRange(); before.selectNodeContents(pg); before.setEnd(range.startContainer, range.startOffset);
     const pre = before.toString().replace(/\s+/g, ' ').toLowerCase(), wl = text.toLowerCase(); let n = 0, i = pre.indexOf(wl);
     while (i >= 0) { n++; i = pre.indexOf(wl, i + wl.length); }
-    bkSel = { text: text.slice(0, 2000), n };
-    bkPop.querySelector('[data-bksel="post"]').hidden = !SOC.accounts?.site;
-    bkPop.hidden = false; placeNear(bkPop, range.getBoundingClientRect());
-    if (IOS) bkPop.style.top = Math.min(range.getBoundingClientRect().bottom + 14, window.innerHeight - bkPop.offsetHeight - 12) + 'px';
+    bkSel = { text: text.slice(0, 2000), n }; bkPopMark = null;
+    paintBkPop(null); showBkPop(range.getBoundingClientRect());
+  }
+  function showBkPop(r) {
+    bkPop.hidden = false; clearTimeout(bkIdleT);
+    const w = bkPop.offsetWidth, h = bkPop.offsetHeight;
+    bkPop.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + 'px';
+    bkPop.style.top = (IOS ? Math.min(r.bottom + 14, window.innerHeight - h - 12) : r.top - h - 10 > 8 ? r.top - h - 10 : r.bottom + 10) + 'px';
   }
   document.addEventListener('mouseup', e => { if (IOS || e.target.closest('.bk-selpop')) return; setTimeout(checkBookSelection, 0); });
   let bkSelTimer; document.addEventListener('selectionchange', () => { if (!IOS || S.view !== 'books') return; clearTimeout(bkSelTimer); bkSelTimer = setTimeout(checkBookSelection, 350); });
+  // Click a highlight to change its color, add a note, or remove it
+  document.addEventListener('click', e => {
+    const mk = S.view === 'books' && B.open && e.target.closest('#bkPages mark.bk-hl'); if (!mk || !window.getSelection()?.isCollapsed) return;
+    const m = bookMarks(B.open).find(x => x.id === mk.dataset.mark); if (!m) return;
+    bkPopMark = m.id; bkSel = null; paintBkPop(m); showBkPop(mk.getBoundingClientRect());
+  });
+  document.addEventListener('mousedown', e => { if (!bkPop.hidden && !e.target.closest('.bk-selpop, #bkPages mark.bk-hl')) { bkPopMark = null; if (window.getSelection()?.isCollapsed) bkPop.hidden = true; } });
   function bookQuote(m) {
     const b = bookOf(B.open) || {};
     return `“${m.text}”\n— ${[b.author, b.title].filter(Boolean).join(', ')}${m.note ? `\n\n${m.note}` : ''}`;
@@ -3063,24 +3388,74 @@
     openNote(null);
     setTimeout(() => { const t = $('nText'); if (t) { t.value = bookQuote(m); t.dispatchEvent(new Event('input')); t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }, 30);
   }
+  // Look Up: the Mac's own Dictionary; on iPhone and iPad, Wiktionary in your browser
+  function lookUp(text) {
+    const w = text.replace(/[“”"’'.,;:!?()]/g, ' ').trim().split(/\s+/).slice(0, 4).join(' '); if (!w) return;
+    const url = IOS ? `https://en.wiktionary.org/wiki/${encodeURIComponent(w.toLowerCase())}` : `dict://${encodeURIComponent(w)}`;
+    invoke('open_external', { url }).catch(e => bookToast(msg(e)));
+  }
+  // Share a passage: the share sheet on iPhone and iPad; Bluesky, Mastodon, email or copy on the Mac
+  function shareQuote(m, anchor) {
+    const q = bookQuote(m), b = bookOf(B.open);
+    if (IOS && navigator.share) { navigator.share({ text: q }).catch(() => {}); return; }
+    const menu = $('replyMenu');
+    menu.innerHTML = `<p class="menu-head">Share this passage</p><button type="button" data-q="bluesky">${shareIcon('bluesky')}Post to Bluesky…</button><button type="button" data-q="mastodon">${shareIcon('mastodon')}Post to Mastodon…</button><button type="button" data-q="email">Email…</button><button type="button" data-q="copy">Copy</button>`;
+    placeMenu(menu, anchor || $('bkStage'));
+    menu.onclick = async e => {
+      const x = e.target.closest('[data-q]'); if (!x) return; menu.hidden = true; menu.onclick = null; const k = x.dataset.q;
+      if (k === 'copy') { await navigator.clipboard.writeText(q).catch(() => {}); bookToast('Copied.'); return; }
+      if (k === 'email') { if (MAIL.account) openMailCompose({ to: '', subject: b.title, body: q }); else invoke('open_external', { url: `mailto:?subject=${encodeURIComponent(b.title)}&body=${encodeURIComponent(q)}` }).catch(() => {}); return; }
+      openCompose(bookItem(b), k);
+      setTimeout(() => { const t = $('cText'); if (t && !t.value) { t.value = q; t.dispatchEvent(new Event('input')); } }, 60);
+    };
+  }
   function editBookNote(id) {
     const list = bookMarks(B.open), m = list.find(x => x.id === id); if (!m) return;
     editing = null; // not a story's highlight
     const pop = $('notePop'); $('noteText').value = m.note || '';
-    placeNear(pop, (document.querySelector(`[data-mark="${id}"]`) || $('bkStage') || document.body).getBoundingClientRect());
+    placeNear(pop, (document.querySelector(`[data-mark="${id}"]`) || document.querySelector(`.bk-note[data-id="${id}"]`) || $('bkStage') || document.body).getBoundingClientRect());
     pop.dataset.book = id; $('noteText').focus();
   }
-  function bookSelAct(k) {
-    const s = bkSel; bkPop.hidden = true; window.getSelection()?.removeAllRanges(); bkSel = null; if (!s || !B.open) return;
-    const m = { id: Math.random().toString(36).slice(2, 10), ch: B.ch, n: s.n, text: s.text, note: '', at: new Date().toISOString() };
+  function bookSelAct(k, c) {
+    const mid = bkPopMark, s = bkSel, anchorRect = bkPop.getBoundingClientRect();
+    bkPop.hidden = true; bkPopMark = null; window.getSelection()?.removeAllRanges(); bkSel = null;
+    if (!B.open) return;
+    const list = bookMarks(B.open), old = mid && list.find(x => x.id === mid);
+    if (!old && !s) return;
+    const m = old || { id: Math.random().toString(36).slice(2, 10), ch: B.ch, n: s.n, text: s.text, note: '', color: store.get('hlColor') || 'y', at: new Date().toISOString() };
+    if (k === 'look') { lookUp(m.text); return; }
+    if (k === 'copy') { navigator.clipboard.writeText(bookQuote(m)).then(() => bookToast('Copied.')).catch(() => {}); return; }
+    if (k === 'share') { const a = document.createElement('span'); Object.assign(a.style, { position: 'fixed', left: anchorRect.left + 'px', top: anchorRect.top + 'px', width: anchorRect.width + 'px', height: anchorRect.height + 'px' }); document.body.appendChild(a); shareQuote(m, a); setTimeout(() => a.remove(), 0); return; }
     if (k === 'post') { postBookQuote(m); return; }
-    saveBookMarks(B.open, [...bookMarks(B.open), m]);
-    const pg = $('bkPages'); if (pg) markText(pg, m.text, m.n, { class: 'bk-hl', 'data-mark': m.id });
-    if (k === 'note') editBookNote(m.id); else status('Highlighted. Find it under Contents, Highlights.');
+    if (k === 'del') { saveBookMarks(B.open, list.filter(x => x.id !== m.id)); renderList(); return; }
+    if (k === 'c') { m.color = c; store.set('hlColor', c); }
+    if (old) saveBookMarks(B.open, list.map(x => x.id === m.id ? m : x));
+    else saveBookMarks(B.open, [...list, m]);
+    if (old) { document.querySelectorAll(`#bkPages [data-mark="${m.id}"]`).forEach(x => { x.className = `bk-hl hlc-${m.color || 'y'}${m.note ? ' noted' : ''}`; }); }
+    else { const pg = $('bkPages'); if (pg) markText(pg, m.text, m.n, { class: `bk-hl hlc-${m.color || 'y'}`, 'data-mark': m.id }); }
+    refreshNotes();
+    if (k === 'note') editBookNote(m.id); else if (!old) bookToast('Highlighted. Find it in Notes.');
+  }
+  // ---- Notes: your highlights, notes and bookmarks, in the book's order. A column beside the page on wide windows.
+  function notesHtml() {
+    const f = B.nf || 'all', all = bookMarks(B.open);
+    const list = all.filter(m => f === 'all' || (f === 'hl' && m.kind !== 'bm') || (f === 'note' && m.note) || (f === 'bm' && m.kind === 'bm'))
+      .sort((a, b) => a.ch - b.ch || (a.kind === 'bm' ? a.f || 0 : 0) - (b.kind === 'bm' ? b.f || 0 : 0) || (a.at || '').localeCompare(b.at || ''));
+    const hl = all.filter(m => m.kind !== 'bm').length, bm = all.length - hl;
+    const when = d => { const n = Math.floor((Date.now() - Date.parse(d)) / DAY); return n <= 0 ? 'today' : n === 1 ? 'yesterday' : new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); };
+    const item = m => m.kind === 'bm'
+      ? `<div class="bk-note" data-id="${esc(m.id)}"><i class="hlc-bm"></i><div><button type="button" class="bn-go" data-book="bmgo" data-id="${esc(m.id)}"><b>${BI.mark}Bookmark</b><span class="bn-snip">${esc(m.text || '')}</span></button><small>${esc((B.chapters[m.ch] || {}).name || `Page ${m.ch + 1}`)} · ${when(m.at)}</small>
+          <div class="bp-acts"><button class="b-link" type="button" data-book="markdel" data-id="${esc(m.id)}">Remove</button></div></div></div>`
+      : `<div class="bk-note" data-id="${esc(m.id)}"><i class="hlc-${esc(m.color || 'y')}"></i><div><button type="button" class="bn-go" data-book="markgo" data-id="${esc(m.id)}"><q>${esc(m.text.length > 260 ? m.text.slice(0, 255) + '…' : m.text)}</q></button>${m.note ? `<p class="bn-note">${esc(m.note)}</p>` : ''}<small>${esc((B.chapters[m.ch] || {}).name || '')} · ${when(m.at)}</small>
+          <div class="bp-acts"><button class="b-link" type="button" data-book="marknote" data-id="${esc(m.id)}">${m.note ? 'Edit note' : 'Add note'}</button>${SOC.accounts?.site ? `<button class="b-link" type="button" data-book="markpost" data-id="${esc(m.id)}">Post as a Note</button>` : ''}<button class="b-link" type="button" data-book="markdel" data-id="${esc(m.id)}">Remove</button></div></div></div>`;
+    return `<aside class="bk-notes" aria-label="Notes"><div class="bk-pop-head"><b>Notes</b><button type="button" class="b-link" data-book="notes">Done</button></div>
+      <p class="bn-sub">${hl} ${hl === 1 ? 'highlight' : 'highlights'}, ${bm} ${bm === 1 ? 'bookmark' : 'bookmarks'}</p>
+      <div class="seg2 bn-tabs" role="tablist">${[['all', 'All'], ['hl', 'Highlights'], ['note', 'Notes'], ['bm', 'Bookmarks']].map(([k, t]) => `<button type="button" data-book="nf" data-f="${k}" aria-pressed="${f === k}">${t}</button>`).join('')}</div>
+      <div class="bn-list">${list.map(item).join('') || `<p class="bp-empty">${f === 'bm' ? 'Bookmark a page with the ribbon button at the top.' : 'Select a passage while you read, then choose a color. Your highlights are kept here and on your other devices.'}</p>`}</div></aside>`;
   }
   bkPop.addEventListener('mousedown', e => e.preventDefault());
-  bkPop.addEventListener('click', e => { const b = e.target.closest('[data-bksel]'); if (b) bookSelAct(b.dataset.bksel); });
-  bkPop.addEventListener('touchstart', e => { const b = e.target.closest('[data-bksel]'); if (b) { e.preventDefault(); bookSelAct(b.dataset.bksel); } }, { passive: false });
+  bkPop.addEventListener('click', e => { const b = e.target.closest('[data-bksel]'); if (b) bookSelAct(b.dataset.bksel, b.dataset.c); });
+  bkPop.addEventListener('touchstart', e => { const b = e.target.closest('[data-bksel]'); if (b) { e.preventDefault(); bookSelAct(b.dataset.bksel, b.dataset.c); } }, { passive: false });
   // The note box is shared with stories; when it's open for a book highlight, save into the book's notes
   for (const [id, del] of [['noteSave', false], ['noteDelete', true]]) $(id)?.addEventListener('click', e => {
     const pop = $('notePop'), mid = pop.dataset.book; if (!mid) return;
@@ -3232,7 +3607,7 @@
   }
   function pdfInnerHtml() {
     const P = B.pdf;
-    return `<div class="bk-vp pdf-vp${pdfScrolls() ? ' zoomed' : ''}" id="bkVp"><div class="pdf-pages" id="pdfPages"></div></div>
+    return `<div class="bk-vp pdf-vp${pdfScrolls() ? ' zoomed' : ''}" id="bkVp"><div class="pdf-pages" id="pdfPages"></div><span class="bk-rib" id="bkRib" hidden></span></div>
       <div class="bk-foot"><button class="btn" id="bkPrev" data-book="flip" data-d="-1">← Previous</button>
         <div class="bk-mid"><div class="bk-where" id="bkWhere"></div>
           <div class="pdf-zoom" role="group" aria-label="Page size"><button class="btn" type="button" data-book="pz" data-d="-1" aria-label="Smaller" title="Smaller (⌘−)">−</button><button class="btn pz-n" type="button" data-book="pzfit" id="pzN" title="Fit the page to the window">${pdfZoomLabel()}</button><button class="btn" type="button" data-book="pz" data-d="1" aria-label="Bigger" title="Bigger (⌘+)">+</button>
@@ -3252,8 +3627,7 @@
   let pdfDrawing = 0;
   async function layoutPdf() {
     const P = B.pdf, vp = $('bkVp'), box = $('pdfPages'); if (!P || !vp || !box) return;
-    const r = $('main').getBoundingClientRect(), st = $('bkStage');
-    if (st) Object.assign(st.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+    stageFill();
     const job = ++pdfDrawing;
     const first = await P.doc.getPage(P.page); if (job !== pdfDrawing) return;
     const v1 = first.getViewport({ scale: 1 });
@@ -3281,7 +3655,7 @@
     if ($('pzN')) $('pzN').textContent = pdfZoomLabel();
     document.querySelectorAll('[data-book="pzwidth"]').forEach(b => b.setAttribute('aria-pressed', P.fit === 'width'));
     document.querySelectorAll('[data-book="pztwo"]').forEach(b => b.setAttribute('aria-pressed', !!P.two));
-    paintPdfFoot(); paintBookGoal();
+    paintPdfFoot(); paintBookGoal(); paintRibbon(); wakeControls();
   }
   function paintPdfFoot() {
     const P = B.pdf; if (!P) return;
@@ -3289,12 +3663,12 @@
     if ($('bkWhere')) $('bkWhere').innerHTML = `<b>${last > P.page ? `Pages ${P.page}–${last}` : `Page ${P.page}`}</b><span>of ${P.n}${P.n - last > 0 ? ` · ${P.n - last} to go` : ''}</span>`;
     if ($('bkPrev')) $('bkPrev').disabled = P.page <= 1;
     if ($('bkNext')) { const end = last >= P.n; $('bkNext').disabled = end; $('bkNext').textContent = end ? 'The end' : 'Next →'; }
-    if (last >= P.n && P.n > 1) markFinished(B.open);
+    if (last >= P.n && P.n > 1) markFinished(B.open, true);
   }
   function pdfSave() {
     const P = B.pdf; if (!P || !B.open) return;
     const books = { ...(S.prefs.books || {}) };
-    books[B.open] = { ch: P.page - 1, of: P.n, at: new Date().toISOString() };
+    books[B.open] = { ...(books[B.open] || {}), ch: P.page - 1, of: P.n, at: new Date().toISOString() };
     S.prefs.books = books; savePrefs();
   }
   function pdfGo(page) {
@@ -3330,15 +3704,53 @@
     P.zoom = d === 0 ? 1 : steps[Math.max(0, Math.min(steps.length - 1, i + d))];
     pdfViewSave(); layoutPdf(); paintLookSize();
   }
+  // Add one or more books to a collection, or start a new one
+  function colPicker(anchor, slugs) {
+    const menu = $('replyMenu'), cols = bookCols(), all = c => slugs.every(x => c.slugs.includes(x));
+    menu.innerHTML = `<p class="menu-head">Add to collection</p>${cols.map(c => `<button type="button" data-c="${esc(c.id)}"${all(c) ? ' aria-current="true"' : ''}>${all(c) ? '✓ ' : ''}${esc(c.name)}</button>`).join('')}
+      ${cols.length ? '<hr>' : ''}<form class="menu-form" id="colNew"><input id="colNewIn" placeholder="New collection" maxlength="40" aria-label="New collection"><button type="submit">Add</button></form>`;
+    placeMenu(menu, anchor);
+    const done = msg => { menu.hidden = true; menu.onclick = menu.onsubmit = null; if (B.edit) B.sel = new Set(); renderList(); status(msg); };
+    menu.onclick = e => {
+      const x = e.target.closest('[data-c]'); if (!x) return;
+      const c = cols.find(y => y.id === x.dataset.c), had = all(c);
+      saveBookCols(cols.map(y => y.id !== c.id ? y : { ...y, slugs: had ? y.slugs.filter(z => !slugs.includes(z)) : [...new Set([...y.slugs, ...slugs])] }));
+      done(had ? `Taken out of ${c.name}.` : `Added to ${c.name}.`);
+    };
+    menu.onsubmit = e => {
+      e.preventDefault(); const n = $('colNewIn').value.trim(); if (!n) return;
+      saveBookCols([...cols, { id: Math.random().toString(36).slice(2, 9), name: n, slugs: [...slugs] }]);
+      done(`Added to ${n}.`);
+    };
+  }
+  document.addEventListener('input', e => {
+    if (e.target.id !== 'libSearch') return;
+    B.q = e.target.value; const pos = e.target.selectionStart; renderList();
+    const f = $('libSearch'); if (f) { f.focus(); try { f.setSelectionRange(pos, pos); } catch {} }
+  });
+  document.addEventListener('submit', e => {
+    if (e.target.id !== 'newColForm') return; e.preventDefault();
+    const n = $('newColName').value.trim(); B.newCol = false;
+    if (n) { const id = Math.random().toString(36).slice(2, 9); saveBookCols([...bookCols(), { id, name: n, slugs: [] }]); store.set('booksLib', 'col:' + id); }
+    renderList();
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.view === 'books' && B.detail && !B.open) { e.preventDefault(); B.detail = null; renderList(); } });
+  // A click outside the book page closes it
+  document.addEventListener('click', e => { if (S.view === 'books' && B.detail && e.target.id === 'bkPageDim') { B.detail = null; renderList(); } });
   function booksHtml() { return B.open ? bookHtml() : shelfHtml(); }
   function bookAction(b) {
     const k = b.dataset.book;
     if (k === 'open') return openBook(b.dataset.slug);
     if (k === 'shelf') { closePdf(); B.open = null; renderHead(); renderList(); $('main').scrollTo({ top: 0 }); return; }
-    if (k === 'toc') { B.toc = B.toc ? false : 'toc'; B.look = false; renderList(); return; }
-    if (k === 'tab') { B.toc = b.dataset.t; renderList(); if (B.toc === 'find') setTimeout(() => $('bkFind')?.focus(), 0); return; }
-    if (k === 'look') { B.look = !B.look; B.toc = false; renderList(); return; }
-    if (k === 'panelx') { B.look = false; B.toc = false; renderList(); return; }
+    if (k === 'toc') { B.toc = B.toc ? false : 'toc'; B.look = false; B.menu = false; if (isPhone()) B.notes = false; renderList(); return; }
+    if (k === 'tab') { B.toc = b.dataset.t; B.look = false; B.menu = false; renderList(); if (B.toc === 'find') setTimeout(() => $('bkFind')?.focus(), 0); return; }
+    if (k === 'look') { B.look = !B.look; B.toc = false; B.menu = false; renderList(); return; }
+    if (k === 'panelx') { B.look = false; B.toc = false; B.menu = false; renderList(); return; }
+    if (k === 'notes') { B.notes = !B.notes; B.menu = false; B.toc = false; B.look = false; B.want = curFrac(); renderList(); return; }
+    if (k === 'nf') { B.nf = b.dataset.f; refreshNotes(); return; }
+    if (k === 'rmenu') { B.menu = !B.menu; B.look = false; B.toc = false; renderList(); return; }
+    if (k === 'bm') { B.menu = false; if (b.closest('.bk-rmenu')) renderList(); toggleBookmark(); return; }
+    if (k === 'bmgo') { const m = bookMarks(B.open).find(x => x.id === b.dataset.id); if (!m) return; if (isPhone()) B.notes = false; B.toc = false; if (B.pdf) { pdfGo(m.ch + 1); return; } if (m.ch === B.ch) { B.want = m.f || 0; renderList(); } else goChapter(m.ch, m.f || 0); return; }
     if (k === 'lookset') { setBookLook(b.dataset.k, b.dataset.v); return; }
     if (k === 'findgo') {
       const h = B.find?.hits[Number(b.dataset.i)]; if (!h) return;
@@ -3346,13 +3758,54 @@
       B.findMark = { ch: h.ch, q: B.find.q, n: h.n };
       bookGoTo(h.ch, () => document.querySelector('#bkPages .bk-found')); return;
     }
-    if (k === 'markgo') { const m = bookMarks(B.open).find(x => x.id === b.dataset.id); if (m) bookGoTo(m.ch, () => document.querySelector(`#bkPages [data-mark="${m.id}"]`)); return; }
+    if (k === 'markgo') { const m = bookMarks(B.open).find(x => x.id === b.dataset.id); if (isPhone()) B.notes = false; if (m) bookGoTo(m.ch, () => document.querySelector(`#bkPages [data-mark="${m.id}"]`)); return; }
     if (k === 'marknote') { editBookNote(b.dataset.id); return; }
     if (k === 'markpost') { const m = bookMarks(B.open).find(x => x.id === b.dataset.id); if (m) postBookQuote(m); return; }
     if (k === 'markdel') { saveBookMarks(B.open, bookMarks(B.open).filter(x => x.id !== b.dataset.id)); renderList(); return; }
     if (k === 'layout') { store.set('booksLayout', b.dataset.l); renderList(); return; }
+    if (k === 'libgo' || k === 'lib') { store.set('booksLib', b.dataset.l); B.mode = 'library'; store.set('booksMode', 'library'); B.q = ''; B.searching = false; B.edit = false; renderHead(); renderList();
+      if (b.dataset.add) setTimeout(() => $('bringBook')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50); else if (k === 'libgo') $('main').scrollTo({ top: 0 }); return; }
+    if (k === 'tabsearch') { B.mode = 'library'; store.set('booksMode', 'library'); store.set('booksLib', 'all'); B.searching = true; renderList(); setTimeout(() => $('libSearch')?.focus(), 30); return; }
+    if (k === 'page') { B.detail = b.dataset.slug; renderList(); return; }
+    if (k === 'pagex') { B.detail = null; renderList(); return; }
+    if (k === 'pagemark') { const slug = b.dataset.slug, id = b.dataset.id; B.detail = null; openBook(slug).then(() => { const m = bookMarks(slug).find(x => x.id === id); if (m) bookGoTo(m.ch, () => document.querySelector(`#bkPages [data-mark="${m.id}"]`)); }); return; }
+    if (k === 'sort') {
+      const menu = $('replyMenu'), cur = libSort();
+      menu.innerHTML = `<p class="menu-head">Sort by</p>${[['recent', 'Recent'], ['title', 'Title'], ['author', 'Author']].map(([v, t]) => `<button type="button" data-v="${v}"${v === cur ? ' aria-current="true"' : ''}>${v === cur ? '✓ ' : ''}${t}</button>`).join('')}`;
+      placeMenu(menu, b); menu.onclick = e => { const x = e.target.closest('[data-v]'); if (!x) return; menu.hidden = true; menu.onclick = null; store.set('booksSort', x.dataset.v); renderList(); };
+      return;
+    }
+    if (k === 'edit') { B.edit = !B.edit; B.sel = new Set(); renderList(); return; }
+    if (k === 'pick') { B.sel ||= new Set(); const x = b.dataset.slug; B.sel.has(x) ? B.sel.delete(x) : B.sel.add(x); renderList(); return; }
+    if (k === 'bulk') { for (const x of B.sel || []) bookShare('move', x, b.dataset.to); status(`${B.sel.size} ${B.sel.size === 1 ? 'book' : 'books'} moved to ${SHELF_NAMES[b.dataset.to]}.`); B.sel = new Set(); renderList(); return; }
+    if (k === 'bulkcol') { colPicker(b, [...(B.sel || [])]); return; }
+    if (k === 'bulkout') { const id = libKey().slice(4); saveBookCols(bookCols().map(c => c.id === id ? { ...c, slugs: c.slugs.filter(x => !B.sel.has(x)) } : c)); B.sel = new Set(); renderList(); return; }
+    if (k === 'bulkdel') {
+      const gone = [...(B.sel || [])].filter(x => !BOOKS.some(bk => bk.slug === x));
+      const menu = $('replyMenu');
+      menu.innerHTML = `<p class="menu-head">Remove ${gone.length} ${gone.length === 1 ? 'book' : 'books'} from your shelf?</p>${gone.length < (B.sel?.size || 0) ? '<p class="menu-note">The five classics that come with the app stay.</p>' : ''}<button type="button" class="danger" data-ok="1">Remove</button>`;
+      placeMenu(menu, b); menu.onclick = e => { if (!e.target.closest('[data-ok]')) return; menu.hidden = true; menu.onclick = null; for (const x of gone) bookAction({ dataset: { book: 'remove', slug: x } }); B.sel = new Set(); renderList(); };
+      return;
+    }
+    if (k === 'newcol') { B.newCol = true; renderList(); setTimeout(() => $('newColName')?.focus(), 0); return; }
+    if (k === 'colmenu') {
+      const c = bookCols().find(x => x.id === b.dataset.id); if (!c) return;
+      const menu = $('replyMenu');
+      menu.innerHTML = `<p class="menu-head">${esc(c.name)}</p><form class="menu-form" id="colRename"><input id="colRenameIn" value="${esc(c.name)}" maxlength="40" aria-label="Name"><button type="submit">Rename</button></form><hr><button type="button" class="danger" data-v="del">Delete collection</button><p class="menu-note">Deleting a collection doesn’t take its books off your shelf.</p>`;
+      placeMenu(menu, b);
+      menu.onsubmit = e => { e.preventDefault(); const n = $('colRenameIn').value.trim(); if (!n) return; menu.hidden = true; menu.onsubmit = menu.onclick = null; saveBookCols(bookCols().map(x => x.id === c.id ? { ...x, name: n } : x)); renderList(); };
+      menu.onclick = e => { if (!e.target.closest('[data-v="del"]')) return; menu.hidden = true; menu.onsubmit = menu.onclick = null; saveBookCols(bookCols().filter(x => x.id !== c.id)); store.set('booksLib', 'all'); renderList(); status(`${c.name} is deleted. Its books are still on your shelf.`); };
+      return;
+    }
+    if (k === 'colpick') { colPicker(b, [b.dataset.slug]); return; }
+    if (k === 'shelfmenu') {
+      const slug = b.dataset.slug, where = shelfOf(slug), menu = $('replyMenu');
+      menu.innerHTML = `<p class="menu-head">Move to</p>${Object.entries(SHELF_NAMES).map(([v, t]) => `<button type="button" data-v="${v}"${v === where ? ' aria-current="true"' : ''}>${v === where ? '✓ ' : ''}${t}</button>`).join('')}`;
+      placeMenu(menu, b); menu.onclick = e => { const x = e.target.closest('[data-v]'); if (!x) return; menu.hidden = true; menu.onclick = null; bookShare('move', slug, x.dataset.v); };
+      return;
+    }
     if (k === 'menu') { bookMenu(b, b.dataset.slug); return; }
-    if (k === 'mode') { B.mode = b.dataset.m; store.set('booksMode', B.mode); renderHead(); renderList(); return; }
+    if (k === 'mode') { B.mode = b.dataset.m; store.set('booksMode', B.mode); B.searching = false; B.edit = false; B.detail = null; renderHead(); renderList(); $('main').scrollTo({ top: 0 }); return; }
     if (k === 'choose') {
       const menu = $('replyMenu'), cur = currentBook();
       menu.innerHTML = `<p class="menu-head">Currently reading</p>${allBooks().map(x => `<button type="button" data-pick="${esc(x.slug)}"${x.slug === cur ? ' aria-current="true"' : ''}>${x.slug === cur ? '✓ ' : ''}${esc(x.title)}${(S.prefs.finished || {})[x.slug] ? ' (finished)' : ''}</button>`).join('')}`;
@@ -3450,13 +3903,48 @@
   }, 5000);
   document.addEventListener('visibilitychange', () => { if (document.hidden) saveReading(); });
   window.addEventListener('pagehide', saveReading);
-  function markFinished(slug) {
+  function markFinished(slug, show) {
     if ((S.prefs.finished || {})[slug]) return;
     S.prefs.finished = { ...(S.prefs.finished || {}), [slug]: new Date().toISOString() };
     if (S.prefs.reading === slug) delete S.prefs.reading;
     savePrefs();
     const n = finishedThisYear(), g = goalOn() ? goalCfg().books : 0;
     status(`Finished ${bookOf(slug)?.title || 'the book'}.${goalOn() ? ` That’s ${n} ${n === 1 ? 'book' : 'books'} this year${g ? ` of your ${g}` : ''}.` : ''}`);
+    if (show) setTimeout(() => showFinished(slug), 700);
+  }
+  // ---- "You finished it": how you liked it, a note for your site, this year's books, and what's next
+  function showFinished(slug) {
+    const b = bookOf(slug); if (!b || $('bkFinished')) return;
+    const yr = new Date().getFullYear(), g = goalOn() ? goalCfg().books : 0, n = finishedThisYear();
+    const fin = allBooks().filter(x => ((S.prefs.finished || {})[x.slug] || '').startsWith(String(yr))).sort((a, c) => S.prefs.finished[a.slug].localeCompare(S.prefs.finished[c.slug]));
+    const next = allBooks().find(x => shelfOf(x.slug) === 'next' && x.slug !== slug);
+    const react = (S.prefs.bookReact || {})[slug] || '';
+    const el = document.createElement('div'); el.className = 'overlay bk-fin-ov'; el.id = 'bkFinished';
+    const paint = () => {
+      const r = (S.prefs.bookReact || {})[slug] || '';
+      el.innerHTML = `<div class="bkf-sheet" role="dialog" aria-label="You finished ${esc(b.title)}"><button type="button" class="bk-x" data-fin="close" aria-label="Close">${BI.x}</button>
+        <div class="bf-hero"><span class="bf-cv">${bkCover(b)}</span><p class="bf-k">Book finished · ${new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</p><h2>You finished<br>${esc(b.title)}</h2></div>
+        <div class="bf-cards">
+          <section class="bf-card"><h3>What did you think?</h3><p>Just for you, unless you post it.</p>
+            <div class="bf-faces">${[['loved', '♥', 'Loved it'], ['liked', '★', 'Liked it'], ['meh', '–', 'Not for me']].map(([k, i, t]) => `<button type="button" data-fin="react" data-v="${k}" aria-pressed="${r === k}"><b>${i}</b>${t}</button>`).join('')}</div>
+            <div class="bf-acts"><button class="btn" type="button" data-fin="note">${BI.notes}Post as a Note</button><button class="btn" type="button" data-fin="share">${BI.share}Share</button></div></section>
+          ${n ? `<section class="bf-card"><h3>${g ? `${n} of ${g} books this year` : `${n} ${n === 1 ? 'book' : 'books'} this year`}</h3><p>${g && g > n ? `${g - n} to go${(() => { const wk = (new Date(yr, 11, 31) - Date.now()) / (7 * DAY), per = wk / (g - n); if (wk < 1) return ''; if (per < 1) return `, about ${Math.ceil(1 / per)} a week`; const k = Math.round(per); return `, about one ${k === 1 ? 'a week' : `every ${k} weeks`}`; })()}.` : g ? 'You reached your goal for the year.' : 'Every book you finish this year shows here.'}</p>
+            <div class="bf-year">${fin.slice(-12).map(x => `<span class="gs-cv">${bkCover(x, true)}</span>`).join('')}${'<span class="gs-slot"></span>'.repeat(Math.max(0, Math.min(12, g) - fin.length))}</div></section>` : ''}
+          ${next ? `<section class="bf-card bf-next"><span class="gs-cv">${bkCover(next, true)}</span><div><small>Up next</small><b>${esc(next.title)}</b><span>${esc(next.author)}</span></div><button class="btn primary" type="button" data-fin="start" data-slug="${esc(next.slug)}">Start</button></section>` : ''}
+        </div></div>`;
+    };
+    paint(); document.body.appendChild(el);
+    const close = () => el.remove();
+    el.addEventListener('click', e => {
+      if (e.target === el) return close();
+      const x = e.target.closest('[data-fin]'); if (!x) return; const k = x.dataset.fin;
+      if (k === 'close') return close();
+      if (k === 'react') { const cur = (S.prefs.bookReact || {})[slug]; S.prefs.bookReact = { ...(S.prefs.bookReact || {}), [slug]: cur === x.dataset.v ? '' : x.dataset.v }; if (!S.prefs.bookReact[slug]) delete S.prefs.bookReact[slug]; savePrefs(); paint(); return; }
+      if (k === 'note') { close(); bookShare('note', slug, null, x); return; }
+      if (k === 'share') { bookMenu(x, slug); $('replyMenu').classList.add('over-sheet'); return; }
+      if (k === 'start') { close(); closePdf(); openBook(x.dataset.slug); }
+    });
+    el.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
   }
   const ring = (frac, size = 76, sw = 7) => {
     const r = size / 2 - sw / 2 - 1, c = 2 * Math.PI * r, f = Math.max(0, Math.min(1, frac));
@@ -5198,7 +5686,7 @@
       <p>Reading stays free. Plus adds Writing: post notes, full posts and Weeknotes to your own site, keep your ideas and drafts in one place, and see who’s reading you.</p>
       <ul class="wr-feat"><li><b>Post to your site</b><span>Notes, posts, replies, likes and reposts</span></li><li><b>Weeknotes and What I read</b><span>Made from your week, posted in a tap</span></li>
         <li><b>Ideas and drafts</b><span>Your ideas, and the drafts on your site</span></li><li><b>Your blog</b><span>Visitors, RSS readers and search, every day</span></li></ul>
-      <div class="wr-acts"><button class="btn primary" type="button" data-plus>See the price and try it free</button></div></section></section>`;
+      <div class="wr-acts"><button class="btn primary" type="button" data-plus="write">${plusCta()}</button></div></section></section>`;
   }
 
   // New: a Note, a Post or Weeknotes. What you type is kept on this device until it's posted.
@@ -6107,8 +6595,9 @@
     savePrefs();
   }
   const plusDate = k => new Date(k + 'T12:00').toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' });
-  function plusBlocked() {
-    setTimeout(() => openPlus('post'), 0);
+  function plusBlocked(cmd) {
+    const why = /^tumblr/.test(cmd || '') ? 'tumblr' : cmd === 'flickr_upload' ? 'flickr' : cmd === 'bsky_chat_send' ? 'chat' : 'post';
+    setTimeout(() => openPlus(why), 0);
     return Promise.reject(new Error('Posting to your site is part of The Reading Room Plus.'));
   }
   async function plusRefresh() {
@@ -6117,6 +6606,8 @@
       const st = await tauriInvoke('plugin:iap|get_product_status', { payload: { productId: PLUS_ID, productType: 'subs' } });
       PLUS.owned = !!st?.isOwned && (st.purchaseState == null || st.purchaseState === 0);
       PLUS.exp = st?.expirationTime || 0;
+      if (PLUS.owned || st?.purchaseTime) store.set('plusEver', '1');
+      if (!PLUS.owned && store.get('plusTrialSeen') == null) plusProduct().then(p => p && store.set('plusTrialSeen', plusTrial(p) ? '1' : '0')).catch(() => {});
       store.set('plusState', JSON.stringify({ owned: PLUS.owned, exp: PLUS.exp, at: Date.now() }));
       if (S.view === 'myday') mdRender();
       if (S.view === 'write') wrPaint();
@@ -6132,35 +6623,67 @@
     PLUS.product = (r?.products || []).find(p => p.productId === PLUS_ID) || null;
     return PLUS.product;
   }
-  // A free introductory period shows as a first pricing phase that costs nothing
+  // The free week. tauri-plugin-iap lists Apple's introductory offer first (recurrenceMode 0) and the yearly price
+  // after it (recurrenceMode 1). StoreKit 2 gives no price in micros (always 0), so "free" is read from the shown
+  // price: "$0.00", "0,00 €" or "Free" have no digit other than 0. Returns the trial's length ('P1W') or ''.
   function plusTrial(p) {
-    for (const o of p?.subscriptionOfferDetails || []) for (const ph of o.pricingPhases || []) if (!ph.priceAmountMicros) return ph.billingPeriod || 'P1W';
+    const offers = p?.subscriptionOfferDetails || [];
+    for (const o of offers) {
+      const ph = (o.pricingPhases || [])[0];
+      if (!ph || ph.recurrenceMode !== 0) continue;
+      if (ph.priceAmountMicros ? false : !/[1-9]/.test(ph.formattedPrice || '1')) return ph.billingPeriod || 'P1W';
+    }
     return '';
   }
+  // Apple gives the free week once per Apple Account. StoreKit's eligibility check isn't in the plugin, so a device
+  // that has ever seen Plus on this account remembers it (plusEver) and the sheet then shows the plain price; Apple's
+  // own sheet always shows the real terms before anyone pays.
+  const plusHadIt = () => store.get('plusEver') === '1';
+  const plusTrialLen = per => { const m = /^P(\d+)([DWM])$/.exec(per || ''); if (!m) return { days: 7, label: 'week' };
+    const n = +m[1], u = m[2]; const days = u === 'D' ? n : u === 'W' ? n * 7 : n * 30;
+    return { days, label: n === 1 ? { D: 'day', W: 'week', M: 'month' }[u] : `${n} ${{ D: 'days', W: 'weeks', M: 'months' }[u]}` }; };
+  // What the invite buttons say. Known only after the App Store has answered once (plusTrialSeen), so the first
+  // run says the plain thing.
+  const plusCta = () => store.get('plusTrialSeen') === '1' && !plusHadIt() ? 'Try it free for a week' : 'See what you get';
   const PLUS_FEATURES = [
-    ['Post to your site', 'Notes, reposts, replies and likes, straight to your own WordPress site, Micro.blog, Pika or Tumblr, with copies to Mastodon and Bluesky.'],
-    ['Weeknotes', 'Publish your Weeknotes and What I read this week as posts, with a featured image.'],
-    ['Writing', 'Full posts, notes and Weeknotes, your ideas, the drafts on your site and a writing calendar, in one place.'],
-    ['Your blog', 'Visitors, RSS readers and search traffic for your blog, in Writing.'],
-    ['Chat', 'Read and answer your Bluesky messages, with an alert when someone writes.'],
+    ['write', 'Post to your site', 'Notes, posts, replies, likes and reposts, with copies to Mastodon and Bluesky'],
+    ['weeknotes', 'Weeknotes and What I read', 'Made from your week, posted in a tap'],
+    ['ideas', 'Ideas and drafts', 'Your ideas and your site’s drafts in one place'],
+    ['stats', 'Your blog', 'Visitors, RSS readers and search, every day'],
+    ['journal', 'Journal', 'Private, with photos, places and the weather'],
+    ['tumblr', 'Tumblr and Flickr', 'Write and schedule Tumblr posts, upload photos'],
+    ['chat', 'Chat', 'Your Bluesky messages, with an alert when someone writes'],
   ];
+  const PLUS_WHY = {
+    post: ['Post it to your site with Plus', 'Posting to your own site is part of The Reading Room Plus.', 'write'],
+    write: ['Write back to the web with Plus', 'Writing is part of The Reading Room Plus.', 'write'],
+    journal: ['Keep your journal with Plus', 'Journal is part of The Reading Room Plus.', 'journal'],
+    chat: ['Chat on Bluesky with Plus', 'Chat is part of The Reading Room Plus.', 'chat'],
+    tumblr: ['Post to Tumblr with Plus', 'Posting to Tumblr is part of The Reading Room Plus.', 'tumblr'],
+    flickr: ['Upload to Flickr with Plus', 'Uploading to Flickr is part of The Reading Room Plus.', 'tumblr'],
+    stats: ['See your blog’s numbers with Plus', 'Your blog’s stats are part of The Reading Room Plus.', 'stats'],
+  };
   function paintPlusRow() {
     const row = $('plusRow'); if (!row) return;
     row.hidden = !plusLive();
     const note = $('plusNote'); if (!note) return;
     note.textContent = plusSubscribed() ? (PLUS.exp ? `You have Plus. It renews or ends ${plusDate(dayKey(new Date(PLUS.exp)))}.` : 'You have Plus.')
       : plusGraceUntil() ? `Posting to your site is free for you until ${plusDate(plusGraceUntil())}.`
-      : 'Post to your site, Weeknotes and your blog’s stats';
+      : store.get('plusTrialSeen') === '1' && !plusHadIt() ? 'Writing, Journal and your blog’s stats. Free for a week.'
+      : 'Writing, Journal and your blog’s stats';
   }
   async function openPlus(why) {
-    const el = sheet('plusPanel', `<h2>The Reading Room Plus</h2>
-      <p>${why === 'post' ? 'Posting to your own site is part of Plus.' : 'For people who write on their own site.'} Reading, Café and My Day stay free.</p>
-      <ul class="plus-list">${PLUS_FEATURES.map(([t, d]) => `<li><b>${esc(t)}</b><span>${esc(d)}</span></li>`).join('')}</ul>
+    const [head, lead, first] = PLUS_WHY[why] || ['The Reading Room Plus', 'For people who write on their own site.', ''];
+    const feats = first ? [...PLUS_FEATURES.filter(f => f[0] === first), ...PLUS_FEATURES.filter(f => f[0] !== first)] : PLUS_FEATURES;
+    const el = sheet('plusPanel', `<h2>${esc(head)}</h2>
+      <p class="plus-lead">${esc(lead)} Reading, Café and My Day stay free.</p>
+      <p class="b-sub plus-get">What you get</p>
+      <ul class="plus-list">${feats.map(([, t, d]) => `<li><b>${esc(t)}</b><span>${esc(d)}</span></li>`).join('')}</ul>
       <div id="plusBuy" class="plus-buy"><p class="note">Getting the price from the App Store…</p></div>
       <p class="acct-note" id="plusMsg" aria-live="polite"></p>
-      <p class="note plus-fine">A yearly subscription. It renews automatically each year until you cancel, which you can do anytime in your Apple Account’s Subscriptions, at least a day before it renews. Payment goes through your Apple Account.
+      <p class="note plus-fine" id="plusFine">A yearly subscription. It renews automatically each year until you cancel, which you can do anytime in your Apple Account’s Subscriptions, at least a day before it renews. Payment goes through your Apple Account.
         <button class="linkish" type="button" data-mkurl="https://www.apple.com/legal/internet-services/itunes/dev/stdeula/">Terms of Use</button> · <button class="linkish" type="button" data-mkurl="https://readingroomapp.com/privacy/">Privacy</button></p>
-      <div class="row sheet-foot"><button class="btn" type="button" id="plusRestore">Restore purchases</button><button class="btn primary" type="button" id="plusDone">Done</button></div>`, 'The Reading Room Plus');
+      <div class="row sheet-foot"><button class="btn" type="button" id="plusRestore">Restore purchases</button><button class="btn primary" type="button" id="plusDone">${why ? 'Not now' : 'Done'}</button></div>`, 'The Reading Room Plus');
     const say = (t, err) => { $('plusMsg').textContent = t; $('plusMsg').classList.toggle('err', !!err); };
     const paint = async () => {
       const box = $('plusBuy');
@@ -6172,9 +6695,23 @@
       let p = null; try { p = await plusProduct(); } catch {}
       const grace = plusGraceUntil() ? `<p class="note">You already post to your site, so it stays free for you until ${esc(plusDate(plusGraceUntil()))}.</p>` : '';
       if (!p) { box.innerHTML = `${grace}<p class="note">The App Store isn’t answering right now. Try again in a little while.</p>`; return; }
-      const trial = plusTrial(p), price = p.formattedPrice || '';
-      box.innerHTML = `${grace}<p class="plus-price">${trial ? `Free for a week, then <b>${esc(price)}</b> a year` : `<b>${esc(price)}</b> a year`}</p>
-        <button class="btn primary plus-go" type="button" id="plusGo">${trial ? 'Try it free for a week' : `Subscribe for ${esc(price)} a year`}</button>`;
+      const per = plusTrial(p), price = p.formattedPrice || '';
+      store.set('plusTrialSeen', per ? '1' : '0');
+      const trial = per && !plusHadIt();
+      if (trial) {
+        const t = plusTrialLen(per), end = new Date(); end.setDate(end.getDate() + t.days);
+        const endDay = end.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+        box.classList.add('trial');
+        box.innerHTML = `${grace}<ol class="plus-steps">
+            <li><b>Today</b><span>Everything in Plus opens. You pay nothing.</span></li>
+            <li><b>${esc(endDay)}</b><span>Your year begins at ${esc(price)}, unless you cancel before then.</span></li></ol>
+          <button class="btn primary plus-go" type="button" id="plusGo">Start your free ${esc(t.label)}</button>
+          <p class="plus-then">Free for a ${esc(t.label)}, then ${esc(price)} a year</p>`;
+        $('plusFine').firstChild.textContent = `The free ${t.label} is for new subscribers. Cancel anytime in your Apple Account’s Subscriptions, at least a day before it ends, and you won’t be charged. After that, it renews each year until you cancel. Payment goes through your Apple Account. `;
+      } else {
+        box.innerHTML = `${grace}<p class="plus-price"><b>${esc(price)}</b> a year</p>
+          <button class="btn primary plus-go" type="button" id="plusGo">Subscribe for ${esc(price)} a year</button>`;
+      }
     };
     el.onclick = async e => {
       if (e.target.id === 'plusDone') { el.hidden = true; return; }
@@ -6201,7 +6738,7 @@
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) plusRefresh(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && (S.view === 'write' || S.view === 'site')) wrLoad(); });
-  document.addEventListener('click', e => { if (e.target.closest('[data-plus]')) openPlus(); });
+  document.addEventListener('click', e => { const b = e.target.closest('[data-plus]'); if (b) openPlus(b.dataset.plus || undefined); });
   setTimeout(() => { paintPlusRow(); plusRefresh(); }, 1500);
 
   // ------------------------------------------------------------ My Day app: 14-day trial, then a one-time unlock
@@ -6415,7 +6952,7 @@
     return `<h2 id="socialTitle">Your site, Tumblr, Flickr, Mastodon &amp; Bluesky</h2>
       <p>Connect your own site and accounts to post notes and stories with your thoughts, and to see and answer the replies in Café. Sign-ins are kept in Apple’s Keychain and sync to your other Apple devices through iCloud Keychain; they’re sent only to your own site and servers.</p>
       <section class="acct"><h3>${ICONS.site}Your site <small class="acct-sub">WordPress</small></h3>${wp
-        ? `<p>Connected to <b>${esc(wp.name)}</b> (${esc(wp.site.replace(/^https?:\/\//, ''))}) ${wp.wpcom ? ' through WordPress.com' : ''}${wp.user ? ` as ${esc(wp.user)}` : ''}. Notes go in a Notes category there.</p><div class="row"><button class="btn" data-disconnect="wordpress">Disconnect</button></div>
+        ? `<p>Connected to <b>${esc(wp.name)}</b> (${esc(wp.site.replace(/^https?:\/\//, ''))}) ${wp.wpcom ? ' through WordPress.com' : ''}${wp.user ? ` as ${esc(wp.user)}` : ''}. Notes go in a Notes category there.</p>${SOC.comments?.why ? `<p class="note">${esc(SOC.comments.why)}</p>` : ''}<div class="row"><button class="btn" data-disconnect="wordpress">Disconnect</button></div>
         ${(SOC.accounts.wordpress_sites || []).length > 1 ? `<ul class="wp-sites" aria-label="Your WordPress sites">${SOC.accounts.wordpress_sites.map(x => `<li><span><b>${esc(x.name || x.site)}</b> <small>${esc(x.site.replace(/^https?:\/\//, ''))}</small></span>${x.active ? '<span class="wp-on">In use</span>' : `<button class="btn" type="button" data-wpuse="${esc(x.site)}">Use this one</button><button class="linkish" type="button" data-wpforget="${esc(x.site)}">Remove</button>`}</li>`).join('')}</ul>
           <p class="acct-sub">Writing, notes, stats and comments work with the site in use. Switch any time here or at the top of Writing.</p>` : ''}
         <details class="wp-add"${SOC.wpAddOpen ? ' open' : ''}><summary>Add another WordPress site</summary>
@@ -6900,10 +7437,36 @@
       ${meta.unsub ? '<button class="linkish" type="button" data-mailact="unsub">Unsubscribe</button>' : ''}
       ${blog ? `<button class="linkish mh-blog" type="button" data-view="${esc(String(blog.id))}" title="See their posts">You follow their blog, ${esc(blog.title)}</button>` : ''}`;
     if (acts.textContent.trim()) head.after(acts);
+    paintMailComment(it, body, acts.textContent.trim() ? acts : head);
     acts.addEventListener('click', e => {
       const b = e.target.closest('[data-mailact]'); if (!b) return;
       if (b.dataset.mailact === 'unsub') mailUnsubscribe(it);
       if (b.dataset.mailact === 'feed') mailFollowFeed(it, b);
+    });
+  }
+  // A notice of a reply to a comment you left on someone's blog (WordPress, Jetpack and the like link the new
+  // comment: …/post/#comment-123): offer to follow that conversation in Café › You (David, Dec 16)
+  function paintMailComment(it, body, after) {
+    body.querySelector('.mail-yc')?.remove();
+    const mine = bareHost(hostOfU(SOC.accounts?.site?.site || myFeed()?.site || ''));
+    const link = [...body.querySelectorAll('a[href*="#comment-"]')].map(a => a.href).find(h => isWeb(h) && (!mine || bareHost(hostOfU(h)) !== mine));
+    if (!link || !/comment|repl/i.test(headline(it) + ' ' + (body.textContent || '').slice(0, 2000))) return;
+    const post = mcPost(link), had = mcFind(post);
+    const bar = document.createElement('div'); bar.className = 'mail-yc';
+    bar.innerHTML = had ? `<div><b>You’re following this conversation</b>Answers to your comment on ${esc(hostOfU(post))} show up in Café › You.</div><button class="btn" type="button" data-yc="show">Show in Café</button>`
+      : `<div><b>A reply to a comment you left?</b>Follow the conversation on ${esc(hostOfU(post))} in Café › You, so new answers show up there.</div><button class="btn primary" type="button" data-yc="follow">Follow in Café</button>`;
+    after.after(bar);
+    bar.addEventListener('click', async e => {
+      const b = e.target.closest('[data-yc]'); if (!b) return;
+      if (b.dataset.yc === 'follow') {
+        b.disabled = true; b.textContent = 'Following…';
+        // the email's link is to the answer: your comment is the one it answers, found by your name
+        const c = await followComment(post, '', true, mcCid(link));
+        status(c ? `Following “${c.title || hostOfU(post)}”. Answers to you show up in Café › You.` : 'Couldn’t follow that page.', !c);
+        paintMailComment(it, body, after);
+        return;
+      }
+      SOC.tab = 'you'; SOC.youChip = 'myreplies'; SOC.person = null; closeReader(true); selectView('talk');
     });
   }
   // The email as plain text, for quoting in a reply or a forward (without the earlier email it quotes)
@@ -7806,9 +8369,11 @@
     return { get: () => [...list.map(a => a.addr), ...(input.value.trim() ? [input.value.trim()] : [])].join(', '), list, add };
   }
   function mailDraftId() { const r = crypto.getRandomValues(new Uint8Array(9)); return `<${[...r].map(b => b.toString(16).padStart(2, '0')).join('')}.draft.reading-room@${(MAIL.account?.address || 'x@local').split('@')[1]}>`; }
-  function openMailCompose({ to = '', toName = '', subject = '', body = '', replyTo = null, all = null, quote = '', note: extra = '', fwd = null, fromFiles = [], restore = null } = {}) {
+  function openMailCompose({ to = '', toName = '', subject = '', body = '', replyTo = null, all = null, quote = '', note: extra = '', fwd = null, fromFiles = [], restore = null, draft = '' } = {}) {
     if (!MAIL.account) { openMailSettings(); status('Connect your email first.'); return; }
-    const key = restore?.key || draftKey(replyTo, all, fwd);
+    // An email to someone in particular (Write back, Say thanks) keeps its own draft: the unfinished New Email
+    // took its place before, so Say thanks opened that one, to David himself (Dec 14)
+    const key = restore?.key || draft || (!replyTo && !fwd && plainAddress(to) ? `mailDraft:to:${plainAddress(to).toLowerCase()}` : draftKey(replyTo, all, fwd));
     const title = replyTo ? (all ? 'Reply All' : 'Reply') : fwd ? 'Forward' : 'New Email';
     const saved = restore || draftGet(key);
     const draftId = saved?.draftId || mailDraftId();
@@ -8687,7 +9252,7 @@
   const alsoHtml = key => (ALSO.get(key) || []).map(a => `<button class="linkish" data-talk="open" data-url="${esc(a.url)}">Also on ${a.net === 'blog' ? 'their blog' : NET[a.net] || a.net}</button>`).join('');
   function sharesHtml(i, soc) {
     const people = new Map();
-    for (const n of soc.shares.get(i.id) || []) if (!people.has(n.author.handle)) people.set(n.author.handle, { name: n.author.name, url: n.url, net: n.network });
+    for (const n of soc?.shares?.get(i.id) || []) if (!people.has(n.author.handle)) people.set(n.author.handle, { name: n.author.name, url: n.url, net: n.network });
     for (const { item: c, feed: f } of folds().on?.get(i.id) || []) { if (f && !people.has(f.url)) people.set(f.url, { name: f.title, url: c.link, net: socialNet(f) }); }
     if (!people.size) return '';
     const list = [...people.values()], first = list[0], nets = [...new Set(list.map(p => p.net).filter(Boolean))];
@@ -9034,10 +9599,173 @@
     return ansIdx.m.get(i.id);
   }
   const newAnswers = () => myReplies().reduce((n, r) => n + answersTo(r).filter(i => !i.read).length, 0);
+
+  // ---- Comments you leave on other people's blogs (David, Dec 16: he learned of an answer only by email). Kept in
+  // prefs (synced), newest first: the post, your comment's number (#comment-123), what you wrote, and the answers
+  // found so far. Rust comment_thread reads the post's public comments (WordPress's comment list, or the post's
+  // comment feed); an answer is a comment whose parent is yours (with a feed, one that names you after yours).
+  // They come from the Mac's web window (you post a comment there), Safari's Share menu on a #comment- link, the
+  // + Add a comment you left sheet, and comment-notice emails. Checked every few hours, and when the Café opens.
+  const MC_EVERY = 3 * 3600e3, MC_MAX = 100;
+  const myComments = () => S.prefs.myComments || [];
+  const mcPost = u => { try { const x = new URL(u); x.hash = ''; ['unapproved', 'moderation-hash', 'replytocom'].forEach(k => x.searchParams.delete(k)); return x.href; } catch { return ''; } };
+  const mcCid = u => { try { const x = new URL(u); const m = /^comment-(\d+)$/.exec(x.hash.slice(1)); return m ? +m[1] : +(x.searchParams.get('unapproved') || x.searchParams.get('replytocom') || 0) || 0; } catch { return 0; } };
+  const mcSave = list => { S.prefs.myComments = list.slice(0, MC_MAX); savePrefs(); };
+  const mcFind = post => myComments().find(c => c.post === post);
+  // the names you comment under: learnt from your own comments as they're found, and your site's name
+  function mcNames() {
+    const n = new Set((S.prefs.commentNames || []).map(x => x.toLowerCase()));
+    const site = SOC.accounts?.site; if (site?.name) n.add(String(site.name).toLowerCase());
+    return n;
+  }
+  const mcNew = c => (c.ans || []).filter(a => !(c.seen || []).includes(a.id)).length;
+  const myCmNew = () => myComments().reduce((n, c) => n + mcNew(c), 0);
+  /** Follow a comment you left (or a post you commented on). Quiet: no status line (the web window says it). */
+  async function followComment(url, title, quiet, hint) {
+    const post = mcPost(url);
+    if (!isWeb(post)) { if (!quiet) status('That doesn’t look like a web address.', true); return null; }
+    const cid = mcCid(url);
+    const had = mcFind(post);
+    const c = had ? { ...had, cid: cid || had.cid, gone: false } : { post, cid, hint: hint || 0, title: title || '', at: new Date().toISOString(), ans: [], seen: [], others: 0, othersSeen: 0 };
+    mcSave([c, ...myComments().filter(x => x.post !== post)]);
+    if (S.view === 'talk') renderList();
+    await mcCheck(c.post, true);
+    return mcFind(post);
+  }
+  // Read the post's comments again and work out which answer you
+  async function mcCheck(post, force) {
+    const c = mcFind(post); if (!c) return;
+    if (!force && c.checked && Date.now() - Date.parse(c.checked) < MC_EVERY) return;
+    let t;
+    try { t = await invoke('comment_thread', { url: c.cid ? `${c.post}#comment-${c.cid}` : c.post }); }
+    catch (e) { t = null; const x = mcFind(post); if (x) { x.checked = new Date().toISOString(); x.err = msg(e); mcSave(myComments()); } return; }
+    if (!t) { const x = mcFind(post); if (x) { x.checked = new Date().toISOString(); x.err = 'The site didn’t answer.'; mcSave(myComments()); } return; }
+    const x = mcFind(post); if (!x) return; // stopped following meanwhile
+    x.checked = new Date().toISOString(); x.err = ''; x.how = t.how;
+    if (t.post && t.post !== x.post && !mcFind(t.post)) x.post = t.post; // where the site sent us
+    x.title = t.title || x.title; x.site = t.site_name || x.site || ''; x.writer = t.writer_name || x.writer || '';
+    const list = t.comments || [];
+    const names = mcNames();
+    let mine = x.cid ? list.find(m => m.id === x.cid) : null;
+    if (!x.cid && x.hint) { // an email's link to an answer: yours is the comment it answers
+      const h = list.find(m => m.id === x.hint);
+      if (h?.parent) mine = list.find(m => m.id === h.parent);
+      if (mine) x.cid = mine.id;
+    }
+    if (!x.cid) { // a post link: your newest comment there, by the names you comment under
+      mine = [...list].reverse().find(m => names.has((m.name || '').toLowerCase()));
+      if (mine) x.cid = mine.id;
+    }
+    if (mine) {
+      x.state = 'up'; x.text = mine.text; x.at = mine.date || x.at; x.me = mine.name;
+      if (mine.name && !(S.prefs.commentNames || []).some(n => n.toLowerCase() === mine.name.toLowerCase())) S.prefs.commentNames = [mine.name, ...(S.prefs.commentNames || [])].slice(0, 6);
+    } else x.state = x.cid ? (t.how === 'none' ? 'unknown' : 'hold') : 'notfound';
+    const meName = (x.me || '').toLowerCase();
+    const isMe = m => m.id === x.cid || (meName && (m.name || '').toLowerCase() === meName && Date.parse(m.date) >= Date.parse(x.at || 0));
+    const mineIds = new Set(list.filter(isMe).map(m => m.id));
+    const first = (x.me || '').split(/\s+/)[0];
+    const named = first && first.length > 1 ? new RegExp(`(^|[^\\p{L}])@?${first.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^\\p{L}]|$)`, 'iu') : null;
+    const after = m => !mineIds.has(m.id) && x.at && Date.parse(m.date) > Date.parse(x.at);
+    const ans = mine ? list.filter(m => !mineIds.has(m.id) && (mineIds.has(m.parent) || (t.how === 'feed' && after(m) && named && named.test(m.text || '')))) : [];
+    const ansIds = new Set(ans.map(a => a.id));
+    const others = mine ? list.filter(m => after(m) && !ansIds.has(m.id)) : (x.cid ? [] : list.filter(m => Date.parse(m.date) > Date.parse(x.at)));
+    x.ans = ans.slice(-20).map(a => ({ id: a.id, name: a.name, text: a.text, date: a.date, link: a.link, writer: !!a.writer }));
+    x.others = others.length; x.otherNames = [...new Set(others.map(o => o.name).filter(Boolean))].slice(-3);
+    x.last = [x.at, ...x.ans.map(a => a.date)].filter(Boolean).sort().pop() || x.at;
+    mcSave(myComments());
+    mcAlerts(x);
+    if (S.view === 'talk') { renderList(); renderRail(); } else renderRail();
+  }
+  // every followed comment that's due, a few at a time
+  let mcRunning = false;
+  async function mcCheckAll(force) {
+    if (mcRunning) return; mcRunning = true;
+    try {
+      const due = myComments().filter(c => !c.gone && (force || !c.checked || Date.now() - Date.parse(c.checked) > MC_EVERY))
+        .filter(c => Date.now() - Date.parse(c.last || c.at || 0) < 120 * DAY).slice(0, 12);
+      for (const c of due) await mcCheck(c.post, true);
+    } finally { mcRunning = false; }
+  }
+  // an alert for a new answer (the first check of a comment only remembers what's there)
+  function mcAlerts(c) {
+    const had = new Set(c.alerted || []);
+    const fresh = c.alerted ? (c.ans || []).filter(a => !had.has(a.id)) : [];
+    c.alerted = (c.ans || []).map(a => a.id).slice(-40); mcSave(myComments());
+    if (!fresh.length || S.prefs.youAlerts === false) return;
+    const a = fresh[fresh.length - 1];
+    invoke('notify', { title: fresh.length === 1 ? `${a.name || 'Someone'} answered your comment` : `${fresh.length} answers to your comment`, body: `On “${c.title || hostOfU(c.post)}”: ${clipT(a.text || '', 140)}`, id: 'you-mc:' + a.id }).catch(() => {});
+  }
+  function mcSeen() {
+    let changed = false;
+    for (const c of myComments()) {
+      const ids = (c.ans || []).map(a => a.id);
+      if (ids.some(id => !(c.seen || []).includes(id)) || (c.othersSeen || 0) !== (c.others || 0)) { c.seen = ids; c.othersSeen = c.others || 0; changed = true; }
+    }
+    if (changed) { mcSave(myComments()); renderHead(); renderRail(); }
+  }
+  // a face for a name: the writer you follow on that site when there is one, else a letter
+  const mcFace = (name, url, cls) => {
+    const h = bareHost(hostOfU(url || '')), f = h && S.feeds.find(x => bareHost(hostOfU(x.site || x.url)) === h);
+    if (f && name && (f.title || '').toLowerCase().includes(name.split(/\s+/)[0].toLowerCase())) return nbFace(f, cls);
+    return `<span class="${cls}" style="--h:${hueFor(name || url || '?')}" aria-hidden="true">${esc(((name || hostOfU(url) || '?').trim()[0] || '?').toUpperCase())}</span>`;
+  };
+  function mcCardHtml(c) {
+    const who = c.writer || c.site || hostOfU(c.post);
+    const whose = c.writer ? `${esc(c.writer)}’s post` : 'a post';
+    const fresh = new Set((c.ans || []).filter(a => !(c.seen || []).includes(a.id)).map(a => a.id));
+    const host = hostOfU(c.post);
+    const first = (c.writer || '').split(/\s+/)[0];
+    const state = c.state === 'hold' ? `<span class="yc-state">Waiting for ${esc(first || 'them')} to approve your comment</span><p class="yc-quiet">The app checks ${esc(host)} every few hours and tells you when it’s up or answered.</p>`
+      : c.state === 'notfound' ? `<p class="yc-quiet">Couldn’t spot your comment on this post yet. Open the post, find your comment and share its link (it ends in #comment-…) with <b>+ Add a comment you left</b>.</p>`
+      : c.state === 'unknown' || c.how === 'none' ? `<p class="yc-quiet">${esc(host)} doesn’t let apps read its comments, so the app can’t see answers here. Open the post to look.</p>`
+      : !c.checked ? '<p class="yc-quiet">Looking at the comments…</p>' : c.err && !c.state ? `<p class="yc-quiet">Couldn’t read the comments yet (${esc(c.err)}). The app tries again in a few hours.</p>` : '';
+    const ans = (c.ans || []).map(a => `<div class="yc-ans">${mcFace(a.name, a.writer ? c.post : '', 'nb-av sm')}<div><span class="who"><b>${esc(a.name || 'Someone')} answered you</b>${a.writer ? '<span class="yc-tag">Writer</span>' : ''} · ${esc(fmtWhen(a.date))}</span><p>${esc(a.text || '')}</p></div></div>`).join('');
+    const none = c.state === 'up' && !(c.ans || []).length ? '<p class="mr-wait">No answer yet</p>' : '';
+    const others = c.others ? `<button class="yc-others" data-talk="open" data-url="${esc(c.post)}#comments"><b>${c.others} more ${c.others === 1 ? 'comment' : 'comments'}</b> on this post since yours${c.otherNames?.length ? ' · ' + esc(c.otherNames.join(', ')) : ''}</button>` : '';
+    const mineLink = c.cid ? `${c.post}#comment-${c.cid}` : c.post;
+    return `<article class="yu-ev yc${fresh.size ? ' new' : ''}">${mcFace(who, c.post, 'nb-av md')}<div class="nb-main">
+      <div class="nb-by"><b>You</b><span>commented on ${whose}</span><time>${esc(fmtWhen(c.at))}</time><span class="yc-src">on ${esc(host)}</span></div>
+      <button class="yc-post" data-talk="open" data-url="${esc(mineLink)}">${esc(c.title || host)}</button>
+      ${c.text ? `<div class="yc-mine"><small>You wrote</small>${esc(clipT(c.text, 300))}</div>` : ''}
+      ${state}${ans}${none}${others}
+      <div class="nb-acts">${c.state === 'up' ? `<button class="linkish" data-talk="open" data-url="${esc(mineLink)}">Reply on their site</button>` : ''}<button class="linkish" data-talk="open" data-url="${esc(c.post)}">Open the post</button><button class="linkish" data-talk="mcstop" data-url="${esc(c.post)}">Stop following</button></div>
+    </div></article>`;
+  }
+  function mcAddSheet(prefill) {
+    const el = sheet('mcAdd', `<h2>Follow a comment you left</h2>
+      <p class="note">Paste the link to the post, or to your comment. The link in the email that told you about a reply works too.</p>
+      <form id="mcForm"><input id="mcUrl" type="url" placeholder="https://…/#comment-123" autocomplete="off" spellcheck="false" aria-label="Link to the post or your comment" value="${esc(prefill || '')}">
+      <div id="mcFound" class="yc-found" hidden></div>
+      <ul class="yc-ways"><li>On the Mac, comments you post in the app’s web window are followed for you.</li><li>On iPhone and iPad, after you comment in Safari, tap Share › The Reading Room.</li></ul>
+      <div class="sheet-acts"><button class="btn" type="button" data-mc="close">Cancel</button><button class="btn primary" type="submit" id="mcGo">Follow replies</button></div></form>`, 'Follow a comment you left');
+    const f = el.querySelector('#mcForm');
+    el.querySelector('[data-mc="close"]').onclick = () => { el.hidden = true; };
+    f.onsubmit = async e => {
+      e.preventDefault();
+      const u = $('mcUrl').value.trim();
+      if (!isWeb(u)) { status('Paste a link that starts with https://', true); return; }
+      $('mcGo').disabled = true; $('mcGo').textContent = 'Looking…';
+      const c = await followComment(u, '', false);
+      $('mcGo').disabled = false; $('mcGo').textContent = 'Follow replies';
+      if (!c) return;
+      const box = $('mcFound'); box.hidden = false;
+      const ok = c.err ? `<span class="bad">${esc(c.err)}</span>` : c.state === 'up' ? `<span class="ok">✓ Found your comment from ${esc(fmtWhen(c.at))}</span>`
+        : c.state === 'hold' ? '<span class="ok">✓ Following. Your comment is waiting for approval.</span>' : c.state === 'notfound' ? '<span class="bad">Following the post, but couldn’t spot your comment. A link to your comment (…#comment-123) works best.</span>'
+        : c.state === 'unknown' || c.how === 'none' ? `<span class="bad">This site doesn’t let apps read its comments.</span>` : '<span class="ok">✓ Following. The app checks for answers every few hours.</span>';
+      box.innerHTML = `${mcFace(c.writer || c.site, c.post, 'nb-av md')}<div><b>${esc(c.title || hostOfU(c.post))}</b>${esc([c.writer, hostOfU(c.post)].filter(Boolean).join(' · '))}${ok}</div>`;
+      $('mcGo').textContent = 'Done'; f.onsubmit = ev => { ev.preventDefault(); el.hidden = true; SOC.tab = 'you'; SOC.youChip = 'myreplies'; selectView('talk'); };
+    };
+    setTimeout(() => $('mcUrl')?.focus(), 50);
+  }
   function myRepliesHtml() {
-    const list = myReplies();
-    if (!list.length) return `<p class="note">Replies you post from your site show up here, with a note when the other person writes back on their blog.</p>`;
-    return list.slice(0, SOC.myRepShown || 20).map(r => {
+    // your replies from your site and the comments you left on other blogs, latest news first
+    const list = [...myReplies().map(r => ({ r, d: [r.at, ...answersTo(r).map(i => i.date)].sort().pop() })),
+      ...myComments().filter(c => !c.gone).map(c => ({ c, d: c.last || c.at }))].sort((a, b) => String(b.d).localeCompare(String(a.d)));
+    const intro = `<div class="yc-intro"><span>Comments you leave on other blogs, and replies you post from your site. You’ll hear here when someone answers.</span><button class="btn" type="button" data-talk="mcadd">+ Add a comment you left</button></div>`;
+    clearTimeout(SOC.mcSeenT); SOC.mcSeenT = setTimeout(() => { if (S.view === 'talk' && SOC.youChip === 'myreplies') mcSeen(); }, 2500);
+    if (!list.length) return intro + `<p class="note">Nothing yet. Replies you post from your site show up here, and comments you leave on other blogs once the app follows them.</p>`;
+    return intro + list.slice(0, SOC.myRepShown || 20).map(({ r, c }) => {
+      if (c) return mcCardHtml(c);
       const ans = answersTo(r);
       return `<article class="yu-ev mr${ans.some(i => !i.read) ? ' new' : ''}">
         <div class="nb-main"><div class="nb-by"><b>You</b><span>replied to ${esc(r.name || hostOfU(r.to))}</span><time>${esc(fmtWhen(r.at))}</time></div>
@@ -9437,14 +10165,15 @@
     const x = nbIndex(), ev = [];
     for (const n of SOC.conv?.replies || []) ev.push({ k: 'r:' + n.network + ':' + n.id, date: n.created_at, who: n.author?.name || n.author?.handle, what: 'replied to you', text: n.text });
     for (const n of SOC.mentions || []) ev.push({ k: 'm:' + n.network + ':' + n.id, date: n.created_at, who: n.author?.name || n.author?.handle, what: 'mentioned your blog', text: n.text });
-    for (const c of SOC.comments?.comments || []) ev.push({ k: 'c:' + c.id + ':' + c.date, date: c.date, who: c.name || 'Someone', what: c.kind === 'comment' ? `commented on “${c.post_title || 'your post'}”` : c.kind === 'like' ? `liked “${c.post_title || 'your post'}”` : `mentioned “${c.post_title || 'your post'}”`, text: c.text });
+    for (const c of SOC.comments?.held || []) ev.push({ k: 'o:' + c.id, date: c.date, who: c.name || 'Someone', what: `left a comment on “${c.post_title || 'your post'}” for you to approve`, text: c.text });
+    for (const c of SOC.comments?.comments || []) ev.push({ k: 'o:' + c.id, date: c.date, who: c.name || 'Someone', what: c.kind === 'comment' ? `commented on “${c.post_title || 'your post'}”` : c.kind === 'like' ? `liked “${c.post_title || 'your post'}”` : `mentioned “${c.post_title || 'your post'}”`, text: c.text });
     for (const c of SOC.flickr || []) ev.push({ k: 'f:' + c.id, date: c.date, who: c.name || 'Someone', what: `commented on your Flickr photo “${c.photo || 'a photo'}”`, text: c.text });
     for (const i of S.items) if (x.toMe.has(i.id)) ev.push({ k: 'l:' + i.id, date: i.date, who: nbWho(i)?.title || hostOfU(i.link), what: 'linked to you', text: headline(i) });
     const had = alertedSet() || new Set();
     const save = () => store.set('youAlerted', JSON.stringify([...had].slice(-ALERT_MAX)));
     // The first time each kind has loaded, just remember what's there: no burst of old news
     let seeded; try { seeded = new Set(JSON.parse(store.get('youSeeded') || '[]')); } catch { seeded = new Set(); }
-    const loaded = { r: !!SOC.conv, m: !!SOC.mentions, c: !!SOC.comments, f: !!SOC.flickr, l: true };
+    const loaded = { r: !!SOC.conv, m: !!SOC.mentions, o: !!SOC.comments, f: !!SOC.flickr, l: true };
     let changed = false;
     for (const k of Object.keys(loaded)) if (loaded[k] && !seeded.has(k)) { ev.filter(e => e.k[0] === k).forEach(e => had.add(e.k)); seeded.add(k); changed = true; }
     if (changed) { store.set('youSeeded', JSON.stringify([...seeded])); save(); }
@@ -9926,8 +10655,12 @@
 
   // ---- You: everything coming your way, in one place. Replies on Mastodon and Bluesky, comments and Webmentions
   // on your own site, blogs linking to you, mentions of your blog, and emails from the people you read.
-  const YOU_CHIPS = [['', 'Everything'], ['myreplies', 'Your replies'], ['replies', 'Replies'], ['comments', 'Comments'], ['tumblr', 'Tumblr'], ['flickr', 'Flickr'], ['mentions', 'Mentions'], ['posts', 'Your posts']];
-  const newComments = () => [...(SOC.comments?.comments || []), ...(SOC.tumblr || []), ...(SOC.flickr || [])].filter(c => Date.parse(c.date) > socialSeen()).length;
+  const YOU_CHIPS = [['', 'Everything'], ['myreplies', 'Your replies'], ['replies', 'Replies'], ['comments', 'On your site'], ['tumblr', 'Tumblr'], ['flickr', 'Flickr'], ['mentions', 'Mentions'], ['posts', 'Your posts']];
+  // Your own site's comments count only while they wait for approval (David, Dec 15); an account that can't
+  // moderate them keeps counting new ones, as before. Tumblr and Flickr count what's new.
+  const siteModerates = () => !!SOC.comments?.moderate;
+  const siteWaiting = () => siteModerates() ? (SOC.comments.waiting || 0) : 0;
+  const newComments = () => siteWaiting() + [...(siteModerates() ? [] : SOC.comments?.comments || []), ...(SOC.tumblr || []), ...(SOC.flickr || [])].filter(c => Date.parse(c.date) > socialSeen()).length;
   // People talking to you on Tumblr (Rust tumblr_activity): replies, reblogs with words, mentions and asks. No likes,
   // follows or plain reblogs (David, Nov 25: "keep conversations about people talking"). Answering happens on Tumblr.
   const TUMBLR_SAID = { 'tumblr-reply': 'replied to', 'tumblr-reblog_with_content': 'reblogged', 'tumblr-mention_in_reply': 'mentioned you in a reply', 'tumblr-mention_in_post': 'mentioned you in a post', 'tumblr-ask': 'sent you an ask' };
@@ -10040,7 +10773,7 @@
           <div class="wr-acts"><button class="btn primary" type="button" data-tb="connect">Connect Tumblr</button></div></section>`
       : !plusOk() ? `<section class="b-panel wr-invite"><p class="b-sub">Tumblr</p><h2>Work your Tumblr from here with The Reading Room Plus</h2>
           <p>Write, queue and schedule posts, and see your numbers and who’s talking to you, next to your reading.</p>
-          <div class="wr-acts"><button class="btn primary" type="button" data-plus>See the price and try it free</button></div></section>`
+          <div class="wr-acts"><button class="btn primary" type="button" data-plus="tumblr">${plusCta()}</button></div></section>`
       : tbComposerHtml() + tbPeopleHtml() + tbNumbersHtml() + tbPostsHtml();
     $('list').innerHTML = `<section class="brief myday tumblr-tab" aria-label="Tumblr">${body}</section>`;
     $('main').scrollTop = y; $('listView').scrollTop = ly;
@@ -10085,7 +10818,7 @@
     if (k === 'kind') { tbKeep(); TB.kind = b.dataset.k; store.set('tbKind', TB.kind); tbPaint(); $('tbText')?.focus(); return; }
     if (k === 'photo') { tbKeep(); $('tbPhoto')?.click(); return; }
     if (k === 'nophoto') { TB.photo = ''; TB.alt = ''; tbPaint(); return; }
-    if (k === 'send') { if (!plusOk()) { openPlus(); return; } tbSend(b.dataset.when); return; }
+    if (k === 'send') { if (!plusOk()) { openPlus('tumblr'); return; } tbSend(b.dataset.when); return; }
     if (k === 'list') { TB.list = b.dataset.k; TB.items = null; TB.err = ''; TB.confirm = 0; tbPaint(); return; }
     if (k === 'reload') { TB.items = null; TB.err = ''; tbPaint(); return; }
     if (k === 'more') { tbLoadList(TB.page + 1); return; }
@@ -10100,7 +10833,7 @@
       TB.confirm = 0; tbPaint(); return;
     }
     if (k === 'publish') {
-      if (!plusOk()) { openPlus(); return; }
+      if (!plusOk()) { openPlus('tumblr'); return; }
       b.disabled = true;
       try { const r = await tauriInvoke('tumblr_publish', { id }); TB.items = (TB.items || []).filter(p => p.id !== id); TB.say = 'Posted to your Tumblr.'; TB.sayErr = false; TB.link = r?.url || ''; TBL.at = 0; }
       catch (err) { status(msg(err), true); }
@@ -10250,7 +10983,7 @@
   function flUploadHtml() {
     if (!plusOk()) return `<section class="b-panel wr-invite fl-up"><p class="b-sub">Upload to Flickr</p><h2>Upload photos with The Reading Room Plus</h2>
       <p>Send a photo to Flickr at the size you took it, with a title, a description, tags and who can see it. Everything else in this tab is free.</p>
-      <div class="wr-acts"><button class="btn primary" type="button" data-plus>See the price and try it free</button></div></section>`;
+      <div class="wr-acts"><button class="btn primary" type="button" data-plus="flickr">${plusCta()}</button></div></section>`;
     const d = flDraft(), F = FL.files;
     const see = [['public', 'Everyone'], ['friends', 'Friends'], ['family', 'Family'], ['both', 'Friends & family'], ['private', 'Only you']];
     const L = flAlbumsMineLoad(), mb = F.reduce((n, f) => n + f.size, 0) / 1048576;
@@ -10457,7 +11190,7 @@
       flLoad(true); flPaint(); return; }
     if (k === 'pick') { flKeep(); $('flFile')?.click(); return; }
     if (k === 'unpick') { FL.files.splice(+b.dataset.i, 1); flPaint(); return; }
-    if (k === 'send') { if (!plusOk()) { openPlus(); return; } flSend(); }
+    if (k === 'send') { if (!plusOk()) { openPlus('flickr'); return; } flSend(); }
   });
 
   // ---- Flickr's folders (David, Nov 26: "Folders? Albums? Search for other users pictures?"): the Flickr tab's
@@ -11102,7 +11835,159 @@
     const wait = setInterval(() => { if (el.hidden) { clearInterval(wait); return; } if (FL.mine != null || FL.mErr) { clearInterval(wait); paint(); } }, 400);
   }
 
-  const newYou = () => newReplies() + newComments() + (SOC.mentions || []).filter(n => Date.parse(n.created_at) > socialSeen()).length;
+  // ---- On your site (David, Dec 15): comments on your own WordPress posts, waiting ones first, answered and
+  // moderated here instead of in wp-admin. Only for an account that can moderate comments (Rust site_comments
+  // reads them with context=edit and never asks for the writer's email or IP). The words come as plain text.
+  // Spam and Trash wait a few seconds for Undo before they reach your site; nothing is ever deleted for good.
+  const SC_SAID = { mention: 'mentioned', like: 'liked', repost: 'reposted', pingback: 'linked to', trackback: 'linked to', bookmark: 'bookmarked' };
+  function siteCmHtml(c) {
+    const held = c.status === 'hold';
+    const said = c.kind === 'comment' ? 'commented on' : (SC_SAID[c.kind] || 'mentioned');
+    const from = c.route === 'fediverse' ? ' · from the fediverse' : c.route === 'webmention' ? ' · from their site' : '';
+    const face = isWeb(c.avatar) ? `<span class="nb-av md"><img class="nb-face-img" src="${esc(c.avatar)}" alt="" loading="lazy" referrerpolicy="no-referrer">${esc((c.name || '?')[0].toUpperCase())}</span>`
+      : `<span class="nb-av md" style="--h:${hueFor(c.name)}">${esc((c.name || '?')[0].toUpperCase())}</span>`;
+    const site = isWeb(c.url) ? c.url : '';
+    const canReply = ['comment', 'mention'].includes(c.kind) && (c.route !== 'webmention' || isWeb(c.source));
+    const b = (k, l, cls = 'linkish') => `<button class="${cls}" data-talk="sc" data-k="${k}" data-id="${c.id}">${l}</button>`;
+    const acts = [canReply ? b('reply', 'Reply') : '', held ? b('approved', 'Approve') : b('hold', 'Unapprove'), b('spam', 'Spam'), b('trash', 'Trash')];
+    if (site) acts.push(`<button class="linkish" data-talk="sc" data-k="visit" data-url="${esc(site)}" data-year="${esc((c.date || '').slice(0, 4))}" title="Opens their site in the app, where you can follow it">Visit their site</button>`);
+    const open = SC.reply === String(c.id);
+    const hint = SC.hint === String(c.id) ? `<p class="note sc-hint">They may not see this. <button class="b-link" type="button" data-talk="sc" data-k="visit" data-url="${esc(site)}" data-year="${esc((c.date || '').slice(0, 4))}">Visit their site</button> to say hello.</p>` : '';
+    return `<article class="yu-ev sc-ev${held ? ' held' : ''}" data-sc="${c.id}">${face}<div class="nb-main">
+      <div class="nb-by"><b>${esc(c.name || 'Someone')}</b>${site ? `<button class="linkish sc-host" data-talk="sc" data-k="visit" data-url="${esc(site)}" data-year="${esc((c.date || '').slice(0, 4))}">${esc(hostOfU(site))}</button>` : ''}<time>${esc(fmtWhen(c.date))}</time></div>
+      <p class="sc-on">${said} ${c.post_title || c.post_link ? `<button class="linkish" data-talk="sc" data-k="post" data-url="${esc(c.post_link || c.link)}">${esc(c.post_title || 'your post')}</button>` : 'your post'}${from}</p>
+      ${c.text && !(c.kind !== 'comment' && c.text.length < 3) ? `<p class="nb-text sc-text">${esc(c.text)}</p>` : ''}
+      <div class="nb-acts">${acts.join('')}</div>${hint}
+      ${open ? scReplyBox(c) : ''}
+    </div></article>`;
+  }
+  function scReplyBox(c) {
+    const host = (SOC.accounts.site?.site || '').replace(/^https?:\/\//, '').replace(/\/$/, '');
+    const where = c.route === 'webmention' ? `Posts a note on ${esc(host)} that answers their post, and tells their site with a Webmention.`
+      : c.route === 'fediverse' ? `Posts a reply under their comment on ${esc(host)}. Your site’s ActivityPub plugin sends it back to their thread.`
+      : `Posts a reply under their comment on ${esc(host)}, as you.`;
+    return `<form class="nb-rbox sc-rbox"><textarea rows="3" id="scText" placeholder="Reply to ${esc(c.name || 'them')}…">${esc(DRAFTS['sc:' + c.id]?.text || '')}</textarea>
+      <div class="row"><button class="btn primary" type="button" data-talk="sc" data-k="send" data-id="${c.id}"${SC.busy ? ' disabled' : ''}>${c.status === 'hold' ? 'Approve and reply' : 'Reply'}</button>
+      <button class="btn ghost" type="button" data-talk="sc" data-k="cancel" data-id="${c.id}">Cancel</button></div>
+      <p class="note">${where}</p></form>`;
+  }
+  function onSiteHtml() {
+    if (!SOC.comments) return '<p class="note">Looking at your site’s comments…</p>';
+    const held = (SOC.comments.held || []).filter(c => !SC.gone.has(c.id));
+    const recent = (SOC.comments.comments || []).filter(c => !SC.gone.has(c.id));
+    const more = siteWaiting() > held.length ? `<p class="note">Showing the newest ${held.length} of ${siteWaiting()}. <button class="b-link" type="button" data-talk="open" data-url="${esc(SOC.comments.admin)}">See them all on your site</button></p>` : '';
+    return `<h3 class="sc-head">Waiting for approval${held.length ? ` <span class="tcount">${siteWaiting() || held.length}</span>` : ''}</h3>
+      ${held.length ? held.map(siteCmHtml).join('') + more : '<p class="nb-end sc-empty">No comments waiting.</p>'}
+      <h3 class="sc-head">Recent</h3>
+      ${recent.length ? recent.map(siteCmHtml).join('') : '<p class="note">No approved comments or Webmentions yet.</p>'}`;
+  }
+  document.addEventListener('input', e => { if (e.target.id === 'scText' && SC.reply) setDraft('sc:' + SC.reply, e.target.value); });
+  const scFind = id => [...(SOC.comments?.held || []), ...(SOC.comments?.comments || [])].find(c => String(c.id) === String(id));
+  // move a comment between Waiting and Recent here, the way the site now has it
+  function scPlace(c, status) {
+    if (!SOC.comments) return;
+    SOC.comments.held = (SOC.comments.held || []).filter(x => x.id !== c.id);
+    SOC.comments.comments = (SOC.comments.comments || []).filter(x => x.id !== c.id);
+    const was = c.status; c.status = status;
+    if (status === 'hold') SOC.comments.held = [c, ...SOC.comments.held].sort((a, b) => b.date.localeCompare(a.date));
+    if (status === 'approved') SOC.comments.comments = [c, ...SOC.comments.comments].sort((a, b) => b.date.localeCompare(a.date));
+    if (was === 'hold' && status !== 'hold') SOC.comments.waiting = Math.max(0, (SOC.comments.waiting || 1) - 1);
+    if (was !== 'hold' && status === 'hold') SOC.comments.waiting = (SOC.comments.waiting || 0) + 1;
+  }
+  const scPaint = () => { if (S.view === 'talk') { renderList(); renderRail(); } wfyRefresh(); };
+  // Spam and Trash: off the list at once; your site hears about it after 6 seconds, unless you press Undo
+  function scLater(c, kind) {
+    scFlush();
+    SC.gone.add(c.id); if (SC.reply === String(c.id)) SC.reply = '';
+    if (c.status === 'hold' && SOC.comments) SOC.comments.waiting = Math.max(0, (SOC.comments.waiting || 1) - 1);
+    scPaint();
+    showBanner(`<span>${kind === 'spam' ? 'Marked as spam' : 'Moved to the trash'}: ${esc(c.name || 'a comment')}’s comment.</span><button class="btn" id="scUndo">Undo</button>`, false, 'sc-undo');
+    const p = SC.pending = { c, kind, timer: setTimeout(() => scFlush(), 6000) };
+    $('scUndo').onclick = () => {
+      if (SC.pending !== p) return;
+      clearTimeout(p.timer); SC.pending = null; hideBanner(); SC.gone.delete(c.id);
+      if (c.status === 'hold' && SOC.comments) SOC.comments.waiting = (SOC.comments.waiting || 0) + 1;
+      scPaint(); status(kind === 'spam' ? 'Not marked as spam.' : 'Not moved to the trash.');
+    };
+  }
+  async function scFlush() {
+    const p = SC.pending; if (!p) return;
+    SC.pending = null; clearTimeout(p.timer);
+    if ($('banner').dataset.kind === 'sc-undo') hideBanner();
+    try {
+      await invoke('site_comment_set', { id: p.c.id, status: p.kind });
+      if (SOC.comments) { SOC.comments.held = (SOC.comments.held || []).filter(x => x.id !== p.c.id); SOC.comments.comments = (SOC.comments.comments || []).filter(x => x.id !== p.c.id); }
+      SC.gone.delete(p.c.id);
+      status(p.kind === 'spam' ? 'Marked as spam on your site. Find it under Comments › Spam there.' : 'Moved to the trash on your site. It stays there for 30 days.');
+    } catch (e) {
+      SC.gone.delete(p.c.id); if (p.c.status === 'hold' && SOC.comments) SOC.comments.waiting = (SOC.comments.waiting || 0) + 1;
+      status(`${p.kind === 'spam' ? 'Not marked as spam' : 'Not moved to the trash'}: ${msg(e)}`, true);
+    }
+    scPaint();
+  }
+  // Visit their site: many commenters' blogs from years ago are gone or parked now (David, Dec 15), so check first.
+  // Gone: offer the Wayback Machine's copy from around when they commented. There: open it, and offer Follow
+  // when it has a feed you don't follow yet.
+  async function scVisit(url, year) {
+    if (!isWeb(url)) return;
+    const host = hostOfU(url);
+    status(`Checking ${host}…`);
+    let r;
+    try { r = await invoke('site_visit_check', { url, year: year || null }); }
+    catch { openWeb(url); return; }
+    if (r.ok) {
+      openWeb(r.url || url); status('');
+      const h = bareHost(hostOfU(r.url || url));
+      const following = S.feeds.some(f => bareHost(hostOfU(isWeb(f.site) ? f.site : f.url)) === h);
+      if (r.feed && !following) {
+        showBanner(`<span><b>${esc(host)}</b> has a feed. Follow it to read what they write next.</span><button class="btn primary" id="scFollow">Follow</button><button class="btn" id="scFollowNo">Not now</button>`, false, 'confirm');
+        $('scFollow').onclick = () => { hideBanner(); openAdd(); $('feedUrl').value = r.feed; $('addForm').requestSubmit(); };
+        $('scFollowNo').onclick = hideBanner;
+      }
+      return;
+    }
+    status('');
+    showBanner(`<span><b>${esc(host)}</b> doesn’t seem to be there anymore. ${esc(r.why || '')}</span><button class="btn primary" id="scArchive">See it on the Wayback Machine</button><button class="btn" id="scAnyway">Open it anyway</button><button class="btn" id="scGone">Close</button>`, false, 'confirm');
+    $('scArchive').onclick = () => { hideBanner(); openWeb(r.archive); };
+    $('scAnyway').onclick = () => { hideBanner(); openWeb(url); };
+    $('scGone').onclick = hideBanner;
+  }
+  async function scAction(b) {
+    const k = b.dataset.k;
+    if (k === 'post') { openWeb(b.dataset.url); return; }
+    if (k === 'visit') { scVisit(b.dataset.url, +b.dataset.year || 0); return; }
+    const c = scFind(b.dataset.id); if (!c) return;
+    if (k === 'spam' || k === 'trash') { scLater(c, k); return; }
+    if (k === 'approved' || k === 'hold') {
+      b.disabled = true;
+      try { await invoke('site_comment_set', { id: c.id, status: k }); scPlace(c, k); status(k === 'approved' ? `Approved. ${c.name ? c.name + '’s' : 'Their'} comment is public now.` : 'Unapproved. It’s waiting for approval again, and hidden from your site.'); }
+      catch (e) { status(msg(e), true); b.disabled = false; }
+      scPaint(); return;
+    }
+    if (k === 'reply') { SC.reply = SC.reply === String(c.id) ? '' : String(c.id); SC.hint = ''; renderList(); setTimeout(() => { const t = $('scText'); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }, 0); return; }
+    if (k === 'cancel') { SC.reply = ''; renderList(); return; }
+    if (k === 'send') {
+      const text = ($('scText')?.value || '').trim();
+      if (!text) { status('Write something first.', true); return; }
+      SC.busy = true; b.disabled = true;
+      try {
+        if (c.status === 'hold') { await invoke('site_comment_set', { id: c.id, status: 'approved' }); scPlace(c, 'approved'); }
+        if (c.route === 'webmention') {
+          // the Café reply: a note on your site that answers their post, plus a Webmention to it
+          const r = await invoke('site_note', { title: '', text, link: c.source, linkTitle: c.post_title ? `Re: ${c.post_title}` : (c.name || hostOfU(c.source)), photo: '', alt: '', draft: false, linkImage: '', linkSite: c.name || hostOfU(c.source), reply: true });
+          status(r.told ? `Replied on your site, and ${c.name || 'their site'} was told.` : `Replied on your site.${r.told_error ? ` Their site wasn’t told: ${r.told_error}` : ''}`);
+        } else {
+          await invoke('site_comment_reply', { post: c.post, parent: c.id, text, approve: false });
+          status(c.route === 'fediverse' ? 'Replied under their comment. Your site sends it to their thread on the fediverse.' : 'Replied under their comment on your site.');
+          if (c.route === 'form') SC.hint = String(c.id);
+        }
+        setDraft('sc:' + c.id, ''); SC.reply = '';
+        loadComments(); // your reply is yours, so it stays out of the list; their comment moves to Recent
+      } catch (e) { status(msg(e), true); }
+      SC.busy = false; scPaint();
+    }
+  }
+  const newYou = () => newReplies() + newComments() + myCmNew() + (SOC.mentions || []).filter(n => Date.parse(n.created_at) > socialSeen()).length;
   function commentHtml(c) {
     const wm = c.kind !== 'comment';
     const what = wm ? (c.kind === 'like' ? 'liked' : c.kind === 'repost' ? 'reposted' : 'mentioned') : 'commented on';
@@ -11116,16 +12001,16 @@
   }
   function youHtml() {
     const chip = SOC.youChip || '';
-    const chips = `<div class="nb-chips">${YOU_CHIPS.filter(([k]) => k !== 'tumblr' || SOC.accounts.tumblr).filter(([k]) => k !== 'flickr' || SOC.accounts.flickr).filter(([k]) => !['comments', 'myreplies'].includes(k) || SOC.accounts.site).filter(([k]) => !['replies', 'posts'].includes(k) || anySocial())
-      .map(([k, l]) => `<button class="nb-chip" data-talk="youchip" data-k="${k}" aria-pressed="${chip === k}">${l}</button>`).join('')}${alertsBtn('you', S.prefs.youAlerts !== false, 'Alerts')}</div>`;
-    const waiting = SOC.comments?.waiting ? `<button class="nb-ev wait" data-talk="open" data-url="${esc(SOC.comments.admin)}">${SOC.comments.waiting} ${SOC.comments.waiting === 1 ? 'comment is' : 'comments are'} waiting for your approval</button>` : '';
+    const chips = `<div class="nb-chips">${YOU_CHIPS.filter(([k]) => k !== 'tumblr' || SOC.accounts.tumblr).filter(([k]) => k !== 'flickr' || SOC.accounts.flickr).filter(([k]) => k !== 'myreplies' || SOC.accounts.site || myComments().length).filter(([k]) => k !== 'comments' || (SOC.accounts.site && siteModerates())).filter(([k]) => !['replies', 'posts'].includes(k) || anySocial())
+      .map(([k, l]) => `<button class="nb-chip" data-talk="youchip" data-k="${k}" aria-pressed="${chip === k}">${l}${k === 'comments' && siteWaiting() ? ` <span class="tcount">${siteWaiting()}</span>` : ''}${k === 'myreplies' && myCmNew() ? ` <span class="tcount">${myCmNew()}</span>` : ''}</button>`).join('')}${alertsBtn('you', S.prefs.youAlerts !== false, 'Alerts')}</div>`;
+    const waiting = siteWaiting() && chip !== 'comments' ? `<button class="nb-ev wait" data-talk="youchip" data-k="comments">${siteWaiting()} ${siteWaiting() === 1 ? 'comment is' : 'comments are'} waiting for your approval</button>` : '';
     if (chip === 'myreplies') return chips + myRepliesHtml();
     if (chip === 'replies') return chips + repliesHtml();
     if (chip === 'posts') return chips + postsHtml();
     if (chip === 'mentions') return chips + blogHtml();
     if (chip === 'tumblr') return chips + (SOC.tumblr ? (SOC.tumblr.length ? SOC.tumblr.map(tumblrEvHtml).join('') : '<p class="note">No replies, reblogs with words, mentions or asks on your Tumblr yet. Likes and follows stay on Tumblr.</p>') : SOC.tumblrErr ? `<p class="note">Couldn’t reach Tumblr just now. ${esc(SOC.tumblrErr)}</p>` : '<p class="note">Looking at your Tumblr…</p>');
     if (chip === 'flickr') return chips + (SOC.flickr ? (SOC.flickr.length ? SOC.flickr.map(flickrEvHtml).join('') : '<p class="note">No comments on your Flickr photos in the last 30 days. Faves stay on Flickr, counted on each photo in the Flickr tab.</p>') : SOC.flickrErr ? `<p class="note">Couldn’t reach Flickr just now. ${esc(SOC.flickrErr)}</p>` : '<p class="note">Looking at your Flickr…</p>');
-    if (chip === 'comments') return chips + waiting + (SOC.comments ? (SOC.comments.comments.length ? SOC.comments.comments.map(commentHtml).join('') : '<p class="note">No comments or Webmentions on your site yet.</p>') : '<p class="note">Looking at your site’s comments…</p>');
+    if (chip === 'comments') return chips + onSiteHtml();
     // Everything, newest first
     const x = nbIndex(), soc = nbSocial(), mine = myFeed(), host = mine ? bareHost(hostOfU(isWeb(mine.site) ? mine.site : mine.url)) : '';
     const ev = [];
@@ -11135,7 +12020,7 @@
     // a Webmention from a blog you read is the same news as its post linking to you: keep the post
     const linking = S.items.filter(i => x.toMe.has(i.id));
     const dupe = c => c.kind !== 'comment' && linking.some(i => bareHost(hostOfU(i.link)) === bareHost(hostOfU(c.url)) && Math.abs(Date.parse(i.date) - Date.parse(c.date)) < 3 * DAY);
-    for (const c of SOC.comments?.comments || []) if (!dupe(c)) ev.push({ date: c.date, html: commentHtml(c) });
+    for (const c of SOC.comments?.comments || []) if (!dupe(c) && !SC.gone.has(c.id)) ev.push({ date: c.date, html: commentHtml(c) });
     for (const c of SOC.tumblr || []) ev.push({ date: c.date, html: tumblrEvHtml(c) });
     for (const c of SOC.flickr || []) ev.push({ date: c.date, html: flickrEvHtml(c) });
     for (const i of linking) ev.push({ date: i.date, html: nbCard(i, x, soc) });
@@ -11178,6 +12063,7 @@
   async function loadTalk() {
     SOC.checkedAt = new Date().toISOString();
     loadComments();
+    mcCheckAll(false);
     loadTheirLikes();
     if (!anySocial()) return;
     const tasks = [
@@ -11414,8 +12300,8 @@
     const d = myDomain();
     if (!d) return '<p class="note">Mark your own site first: open its feed and choose “This is my site.”</p>';
     // Blogs you read that link to you come first: those are the replies that live on people's own sites
-    const x = nbIndex(), fromBlogs = S.items.filter(i => x.toMe.has(i.id)).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 20);
-    const blogs = fromBlogs.length ? `<h3 class="nb-sub">From blogs you read</h3>${fromBlogs.map(i => nbCard(i, x)).join('')}<h3 class="nb-sub">On Mastodon and Bluesky</h3>` : '';
+    const x = nbIndex(), soc = nbSocial(), fromBlogs = S.items.filter(i => x.toMe.has(i.id)).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 20);
+    const blogs = fromBlogs.length ? `<h3 class="nb-sub">From blogs you read</h3>${fromBlogs.map(i => nbCard(i, x, soc)).join('')}<h3 class="nb-sub">On Mastodon and Bluesky</h3>` : '';
     if (!anySocial()) return blogs || `<p class="note">No blogs you read have linked to ${esc(d)} lately.</p>`;
     const m = SOC.mentions;
     if (!m) return blogs + '<p class="note">Looking for people linking to your site…</p>';
@@ -11629,6 +12515,9 @@
       const m = await invoke('bsky_chat_send', { id, text, request: !!c?.request, postUri: at?.uri || null, postCid: at?.cid || null });
       MSG.drafts[id] = ''; delete MSG.attach[id]; if (c) { c.request = false; c.last = m; }
       MSG.thread = [...(MSG.thread || []), m];
+      // empty the box itself too: the redraw below keeps whatever is in the box you're typing in, so a message sent
+      // while the cursor was still in it came back and looked unsent (David, Dec 16: "the send button does nothing")
+      const live = $('msgText'); if (live) live.value = '';
     } catch (e) { MSG.drafts[id] = text; status(msg(e), true); }
     finally { MSG.sending = false; }
     renderList(); msgToEnd(); setTimeout(() => $('msgText')?.focus(), 0);
@@ -11651,7 +12540,7 @@
     if (!plusOk()) return `<section class="brief myday writing" aria-label="Chat"><section class="b-panel wr-invite"><p class="b-sub">The Reading Room Plus</p>
       <h2>Your Bluesky messages, beside your reading</h2>
       <p>Reading stays free. Plus adds Chat: read and answer your private messages on Bluesky here, with a count of new ones and an alert when someone writes.</p>
-      <div class="wr-acts"><button class="btn primary" type="button" data-plus>See the price and try it free</button></div></section></section>`;
+      <div class="wr-acts"><button class="btn primary" type="button" data-plus="chat">${plusCta()}</button></div></section></section>`;
     if (!SOC.accounts.bluesky) return `<div class="nb-col msg"><p class="sec-s">Connect Bluesky to see your private messages here.</p><button class="btn primary" type="button" id="talkConnect">Open Connections</button></div>`;
     if (MSG.needPw) return `<div class="nb-col msg"><div class="msg-card">
         <h2 class="sec-t">Your Bluesky messages</h2>
@@ -11693,7 +12582,7 @@
       <div class="msg-thread" id="msgThread">${MSG.older ? '<button class="linkish msg-older" data-msg="older">Show earlier messages</button>' : ''}${bubbles}</div>
       ${MSG.attach[c.id] ? `<div class="msg-attach"><span>Sending ${esc(MSG.attach[c.id].label)}</span><button class="linkish" type="button" data-msg="unattach" aria-label="Don’t send it">Remove</button></div>` : ''}
       <form class="msg-form" id="msgForm"><textarea id="msgText" rows="2" maxlength="1000" placeholder="Write to ${esc(p.name || 'them')}" aria-label="Your message">${esc(draft)}</textarea>
-        <button class="btn primary" type="submit"${MSG.sending ? ' disabled' : ''}>${MSG.sending ? 'Sending…' : 'Send'}</button></form>
+        <button class="btn primary" type="button" data-msg="send"${MSG.sending ? ' disabled' : ''}>${MSG.sending ? 'Sending…' : 'Send'}</button></form>
       ${IOS ? '' : '<p class="note msg-hint">⌘-Return sends.</p>'}</div>`;
   }
   document.addEventListener('click', e => {
@@ -11703,6 +12592,7 @@
     if (k === 'back') { MSG.open = null; MSG.thread = null; renderHead(); renderList(); return; }
     if (k === 'refresh') { msgCheckNow(b); return; }
     if (k === 'new') { openChatPicker(); return; }
+    if (k === 'send') { msgSend(); return; }
     if (k === 'unattach') { delete MSG.attach[MSG.open]; renderList(); return; }
     if (k === 'older') { msgLoadOlder(); return; }
     if (k === 'retry') { MSG.err = ''; MSG.needPw = false; MSG.chats = null; renderList(); return; }
@@ -11710,6 +12600,9 @@
   });
   document.addEventListener('click', e => { const b = e.target.closest?.('[data-chatto]'); if (!b) return; e.preventDefault(); openChatTo({ did: b.dataset.chatto, handle: b.dataset.handle, name: b.dataset.name }); });
   document.addEventListener('submit', e => { if (e.target.id !== 'msgForm') return; e.preventDefault(); msgSend(); });
+  // Send is a plain button (not the form's submit), and pressing it leaves the cursor in the box, the same on Mac,
+  // iPhone and iPad
+  document.addEventListener('mousedown', e => { if (e.target.closest?.('[data-msg="send"]')) e.preventDefault(); });
   document.addEventListener('input', e => { if (e.target.id === 'msgText' && MSG.open) MSG.drafts[MSG.open] = e.target.value; });
   document.addEventListener('keydown', e => { if (e.target.id === 'msgText' && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); msgSend(); } });
   setTimeout(() => loadChats(true), 8000);
@@ -11719,7 +12612,7 @@
   // what: { post: { uri, cid, url, label } } for a Bluesky post, { link, title } for a page; nothing for New chat
   async function openChatTo(person, what) {
     if (!chatReady()) { status('Connect Bluesky first, in Settings › Connections.'); return; }
-    if (!plusOk()) { openPlus(); return; }
+    if (!plusOk()) { openPlus('chat'); return; }
     status(`Opening your chat with ${person.name || '@' + person.handle}…`);
     try {
       const c = await invoke('bsky_chat_start', { did: person.did, handle: person.handle || '' });
@@ -11745,7 +12638,7 @@
   let cpTimer = 0, cpWhat = null, cpFollows = null;
   function openChatPicker(what) {
     if (!chatReady()) { status('Connect Bluesky first, in Settings › Connections.'); return; }
-    if (!plusOk()) { openPlus(); return; }
+    if (!plusOk()) { openPlus('chat'); return; }
     cpWhat = what || null;
     const head = !what ? 'New chat' : what.post ? 'Send this post in Chat' : 'Send in Chat';
     const sub = !what ? 'Find someone on Bluesky by name or handle.' : `Pick who gets ${what.post ? 'the post' : `“${what.title || what.link}”`}. You can add a few words before it goes.`;
@@ -11939,6 +12832,8 @@
     if (k === 'nblike') { const it = item(b.dataset.id); if (it) likePost(b, it); return; }
     if (k === 'nbreadall') { const ids = SOC.nbUnreadIds || []; if (ids.length) { mark(ids, { read: true }); status(`Marked ${ids.length} as read.`); } return; }
     if (k === 'myrepmore') { SOC.myRepShown = (SOC.myRepShown || 20) + 20; renderList(); return; }
+    if (k === 'mcadd') { mcAddSheet(''); return; }
+    if (k === 'mcstop') { const p = b.dataset.url; mcSave(myComments().filter(c => c.post !== p)); status('Stopped following that comment.'); renderList(); renderHead(); return; }
     if (k === 'cmts') { const it = item(b.dataset.id); if (it) toggleComments(it); return; }
     if (k === 'repost') { const it = item(b.dataset.id); if (it) openRepost(it); return; }
     if (k === 'groups') { const f = feedById(b.dataset.feed); if (f) groupMenu(f); return; }
@@ -11983,6 +12878,7 @@
       if (SOC.tab === 'you') setTimeout(() => { store.set('socialSeen', String(Date.now())); renderRail(); }, 3000);
     }
     if (k === 'youchip') { SOC.youChip = b.dataset.k; renderList(); return; }
+    if (k === 'sc') { scAction(b); return; }
     if (k === 'srch') { runSearch(b.dataset.q); return; }
     if (k === 'srdrop') { setSearches(searches().filter(q => q !== b.dataset.q)); renderList(); return; }
     if (k === 'srfeeds') { SOC.srAllFeeds = true; renderList(); return; }
@@ -12024,7 +12920,7 @@
   }
   // Every 15 minutes: replies, mentions and comments, so an alert comes on its own. On the Mac this runs with the
   // window in the background too (that's when an alert matters most); iPhone and iPad pause the page then anyway.
-  setInterval(() => { if (!document.hidden || !IOS) loadConversations(true); if (S.prefs.youAlerts !== false) loadComments(); }, 15 * 60 * 1000);
+  setInterval(() => { if (!document.hidden || !IOS) loadConversations(true); if (S.prefs.youAlerts !== false) loadComments(); mcCheckAll(false); }, 15 * 60 * 1000);
 
   // ------------------------------------------------------------ Write back: reply to the writer, not the algorithm
   let replyFor = null;
@@ -12207,6 +13103,7 @@
     if (isPhone()) setScreen('reader');
     if (isSplit()) $('reader').scrollTo({ top: 0 }); else $('main').scrollTo({ top: 0 });
     if (!it.read) { countOpen(it); mark(id, { read: true }); } else render();
+    rvReadStart = Date.now(); // the rating prompt waits for a story that was really read
     renderReaderChrome();
     loadArticle(it);
     if (isSplit()) document.querySelector(`.story[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' });
@@ -13071,7 +13968,7 @@
   }
   $('shareMenu').addEventListener('click', e => { const b = e.target.closest('[data-share]'); if (b) share(b.dataset.share); });
   document.addEventListener('mousedown', e => {
-    if (!e.target.closest('.pop, .menu, [data-act="share"], #rShare, #rType, #rReply')) { $('shareMenu').hidden = true; $('replyMenu').hidden = true; $('notePop').hidden = true; $('typeMenu').hidden = true; }
+    if (!e.target.closest('.pop, .menu, [data-act="share"], [data-qshare], #rShare, #rType, #rReply')) { $('shareMenu').hidden = true; $('replyMenu').hidden = true; $('notePop').hidden = true; $('typeMenu').hidden = true; }
   });
 
   // reader toolbar and article clicks
@@ -13817,6 +14714,9 @@
   // "Follow site" in the web window: open Add a feed with that page's address, ready to go
   // "Reblog" in the web window: a note about the page you're on
   listen('web-reblog', e => { const p = e.payload || {}; reblogPage(String(p.url || ''), String(p.title || '')); });
+  // you posted a comment in the web window: follow its replies (the toolbar shows "Following replies")
+  listen('web-commented', e => { const p = e.payload || {}; const u = String(p.url || ''); if (isWeb(u)) followComment(u, String(p.title || '').replace(/\s+[–—|-]\s+[^–—|-]+$/, ''), true).then(c => { if (c) status(`Following replies to your comment on “${c.title || hostOfU(c.post)}”. They show up in Café › You.`); }); });
+  listen('web-replies', () => { SOC.tab = 'you'; SOC.youChip = 'myreplies'; SOC.person = null; selectView('talk'); });
   listen('web-follow', e => { const u = String(e.payload || ''); if (!isWeb(u)) return; openAdd(); $('feedUrl').value = u; $('addForm').requestSubmit(); });
   // "Open in The Reading Room" on a website (readingroom://subscribe?url=…) or a feed:// link: ask, then follow
   async function followFromLink() {
@@ -14682,7 +15582,7 @@
     // spread your highlights among the shelf, then take one a day in turn
     pool.sort((a, b) => { const h = x => { let n = 0; for (const ch of x.t) n = (n * 31 + ch.charCodeAt(0)) >>> 0; return n; }; return h(a) - h(b); });
     const day = Math.floor((date.getTime() - date.getTimezoneOffset() * 60000) / DAY), q = pool[((day % pool.length) + pool.length) % pool.length];
-    return q ? `<blockquote class="dp-quote ag-quote"><span class="ag-qk">Quote of the day</span>“${esc(q.t)}”<small>${q.mine ? 'From a post you highlighted' + (q.by ? ' · ' + esc(q.by) : '') : esc(q.by)}</small></blockquote>` : '';
+    return q ? `<blockquote class="dp-quote ag-quote"><span class="ag-qk">Quote of the day</span>“${esc(q.t)}”<small>${q.mine ? 'From a post you highlighted' + (q.by ? ' · ' + esc(q.by) : '') : esc(q.by)}${qShareBtn(q)}</small></blockquote>` : '';
   }
   // ---- the Goals page (David, Dec 4: "There should be a goal setting page"): this season's goals as tiles you edit in
   // place, with progress and the +1 / did-it-today buttons; why they matter; rituals stay on the Daily page's tiles
@@ -16101,7 +17001,7 @@
   function yourBlogHtml() { return homeBlogHtml(); } // Tumblr's numbers are in the Tumblr tab
   function homeBlogHtml() {
     if (!plusOk()) return SOC.accounts?.site && (onWp() || onTumblr()) ? `<section class="b-panel md-blog md-blog-invite" aria-label="Your blog"><div class="bp-head"><h3 class="b-sub">${onTumblr() ? 'Your Tumblr' : 'Your blog'}</h3></div>
-      <p class="day-note">${onTumblr() ? 'See your followers and the notes on your posts here' : 'See your blog’s visitors, RSS readers and search traffic here every day'} with The Reading Room Plus. <button class="b-link" type="button" data-plus>Try it free for a week</button></p></section>` : '';
+      <p class="day-note">${onTumblr() ? 'See your followers and the notes on your posts here' : 'See your blog’s visitors, RSS readers and search traffic here every day'} with The Reading Room Plus. <button class="b-link" type="button" data-plus="stats">${plusCta()}</button></p></section>` : '';
     if (!BLOG.busy && (!BLOG.data && !BLOG.failed || BLOG.failed && Date.now() - BLOG.at > 5 * 60 * 1000 || BLOG.data && Date.now() - BLOG.at > 30 * 60 * 1000)) setTimeout(() => loadBlog(), 0);
     const b = BLOG.data;
     const head = '<section class="b-panel md-blog md-blog-invite" aria-label="Your blog"><div class="bp-head"><h3 class="b-sub">Your blog</h3></div>';
@@ -17170,12 +18070,18 @@
   // ------------------------------------------------------------ Your year in reading
   // Counted from the day this arrived: each story you open, per device (so Mac and iPhone add up when prefs sync).
   let statsTimer = 0;
-  // Apple's own rating prompt, asked for at a quiet moment (closing a story) once someone clearly uses the app:
-  // 25 stories opened on this device over at least four days, at most once per version and 120 days apart.
-  // Apple decides whether it actually shows (three times a year at most, never in TestFlight).
+  // Apple's own rating prompt (Dec 15 retune; it used to wait for 25 stories over four days, which almost nobody
+  // reached, so the app had no star ratings). Now it asks at a good moment: right after someone has actually read a
+  // story (it was open 20 seconds or more) and closes it or moves on, once they've read 10 stories on 3 different
+  // days (so never in the first sessions), never within 10 minutes of an error, at most once per version and
+  // 120 days apart. Apple still decides whether it shows (three times a year at most, never in TestFlight).
   function maybeAskReview() {
-    const opens = Number(store.get('rvOpens')) || 0, first = Number(store.get('rvFirst')) || 0, last = Number(store.get('rvAsked')) || 0;
-    if (!APP.version || opens < 25 || !first || Date.now() - first < 4 * DAY) return;
+    const readFor = rvReadStart ? Date.now() - rvReadStart : 0; rvReadStart = 0;
+    if (readFor < 20000) return;
+    const opens = Number(store.get('rvOpens')) || 0, last = Number(store.get('rvAsked')) || 0;
+    let days = []; try { days = JSON.parse(store.get('rvDays') || '[]'); } catch {}
+    if (!APP.version || opens < 10 || days.length < 3) return;
+    if (lastErrAt && Date.now() - lastErrAt < 10 * 60000) return;
     if (store.get('rvVersion') === APP.version || (last && Date.now() - last < 120 * DAY)) return;
     store.set('rvVersion', APP.version); store.set('rvAsked', String(Date.now()));
     setTimeout(() => invoke('request_review').catch(() => {}), 800);
@@ -17183,6 +18089,7 @@
   function countOpen(it) {
     const f = feedById(it.feed_id); if (!f || isJobItem(it)) return;
     store.set('rvOpens', String((Number(store.get('rvOpens')) || 0) + 1)); if (!store.get('rvFirst')) store.set('rvFirst', String(Date.now()));
+    try { const ds = JSON.parse(store.get('rvDays') || '[]'), k = dayKey(); if (!ds.includes(k)) store.set('rvDays', JSON.stringify([...ds, k].slice(-5))); } catch { store.set('rvDays', JSON.stringify([dayKey()])); }
     const now = new Date(), y = String(now.getFullYear());
     const st = S.prefs.stats = { since: now.toISOString(), years: {}, ...(S.prefs.stats || {}) };
     st.years = { ...st.years };
@@ -17699,8 +18606,11 @@
   async function takeShared() {
     if (!onIOS()) return;
     try {
-      const n = await invoke('share_inbox');
+      const r = await invoke('share_inbox');
+      const n = typeof r === 'number' ? r : (r?.saved || 0);
       if (n) { status(`Saved ${n} ${n === 1 ? 'page' : 'pages'} from the Share menu to Read later.`); load(); }
+      // a page shared right after you commented on it (…#comment-123): follow the replies instead
+      for (const c of r?.comments || []) followComment(c.url, c.title, true).then(x => { if (x) status(`Following replies to your comment on “${x.title || hostOfU(x.post)}”. They show up in Café › You.`); });
     } catch { /* nothing waiting */ }
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) takeShared(); });
@@ -17928,6 +18838,38 @@
     JN.open = null; JN.edit = false; JN.draft = null; JN.placeQ = ''; JN.placeFound = null;
   }
   function jnClose() { jnLeave(); jnPaint(); }
+  // ‹ and › on an open entry (David, Dec 14): step to the entry written before or after it without going back to the list.
+  // It moves through the same entries the list shows (journal, tags, search, starred), in time order whatever the sort,
+  // so ‹ is always earlier and › later. ← → on a Mac, or a swipe on iPhone and iPad, do the same.
+  function jnSiblings(e) {
+    if (!e?.id) return {};
+    let list = jnFiltered();
+    if (!list.some(x => x.id === e.id)) list = (JN.entries || []).filter(x => JN.jr === '*' || (x.journal || '') === JN.jr);
+    if (!list.some(x => x.id === e.id)) list = JN.entries || [];
+    list = [...list].sort((a, b) => jnDate(a) - jnDate(b) || String(a.id).localeCompare(String(b.id)));
+    const i = list.findIndex(x => x.id === e.id);
+    return { prev: list[i - 1] || null, next: list[i + 1] || null };
+  }
+  function jnGo(dir) {
+    const e = jnCurrent(); if (!e?.id || JN.focus) return;
+    const to = jnSiblings(e)[dir < 0 ? 'prev' : 'next']; if (!to) return;
+    jnLeave(); JN.open = to.id; JN.edit = false; JN.placeFound = null; jnPaint();
+    $('main').scrollTo({ top: 0 }); $('listView').scrollTo({ top: 0 });
+  }
+  function jnNavHtml(e) {
+    if (!e?.id) return '';
+    const { prev, next } = jnSiblings(e);
+    const lbl = x => x ? esc(jnShortDate(jnDate(x))) : '';
+    const btn = (x, dir) => `<button class="btn jn-step" type="button" data-jnstep="${dir}"${x ? '' : ' disabled'} title="${x ? `${dir < 0 ? 'Earlier' : 'Later'} entry, ${lbl(x)} (${dir < 0 ? '←' : '→'})` : dir < 0 ? 'This is the first entry' : 'This is the latest entry'}" aria-label="${dir < 0 ? 'Earlier entry' : 'Later entry'}${x ? `, ${lbl(x)}` : ''}">${dir < 0 ? `<span class="jn-chev">‹</span><span class="jn-stepd">${lbl(x) || 'Earlier'}</span>` : `<span class="jn-stepd">${lbl(x) || 'Later'}</span><span class="jn-chev">›</span>`}</button>`;
+    return `<span class="jn-nav" role="group" aria-label="Move between entries">${btn(prev, -1)}${btn(next, 1)}</span>`;
+  }
+  // the same two at the foot of the entry, for when you've read to the end (and on iPhone, where the top bar is full)
+  function jnNavFootHtml(e) {
+    if (!e?.id) return '';
+    const { prev, next } = jnSiblings(e); if (!prev && !next) return '';
+    const side = (x, dir) => x ? `<button class="jn-fstep${dir > 0 ? ' later' : ''}" type="button" data-jnstep="${dir}"><small>${dir < 0 ? '‹ Earlier' : 'Later ›'}</small><b>${esc(jnShortDate(jnDate(x)))}</b><span>${esc((t => t.title || t.rest.slice(0, 80))(jnTitle(x)))}</span></button>` : '<span></span>';
+    return `<nav class="jn-fnav" aria-label="Earlier and later entries">${side(prev, -1)}${side(next, 1)}</nav>`;
+  }
 
   // Focus: only the page you're writing on; the sidebar, bars, place and photos go away until Esc or "Leave focus".
   // The formatting bar fades in when the pointer moves and out again while you type.
@@ -18097,7 +19039,7 @@
       <p>Write about your day where you already start it. Your journal is private: it stays on your devices and in your own iCloud Drive.</p>
       <ul class="wr-feat"><li><b>Full entries</b><span>Photos, tags, places and the weather</span></li><li><b>Your questions</b><span>Yesterday’s page, filled in with your calendar and reading</span></li>
         <li><b>Look back</b><span>Calendar, On This Day, photos and a map</span></li><li><b>Bring Day One with you</b><span>Your whole Day One journal comes over</span></li></ul>
-      <div class="wr-acts"><button class="btn primary" type="button" data-plus>See the price and try it free</button></div></section>`;
+      <div class="wr-acts"><button class="btn primary" type="button" data-plus="journal">${plusCta()}</button></div></section>`;
   }
   const JN_MODES = [['timeline', 'Timeline'], ['calendar', 'Calendar'], ['otd', 'On This Day'], ['media', 'Photos'], ['map', 'Map']];
   function jnHomeHtml() {
@@ -18290,7 +19232,7 @@
       <div id="jnText" class="jn-text jn-read jn-rich" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Your entry" spellcheck="true" data-ph="What’s on your mind?">${jnMd(e.text)}</div>
       <div class="jn-linkrow" id="jnLinkRow" hidden><input class="n-field" id="jnLinkQ" type="url" placeholder="Paste a web address, then Return" autocomplete="off"></div></div>`;
     return `<div class="jn-entry" style="--jc:${esc(jnColor(e.journal))}">
-      <div class="jn-ebar"><button class="linkish jn-back" type="button" data-jn="back">← Journal</button>
+      <div class="jn-ebar"><button class="linkish jn-back" type="button" data-jn="back">← Journal</button>${jnNavHtml(e)}
         <span class="jn-saved" id="jnSaved" aria-live="polite"></span>
         <span class="jn-eacts">${JN.edit ? `<button class="btn" type="button" data-jn="done">Done</button>` : `<button class="btn" type="button" data-jn="edit">Edit</button>`}
           <button class="btn icon-only jn-focusbtn" type="button" data-jn="focus" aria-pressed="false" title="Focus: hide everything but the page (⇧⌘F)" aria-label="Focus"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/></svg></button>
@@ -18307,6 +19249,7 @@
         <datalist id="jnTagList">${jnTagCounts().map(([t]) => `<option value="${esc(t)}">`).join('')}</datalist>`
       : `<article class="jn-read" data-jn="edit" title="Click to write">${e.text.trim() ? jnMd(e.text) : '<p class="jn-none">Nothing written yet. Click to write.</p>'}</article>
         ${(e.tags || []).length ? `<p class="jn-tagline">${e.tags.map(t => `<button type="button" class="jn-tag" data-jntagf="${esc(t)}">${esc(t)}</button>`).join(' ')}</p>` : ''}`}
+      ${jnNavFootHtml(e)}
       <p class="jn-foot">${plural(words, 'word')}${e.source === 'dayone' ? ' · from Day One' : ''}${e.modified ? ` · changed ${esc(new Date(e.modified).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}` : ''}</p></div>`;
   }
   // ---- voice recordings (David, Dec 2): recorded here, kept with the entry and synced like photos, and turned into text by
@@ -18940,6 +19883,7 @@
     const stb = t.closest('[data-jnstat]'); if (stb) { JN.mode = stb.dataset.jnstat; JN.shown = 40; jnPaint(); return; }
     const mode = t.closest('[data-jnmode]'); if (mode) { JN.mode = mode.dataset.jnmode; JN.shown = 40; jnPaint(); return; }
     const open = t.closest('[data-jnopen]'); if (open && !(open.classList.contains('jn-full') && (t.closest('a') || window.getSelection()?.toString()))) { JN.open = open.dataset.jnopen; JN.edit = false; JN.placeFound = null; jnPaint(); $('main').scrollTo({ top: 0 }); $('listView').scrollTo({ top: 0 }); return; }
+    const step = t.closest('[data-jnstep]'); if (step) { jnGo(+step.dataset.jnstep); return; }
     const tpl = t.closest('[data-jntpl]'); if (tpl) { if (menu) menu.hidden = true; jnFromTemplate(tpl.dataset.jntpl); return; }
     const day = t.closest('[data-jnday]'); if (day) { JN.day = JN.day === day.dataset.jnday ? '' : day.dataset.jnday; jnPaint(); return; }
     const cal = t.closest('[data-jncal]'); if (cal) { const n = +cal.dataset.jncal, now = new Date(); if (!n) JN.cal = { y: now.getFullYear(), m: now.getMonth() }; else { const d = new Date(JN.cal.y, JN.cal.m + n, 1); JN.cal = { y: d.getFullYear(), m: d.getMonth() }; } jnPaint(); return; }
@@ -19017,8 +19961,22 @@
     if (ev.target.id === 'jnPlaceQ' && ev.key === 'Enter') { ev.preventDefault(); jnFindPlace(); }
     if (S.view === 'journal' && ev.target.id === 'jnText' && (ev.metaKey || ev.ctrlKey) && ['b', 'i'].includes(ev.key.toLowerCase())) { ev.preventDefault(); jnFormat(ev.key.toLowerCase()); }
     if (S.view === 'journal' && JN.open != null && jnCurrent() && (ev.metaKey || ev.ctrlKey) && ev.shiftKey && ev.key.toLowerCase() === 'f') { ev.preventDefault(); jnSetFocus(!JN.focus); return; }
+    if (S.view === 'journal' && JN.open && !JN.focus && ['ArrowLeft', 'ArrowRight'].includes(ev.key) && !(ev.metaKey || ev.ctrlKey || ev.altKey || ev.shiftKey)
+      && !ev.target.closest?.('input, textarea, select, [contenteditable="true"]') && !document.querySelector('.overlay:not([hidden])') && !window.getSelection()?.toString()) { ev.preventDefault(); jnGo(ev.key === 'ArrowLeft' ? -1 : 1); return; }
     if (S.view === 'journal' && ev.key === 'Escape' && JN.open != null && !document.querySelector('.overlay:not([hidden])')) { ev.preventDefault(); if (JN.focus) jnSetFocus(false); else jnClose(); }
   });
+  // on iPhone and iPad, swipe an entry left for the later one, right for the earlier one (not while writing in it)
+  let jnSw = null;
+  document.addEventListener('touchstart', e => {
+    jnSw = S.view === 'journal' && JN.open && !JN.edit && !JN.focus && e.touches.length === 1 && e.target.closest?.('.jn-entry') && !e.target.closest('input, textarea, [contenteditable="true"], .jn-photos, .jn-auds, .jn-emeta')
+      && e.touches[0].clientX > 28 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() } : null; // (the left edge is for going back)
+  }, { passive: true });
+  document.addEventListener('touchend', e => {
+    const g = jnSw; jnSw = null; if (!g || !e.changedTouches.length || window.getSelection()?.toString()) return;
+    const dx = e.changedTouches[0].clientX - g.x, dy = e.changedTouches[0].clientY - g.y;
+    if (Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.5 || Date.now() - g.t > 700) return;
+    jnGo(dx < 0 ? 1 : -1);
+  }, { passive: true });
   document.addEventListener('input', ev => {
     if (S.view !== 'journal') return;
     const t = ev.target, e = jnCurrent();
@@ -19259,6 +20217,26 @@
   }
   // Quote of the day, small, at the top right across from Today (David, Dec 12)
   document.addEventListener('click', e => { if (e.target.closest('[data-hqjn]')) jnNew(); });
+  // A very small share button on the quote of the day (David, Dec 16: "That is sharable stuff").
+  // iPhone and iPad: the share sheet. Mac: Post as a Note, Bluesky, Mastodon, email or copy.
+  function qShareBtn(q) { return `<button class="q-share" type="button" data-qshare data-t="${esc(q.t)}" data-by="${esc(q.mine ? '' : q.by || '')}" title="Share this quote" aria-label="Share this quote">${ICONS.share}</button>`; }
+  function shareDayQuote(btn) {
+    const t = btn.dataset.t || '', by = btn.dataset.by || ''; if (!t) return;
+    const q = `“${t}”` + (by ? ` ~ ${by}` : '');
+    if (IOS && navigator.share) { navigator.share({ text: q }).catch(() => {}); return; }
+    const menu = $('replyMenu');
+    menu.innerHTML = `<p class="menu-head">Share this quote</p>${SOC.accounts?.site ? `<button type="button" data-q="note">${ICONS.notes}Post as a Note…</button>` : ''}<button type="button" data-q="bluesky">${shareIcon('bluesky')}Post to Bluesky…</button><button type="button" data-q="mastodon">${shareIcon('mastodon')}Post to Mastodon…</button><button type="button" data-q="email">Email…</button><button type="button" data-q="copy">Copy</button>`;
+    placeMenu(menu, btn);
+    menu.onclick = async e => {
+      const x = e.target.closest('[data-q]'); if (!x) return; menu.hidden = true; menu.onclick = null; const k = x.dataset.q;
+      if (k === 'copy') { await navigator.clipboard.writeText(q).then(() => status('Copied the quote.')).catch(() => {}); return; }
+      if (k === 'email') { if (MAIL.account) openMailCompose({ to: '', subject: 'Quote of the day', body: q }); else invoke('open_external', { url: `mailto:?subject=${encodeURIComponent('Quote of the day')}&body=${encodeURIComponent(q)}` }).catch(() => {}); return; }
+      const box = k === 'note' ? 'nText' : 'cText';
+      if (k === 'note') openNote(null); else openCompose(null, k);
+      setTimeout(() => { const el = $(box); if (el && !el.value.trim()) { el.value = q; el.dispatchEvent(new Event('input')); el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }, 60);
+    };
+  }
+  document.addEventListener('click', e => { const b = e.target.closest('[data-qshare]'); if (b) { e.preventDefault(); e.stopPropagation(); shareDayQuote(b); } }, true);
   // Search with I'm feeling lucky in the middle of Today's header (David, Dec 12; wide windows only)
   function paintHeadSearch() {
     const f = $('headSearch'); if (!f) return;
@@ -19290,7 +20268,7 @@
       if (!JN.entries) { if (!JN.hqAsked) { JN.hqAsked = true; jnLoad().then(paintHeadQuote).catch(() => {}); } }
       else if (!JN.entries.some(e => jnDay(e) === dayKey(new Date()))) jn = `<button class="linkish hq-jn" type="button" data-hqjn>${ICONS.journal}<span>Write in your journal today</span></button>`;
     } } catch { setTimeout(paintHeadQuote, 0); } // the journal code isn't set up yet at start
-    const html = `<blockquote>“${esc(q.t)}”</blockquote>${by ? `<figcaption>${esc(by)}</figcaption>` : ''}${jn}`;
+    const html = `<blockquote>“${esc(q.t)}”</blockquote><figcaption>${by ? `<span>${esc(by)}</span>` : ''}${qShareBtn(q)}</figcaption>${jn}`;
     if (el.innerHTML !== html) el.innerHTML = html;
   }
   // the filter menu lives on the page itself: the pinned bar clips anything that hangs below it
@@ -19620,60 +20598,161 @@
   });
 
   // ---- 7 Say thanks
+  // It has to reach the writer (David, Dec 14: it only opened an email to himself). Every way they can hear from you,
+  // found on the post, its feed and the conversation around it; the best one is picked and the others are a tap away.
+  // Never your own address: an address that's yours (your mailbox, your site) is left out.
   const THANKS = ['This made my day', 'Thanks for writing this', 'I learned something here', 'I’m glad you’re still blogging'];
   function thanksWeek() {
     let l = []; try { l = JSON.parse(store.get('thanks') || '[]'); } catch {}
     const wk = Date.now() - 7 * DAY;
     return l.filter(x => x.at > wk);
   }
-  function thanksOk(it) { return !!it && !isEmailItem(it) && !socialKind(it.link) && isWeb(it.link); }
+  // A blog post, or a Mastodon or Bluesky post (a reply there reaches them); not email, not your own posts
+  function thanksOk(it) { return !!it && !isEmailItem(it) && isWeb(it.link) && !isOwn(it.feed_id); }
+  const tyWho = it => { const f = feedById(it.feed_id); return (it.byline || f?.title || '').trim(); };
   // A heart at the end of the post, where you've just finished reading it (the reader's top bar is full)
   function thanksEndHtml(it) {
     if (!thanksOk(it)) return '';
-    const f = feedById(it.feed_id), who = (it.byline || f?.title || '').split(/[ ,]/)[0];
+    const who = tyWho(it).split(/[ ,]/)[0];
     return `<div class="ty-end"><button type="button" class="ty-endb" data-ty-open>${GD_HEART}<span>Say thanks${who ? ` to ${esc(who)}` : ''}</span></button></div>`;
+  }
+  // Their own posts about this one on Mastodon or Bluesky (they shared it), where a reply lands in front of them
+  function thanksSharePosts(it, o) {
+    const out = [], f = feedById(it.feed_id), pid = personId(it.feed_id);
+    const norm = s => (s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    const names = new Set([f?.title, it.byline].map(norm).filter(n => n.length > 3));
+    const host = (() => { try { return new URL(it.link).hostname.replace(/^www\./, '').toLowerCase(); } catch { return ''; } })();
+    const profiles = (o?.social || []).filter(l => !l.post).map(l => l.url.replace(/\/+$/, '').toLowerCase());
+    const accts = (SOC.readers || []).filter(r => personId(r.feedId) === pid);
+    const theirs = n => {
+      const h = (n.author?.handle || '').toLowerCase().replace(/^@/, '');
+      if (accts.some(r => r.network === n.network && (r.person.id === n.author?.id || (r.person.handle || '').toLowerCase().replace(/^@/, '') === h))) return true;
+      if (n.network === 'bluesky' && h && host && (host === h || host.endsWith('.' + h))) return true; // jim-nielsen.com writes blog.jim-nielsen.com
+      if (profiles.some(p => (n.url || '').toLowerCase().startsWith(p + '/'))) return true;
+      return names.has(norm(n.author?.name));
+    };
+    for (const n of nbSocial().shares.get(it.id) || []) if (n.url && theirs(n)) out.push({ net: n.network, url: n.url });
+    for (const { item: c, feed: sf } of folds().on?.get(it.id) || []) if (sf && personId(sf.id) === pid && isWeb(c.link)) out.push({ net: socialNet(sf), url: c.link });
+    const seen = new Set();
+    return out.filter(p => p.net && !seen.has(p.net) && seen.add(p.net));
+  }
+  // Every way this note can reach them, best first
+  function thanksWays(it, o) {
+    const who = tyWho(it).split(/[ ,]/)[0] || 'them', ways = [];
+    const mine = new Set([MAIL.account?.address, SOC.accounts.site?.email].filter(Boolean).map(a => a.toLowerCase()));
+    const myHost = (() => { try { return new URL(SOC.accounts.site?.site || myFeed()?.site || '').hostname.replace(/^www\./, ''); } catch { return ''; } })();
+    const kind = socialKind(it.link);
+    // a Mastodon or Bluesky post itself: answer it there
+    if (kind) ways.push({ k: 'post', net: kind.toLowerCase(), url: it.link });
+    const addr = plainAddress(o?.email?.address || '');
+    if (addr && !mine.has(addr.toLowerCase()) && !(myHost && addr.toLowerCase().endsWith('@' + myHost))) ways.push({ k: 'mail', to: addr, subject: o.email.subject || '' });
+    for (const p of kind ? [] : thanksSharePosts(it, o)) ways.push({ k: 'post', net: p.net, url: p.url, shared: true });
+    for (const l of o?.social || []) if (l.post && !ways.some(w => w.k === 'post' && w.net === l.label.toLowerCase())) ways.push({ k: 'post', net: l.label.toLowerCase(), url: l.url, shared: true });
+    if (o?.comments && !kind) ways.push({ k: 'comments', url: o.comments });
+    if (o?.webmention && SOC.accounts.site && !kind) ways.push({ k: 'site' });
+    for (const l of o?.social || []) if (!l.post && !ways.some(w => w.net === l.label.toLowerCase())) ways.push({ k: 'profile', net: l.label.toLowerCase(), url: l.url });
+    if (o?.contact) ways.push({ k: 'contact', url: o.contact });
+    // say what each one does, in plain words
+    const host = SOC.accounts.site?.site?.replace(/^https?:\/\//, '').replace(/\/$/, '') || 'your site';
+    for (const w of ways) {
+      const acct = w.net && SOC.accounts[w.net], N = NET[w.net] || w.net;
+      const say = {
+        mail: () => ({ t: `Email ${who}`, s: MAIL.account ? `to ${w.to}, from ${MAIL.account.address}` : `to ${w.to}, in your mail app` }),
+        post: () => ({ t: `Reply on ${N}`, s: (w.shared ? `to ${who}’s post sharing this` : `to ${who}’s post`) + (acct ? `, from ${acct.handle}` : ', on the web, with your note copied') }),
+        comments: () => ({ t: 'Leave a comment', s: 'on the post, with your note copied to paste' }),
+        site: () => ({ t: `Thank them from ${host}`, s: `a short reply on your site; ${who}’s site is told and can show it under the post` }),
+        profile: () => ({ t: `Write to ${who} on ${N}`, s: acct ? `a post from ${acct.handle} that mentions them` : `opens ${w.url.replace(/^https?:\/\//, '')}, with your note copied` }),
+        contact: () => ({ t: 'Their contact page', s: 'with your note copied to paste' }),
+      }[w.k];
+      Object.assign(w, say());
+    }
+    return ways;
   }
   async function openThanks() {
     const it = item(S.readerId); if (!thanksOk(it)) return;
-    const f = feedById(it.feed_id), who = (it.byline || f?.title || 'the writer').split(/[ ,]/)[0] || 'them';
+    const f = feedById(it.feed_id), full = tyWho(it) || 'the writer', who = full.split(/[ ,]/)[0] || 'them';
     const wk = thanksWeek().length;
     const el = sheet('thanksSheet', `<div class="ty-top">${nbFace(f, 'nb-av md')}<div><h2>Thank ${esc(who)} for this post</h2>
-        <p class="note" id="tyHow">Finding how ${esc(f?.title || 'they')} likes to hear from readers…</p></div></div>
+        <p class="note">${esc(headline(it))}</p></div></div>
       <div class="ty-chips" role="radiogroup" aria-label="Your note">${THANKS.map((t, n) => `<button type="button" class="ty-chip" role="radio" aria-checked="${n === 0}" data-ty="${esc(t)}">${esc(t)}</button>`).join('')}
         <button type="button" class="ty-chip" role="radio" aria-checked="false" data-ty="">+ Write your own</button></div>
       <textarea id="tyText" rows="3" hidden placeholder="Write a few words to ${esc(who)}"></textarea>
+      <p class="ty-k">How it reaches ${esc(who)}</p>
+      <div class="ty-ways" id="tyWays" role="radiogroup" aria-label="How it reaches ${esc(who)}"><p class="note ty-look">Finding how ${esc(full)} likes to hear from readers…</p></div>
       <div class="row sheet-foot"><span class="ty-count">${wk ? `You’ve thanked ${wk} ${wk === 1 ? 'writer' : 'writers'} this week ${GD_HEART}` : ''}</span>
         <button class="btn" type="button" id="tyCancel">Cancel</button><button class="btn primary" type="button" id="tySend" disabled>Send thanks</button></div>`, 'Say thanks');
     el.classList.add('ty-sheet');
-    let way = null;
+    let ways = [], pick = 0;
     const text = () => { const on = el.querySelector('.ty-chip[aria-checked="true"]'); return on?.dataset.ty ? on.dataset.ty : $('tyText').value.trim(); };
     el.querySelector('.ty-chips').onclick = e => {
       const c = e.target.closest('.ty-chip'); if (!c) return;
       el.querySelectorAll('.ty-chip').forEach(x => x.setAttribute('aria-checked', x === c));
       $('tyText').hidden = !!c.dataset.ty; if (!c.dataset.ty) $('tyText').focus();
     };
-    $('tyCancel').onclick = () => { el.hidden = true; };
-    $('tySend').onclick = async () => {
-      const t = text(); if (!t || !way) return;
-      el.hidden = true;
-      const l = thanksWeek(); l.push({ at: Date.now(), feed: it.feed_id }); store.set('thanks', JSON.stringify(l.slice(-200)));
-      const body = `${t}\n\n—\nAbout “${headline(it)}”\n${it.link}`;
-      if (way.kind === 'mail' && MAIL.account) return openMailCompose({ to: way.to, subject: `Thank you for “${headline(it)}”`, body });
-      if (way.kind === 'mail') { try { await invoke('open_external', { url: `mailto:${way.to}?subject=${encodeURIComponent(`Thank you for “${headline(it)}”`)}&body=${encodeURIComponent(body)}` }); } catch (err) { status(msg(err), true); } return; }
-      let copied = false; try { await navigator.clipboard.writeText(t); copied = true; } catch {}
-      openWeb(way.url);
-      status(copied ? 'Your note is copied. Paste it into the comment box.' : `Copying didn’t work. Your note: ${t}`);
+    $('tyWays').onclick = e => {
+      const b = e.target.closest('[data-tyw]'); if (b) { pick = +b.dataset.tyw; paintWays(); return; }
+      if (e.target.closest('[data-tysite]')) openWeb(e.target.closest('[data-tysite]').dataset.tysite);
     };
-    try {
-      let o = await invoke('reply_options', { itemId: it.id });
-      const addr = o.email && plainAddress(o.email.address);
-      way = o.comments ? { kind: 'web', url: o.comments, say: 'It goes to the comments on the post. Your note is copied for you to paste.' }
-        : addr ? { kind: 'mail', to: addr, say: `It goes by email to ${addr}.` }
-        : o.contact ? { kind: 'web', url: o.contact, say: 'It opens their contact page with your note copied.' } : null;
-    } catch {}
+    const paintWays = () => {
+      const site = f?.site && isWeb(f.site) ? f.site : '';
+      $('tyWays').innerHTML = ways.length ? ways.map((w, n) => `<button type="button" class="ty-way" role="radio" aria-checked="${n === pick}" data-tyw="${n}">${w.net ? ICON_NET[w.net] || ICON_AT : w.k === 'mail' ? ICON_MAIL : w.k === 'site' || w.k === 'contact' ? ICON_HOME : ICON_TALK}<span><b>${esc(w.t)}</b><small>${esc(w.s)}</small></span></button>`).join('')
+        : `<p class="note">${esc(full)} doesn’t list a way to reach them on this post: no email, comments or Mastodon or Bluesky account.${site ? ` <button type="button" class="linkish" data-tysite="${esc(site)}">Look on their site</button>` : ''}</p>`;
+      $('tySend').disabled = !ways.length;
+    };
+    $('tyCancel').onclick = () => { el.hidden = true; };
+    const counted = () => { const l = thanksWeek(); l.push({ at: Date.now(), feed: it.feed_id }); store.set('thanks', JSON.stringify(l.slice(-200))); };
+    const copyNote = async t => { try { await navigator.clipboard.writeText(t); return true; } catch { return false; } };
+    $('tySend').onclick = async () => {
+      const t = text(), w = ways[pick]; if (!w) return;
+      if (!t) { $('tyText').hidden = false; $('tyText').focus(); status('Write a few words first.'); return; }
+      const subject = w.subject || `Thank you for “${headline(it)}”`, body = `${t}\n\n—\nAbout “${headline(it)}”\n${it.link}`;
+      const btn = $('tySend'), done = s => { el.hidden = true; counted(); status(s); };
+      if (w.k === 'mail') {
+        el.hidden = true; counted();
+        // its own draft, so an unfinished New Email (to anyone, even you) never takes its place
+        if (MAIL.account) { draftSet(`mailDraft:ty:${it.id}`, null); return openMailCompose({ to: w.to, toName: full, subject, body, draft: `mailDraft:ty:${it.id}` }); }
+        try { await invoke('open_external', { url: `mailto:${w.to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}` }); } catch (err) { status(msg(err), true); }
+        return;
+      }
+      if (w.k === 'post' && SOC.accounts[w.net]) {
+        btn.disabled = true; btn.textContent = 'Sending…';
+        try {
+          const r = await invoke('social_resolve', { url: w.url });
+          const words = (mastoLike(r.network) ? r.handle + ' ' : '') + t;
+          await invoke('social_reply', { network: r.network, text: words, parentId: r.id, parentCid: r.cid, rootId: r.root_id, rootCid: r.root_cid });
+          return done(`Thanks sent. Your reply is on ${who}’s ${NET[r.network]} post.`);
+        } catch (err) { btn.disabled = false; btn.textContent = 'Send thanks'; status(msg(err), true); return; }
+      }
+      if (w.k === 'profile' && SOC.accounts[w.net]) {
+        let at = '';
+        try { const u = new URL(w.url); at = w.net === 'bluesky' ? '@' + (u.pathname.split('/profile/')[1] || '').split('/')[0] : '@' + u.pathname.replace(/^\/@/, '').split('/')[0] + '@' + u.hostname; } catch {}
+        el.hidden = true; counted();
+        openCompose(it, w.net);
+        if ($('cText')) { $('cText').value = `${at} ${t}`.trim(); $('cText').dispatchEvent(new Event('input')); $('cText').focus(); }
+        return;
+      }
+      if (w.k === 'site') {
+        btn.disabled = true; btn.textContent = 'Sending…';
+        try {
+          const r = await invoke('site_note', { title: '', text: t, link: it.link, linkTitle: headline(it), photo: '', alt: '', draft: false, linkImage: isWeb(it.image) ? it.image : '', linkSite: f?.title || '', reply: true });
+          if (r.url) rememberReply(it, r.url);
+          return done(`Thanks posted on your site. ${toldLine(r, f?.title || 'Their site')}`);
+        } catch (err) { btn.disabled = false; btn.textContent = 'Send thanks'; status(msg(err), true); return; }
+      }
+      // comments, a contact page, or a post or account on a network you haven't connected: open it with the note copied
+      const copied = await copyNote(t);
+      el.hidden = true; counted(); openWeb(w.url);
+      status(copied ? `Your note is copied. Paste it in ${w.k === 'comments' ? 'the comment box' : w.k === 'contact' ? 'their contact form' : `your reply on ${NET[w.net] || 'their page'}`}.` : `Copying didn’t work. Your note: ${t}`);
+    };
+    // Mastodon and Bluesky posts answer at once; a web page is looked at for the rest
+    if (socialKind(it.link)) { ways = thanksWays(it, {}); paintWays(); }
+    // who shared it on Mastodon and Bluesky comes with Café; fetch it here when Café hasn't been opened yet
+    const shared = anySocial() && !SOC.shared ? inTime(invoke('social_shared'), 20e3, '').then(c => { SOC.shared = SOC.shared || c; }).catch(() => {}) : null;
+    let o = {};
+    try { o = await invoke('reply_options', { itemId: it.id }) || {}; } catch {}
+    await shared;
     if (el.hidden) return;
-    $('tyHow').textContent = way ? way.say : `${f?.title || 'This writer'} doesn’t list a way to reach them on this post.`;
-    $('tySend').disabled = !way;
+    ways = thanksWays(it, o); pick = 0; paintWays();
   }
   document.addEventListener('click', e => { if (e.target.closest('[data-ty-open]')) openThanks(); });
 

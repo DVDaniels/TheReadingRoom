@@ -758,6 +758,7 @@ fn activity_items(r: &Value, me: &str) -> Vec<crate::social::SiteComment> {
                 date: when,
                 link,
                 post_title: st(n, "target_post_summary").chars().take(90).collect(),
+                ..Default::default()
             })
         })
         .collect()
