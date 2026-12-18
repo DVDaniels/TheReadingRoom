@@ -8844,7 +8844,7 @@
     if ($('nFlickrBtn')) $('nFlickrBtn').onclick = () => flPick(flSet);
     // a free photo from Unsplash (David, Dec 18): the note's featured image, credited to its photographer as Unsplash asks
     function unsSet(c) {
-      uns = c && c.by ? { by: c.by, by_url: c.by_url || '', link: c.link || '' } : null;
+      uns = c && c.by ? { by: c.by, by_url: c.by_url || '', link: c.link || '', src: c.src || '' } : null;
       $('nUns').hidden = !uns;
       if (uns) $('nUnsBy').innerHTML = `Photo by <button class="b-link" type="button" data-mext="${esc(uns.by_url)}">${esc(uns.by)}</button> on <button class="b-link" type="button" data-mext="${esc(uns.link)}">Unsplash</button> · <button class="b-link" id="nUnsAgain" type="button">Pick another</button>`;
       if (uns) $('nUnsAgain').onclick = () => unPick(flSet, $('nTitle').value);
@@ -11894,7 +11894,7 @@
       if (!b) return;
       const p = (UN.list || [])[+b.dataset.unpick]; if (!p) return;
       paint('Getting the photo from Unsplash…');
-      try { const data = await invoke('unsplash_pick', { url: p.full, dl: p.dl }); el.hidden = true; done(data, p.alt ? p.alt.charAt(0).toUpperCase() + p.alt.slice(1) : '', { by: p.by, by_url: p.by_url, link: p.link }); }
+      try { const data = await invoke('unsplash_pick', { url: p.full, dl: p.dl }); el.hidden = true; done(data, p.alt ? p.alt.charAt(0).toUpperCase() + p.alt.slice(1) : '', { by: p.by, by_url: p.by_url, link: p.link, src: p.full }); }
       catch (err) { paint(msg(err), true); }
     };
     el.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); el.hidden = true; } };

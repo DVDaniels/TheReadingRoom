@@ -117,6 +117,13 @@ pub fn credit_html(c: &Value) -> Option<String> {
     Some(format!("Photo by {} on {}", a(&st(c, "by_url"), by.trim()), a(&st(c, "link"), "Unsplash")))
 }
 
+/// The photo's own address on Unsplash's picture server, to hotlink in a post (only images.unsplash.com).
+pub fn hotlink(c: &Value) -> Option<String> {
+    let src = st(c, "src");
+    let u = url::Url::parse(&src).ok()?;
+    (u.scheme() == "https" && u.host_str() == Some("images.unsplash.com")).then_some(src)
+}
+
 /// The same credit as plain words, for sites that take only text (Micropub, Tumblr).
 pub fn credit_text(c: &Value) -> Option<String> {
     let by = st(c, "by");
@@ -140,5 +147,7 @@ mod tests {
         assert!(c.starts_with("Photo by <a href=\"https://unsplash.com/@ana?utm_source=the_reading_room&amp;utm_medium=referral\">Ana &lt;B&gt;</a> on <a href="));
         assert_eq!(credit_text(&json!({ "by": "Ana" })).unwrap(), "Photo by Ana on Unsplash");
         assert!(credit_html(&json!({ "by": " " })).is_none());
+        assert_eq!(hotlink(&json!({ "src": "https://images.unsplash.com/photo-1?w=1600" })).as_deref(), Some("https://images.unsplash.com/photo-1?w=1600"));
+        assert!(hotlink(&json!({ "src": "https://evil.example/x.jpg" })).is_none());
     }
 }
