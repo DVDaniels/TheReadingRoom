@@ -11364,9 +11364,9 @@
     const p = cafePulse(posts, soc);
     const dropped = p.today.size, here = [...p.recent.values()];
     const head = p.word || (PULSE.times === null ? 'Looking in…' : dropped ? 'Today in the Café' : 'Quiet so far today');
-    // David, Dec 18: the people you read are the Café's customers
-    const who = !dropped ? 'No customers have stopped by the Café yet today'
-      : `${dropped} ${dropped === 1 ? 'customer' : 'customers'} of the Café stopped by today`;
+    // David, Dec 18: the people you read are the Café's regulars
+    const who = !dropped ? 'None of your regulars have stopped by the Café yet today'
+      : `${dropped} ${dropped === 1 ? 'regular' : 'regulars'} stopped by the Café today`;
     const line = [who, here.length ? `${here.length} in the last hour` : ''].filter(Boolean).join(' · ');
     const max = Math.max(1, ...p.todayBars, ...(p.usualBars || []));
     const bars = p.usualBars || p.todayN ? `<div class="pl-bars" role="img" aria-label="Posts by hour today${p.usualBars ? ', next to a usual day' : ''}">${p.todayBars.map((n, h) => {
