@@ -1,0 +1,11 @@
+Version 1.4.5 (test build). Free photos for your notes, and leaving chats.
+
+NEW
+- Notes: + From Unsplash finds a free photo for your note. It becomes the note's featured image (or also shows in the note), with the photographer credited.
+- Chat: Leave chat in an open chat. Chats with people you've blocked on Bluesky, or who blocked you, no longer show.
+
+PLEASE TRY
+- Write a new note, tap + From Unsplash, search for something and pick a photo. Post it, or save it as a draft, and check the featured image and the credit on your site.
+- Open a chat and use Leave chat.
+
+Tell us what you find: readingroomapp.com/support
