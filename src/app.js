@@ -8764,7 +8764,7 @@
     const nets = copyNets();
     const quote = it ? S.highlights.find(h => h.item_id === it.id)?.text || '' : '';
     const f = it && feedById(it.feed_id);
-    let photo = '';
+    let photo = '', uns = null; // uns: the credit of a photo picked from Unsplash ({by, by_url, link})
     const el = sheet('notePanel', `<div class="sheet-grip" id="nGrip" title="Drag to move the note. Double-click to put it back in the middle.">
         <span class="grip-dots" aria-hidden="true"></span><div class="grip-t"><h2>${it ? 'Note about this' : 'New note'}</h2>
         <small>Drag here to move it out of the way. The page behind still works.</small></div>
@@ -8773,10 +8773,12 @@
       <input class="n-field n-title" id="nTitle" type="text" placeholder="Title (optional)" maxlength="200" autocomplete="off">
       <textarea id="nText" rows="5" placeholder="${it ? 'What did you think? Mention the writer to let them know.' : 'What’s on your mind?'}"></textarea>
       <div class="n-tools">${quote ? '<button class="b-link" id="nQuote" type="button">Add your highlight as a quote</button>' : ''}
-        <button class="b-link" id="nPhotoBtn" type="button">+ Add a photo</button>${SOC.accounts?.flickr ? '<button class="b-link" id="nFlickrBtn" type="button">+ From Flickr</button>' : ''}${it ? '' : '<button class="b-link" id="nLinkBtn" type="button">+ Add a link</button>'}
+        <button class="b-link" id="nPhotoBtn" type="button">+ Add a photo</button>${SOC.accounts?.flickr ? '<button class="b-link" id="nFlickrBtn" type="button">+ From Flickr</button>' : ''}${APP?.unsplash ? '<button class="b-link" id="nUnsBtn" type="button">+ From Unsplash</button>' : ''}${it ? '' : '<button class="b-link" id="nLinkBtn" type="button">+ Add a link</button>'}
         <span class="n-room" id="nRoom"></span><input id="nPhoto" type="file" accept="image/*" hidden></div>
       <input class="n-field" id="nLink" type="url" placeholder="https:// a link to add" hidden autocapitalize="off" spellcheck="false">
-      <div class="n-photo" id="nPhotoBox" hidden><img id="nPrev" alt=""><div><input class="n-field" id="nAlt" placeholder="Describe the photo for people who can’t see it" maxlength="1000"><button class="b-link" id="nPhotoX" type="button">Remove photo</button></div></div>
+      <div class="n-photo" id="nPhotoBox" hidden><img id="nPrev" alt=""><div><input class="n-field" id="nAlt" placeholder="Describe the photo for people who can’t see it" maxlength="1000"><button class="b-link" id="nPhotoX" type="button">Remove photo</button>
+        <div class="n-uns" id="nUns" hidden><p class="n-uns-by" id="nUnsBy"></p>
+          <div class="n-uns-where" role="radiogroup" aria-label="Where the photo goes"><label><input type="radio" name="nUnsWhere" value="featured" checked> Featured image only</label><label><input type="radio" name="nUnsWhere" value="both"> Also show it in the note</label></div></div></div></div>
       ${postToChoice() ? `<div class="n-home n-pt">${postToHtml('data-npt', false)}</div>` : ''}
       <label class="n-home"${postToChoice() ? ' hidden' : ''}><input type="checkbox" id="nSite"${postToChoice() ? ' disabled' : ' checked'}><span class="slim-ini n-ini" style="background:hsl(${hueFor(wp.site)} 45% 42%)">${esc((wp.name || '?').trim()[0].toUpperCase())}</span>
         <span><b>Post to ${esc(wp.site.replace(/^https?:\/\//, ''))}</b><small id="nSiteSay">As a note: without a title, its first words are used. It goes on your Notes page and in its feed.</small></span></label>
@@ -8832,18 +8834,28 @@
     $('nPhoto').onchange = async () => {
       const file = $('nPhoto').files[0]; if (!file) return;
       $('nNote').textContent = 'Getting the photo ready…'; $('nNote').classList.remove('err');
-      try { photo = await shrinkPhoto(file); $('nPrev').src = photo; $('nPhotoBox').hidden = false; $('nPhotoBtn').hidden = true; if ($('nFlickrBtn')) $('nFlickrBtn').hidden = true; $('nNote').textContent = ''; keep(); $('nAlt').focus(); }
+      try { photo = await shrinkPhoto(file); unsSet(null); $('nPrev').src = photo; $('nPhotoBox').hidden = false; $('nPhotoBtn').hidden = true; if ($('nFlickrBtn')) $('nFlickrBtn').hidden = true; if ($('nUnsBtn')) $('nUnsBtn').hidden = true; $('nNote').textContent = ''; keep(); $('nAlt').focus(); }
       catch { photo = ''; $('nNote').textContent = 'Couldn’t open that picture. Try another one, or save it as a JPEG first.'; $('nNote').classList.add('err'); }
       $('nPhoto').value = ''; count();
     };
-    $('nPhotoX').onclick = () => { photo = ''; $('nPhotoBox').hidden = true; $('nPhotoBtn').hidden = false; if ($('nFlickrBtn')) $('nFlickrBtn').hidden = false; $('nAlt').value = ''; keep(); count(); };
+    $('nPhotoX').onclick = () => { photo = ''; unsSet(null); $('nPhotoBox').hidden = true; $('nPhotoBtn').hidden = false; if ($('nFlickrBtn')) $('nFlickrBtn').hidden = false; if ($('nUnsBtn')) $('nUnsBtn').hidden = false; $('nAlt').value = ''; keep(); count(); };
     // one of your Flickr photos as the note's picture (it's copied to your site like any picture)
-    const flSet = (data, alt) => { photo = data; $('nPrev').src = data; $('nPhotoBox').hidden = false; $('nPhotoBtn').hidden = true; if ($('nFlickrBtn')) $('nFlickrBtn').hidden = true; if (!$('nAlt').value.trim()) $('nAlt').value = alt || ''; $('nNote').textContent = ''; keep(); count(); $('nAlt').focus(); };
+    const flSet = (data, alt, credit) => { photo = data; unsSet(credit || null); $('nPrev').src = data; $('nPhotoBox').hidden = false; $('nPhotoBtn').hidden = true; if ($('nFlickrBtn')) $('nFlickrBtn').hidden = true; if ($('nUnsBtn')) $('nUnsBtn').hidden = true; if (!$('nAlt').value.trim()) $('nAlt').value = alt || ''; $('nNote').textContent = ''; keep(); count(); $('nAlt').focus(); };
     if ($('nFlickrBtn')) $('nFlickrBtn').onclick = () => flPick(flSet);
+    // a free photo from Unsplash (David, Dec 18): the note's featured image, credited to its photographer as Unsplash asks
+    function unsSet(c) {
+      uns = c && c.by ? { by: c.by, by_url: c.by_url || '', link: c.link || '' } : null;
+      $('nUns').hidden = !uns;
+      if (uns) $('nUnsBy').innerHTML = `Photo by <button class="b-link" type="button" data-mext="${esc(uns.by_url)}">${esc(uns.by)}</button> on <button class="b-link" type="button" data-mext="${esc(uns.link)}">Unsplash</button> · <button class="b-link" id="nUnsAgain" type="button">Pick another</button>`;
+      if (uns) $('nUnsAgain').onclick = () => unPick(flSet, $('nTitle').value);
+    }
+    const unsWhere = () => el.querySelector('input[name="nUnsWhere"]:checked')?.value || 'featured';
+    el.querySelectorAll('input[name="nUnsWhere"]').forEach(x => x.onchange = () => keep());
+    if ($('nUnsBtn')) $('nUnsBtn').onclick = () => unPick(flSet, $('nTitle').value);
     const say = (t, err) => { $('nNote').textContent = t; $('nNote').classList.toggle('err', !!err); };
     // Keep what's written as it's written, and bring it back next time
     const keep = () => {
-      const d = { title: $('nTitle').value, text: text.value, link: $('nLink').hidden ? '' : $('nLink').value, alt: $('nAlt').value, rss: $('nRss').checked };
+      const d = { title: $('nTitle').value, text: text.value, link: $('nLink').hidden ? '' : $('nLink').value, alt: $('nAlt').value, rss: $('nRss').checked, uns, unsWhere: unsWhere() };
       if (d.title.trim() || d.text.trim() || d.link.trim() || photo) store.set(dkey, JSON.stringify(d)); else store.set(dkey, '');
       if (photo) NOTE_PH.set(dkey, photo); else NOTE_PH.delete(dkey);
     };
@@ -8853,10 +8865,11 @@
       $('nTitle').value = kept?.title || ''; text.value = kept?.text || '';
       if (kept?.link && $('nLinkBtn')) { $('nLink').hidden = false; $('nLinkBtn').hidden = true; $('nLink').value = kept.link; }
       const ph = NOTE_PH.get(dkey);
-      if (ph) { photo = ph; $('nPrev').src = ph; $('nPhotoBox').hidden = false; $('nPhotoBtn').hidden = true; if ($('nFlickrBtn')) $('nFlickrBtn').hidden = true; }
+      if (ph && kept?.uns) { unsSet(kept.uns); const w = el.querySelector(`input[name="nUnsWhere"][value="${kept.unsWhere === 'both' ? 'both' : 'featured'}"]`); if (w) w.checked = true; }
+      if (ph) { photo = ph; $('nPrev').src = ph; $('nPhotoBox').hidden = false; $('nPhotoBtn').hidden = true; if ($('nFlickrBtn')) $('nFlickrBtn').hidden = true; if ($('nUnsBtn')) $('nUnsBtn').hidden = true; }
       $('nAlt').value = kept?.alt || '';
       $('nNote').innerHTML = 'Your unfinished note is back. <button class="b-link" id="nDiscard" type="button">Start over</button>';
-      $('nDiscard').onclick = () => { forget(); $('nTitle').value = text.value = $('nAlt').value = ''; photo = ''; $('nPhotoBox').hidden = true; $('nPhotoBtn').hidden = false; say(''); count(); text.focus(); };
+      $('nDiscard').onclick = () => { forget(); $('nTitle').value = text.value = $('nAlt').value = ''; photo = ''; unsSet(null); $('nPhotoBox').hidden = true; $('nPhotoBtn').hidden = false; say(''); count(); text.focus(); };
     }
     if (give?.text && !text.value.trim()) { text.value = give.text; text.focus(); text.setSelectionRange(text.value.length, text.value.length); count(); }
     if (give?.photo) { flSet(give.photo, give.alt); text.focus(); }
@@ -8880,14 +8893,14 @@
       try {
         if (toSite()) {
           say(draft ? 'Saving the draft…' : `Posting to ${rss() ? 'RSS Club on ' : ''}${wp.site.replace(/^https?:\/\//, '')}…`);
-          const r = await invoke('site_note', { title: $('nTitle').value.trim(), text: words, link: link(), linkTitle: it ? headline(it) : '', photo, alt, draft, linkImage: it && isWeb(it.image) ? it.image : '', linkSite: it ? (srcLabel(it) || f?.title || '') : '', category: rss() ? 'rss-club' : null });
+          const r = await invoke('site_note', { title: $('nTitle').value.trim(), text: words, link: link(), linkTitle: it ? headline(it) : '', photo, alt, draft, linkImage: it && isWeb(it.image) ? it.image : '', linkSite: it ? (srcLabel(it) || f?.title || '') : '', category: rss() ? 'rss-club' : null, featuredOnly: !!uns && unsWhere() === 'featured', credit: photo && uns ? uns : null });
           if (draft && !toTumblr()) { forget(); el.hidden = true; status(`Saved as a draft on your site. Finish it in ${siteApp()} whenever you like.`); return; }
           home = r.url; forget();
         }
         // Post to Tumblr or Both: the full note on Tumblr (not a copy that links home)
         if (toTumblr()) {
           say(draft ? 'Saving the draft on Tumblr…' : 'Posting to Tumblr…');
-          const r = await invoke('tumblr_write', { kind: 'note', title: $('nTitle').value.trim(), text: words, photo, alt, draft, link: link(), linkTitle: it ? headline(it) : '' });
+          const r = await invoke('tumblr_write', { kind: 'note', title: $('nTitle').value.trim(), text: photo && uns ? `${words}\n\nPhoto by ${uns.by} on Unsplash: ${uns.link}`.trim() : words, photo, alt, draft, link: link(), linkTitle: it ? headline(it) : '' });
           if (draft) { forget(); el.hidden = true; status(toSite() ? 'Saved as a draft on your site and on Tumblr.' : 'Saved to your Tumblr drafts.'); return; }
           if (!home) home = r.url; onTumblrToo = true; forget();
         }
@@ -8896,8 +8909,12 @@
           say(home ? 'Posted on your site. Sharing the copies…' : 'Posting…');
           const t = $('nTitle').value.trim();
           // a titled note's copies lead with the title (a copy with a photo gets no link card to carry it)
-          const copy = home && t ? (words ? `${t}\n\n${words}` : t) : words;
-          const res = await invoke('social_share_note', { networks: picks, text: copy, link: home || link(), title: home ? (t || `A note on ${wp.name || 'my site'}`) : (it ? headline(it) : ''), photo, alt, video: home ? link() : '', videoTitle: it ? headline(it) : '',
+          let copy = home && t ? (words ? `${t}\n\n${words}` : t) : words;
+          // an Unsplash photo: with a note on your site, the copies show it through the note's link card (where it's
+          // credited); copies on their own carry the photo with a short credit
+          let cphoto = photo;
+          if (photo && uns) { if (home) cphoto = ''; else copy = `${copy}\n\n📷 ${uns.by} / Unsplash`.trim(); }
+          const res = await invoke('social_share_note', { networks: picks, text: copy, link: home || link(), title: home ? (t || `A note on ${wp.name || 'my site'}`) : (it ? headline(it) : ''), photo: cphoto, alt: cphoto ? alt : '', video: home ? link() : '', videoTitle: it ? headline(it) : '',
             // the post the note is about becomes the copy's card (Bluesky) or preview (Mastodon); the link home goes in the words
             about: home ? link() : '', aboutTitle: it ? headline(it) : '', aboutSite: it ? (srcLabel(it) || f?.title || (String(it.id).startsWith('flickr-person-') ? 'Flickr' : '')) : '', aboutImage: it && isWeb(it.image) ? it.image : '' });
           shared = res.filter(r => !r.error).map(r => NET[r.network]); bad = res.filter(r => r.error);
@@ -11833,6 +11850,57 @@
     if (FL.mine == null && !FL.mBusy) { FL.mErr = ''; flMine(1); }
     paint();
     const wait = setInterval(() => { if (el.hidden) { clearInterval(wait); return; } if (FL.mine != null || FL.mErr) { clearInterval(wait); paint(); } }, 400);
+  }
+
+  // Picking a free photo from Unsplash for a note (David, Dec 18). The grid shows Unsplash's own pictures, as
+  // Unsplash asks; the photo you tap is fetched (and Unsplash told, which it requires) by the Rust side.
+  const UN = { q: '', o: 'landscape', list: null, page: 1, pages: 1, err: '', busy: false };
+  const UN_STOP = new Set('a an and are as at be but by for from had has have i i\'m in is it it\'s its just me my of on or our so that the this to was we were what when with you your'.split(' '));
+  // a search to start from: the note's title (without it, Unsplash's own picks), so the first photos already fit
+  const unGuess = words => [...new Set((words || '').toLowerCase().replace(/https?:\/\/\S+/g, ' ').match(/[a-z][a-z'-]{3,}/g) || [])]
+    .filter(w => !UN_STOP.has(w)).slice(0, 3).join(' ');
+  function unPick(done, words) {
+    let el = $('unPick');
+    if (!el) { el = document.createElement('div'); el.id = 'unPick'; el.className = 'flv fl-pick un-pick'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Pick a free photo from Unsplash'); document.body.appendChild(el); }
+    const ORI = [['landscape', 'Wide'], ['portrait', 'Tall'], ['squarish', 'Square']];
+    const paint = (sayText, bad) => {
+      const list = UN.list || [];
+      el.innerHTML = `<div class="flp-sheet"><div class="flv-top"><b>Pick a free photo from Unsplash</b><button class="btn" type="button" data-unpick="close">Cancel</button></div>
+        <form class="un-search" id="unForm"><input id="unQ" type="search" placeholder="Search free photos" value="${esc(UN.q)}" autocomplete="off" enterkeyhint="search"><button class="btn" type="submit">Search</button></form>
+        <div class="un-chips">${ORI.map(([k, n]) => `<button type="button" class="un-chip${UN.o === k ? ' on' : ''}" data-unori="${k}" aria-pressed="${UN.o === k}">${n}</button>`).join('')}</div>
+        ${sayText ? `<p class="tm-tip tb-say${bad ? ' err' : ''}">${esc(sayText)}</p>` : ''}
+        ${UN.list == null ? `<p class="day-note">${UN.err ? esc(UN.err) : 'Looking on Unsplash…'}</p>` : list.length ? `<div class="un-grid">${list.map((p, i) => `<button class="un-tile" type="button" data-unpick="${i}" style="background:${esc(p.color || '#ccc')}" title="${esc(p.alt || '')}"><img src="${esc(p.thumb)}" alt="${esc(p.alt || '')}" loading="lazy" referrerpolicy="no-referrer"><span>${esc(p.by)}</span></button>`).join('')}</div>
+          ${UN.page < UN.pages ? `<div class="un-more"><button class="btn" type="button" data-unmore="1"${UN.busy ? ' disabled' : ''}>${UN.busy ? 'Getting more…' : 'More photos'}</button></div>` : ''}` : `<p class="day-note">No photos for “${esc(UN.q)}”. Try other words.</p>`}
+        <p class="tm-tip">Free to use. The photo goes to your site as the note’s featured image, with “Photo by … on Unsplash” under the note, as Unsplash asks.</p></div>`;
+      el.hidden = false;
+      $('unForm').onsubmit = e => { e.preventDefault(); UN.q = $('unQ').value.trim(); find(); };
+    };
+    const find = async more => {
+      if (more) { if (UN.busy) return; UN.busy = true; paint(); } else { UN.list = null; UN.err = ''; UN.page = 1; paint(); }
+      const q = UN.q, o = UN.o, page = more ? UN.page + 1 : 1;
+      try {
+        const r = await invoke('unsplash_search', { query: q, orientation: o, page });
+        if (q !== UN.q || o !== UN.o) return; // a newer search took over
+        UN.list = more ? [...(UN.list || []), ...r.photos] : r.photos; UN.page = page; UN.pages = r.pages || 1;
+      } catch (err) { if (!more) { UN.list = null; UN.err = msg(err); } }
+      UN.busy = false;
+      if (!el.hidden) paint();
+    };
+    el.onclick = async e => {
+      const o = e.target.closest('[data-unori]'); if (o) { UN.o = o.dataset.unori; UN.q = $('unQ').value.trim(); find(); return; }
+      if (e.target.closest('[data-unmore]')) { find(true); return; }
+      const b = e.target.closest('[data-unpick]');
+      if (e.target === el || b?.dataset.unpick === 'close') { el.hidden = true; return; }
+      if (!b) return;
+      const p = (UN.list || [])[+b.dataset.unpick]; if (!p) return;
+      paint('Getting the photo from Unsplash…');
+      try { const data = await invoke('unsplash_pick', { url: p.full, dl: p.dl }); el.hidden = true; done(data, p.alt ? p.alt.charAt(0).toUpperCase() + p.alt.slice(1) : '', { by: p.by, by_url: p.by_url, link: p.link }); }
+      catch (err) { paint(msg(err), true); }
+    };
+    el.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); el.hidden = true; } };
+    const guess = unGuess(words);
+    if (UN.list == null || (guess && !UN.q)) { UN.q = UN.q || guess; find(); } else paint();
+    setTimeout(() => $('unQ')?.focus(), 30);
   }
 
   // ---- On your site (David, Dec 15): comments on your own WordPress posts, waiting ones first, answered and

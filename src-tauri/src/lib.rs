@@ -13,6 +13,7 @@ mod reply;
 mod social;
 mod tumblr;
 mod flickr;
+mod unsplash;
 mod micropub;
 mod sources;
 mod sync;
@@ -3959,7 +3960,9 @@ fn app_info(app: AppHandle) -> serde_json::Value {
     // the Journal's map tiles: CARTO's key (CARTO_KEY at build time; tile keys are public by design)
     let map_key = option_env!("CARTO_KEY").map(str::trim).unwrap_or("");
     let flavor = if is_myday_app(&app) { "myday" } else { "readingroom" };
-    serde_json::json!({ "platform": platform, "mobile": cfg!(mobile), "version": env!("CARGO_PKG_VERSION"), "map_key": map_key, "flavor": flavor })
+    serde_json::json!({ "platform": platform, "mobile": cfg!(mobile), "version": env!("CARGO_PKG_VERSION"), "map_key": map_key, "flavor": flavor,
+        // the Note sheet's "+ From Unsplash" shows only in builds made with Unsplash's key
+        "unsplash": !option_env!("UNSPLASH_KEY").unwrap_or("").trim().is_empty() })
 }
 
 #[tauri::command]
@@ -4414,6 +4417,8 @@ pub fn run() {
             flickr::flickr_person,
             flickr::flickr_edit,
             flickr::flickr_picture,
+            unsplash::unsplash_search,
+            unsplash::unsplash_pick,
             flickr::flickr_albums,
             flickr::flickr_album,
             flickr::flickr_faves,
