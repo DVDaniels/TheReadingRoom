@@ -11364,8 +11364,9 @@
     const p = cafePulse(posts, soc);
     const dropped = p.today.size, here = [...p.recent.values()];
     const head = p.word || (PULSE.times === null ? 'Looking in…' : dropped ? 'Today in the Café' : 'Quiet so far today');
-    const who = !dropped ? `None of your ${p.people} ${p.people === 1 ? 'person has' : 'people have'} posted yet today`
-      : `${dropped} of your ${p.people} ${p.people === 1 ? 'person' : 'people'} dropped by today`;
+    // David, Dec 18: the people you read are the Café's customers
+    const who = !dropped ? 'No customers have stopped by the Café yet today'
+      : `${dropped} ${dropped === 1 ? 'customer' : 'customers'} of the Café stopped by today`;
     const line = [who, here.length ? `${here.length} in the last hour` : ''].filter(Boolean).join(' · ');
     const max = Math.max(1, ...p.todayBars, ...(p.usualBars || []));
     const bars = p.usualBars || p.todayN ? `<div class="pl-bars" role="img" aria-label="Posts by hour today${p.usualBars ? ', next to a usual day' : ''}">${p.todayBars.map((n, h) => {
@@ -13301,8 +13302,8 @@
     paintTalkHead();
     // Three tabs (in the title row): the Neighborhood, Following (Mastodon and Bluesky), and You
     const { tab } = talkTabsInfo();
-    if (tab === 'blogs') return `<div class="nb-col">${who ? personHtml(who) : neighborhoodHtml()}</div>`;
-    if (tab === 'you') return `<div class="nb-col">${profilesHtml()}${youHtml()}</div>`;
+    if (tab === 'blogs') return `<div class="nb-col nb-wide">${who ? personHtml(who) : neighborhoodHtml()}</div>`;
+    if (tab === 'you') return `<div class="nb-col nb-wide">${profilesHtml()}${youHtml()}</div>`;
     if (tab === 'search') return talkSearchHtml();
     return `<div class="tcols"><div class="tmain"><h2 class="sec-t">Shared by people you follow</h2><p class="sec-s">Only the posts that share something to read. No doom-scrolling.</p>${sharedHtml()}</div>
         <aside class="tside">${sideHtml()}</aside></div>`;

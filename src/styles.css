@@ -6934,3 +6934,7 @@ body.welcome .nav .count, body.welcome .tb-n { visibility: hidden; }
 .pl { position: relative; }
 .pl:not(.small) > .pl-text .nb-min { position: absolute; top: 12px; right: 12px; }
 .pl:not(.small) .pl-chart { margin-right: 18px; }
+/* the Café's cards reach as far as its top bar (David, Dec 18) */
+.nb-col.nb-wide { max-width: none; }
+.nb-wide .pl { grid-template-columns: minmax(0, 1fr) minmax(0, 460px); }
+html[data-theme="dark"] .pl.slow, html[data-theme="dark"] .pl.quiet, html[data-theme="midnight"] .pl.slow, html[data-theme="midnight"] .pl.quiet { --pl: #a9b8d0; }
