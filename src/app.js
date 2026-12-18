@@ -10924,7 +10924,7 @@
     }
     SOC.nbUnreadIds = unreadHere.map(i => i.id);
     const readTop = unreadHere.length > 1 ? `<button class="btn nb-readtop" data-talk="nbreadall">Mark all ${unreadHere.length} as read</button>` : '';
-    const opener = nbOpener(posts, soc, x, facesHtml, chips, readTop);
+    const opener = cafePulseHtml(posts, soc) + nbOpener(posts, soc, x, facesHtml, chips, readTop);
     const tlabel = topic && (topicCloud(posts).find(c => c.k === topic)?.label || topic);
     const bars = (grp ? `<div class="nb-bar"><span><b>${esc(grp.name)}</b> · ${groupIds(grp).size} ${groupIds(grp).size === 1 ? 'person' : 'people'}</span><button class="linkish" data-talk="grpedit" data-g="${esc(grp.id)}">Rename or delete</button><button class="nb-x sm" data-talk="nbgroup" data-g="" aria-label="Show everyone" title="Show everyone">×</button></div>` : '')
       + (topic ? `<div class="nb-bar"><span>Posts about <b>#${esc(tlabel)}</b></span><button class="linkish" data-talk="topicmute" data-t="${esc(topic)}">Mute this topic</button><button class="nb-x sm" data-talk="topic" data-t="" aria-label="All topics" title="All topics">×</button></div>` : '');
@@ -11291,6 +11291,97 @@
   }
 
   // "Since you were here": what's new, in a sentence, before you scroll
+  // ---- How busy is the Café? (David, Dec 18: "How many people are in the café? And is it busy today?")
+  // The app has no server and doesn't watch anyone, so "in the Café" means your own people: who has posted today
+  // and in the last hour, next to how many posts a usual day of the same weekday has had by this time. The usual
+  // day comes from the last four weeks of post dates (Rust post_times: kept stories plus the archive of older ones).
+  const PULSE = { day: '', times: null, asking: false };
+  function pulseTimes() {
+    const day = new Date().toDateString();
+    if (PULSE.day === day || PULSE.asking) return PULSE.times;
+    PULSE.asking = true;
+    const feeds = S.feeds.filter(f => kindOf(f) === 'person' && !isEmailFeed(f) && !isOwn(f.id)).map(f => f.id);
+    invoke('post_times', { feeds, days: 29 }).then(r => { PULSE.times = r || []; PULSE.day = day; })
+      .catch(() => { PULSE.times = []; PULSE.day = day; })
+      .finally(() => { PULSE.asking = false; if (S.view === 'talk') renderList(); });
+    return PULSE.times;
+  }
+  const hourLabel = h => new Date(2026, 0, 1, h).toLocaleTimeString([], { hour: 'numeric' }).replace(':00', '').replace(/\s/g, '\u202f');
+  function cafePulse(posts, soc) {
+    const now = new Date(), start = new Date(now); start.setHours(0, 0, 0, 0);
+    const t0 = start.getTime(), hourAgo = now.getTime() - 3600e3;
+    // Who dropped by today (blog posts and their notes on Mastodon and Bluesky), and who's around this last hour
+    const today = new Map(), recent = new Map();
+    const seen = (f, at) => { if (!f || isOwn(f.id) || at < t0) return; today.set(f.id, f); if (at > hourAgo) recent.set(f.id, f); };
+    for (const i of posts) seen(nbWho(i), Date.parse(i.date));
+    for (const s of soc.notes) seen(s.f, Date.parse(s.n.created_at));
+    const nowH = now.getHours();
+    const todayBars = Array(24).fill(0);
+    let todayN = 0;
+    for (const i of posts) { const at = Date.parse(i.date); if (at >= t0 && at <= now.getTime() && !isOwn(i.feed_id)) { todayBars[new Date(at).getHours()]++; todayN++; } }
+    // A usual day: the same weekday over the last four weeks (every day when that's too thin)
+    const times = pulseTimes();
+    let usual = null, usualBars = null, peak = -1;
+    if (times && times.length) {
+      const days = new Map(); // date string → { wd, bars }
+      for (const [, d] of times) {
+        const at = new Date(d); if (isNaN(at) || at.getTime() >= t0) continue;
+        const k = at.toDateString();
+        if (!days.has(k)) days.set(k, { wd: at.getDay(), bars: Array(24).fill(0) });
+        days.get(k).bars[at.getHours()]++;
+      }
+      const oldest = Math.min(...[...days.keys()].map(k => Date.parse(k)));
+      const span = Math.round((t0 - oldest) / DAY); // how many days back we can see
+      if (span >= 7) {
+        const sameDay = [], every = [];
+        for (let k = 1; k <= Math.min(span, 28); k++) {
+          const d = new Date(t0 - k * DAY + 12 * 3600e3); // noon, so a clock change can't skip a day
+          const bars = days.get(d.toDateString())?.bars || Array(24).fill(0);
+          every.push(bars); if (d.getDay() === now.getDay()) sameDay.push(bars);
+        }
+        const sum = list => list.reduce((n, b) => n + b.reduce((a, c) => a + c, 0), 0);
+        const use = sameDay.length >= 2 && sum(sameDay) >= 6 ? sameDay : every;
+        usualBars = Array.from({ length: 24 }, (_, h) => use.reduce((n, b) => n + b[h], 0) / use.length);
+        const frac = now.getMinutes() / 60;
+        usual = usualBars.slice(0, nowH).reduce((a, c) => a + c, 0) + usualBars[nowH] * frac;
+        peak = usualBars.indexOf(Math.max(...usualBars));
+        PULSE.sameDay = use === sameDay;
+      }
+    }
+    let level = '', word = '';
+    if (usual !== null) {
+      const r = (todayN + 1) / (usual + 1); // +1 keeps an early morning's 1 vs 0 from reading as "twice as busy"
+      level = r >= 1.8 ? 'packed' : r >= 1.3 ? 'busy' : r <= 0.55 ? 'quiet' : r <= 0.8 ? 'slow' : 'usual';
+      const wd = now.toLocaleDateString([], { weekday: 'long' });
+      const forDay = PULSE.sameDay ? ` for a ${wd}` : '';
+      word = { packed: `Much busier than usual${forDay}`, busy: `Busier than usual${forDay}`, usual: `About as busy as a usual ${PULSE.sameDay ? wd : 'day'}`, slow: `A bit quieter than usual${forDay}`, quiet: `Quieter than usual${forDay}` }[level];
+    }
+    const people = S.feeds.filter(f => kindOf(f) === 'person' && !isEmailFeed(f) && !isSocialFeed(f) && !isOwn(f.id)).length;
+    return { today, recent, todayN, todayBars, usual, usualBars, peak, level, word, people, nowH };
+  }
+  function cafePulseHtml(posts, soc) {
+    const small = store.get('pulseMin') === '1';
+    const p = cafePulse(posts, soc);
+    const dropped = p.today.size, here = [...p.recent.values()];
+    const head = p.word || (PULSE.times === null ? 'Looking in…' : dropped ? 'Today in the Café' : 'Quiet so far today');
+    const who = !dropped ? `None of your ${p.people} ${p.people === 1 ? 'person has' : 'people have'} posted yet today`
+      : `${dropped} of your ${p.people} ${p.people === 1 ? 'person' : 'people'} dropped by today`;
+    const line = [who, here.length ? `${here.length} in the last hour` : ''].filter(Boolean).join(' · ');
+    const max = Math.max(1, ...p.todayBars, ...(p.usualBars || []));
+    const bars = p.usualBars || p.todayN ? `<div class="pl-bars" role="img" aria-label="Posts by hour today${p.usualBars ? ', next to a usual day' : ''}">${p.todayBars.map((n, h) => {
+      const u = p.usualBars ? p.usualBars[h] : 0;
+      return `<span class="pl-h${h === p.nowH ? ' now' : ''}${h > p.nowH ? ' later' : ''}" title="${esc(hourLabel(h))}: ${h > p.nowH ? '' : `${n} today · `}${p.usualBars ? `about ${Math.round(u * 10) / 10} on a usual day` : ''}"><i class="u" style="height:${Math.round(u / max * 100)}%"></i>${h <= p.nowH ? `<i class="t" style="height:${Math.round(n / max * 100)}%"></i>` : ''}</span>`;
+    }).join('')}</div><div class="pl-axis"><span>${hourLabel(0)}</span><span>${hourLabel(6)}</span><span>${hourLabel(12)}</span><span>${hourLabel(18)}</span><span></span></div>` : '';
+    const key = p.usualBars ? `<p class="pl-key"><i class="t"></i>Today <i class="u"></i>A usual ${PULSE.sameDay ? new Date().toLocaleDateString([], { weekday: 'long' }) : 'day'}${p.peak >= 0 && p.usualBars[p.peak] > 0 ? ` · busiest around ${esc(hourLabel(p.peak))}` : ''}</p>`
+      : PULSE.times ? '<p class="pl-key">Give it a week, and this shows how today compares with a usual day.</p>' : '';
+    const faces = here.length ? `<div class="pl-here"><span>Here now</span>${here.slice(0, 6).map(f => `<button class="pl-face" data-talk="nbwho" data-feed="${esc(f.id)}" title="${esc(f.title)} posted in the last hour">${nbFace(f, 'nb-av sm')}</button>`).join('')}${here.length > 6 ? `<b>+${here.length - 6}</b>` : ''}</div>` : '';
+    if (small) return `<section class="pl small ${p.level || 'none'}" aria-label="How busy the Café is today"><div class="pl-text"><div class="pl-top"><span class="pl-dot" aria-hidden="true"></span><span class="pl-h1">${esc(head)}</span><span class="pl-line">${esc(line)}</span><button class="nb-min" data-talk="pulsemin" title="Show more" aria-label="Show more">+</button></div></div></section>`;
+    return `<section class="pl ${p.level || 'none'}" aria-label="How busy the Café is today">
+      <div class="pl-text"><div class="pl-top"><span class="pl-dot" aria-hidden="true"></span><span class="nb-open-k">How busy</span><button class="nb-min" data-talk="pulsemin" title="${small ? 'Show more' : 'Fold away'}" aria-label="${small ? 'Show more' : 'Fold away'}">${small ? '+' : '–'}</button></div>
+        <p class="pl-h1">${esc(head)}</p><p class="pl-line">${esc(line)}</p>${faces}</div>
+      <div class="pl-chart">${bars}${key}</div></section>`;
+  }
+
   function nbOpener(posts, soc, x, facesHtml = '', chips = '', readTop = '') {
     const first = !SOC.nbVisit, cut = first ? Date.now() - 7 * DAY : SOC.nbVisit, mine = myFeed();
     const fresh = posts.filter(i => Date.parse(i.date) > cut && !isOwn(i.feed_id));
@@ -13623,6 +13714,7 @@
     if (k === 'nbwelcomed') { store.set('nbWelcomed', '1'); renderList(); return; }
     if (k === 'nbhinted') { store.set('nbHinted', '1'); renderList(); return; }
     if (k === 'nbdots') { SOC.moreOpen = b.dataset.id; renderList(); return; }
+    if (k === 'pulsemin') { store.set('pulseMin', store.get('pulseMin') === '1' ? '0' : '1'); renderList(); return; }
     if (k === 'nbmin') { store.set('nbMin', store.get('nbMin') === '1' ? '0' : '1'); renderList(); return; }
     if (k === 'nbmore') { SOC.nbShown = (SOC.nbShown || 30) + 30; renderList(); return; }
     if (k === 'nbsave') { const it = item(b.dataset.id); if (it) { mark(it.id, { saved: !it.saved }); status(it.saved ? 'Removed from Read later.' : 'Saved to Read later.'); } return; }

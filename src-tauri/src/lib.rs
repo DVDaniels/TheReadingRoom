@@ -3834,6 +3834,26 @@ async fn smallweb_feed(state: State<'_, Shared>) -> Result<Vec<topics::SmallPost
     topics::smallweb(&state.client).await.map(|p| p.into_iter().take(30).collect())
 }
 
+/// When the people you read posted over the last few weeks (kept stories and the light archive copies of older ones),
+/// so the Café can say how busy today is next to a usual day. Only dates leave the database, never text.
+#[tauri::command]
+fn post_times(state: State<'_, Shared>, feeds: Vec<i64>, days: i64) -> Result<Vec<(i64, String)>, String> {
+    if feeds.is_empty() {
+        return Ok(Vec::new());
+    }
+    let since = (chrono::Utc::now() - chrono::Duration::days(days.clamp(1, 60))).format("%Y-%m-%dT%H:%M:%SZ").to_string();
+    let ids = feeds.iter().map(|f| f.to_string()).collect::<Vec<_>>().join(",");
+    let conn = state.db.lock().unwrap();
+    let mut st = conn
+        .prepare(&format!(
+            "SELECT feed_id, date FROM items WHERE date >= ?1 AND feed_id IN ({ids})
+             UNION SELECT feed_id, date FROM archive WHERE date >= ?1 AND feed_id IN ({ids})"
+        ))
+        .map_err(err)?;
+    let rows = st.query_map([&since], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))).map_err(err)?;
+    Ok(rows.filter_map(Result::ok).collect())
+}
+
 /// Everyone on one writer's blogroll, for their page in Conversations.
 #[tauri::command]
 async fn person_blogroll(state: State<'_, Shared>, site: String) -> Result<Vec<discover::Entry>, String> {
@@ -4487,6 +4507,7 @@ pub fn run() {
             person_blogroll,
             goodweb::good_web,
             now_page,
+            post_times,
             social::site_like,
             social::social_like,
             webmention::wm_counts,
