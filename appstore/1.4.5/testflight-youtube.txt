@@ -11,6 +11,7 @@ CONNECT YOUR CHANNEL
 Have more than one channel? Add another from the YouTube tab or Settings. Each keeps its own sign-in.
 
 NEW IN 1.4.5
+- Café: a How busy card when you walk in. It says whether today is busier or quieter than a usual day of the week, how many of your people dropped by, who posted in the last hour, and shows a small chart by hour.
 - Notes: + From Unsplash finds a free photo for your note. It becomes the note's featured image (or also shows in the note), with the photographer credited.
 - Chat: Leave chat in an open chat. Chats with people you've blocked on Bluesky, or who blocked you, no longer show.
 
@@ -28,6 +29,7 @@ GOOD TO KNOW
 - The app checks your channels when it opens and every 15 minutes.
 
 PLEASE TRY
+- Open the Café. Does How busy look right for today? Tap a face under Here now, and fold the card with the – button.
 - Write a new note, tap + From Unsplash and pick a photo. Check the featured image and the credit on your site.
 - Open a chat and use Leave chat.
 - Connect your channel. Do your numbers, the chart and your video cards show on Home?
