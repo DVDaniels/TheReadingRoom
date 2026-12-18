@@ -3225,9 +3225,12 @@ pub async fn site_note(title: Option<String>, text: String, link: String, link_t
         if !image.is_empty() && !featured_only.unwrap_or(false) {
             // an image block with "click to enlarge" on, so readers can see the photo full size (and its credit, if it has one)
             let cap = caption.as_ref().map(|c| format!("<figcaption class=\"wp-element-caption\">{c}</figcaption>")).unwrap_or_default();
+            // an Unsplash photo in the words is hotlinked from Unsplash, as its API rules ask (the featured image has
+            // to be a copy in your Media Library, which is what Unsplash's own WordPress plugin does too)
+            let shown = credit.as_ref().and_then(crate::unsplash::hotlink).unwrap_or_else(|| image.clone());
             html.push_str(&format!(
                 "\n<!-- wp:image {{\"id\":{media_id},\"sizeSlug\":\"large\",\"linkDestination\":\"none\",\"lightbox\":{{\"enabled\":true}},\"className\":\"note-photo\"}} -->\n<figure class=\"wp-block-image size-large note-photo\"><img src=\"{}\" alt=\"{}\" class=\"wp-image-{media_id}\"/>{cap}</figure>\n<!-- /wp:image -->",
-                html_escape::encode_double_quoted_attribute(&image),
+                html_escape::encode_double_quoted_attribute(&shown),
                 html_escape::encode_double_quoted_attribute(alt.trim())
             ));
         } else if let Some(c) = &caption {
