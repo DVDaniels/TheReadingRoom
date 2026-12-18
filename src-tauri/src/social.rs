@@ -418,6 +418,8 @@ fn chat_person(a: &Value) -> Value {
         "name": Some(st(a, "displayName")).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| handle.clone()),
         "avatar": st(a, "avatar"),
         "url": format!("https://bsky.app/profile/{handle}"),
+        // you blocked them, or they blocked you, on Bluesky
+        "blocked": !st(a, "viewer.blocking").is_empty() || a["viewer"]["blockedBy"].as_bool() == Some(true),
     })
 }
 
@@ -475,6 +477,8 @@ fn chat_item(c: &Value, me: &str) -> Value {
         "unread": c["unreadCount"].as_i64().unwrap_or(0),
         "muted": c["muted"].as_bool().unwrap_or(false),
         "request": st(c, "status") == "request",
+        // a chat with only people you've blocked (or who blocked you): the app leaves it out
+        "blocked": !members.is_empty() && members.iter().all(|m| m["blocked"].as_bool() == Some(true)),
     })
 }
 
@@ -545,6 +549,13 @@ pub async fn bsky_chat_messages(id: String, cursor: Option<String>) -> Result<Va
 #[tauri::command]
 pub async fn bsky_chat_read(id: String) -> Result<(), String> {
     bsky(false, "chat.bsky.convo.updateRead", &[], Some(json!({ "convoId": id }))).await.map(|_| ())
+}
+
+/// Leave a chat: it goes from your list on Bluesky too (Bluesky's "Leave conversation"). Your messages stay with the
+/// other person.
+#[tauri::command]
+pub async fn bsky_chat_leave(id: String) -> Result<(), String> {
+    bsky(false, "chat.bsky.convo.leaveConvo", &[], Some(json!({ "convoId": id }))).await.map(|_| ())
 }
 
 /// Answer in a chat. Answering a message request accepts it first, the way it does in Bluesky.
