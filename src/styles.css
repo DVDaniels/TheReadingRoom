@@ -6878,3 +6878,23 @@ body.welcome .nav .count, body.welcome .tb-n { visibility: hidden; }
 .head .head-q figcaption .q-share { margin-left: 4px; }
 .ag .ag-quote small .q-share { color: var(--ag-mute); }
 .ag .ag-quote small .q-share:hover { color: var(--ag-gold); background: color-mix(in srgb, var(--ag-gold) 14%, transparent); }
+
+/* picking a free photo from Unsplash for a note (Dec 18, 2026) */
+.un-pick .un-search { display: flex; gap: 8px; margin: 4px 0 8px; }
+.un-pick .un-search input { flex: 1; min-width: 0; font: inherit; font-size: 15px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
+.un-pick .un-chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 10px; }
+.un-pick .un-chip { font: inherit; font-size: 13px; padding: 4px 12px; border-radius: 99px; border: 1px solid var(--line); background: none; color: var(--muted); cursor: pointer; }
+.un-pick .un-chip.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.un-pick .un-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; margin: 0 0 10px; }
+.un-pick .un-tile { position: relative; display: block; padding: 0; border: 2px solid transparent; border-radius: 10px; overflow: hidden; aspect-ratio: 4 / 3; cursor: pointer; }
+.un-pick .un-tile:hover, .un-pick .un-tile:focus-visible { border-color: var(--accent); outline: none; }
+.un-pick .un-tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.un-pick .un-tile span { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 8px 6px; font-size: 12px; color: #fff; text-align: left; background: linear-gradient(transparent, rgba(0,0,0,.65)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.un-pick .un-more { display: flex; justify-content: center; margin: 0 0 8px; }
+@media (max-width: 600px) { .un-pick .un-grid { grid-template-columns: repeat(2, 1fr); gap: 8px; } }
+.n-uns { margin-top: 6px; }
+.n-uns .n-uns-by { font-size: 12.5px; color: var(--muted); margin: 0; }
+.n-uns .n-uns-by .b-link { font-size: inherit; color: inherit; text-decoration: underline; padding: 0; }
+.n-uns .n-uns-by #nUnsAgain { color: var(--accent); }
+.n-uns-where { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.n-uns-where label { display: flex; align-items: center; gap: 6px; font-size: 13px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 99px; color: var(--ink); cursor: pointer; }
