@@ -11,7 +11,7 @@ CONNECT YOUR CHANNEL
 Have more than one channel? Add another from the YouTube tab or Settings. Each keeps its own sign-in.
 
 NEW IN 1.4.5
-- Café: a How busy card when you walk in. It says whether today is busier or quieter than a usual day of the week, how many customers (the people you read) stopped by, who posted in the last hour, and shows a small chart by hour.
+- Café: a How busy card when you walk in. It says whether today is busier or quieter than a usual day of the week, how many regulars (the people you read) stopped by, who posted in the last hour, and shows a small chart by hour.
 - Notes: + From Unsplash finds a free photo for your note. It becomes the note's featured image (or also shows in the note), with the photographer credited.
 - Chat: Leave chat in an open chat. Chats with people you've blocked on Bluesky, or who blocked you, no longer show.
 
