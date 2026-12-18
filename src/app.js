@@ -13141,7 +13141,7 @@
   // Reading them needs an App Password made with "Allow access to your direct messages" ticked; without it Bluesky
   // says no and the tab shows how to make one. Checked every 3 minutes while Bluesky is connected; an alert for a new
   // message when Conversations' alerts are on. Opening a chat marks it read on Bluesky too.
-  const MSG = { chats: null, err: '', needPw: false, open: null, thread: null, threadErr: '', cursor: '', older: '', drafts: {}, attach: {}, sending: false, seen: null, loading: false };
+  const MSG = { chats: null, err: '', needPw: false, open: null, thread: null, threadErr: '', cursor: '', older: '', drafts: {}, attach: {}, sending: false, seen: null, loading: false, leaveAsk: null, leaving: false };
   // in Write, only while Bluesky is connected; part of Plus (David, Nov 29: called Chat like Bluesky does)
   const chatNavItems = () => SOC.accounts.bluesky ? [{ view: 'chat', label: 'Chat', count: msgUnread() || '', icon: ICONS.chat }] : [];
   const msgUnread = () => MSG.needPw || !plusOk() ? 0 : (MSG.chats || []).filter(c => !c.muted).reduce((n, c) => n + (c.unread || 0), 0);
@@ -13155,7 +13155,9 @@
     MSG.loading = true;
     try {
       const r = await invoke('bsky_chats', { cursor: null });
-      MSG.chats = r.chats || []; MSG.cursor = r.cursor || ''; MSG.err = ''; MSG.needPw = false;
+      // chats with people you've blocked on Bluesky (or who blocked you) stay out of the list (David, Dec 17)
+      MSG.chats = (r.chats || []).filter(c => !c.blocked); MSG.cursor = r.cursor || ''; MSG.err = ''; MSG.needPw = false;
+      if (MSG.open && !msgChat(MSG.open)) { MSG.open = null; MSG.thread = null; }
       msgAlerts(); wfyRefresh();
       // a new message in the chat you have open comes in without pressing anything
       const o = MSG.open && msgChat(MSG.open);
@@ -13228,6 +13230,20 @@
     finally { MSG.sending = false; }
     renderList(); msgToEnd(); setTimeout(() => $('msgText')?.focus(), 0);
   }
+  // Leave chat: Bluesky's "Leave conversation", so it goes from the list here and on Bluesky (David, Dec 17)
+  async function msgLeave() {
+    const id = MSG.open; if (!id || MSG.leaving) return;
+    const who = msgWho(msgChat(id));
+    MSG.leaving = true; renderList();
+    try {
+      await invoke('bsky_chat_leave', { id });
+      MSG.chats = (MSG.chats || []).filter(c => c.id !== id); delete MSG.drafts[id]; delete MSG.attach[id];
+      MSG.open = null; MSG.thread = null; MSG.leaveAsk = null;
+      status(`You left your chat with ${who}.`); renderRail(); renderHead();
+    } catch (e) { status(msg(e), true); }
+    finally { MSG.leaving = false; }
+    renderList();
+  }
   function msgDay(iso) {
     const d = new Date(iso), t = new Date(); if (isNaN(d)) return '';
     const y = new Date(t); y.setDate(t.getDate() - 1);
@@ -13283,7 +13299,9 @@
     return `<div class="nb-col msg">
       <div class="msg-head"><button class="btn" type="button" data-msg="back">‹ Chats</button>${msgFace(p)}
         <span class="msg-mid"><b>${esc(msgWho(c))}</b>${c.with.length === 1 ? `<span class="msg-h">@${esc(p.handle)}</span>` : ''}</span>
-        <button class="linkish" type="button" data-msg="url" data-url="https://bsky.app/messages/${esc(c.id)}">Open on Bluesky</button></div>
+        <button class="linkish" type="button" data-msg="url" data-url="https://bsky.app/messages/${esc(c.id)}">Open on Bluesky</button>
+        <button class="linkish" type="button" data-msg="leave">Leave chat</button></div>
+      ${MSG.leaveAsk === c.id ? `<div class="msg-attach msg-leave"><span>Leave this chat? It goes from your chats here and on Bluesky. ${esc(p.name || 'They')} can still see what you sent.</span><span><button class="btn" type="button" data-msg="leavecancel">Keep it</button> <button class="btn primary" type="button" data-msg="leaveyes"${MSG.leaving ? ' disabled' : ''}>${MSG.leaving ? 'Leaving…' : 'Leave'}</button></span></div>` : ''}
       ${c.request ? '<p class="note msg-req">This is a message request from someone you don’t follow. Answering accepts it; to decline or report it, open it on Bluesky.</p>' : ''}
       <div class="msg-thread" id="msgThread">${MSG.older ? '<button class="linkish msg-older" data-msg="older">Show earlier messages</button>' : ''}${bubbles}</div>
       ${MSG.attach[c.id] ? `<div class="msg-attach"><span>Sending ${esc(MSG.attach[c.id].label)}</span><button class="linkish" type="button" data-msg="unattach" aria-label="Don’t send it">Remove</button></div>` : ''}
@@ -13295,10 +13313,13 @@
     const b = e.target.closest?.('[data-msg]'); if (!b) return;
     const k = b.dataset.msg;
     if (k === 'open') { MSG.open = b.dataset.id; renderHead(); msgLoadThread(MSG.open); $('main').scrollTo({ top: 0 }); return; }
-    if (k === 'back') { MSG.open = null; MSG.thread = null; renderHead(); renderList(); return; }
+    if (k === 'back') { MSG.open = null; MSG.thread = null; MSG.leaveAsk = null; renderHead(); renderList(); return; }
     if (k === 'refresh') { msgCheckNow(b); return; }
     if (k === 'new') { openChatPicker(); return; }
     if (k === 'send') { msgSend(); return; }
+    if (k === 'leave') { MSG.leaveAsk = MSG.open; renderList(); return; }
+    if (k === 'leavecancel') { MSG.leaveAsk = null; renderList(); return; }
+    if (k === 'leaveyes') { msgLeave(); return; }
     if (k === 'unattach') { delete MSG.attach[MSG.open]; renderList(); return; }
     if (k === 'older') { msgLoadOlder(); return; }
     if (k === 'retry') { MSG.err = ''; MSG.needPw = false; MSG.chats = null; renderList(); return; }

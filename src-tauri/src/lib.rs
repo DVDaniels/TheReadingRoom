@@ -4379,6 +4379,7 @@ pub fn run() {
             social::bsky_chats,
             social::bsky_chat_messages,
             social::bsky_chat_read,
+            social::bsky_chat_leave,
             social::bsky_chat_send,
             social::bsky_chat_people,
             social::bsky_chat_start,

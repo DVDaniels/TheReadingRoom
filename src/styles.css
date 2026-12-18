@@ -3589,6 +3589,7 @@ body.sa-plain #listTop .head { display: none; }
 .cp-list .msg-row[disabled] { opacity: .5; cursor: default; }
 .cp-note { color: var(--danger, #b3261e); }
 .msg-attach { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border: 1px dashed var(--line); border-radius: 10px; font-size: 14px; color: var(--muted); margin-top: 6px; }
+.msg-leave { color: var(--ink); flex-wrap: wrap; } .msg-leave .btn { padding-block: 4px; }
 .msg-checked { align-self: center; font-size: 13px; margin: 0 4px; }
 /* Videos › Find channels (Nov 30) */
 .vfind .vf-form { display: flex; gap: 8px; margin: 6px 0 4px; }
