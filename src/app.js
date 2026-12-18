@@ -9532,10 +9532,15 @@
           const t = $('nTitle').value.trim();
           // a titled note's copies lead with the title (a copy with a photo gets no link card to carry it)
           let copy = home && t ? (words ? `${t}\n\n${words}` : t) : words;
-          // an Unsplash photo: with a note on your site, the copies show it through the note's link card (where it's
-          // credited); copies on their own carry the photo with a short credit
-          let cphoto = photo;
-          if (photo && uns) { if (home) cphoto = ''; else copy = `${copy}\n\n📷 ${uns.by} / Unsplash`.trim(); }
+          // an Unsplash photo goes on the copies too, like any photo, with a short credit (David, Dec 18: leaving it to
+          // the link card showed no picture on Bluesky, and the card repeated the words)
+          const cphoto = photo;
+          if (photo && uns) {
+            // the credit stays whole: the words make room for it, so a long note is cut before it, not the credit
+            const cr = `📷 ${uns.by} / Unsplash`, room = Math.min(...picks.map(p => LIMIT[p] || 300)) - [home, link()].filter(Boolean).reduce((n, l) => n + [...l].length + 2, 0) - [...cr].length - 2;
+            if ([...copy].length > room) copy = [...copy].slice(0, Math.max(0, room - 1)).join('').trimEnd() + '…';
+            copy = `${copy}\n\n${cr}`.trim();
+          }
           const res = await invoke('social_share_note', { networks: picks, text: copy, link: home || link(), title: home ? (t || `A note on ${wp.name || 'my site'}`) : (it ? headline(it) : ''), photo: cphoto, alt: cphoto ? alt : '', video: home ? link() : '', videoTitle: it ? headline(it) : '',
             // the post the note is about becomes the copy's card (Bluesky) or preview (Mastodon); the link home goes in the words
             about: home ? link() : '', aboutTitle: it ? headline(it) : '', aboutSite: it ? (srcLabel(it) || f?.title || (String(it.id).startsWith('flickr-person-') ? 'Flickr' : '')) : '', aboutImage: it && isWeb(it.image) ? it.image : '' });
@@ -12591,7 +12596,13 @@
       if (!b) return;
       const p = (UN.list || [])[+b.dataset.unpick]; if (!p) return;
       paint('Getting the photo from Unsplash…');
-      try { const data = await invoke('unsplash_pick', { url: p.full, dl: p.dl }); el.hidden = true; done(data, p.alt ? p.alt.charAt(0).toUpperCase() + p.alt.slice(1) : '', { by: p.by, by_url: p.by_url, link: p.link, src: p.full }); }
+      try {
+        let data = await invoke('unsplash_pick', { url: p.full, dl: p.dl });
+        // under Bluesky's 1 MB picture limit, like a photo from your device (a copy goes there with the note)
+        const bin = atob(data.split(',')[1] || ''), buf = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+        data = await shrinkPhoto(new Blob([buf], { type: 'image/jpeg' }));
+        el.hidden = true; done(data, p.alt ? p.alt.charAt(0).toUpperCase() + p.alt.slice(1) : '', { by: p.by, by_url: p.by_url, link: p.link, src: p.full }); }
       catch (err) { paint(msg(err), true); }
     };
     el.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); el.hidden = true; } };
