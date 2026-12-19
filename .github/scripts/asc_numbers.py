@@ -70,7 +70,8 @@ for kind in ("ONGOING", "ONE_TIME_SNAPSHOT"):
             reqs.append(r.json()["data"])
 
 WANT = ("App Downloads Standard", "App Store Discovery and Engagement Standard", "App Store Purchases Standard",
-        "App Sessions Standard", "App Store Installation and Deletion Standard")
+        "App Sessions Standard", "App Store Installation and Deletion Standard",
+        "App Downloads Detailed", "App Store Discovery and Engagement Detailed")
 rows = defaultdict(list)  # report name -> list of dict rows
 seen_inst = set()
 for q in reqs:
@@ -123,6 +124,33 @@ for name, rs in rows.items():
     for k in sorted(agg):
         ex = " ".join(f"{c[-1]}={v:g}" for c, v in extra.items() if c[:3] == k)
         print(f"  {k[0]} | {k[1]} | {k[2]} | {agg[k]:g} {ex}")
+
+# ---------- where store visitors come from
+# Impressions, page views and downloads split by source (App Store search, browse, web or app
+# referrer) and, where Apple gives it, the referring site or app. Weekly totals, newest week last.
+def week(d):
+    try:
+        x = dt.date.fromisoformat(d[:10])
+    except ValueError:
+        return "?"
+    return (x - dt.timedelta(days=(x.weekday() - 3) % 7)).isoformat()  # weeks start Thursday, like Apple's
+
+for name in ("App Store Discovery and Engagement Standard", "App Store Discovery and Engagement Detailed",
+             "App Downloads Standard", "App Downloads Detailed"):
+    rs = rows.get(name) or []
+    if not rs:
+        continue
+    print(f"=== SOURCES: {name}")
+    ev = next((c for c in ("Event", "Download Type") if c in rs[0]), None)
+    extra_cols = [c for c in ("Source Info", "Page Type", "Search Term", "Campaign", "Page Title") if c in rs[0]]
+    agg = defaultdict(float)
+    for r in rs:
+        k = (week(r.get("Date", "")), r.get(ev, "") if ev else "", r.get("Source Type", "?")) + tuple(r.get(c, "") for c in extra_cols)
+        agg[k] += num(r.get("Counts"))
+    print("  week from | " + (ev or "-") + " | Source Type | " + " | ".join(extra_cols) + " | count")
+    for k in sorted(agg):
+        if agg[k]:
+            print("  " + " | ".join(k) + f" | {agg[k]:g}")
 
 # ---------- sales and trends (needs vendor number)
 vendor = os.environ.get("VENDOR", "").strip()
