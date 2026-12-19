@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fellow readers: blogs by people who use The Reading Room</title>
+  <meta name="description" content="Personal blogs by people who read with The Reading Room, in one list you can follow. New readers are added for you as they join.">
+  <link rel="canonical" href="https://readingroomapp.com/lists/readers/">
+  <link rel="icon" href="../../assets/img/icon.png">
+  <link rel="stylesheet" href="../../assets/site.css">
+  <link rel="alternate" type="text/x-opml" title="Fellow readers" href="https://readingroomapp.com/lists/readers.opml">
+  <link rel="blogroll" type="text/xml" title="Fellow readers" href="https://readingroomapp.com/lists/readers.opml">
+</head>
+<body>
+  <div class="wrap">
+    <header class="site-header">
+      <a class="brand" href="../../"><img src="../../assets/img/icon.png" alt="" width="32" height="32">The Reading Room</a>
+      <nav class="site-nav" aria-label="Main">
+        <a href="../../">Home</a>
+        <a href="../" aria-current="page">Lists</a>
+        <a href="../../beta/">Beta</a>
+        <a href="../../support/">Support</a>
+      </nav>
+    </header>
+  </div>
+
+  <main class="page wrap">
+    <div class="list-main">
+      <h1 class="display">Fellow <span class="mark">readers.</span></h1>
+      <p class="lede">Personal blogs by people who read with The Reading Room. They added themselves from the app. Follow the list once, and new readers show up in your reader on their own.</p>
+
+      <div class="list-address">
+        <label for="listUrl">List address</label>
+        <div class="copy-row">
+          <input id="listUrl" type="text" readonly value="https://readingroomapp.com/lists/readers.opml">
+          <button class="button" type="button" id="copyList">Copy</button>
+        </div>
+        <p class="fine" id="copyNote"><a href="../readers.opml" download>Download the file</a> for readers that only import.</p>
+      </div>
+
+      <section class="steps">
+        <h2 class="rule-h2">Add your blog</h2>
+        <p>In The Reading Room, open <em>Discover</em> and choose <em>Join</em> under Fellow readers. It’s for personal blogs with a feed. Only your name, blog, one line about it and up to three topics are shown, each entry is looked at before it’s added, and you can change it or leave any time from the same place.</p>
+      </section>
+
+      <section class="steps">
+        <h2 class="rule-h2">How to follow it</h2>
+        <ol>
+          <li><p><strong>Copy the address</strong> above.</p></li>
+          <li><p><strong>In The Reading Room</strong>, choose <em>+ Add a feed</em>, then <em>Follow a list of feeds (OPML)</em>, and paste it.</p></li>
+          <li><p><strong>Read.</strong> Every blog lands in a “Fellow readers” folder. The app checks the list twice a day and adds new readers for you.</p></li>
+        </ol>
+        <p class="muted">Following lists is new, in <a href="../../beta/">the beta</a> for now. Other readers that support OPML subscriptions, such as FreshRSS, can follow it too.</p>
+      </section>
+
+      <section class="steps">
+        <h2 class="rule-h2">Who’s on it</h2>
+        <ul class="blog-list" id="readers"></ul>
+        <p class="muted" id="readersNote">Loading the list…</p>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <span>Made by David Daniels</span>
+      <nav aria-label="Footer">
+        <a href="../../privacy/">Privacy</a>
+        <a href="../../support/">Support</a>
+        <a href="https://github.com/DVDaniels/TheReadingRoom">GitHub</a>
+      </nav>
+    </div>
+  </footer>
+  <script>
+    document.getElementById('copyList').onclick = async () => {
+      const f = document.getElementById('listUrl');
+      try { await navigator.clipboard.writeText(f.value); } catch { f.select(); document.execCommand('copy'); }
+      const b = document.getElementById('copyList'); b.textContent = 'Copied'; setTimeout(() => b.textContent = 'Copy', 1800);
+    };
+    // The list itself: readers.json, copied here every hour from the sign-ups that were approved.
+    fetch('../readers.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : { readers: [] }).catch(() => ({ readers: [] })).then(d => {
+      const ul = document.getElementById('readers'), note = document.getElementById('readersNote');
+      const list = (d.readers || []).filter(r => /^https?:\/\//i.test(r.site || '') && r.name);
+      note.textContent = list.length ? `${list.length} ${list.length === 1 ? 'reader' : 'readers'} so far, newest first.` : 'No one yet. Be the first: join from Discover in the app.';
+      for (const r of list) {
+        const li = document.createElement('li'), a = document.createElement('a'), host = document.createElement('span');
+        a.href = r.site; a.textContent = r.name; host.className = 'muted';
+        try { host.textContent = new URL(r.site).hostname.replace(/^www\./, ''); } catch {}
+        li.append(a, ' ', host);
+        if (r.line) { const p = document.createElement('span'); p.className = 'muted reader-line'; p.textContent = `“${r.line}”`; li.append(p); }
+        ul.append(li);
+      }
+    });
+  </script>
+  <style>.reader-line { display: block; font-style: italic; }</style>
+</body>
+</html>
