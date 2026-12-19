@@ -36,6 +36,7 @@ mod speech;
 mod spell;
 mod goodweb;
 mod mycomments;
+mod readers;
 
 use futures::stream::{self, StreamExt};
 use rusqlite::Connection;
@@ -4663,6 +4664,13 @@ pub fn run() {
             import_opml,
             export_opml,
             follow_list,
+            readers::readers_list,
+            readers::readers_me,
+            readers::readers_join,
+            readers::readers_edit,
+            readers::readers_leave,
+            readers::readers_waiting,
+            readers::readers_decide,
             list_check,
             list_set_auto,
             list_keep,

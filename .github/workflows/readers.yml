@@ -1,0 +1,38 @@
+name: Fellow readers list
+
+# Every hour, copy the approved "Fellow readers" from the plugin on the blog to readingroomapp.com/lists/readers.
+# The plugin's address can be changed with the READERS_API repository variable.
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gh-pages-readers
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: app
+          sparse-checkout: .github/scripts
+      - uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+          path: site
+      - run: python app/.github/scripts/readers_publish.py "${{ vars.READERS_API || 'https://daviddaniels.com/wp-json/reading-room/v1/readers' }}" site
+      - name: Commit if changed
+        working-directory: site
+        run: |
+          git add lists/readers.json lists/readers.opml 2>/dev/null || exit 0
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Fellow readers: update the list"
+          git push

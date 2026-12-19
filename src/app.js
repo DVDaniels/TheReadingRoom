@@ -5599,8 +5599,154 @@
   });
 
   function discoverHtml() {
-    return discSearchDoorHtml() + sharedChannelsHtml() + smallWebHtml() + blogrollHtml();
+    return discSearchDoorHtml() + fellowHtml() + sharedChannelsHtml() + smallWebHtml() + blogrollHtml();
   }
+
+  // ---- Fellow readers: a blogroll of people who read with The Reading Room and keep a blog, that anyone can join
+  // from here (David, Dec 18, 2026). The list is a file on readingroomapp.com; joining goes to a small plugin on
+  // David's blog, where he approves each one (readers.rs). Only what people choose to show is ever sent.
+  const RDR = { list: null, me: null, waiting: null, err: '', loading: false, all: false, at: 0 };
+  const RDR_TOPICS = ['Books', 'Design', 'Family', 'Faith', 'Food', 'Gardens', 'Music', 'Photos', 'Tech', 'Travel', 'Weeknotes', 'Writing'];
+  const RDR_OPML = 'https://readingroomapp.com/lists/readers.opml';
+  const rdrHost = u => { try { return new URL(u).hostname.replace(/^www\./, '').toLowerCase(); } catch { return ''; } };
+  const rdrHidden = () => { try { return new Set(JSON.parse(store.get('rdrHidden') || '[]')); } catch { return new Set(); } };
+  async function loadFellows(force) {
+    if (RDR.loading || (!force && RDR.list && Date.now() - RDR.at < 30 * 60e3)) return;
+    RDR.loading = true;
+    const [list, me, waiting] = await Promise.all([
+      invoke('readers_list').then(l => { RDR.err = ''; return l; }).catch(e => { RDR.err = msg(e); return RDR.list || []; }),
+      invoke('readers_me').catch(() => RDR.me),
+      invoke('readers_waiting').catch(() => null),
+    ]);
+    Object.assign(RDR, { list: Array.isArray(list) ? list : [], me: me || null, waiting: Array.isArray(waiting) ? waiting : null, loading: false, at: Date.now() });
+    if (S.view === 'discover') renderList();
+  }
+  function rdrMine() {
+    const f = myFeed(), acct = SOC.accounts.site || SOC.accounts.wordpress || null;
+    const site = acct?.site || f?.site || '';
+    return { site, feed: f && rdrHost(f.url) === rdrHost(site) ? f.url : '', name: acct?.name || ownerName || '' };
+  }
+  function rdrCard(r) {
+    const host = rdrHost(r.site), on = followsHost(host) || D.added.has(host);
+    const topics = (r.topics || []).map(t => `<span class="rd-topic">${esc(t)}</span>`).join('');
+    return `<div class="sug rd" data-rdhost="${esc(host)}">
+      <span class="fav" style="background:hsl(${hueFor(r.feed || r.site)} 45% 42%)">${esc((r.name || '?').trim()[0] || '?')}</span>
+      <div class="sug-body">
+        <h3>${isWeb(r.site) ? `<a href="${esc(r.site)}">${esc(r.name)}</a>` : esc(r.name)}</h3>
+        <div class="dom">${esc(host)}</div>
+        <div class="why"><span class="rd-tag">Reads here</span>${r.line ? `<span class="rd-line">“${esc(r.line)}”</span>` : ''}</div>
+        <div class="latest">${topics}${r.joined ? `Joined ${esc(new Date(r.joined).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: new Date(r.joined).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' }))}` : ''}</div>
+        ${D.err?.[host] ? `<span class="fol-err">${esc(D.err[host])}</span>` : ''}
+      </div>
+      <div class="sug-acts">${on ? '<span class="t-on">✓ Following</span>' : `<button class="btn primary" type="button" data-topic="site" data-url="${esc(r.feed || r.site)}" data-site="${esc(host)}">Follow</button>`}
+        <button class="icon sug-x" type="button" data-rdr="hide" data-host="${esc(host)}" title="Not for me" aria-label="Not for me">×</button></div>
+    </div>`;
+  }
+  function rdrMeCard() {
+    const me = RDR.me;
+    if (me) {
+      const waiting = me.status === 'waiting';
+      return `<div class="rd-join${waiting ? ' wait' : ''}"><div class="rd-em" aria-hidden="true">${waiting ? '⏳' : '✓'}</div><div>
+        <b>${waiting ? 'Waiting to be added' : 'You’re on the list'}</b>
+        <span>${waiting ? `${esc(rdrHost(me.site))} is waiting for a quick look, usually within a day. Then it shows up here and on readingroomapp.com.` : `${esc(rdrHost(me.site))} shows up for other readers here and on readingroomapp.com/lists/readers.`}</span></div>
+        <div class="rd-acts"><button class="btn" type="button" data-rdr="edit">${waiting ? 'Change or leave' : 'Edit or leave'}</button></div></div>`;
+    }
+    if (store.get('rdrNotNow')) return '';
+    return `<div class="rd-join"><div class="rd-em" aria-hidden="true">📚</div><div><b>Add your blog to the readers’ blogroll</b>
+      <span>Other people who read with The Reading Room can find you here, and you can find them. Only your name, blog and one line about it are shown.</span></div>
+      <div class="rd-acts"><button class="btn" type="button" data-rdr="notnow">Not now</button><button class="btn primary" type="button" data-rdr="join">Join</button></div></div>`;
+  }
+  function rdrWaitingHtml() {
+    const w = RDR.waiting;
+    if (!w || !w.length) return '';
+    return `<div class="rd-wait"><h3>Waiting for you (${w.length})</h3><p class="note">Asked to join the list. Approve the personal blogs; turn down shops, spam and news sites.</p>
+      ${w.map(r => `<div class="rd-wrow"><div><b>${esc(r.name)}</b> ${isWeb(r.site) ? `<a href="${esc(r.site)}">${esc(rdrHost(r.site))}</a>` : ''}${r.line ? `<span>“${esc(r.line)}”</span>` : ''}</div>
+        <div class="rd-acts"><button class="btn" type="button" data-rdr="decline" data-id="${Number(r.id)}">Not a fit</button><button class="btn primary" type="button" data-rdr="approve" data-id="${Number(r.id)}">Approve</button></div></div>`).join('')}</div>`;
+  }
+  function fellowHtml() {
+    const head = `<h2 class="sec-h">Fellow readers</h2><p class="disc-intro">People who read with The Reading Room and keep a blog of their own. They added themselves to be found. Newest first.</p>`;
+    if (!RDR.list) { setTimeout(() => loadFellows(), 0); return head + `<p class="note">Loading the list…</p><hr class="t-rule">`; }
+    if (Date.now() - RDR.at > 30 * 60e3) setTimeout(() => loadFellows(), 0);
+    const mine = rdrHost(RDR.me?.site || rdrMine().site), hidden = rdrHidden();
+    const people = RDR.list.filter(r => r && isWeb(r.site) && rdrHost(r.site) !== mine && !hidden.has(rdrHost(r.site)));
+    const show = people.slice(0, RDR.all ? 200 : 4);
+    const following = (S.lists || []).some(l => l.url === RDR_OPML);
+    return head + rdrWaitingHtml() + rdrMeCard()
+      + (RDR.err && !people.length ? `<p class="note">${esc(RDR.err)} <button class="linkish" type="button" data-rdr="retry">Try again</button></p>` : '')
+      + (!RDR.err && !people.length ? `<p class="note">No one else is on the list yet.</p>` : '')
+      + show.map(rdrCard).join('')
+      + (people.length ? `<div class="rd-all">${!RDR.all && people.length > show.length ? `<button class="btn" type="button" data-rdr="all">Show all ${people.length}</button>` : ''}
+          ${following ? '<span class="t-on">✓ Following the whole list</span>' : `<button class="btn" type="button" data-rdr="followall">Follow the whole list</button><span class="note">Lands in a “Fellow readers” folder, and new readers are added for you.</span>`}</div>` : '')
+      + (store.get('rdrNotNow') && !RDR.me ? `<p class="disc-foot"><button class="linkish" type="button" data-rdr="join">Add your blog to this list</button></p>` : '')
+      + `<hr class="t-rule">`;
+  }
+  function rdrSheet() {
+    const me = RDR.me, d = me || rdrMine(), pick = new Set(me?.topics || []);
+    const el = sheet('rdrSheet', `<h2>${me ? 'Your entry' : 'Join the readers’ blogroll'}</h2>
+      <p>${me ? 'Change what other readers see, or take your blog off the list.' : 'Other Reading Room readers will find your blog in Discover and on readingroomapp.com. It’s a list of people, so it’s for personal blogs, not shops or news sites.'}</p>
+      <form id="rdrForm" class="rd-form">
+        <label>Your blog<input id="rdrSite" type="url" inputmode="url" autocomplete="url" spellcheck="false" placeholder="yourname.blog" value="${esc(d.site || '')}"${me ? ' readonly' : ''}></label>
+        <label>Your name<input id="rdrName" maxlength="60" autocomplete="name" value="${esc(d.name || '')}"></label>
+        <label>One line about what you write <small>Optional, up to 90 letters</small><input id="rdrLine" maxlength="90" value="${esc(me?.line || '')}" placeholder="Gardening, cooking, and what I’m reading."></label>
+        <div class="rd-lab">Topics <small>Pick up to three, so people can find blogs like theirs</small>
+          <div class="rd-chips" role="group" aria-label="Topics">${RDR_TOPICS.map(t => `<button type="button" class="rd-chip" data-t="${esc(t)}" aria-pressed="${pick.has(t)}">${esc(t)}</button>`).join('')}</div></div>
+        <div class="rd-pub"><b>What’s public:</b> your name, blog address, the line above and your topics. <b>Never shared:</b> what you read, who you follow, or your email. You can change your entry or leave the list here any time.</div>
+        <p class="note" id="rdrNote" role="status"></p>
+        <div class="sheet-acts">${me ? '<button class="btn danger" type="button" id="rdrLeave">Leave the list</button>' : ''}<button class="btn" type="button" data-rdx="close">Cancel</button><button class="btn primary" type="submit" id="rdrGo">${me ? 'Save' : 'Join'}</button></div>
+      </form>`, me ? 'Your entry on the readers’ blogroll' : 'Join the readers’ blogroll');
+    const f = el.querySelector('#rdrForm'), note = el.querySelector('#rdrNote'), go = el.querySelector('#rdrGo');
+    const say = (t, bad) => { note.textContent = t; note.className = bad ? 'note err' : 'note'; };
+    el.querySelector('[data-rdx="close"]').onclick = () => { el.hidden = true; };
+    el.querySelectorAll('.rd-chip').forEach(c => c.onclick = () => {
+      const on = c.getAttribute('aria-pressed') === 'true';
+      if (!on && el.querySelectorAll('.rd-chip[aria-pressed="true"]').length >= 3) { say('Up to three topics.'); return; }
+      c.setAttribute('aria-pressed', String(!on)); say('');
+    });
+    const leave = el.querySelector('#rdrLeave');
+    if (leave) leave.onclick = async () => {
+      if (leave.dataset.sure !== '1') { leave.dataset.sure = '1'; leave.textContent = 'Leave for good?'; return; }
+      leave.disabled = true; leave.textContent = 'Leaving…';
+      try { await invoke('readers_leave'); RDR.me = null; el.hidden = true; status('Your blog is off the list. It leaves readingroomapp.com within the hour.'); RDR.at = 0; loadFellows(true); }
+      catch (e) { say(msg(e), true); leave.disabled = false; leave.textContent = 'Leave the list'; }
+    };
+    f.addEventListener('submit', async e => {
+      e.preventDefault();
+      const topics = [...el.querySelectorAll('.rd-chip[aria-pressed="true"]')].map(c => c.dataset.t);
+      const name = el.querySelector('#rdrName').value.trim(), line = el.querySelector('#rdrLine').value.trim(), site = el.querySelector('#rdrSite').value.trim();
+      if (!site) { say('Add your blog’s address.', true); return; }
+      if (!name) { say('Add your name.', true); return; }
+      go.disabled = true; go.textContent = me ? 'Saving…' : 'Joining…'; say(me ? '' : 'Checking your blog…');
+      try {
+        if (me) { const r = await invoke('readers_edit', { name, line, topics }); RDR.me = r && r.status ? r : { ...me, name, line, topics }; status('Saved. readingroomapp.com shows it within the hour.'); }
+        else { RDR.me = await invoke('readers_join', { site, feed: rdrMine().feed && rdrHost(rdrMine().feed) === rdrHost(site.includes('://') ? site : 'https://' + site) ? rdrMine().feed : '', name, line, topics }); status('Sent. Your blog shows up on the list once it’s approved, usually within a day.'); }
+        el.hidden = true; renderList();
+      } catch (err) { say(msg(err), true); go.disabled = false; go.textContent = me ? 'Save' : 'Join'; }
+    });
+  }
+  async function rdrAction(b) {
+    const k = b.dataset.rdr;
+    if (k === 'join' || k === 'edit') return rdrSheet();
+    if (k === 'notnow') { store.set('rdrNotNow', '1'); renderList(); return; }
+    if (k === 'all') { RDR.all = true; renderList(); return; }
+    if (k === 'retry') { RDR.err = ''; loadFellows(true); return; }
+    if (k === 'hide') { const h = rdrHidden(); h.add(b.dataset.host); store.set('rdrHidden', JSON.stringify([...h])); renderList(); return; }
+    if (k === 'followall') {
+      b.disabled = true; b.textContent = 'Following…';
+      try { const r = await invoke('follow_list', { url: RDR_OPML }); status(`Following ${r.title}: ${r.total} ${r.total === 1 ? 'blog' : 'blogs'}. New readers are added as they join.`); await load(); }
+      catch (e) { status(msg(e), true); }
+      renderList(); return;
+    }
+    if (k === 'approve' || k === 'decline') {
+      const id = Number(b.dataset.id); b.disabled = true;
+      try {
+        await invoke('readers_decide', { id, approve: k === 'approve' });
+        RDR.waiting = (RDR.waiting || []).filter(r => Number(r.id) !== id);
+        status(k === 'approve' ? 'Added. It shows on readingroomapp.com within the hour.' : 'Turned down. Their entry is deleted.');
+      } catch (e) { status(msg(e), true); }
+      renderList();
+    }
+  }
+  document.addEventListener('click', e => { const b = e.target.closest('[data-rdr]'); if (b) { e.preventDefault(); rdrAction(b); } });
   // ---- Kagi Small Web: the newest posts from an open list of personal sites, with a Follow button for each site
   function smallHit(p) {
     const on = followsHost(p.site) || D.added.has(p.site);
