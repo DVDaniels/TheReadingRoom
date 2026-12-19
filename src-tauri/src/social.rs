@@ -1965,7 +1965,7 @@ async fn wp_call(base: &str, user: &str, pass: &str, method: reqwest::Method, pa
     call(req).await.map_err(wp_fail)
 }
 
-async fn wp(method: reqwest::Method, path: &str, body: Option<Value>) -> Result<Value, String> {
+pub(crate) async fn wp(method: reqwest::Method, path: &str, body: Option<Value>) -> Result<Value, String> {
     let s = secret_get("wordpress").ok_or("Connect your site first.")?;
     let mut req = wp_req(&s, method, path);
     if let Some(b) = &body {
