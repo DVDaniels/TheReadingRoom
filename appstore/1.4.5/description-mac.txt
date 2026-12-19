@@ -1,0 +1,34 @@
+The good web is still out there, on people's own blogs. The Reading Room gathers the writers you like into one feed, shows you when they answer each other, and lets you write back. No algorithm, no ads, no account. Reading is free.
+
+BLOGS WRITTEN BY PEOPLE
+Follow real people writing on their own sites, not brands and not bots. Paste any website and the app finds its feed. Bring your old subscriptions over with OPML. Not sure where to start? Search a topic, try I'm feeling lucky, or follow the blogs your writers recommend.
+
+CONVERSATIONS BETWEEN BLOGS
+When one writer answers another, the posts come together as one conversation, like a thread on social media but spread across people's own sites. Each person has a page with their posts, friends and blogroll. Like, reply, and see Mastodon and Bluesky beside the blogs you read.
+
+A GOOD PLACE TO READ
+• A clean reader with just the article and its pictures
+• Listen to any story read aloud
+• Command-K jumps to any tab, writer or story
+• Light, sepia, dark or pure-black Midnight, with your own text size
+• Read later, highlights, notes and widgets
+• Today: the newest posts from your people, with the photo of the day
+
+PRIVATE, AND YOURS
+No account, no tracking, no ads. Everything stays on your devices, and the app talks directly to the sites you follow. Sync between your Mac, iPhone and iPad goes through your own iCloud Drive.
+
+ALSO IN THE APP
+Use only what you want; the rest stays out of the way.
+• Email from people first, with newsletters to one side
+• Videos, podcasts and Flickr photos from the people you follow
+• Books for your EPUBs and PDFs, plus free classics
+• The Morning Edition, a front page of yesterday's reading
+• My Day, a daily planner from your Calendar and Reminders
+
+WRITING, WITH THE READING ROOM PLUS
+Post Notes and articles to your own WordPress, Micro.blog or IndieWeb site, keep a private Journal, post to Tumblr, chat on Bluesky and upload to Flickr.
+
+THE READING ROOM PLUS
+Reading stays free. Plus is an optional yearly subscription for writing to your own site and Tumblr, your Journal, Bluesky Chat and uploading to Flickr, with a free first week. Payment is charged to your Apple Account. It renews automatically unless canceled at least 24 hours before the end of the current period; manage or cancel it in your Apple Account's Subscriptions.
+Terms of Use: https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
+Privacy: https://readingroomapp.com/privacy/
