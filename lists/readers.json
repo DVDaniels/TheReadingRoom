@@ -1,4 +1,17 @@
 {
- "readers": [],
- "count": 0
+ "readers": [
+  {
+   "name": "DavidDaniels.com",
+   "site": "https://daviddaniels.com",
+   "feed": "https://daviddaniels.com/feed/",
+   "line": "Just a personal blog since 2001",
+   "topics": [
+    "Photos",
+    "Tech",
+    "Travel"
+   ],
+   "joined": "2026-12-19T10:58:53+00:00"
+  }
+ ],
+ "count": 1
 }
