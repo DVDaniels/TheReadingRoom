@@ -65,7 +65,7 @@
   const newReplies = () => (SOC.conv?.replies || []).filter(r => Date.parse(r.created_at) > socialSeen()).length;
   // Discover's results (see the Discover section)
   // Fellow readers (Discover): the list, your entry, and sign-ups waiting for you if you run the list
-  const RDR = { list: null, me: null, waiting: null, err: '', loading: false, all: false, at: 0 };
+  const RDR = { list: null, me: null, waiting: null, err: '', loading: false, all: false, topic: '', at: 0 };
   const D = { report: null, running: false, done: 0, total: 0, open: new Set(), busy: new Set(), q: '', searching: false, res: null, added: new Map(), imgs: new Map(), small: null, smallErr: '', smallMore: false };
   const ICONS = {
     gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
@@ -97,6 +97,7 @@
     wordpress: '<svg viewBox="0 0 24 24" fill="none" stroke="#21759B" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><path d="M5.6 8.4h2.6M7 8.4l3.1 9 2-5.6M10.4 8.4h2.4M11.6 8.4l3.2 9 2.4-7.3c.4-1.1.1-1.7-.6-1.9"/></svg>', // the WordPress tab: WordPress's W, in WordPress blue (David, Nov 26)
     write: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>',
     chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 5h12v8H7l-4 3z"/><path d="M9 16v1h8l4 3V9h-3"/></svg>',
+    readers: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M21 20a6 6 0 0 0-4-5.6"/></svg>',
     talk: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5" stroke-linecap="round"/></svg>',
     trending: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>',
     search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
@@ -224,7 +225,7 @@
     return String(i.feed_id) === String(view);
   }
   // (Email's Sent, Archive, Trash and Spam always show everything: their emails come in read)
-  const usesUnreadFilter = () => !['saved', 'recent', 'annotated', 'discover', 'search', 'trending', 'guide', 'talk', 'jobs', 'books', 'edition', 'myday', 'write', 'site', 'tumblr', 'flickr', 'chat', 'journal'].includes(S.view) && !(S.view === 'email' && typeof mailFolder === 'function' && mailFolder() !== 'inbox');
+  const usesUnreadFilter = () => !['saved', 'recent', 'annotated', 'discover', 'readers', 'search', 'trending', 'guide', 'talk', 'jobs', 'books', 'edition', 'myday', 'write', 'site', 'tumblr', 'flickr', 'chat', 'journal'].includes(S.view) && !(S.view === 'email' && typeof mailFolder === 'function' && mailFolder() !== 'inbox');
   // ---- muted words: stories mentioning them stay out of sight (not in Read later or Annotated)
   let muteRe = null;
   function buildMutes() {
@@ -499,8 +500,9 @@
       write: [...wrNavItems(), jnNavItem(), tbNavItem(), ...flNavItems(), ...chatNavItems()],
       explore: [
         { view: 'search', label: 'Search', count: '', icon: ICONS.search },
-        { view: 'discover', label: 'Discover', count: (newSuggestions() + (RDR.waiting?.length || 0)) || '', icon: ICONS.discover },
+        { view: 'discover', label: 'Discover', count: newSuggestions() || '', icon: ICONS.discover },
         { view: 'talk', label: 'Café', count: (newYou() + newAnswers() + nbUnread().length) || '', icon: ICONS.talk },
+        { view: 'readers', label: 'Fellow readers', count: RDR.waiting?.length || '', icon: ICONS.readers },
         { view: 'trending', label: 'Trending', count: '', icon: ICONS.trending },
         { view: 'jobs', label: 'Help Wanted', count: newJobs() || '', icon: ICONS.jobs }],
       library: [
@@ -911,7 +913,7 @@
   // Full-window pages: Discover, the guide and Conversations always; Help Wanted until you open an ad,
   // then it sits beside the reader like any list, with Back to close the ad.
   function syncWide() {
-    document.body.classList.toggle('discover-view', ['discover', 'trending', 'guide', 'talk', 'books', 'chat'].includes(S.view) || ((S.view === 'jobs' || S.view === 'search' || S.view === 'edition' || S.view === 'myday' || S.view === 'write' || S.view === 'site' || S.view === 'tumblr' || S.view === 'flickr' || S.view === 'journal') && !S.readerId));
+    document.body.classList.toggle('discover-view', ['discover', 'readers', 'trending', 'guide', 'talk', 'books', 'chat'].includes(S.view) || ((S.view === 'jobs' || S.view === 'search' || S.view === 'edition' || S.view === 'myday' || S.view === 'write' || S.view === 'site' || S.view === 'tumblr' || S.view === 'flickr' || S.view === 'journal') && !S.readerId));
     // Writing uses My Day's width and panels
     document.body.classList.toggle('myday-view', S.view === 'myday' || S.view === 'write' || S.view === 'site' || S.view === 'tumblr' || S.view === 'flickr' || S.view === 'journal');
     document.body.classList.toggle('books-view', S.view === 'books');
@@ -1012,12 +1014,13 @@
     const r = $('refresh');
     r.hidden = (v === 'email' && !!MAIL.account) || ['books', 'edition', 'search', 'guide', 'myday', 'write', 'site', 'tumblr', 'flickr', 'journal', 'talk'].includes(v);
     const busy = v === 'discover' ? !!D.running : v === 'chat' ? !!MSG.checking : S.refreshing;
-    const say = v === 'chat' ? (MSG.checked || 'Check for new messages') : v === 'discover' ? 'Look again' : busy ? 'Refreshing…' : 'Refresh';
+    const say = v === 'chat' ? (MSG.checked || 'Check for new messages') : v === 'discover' ? 'Look again' : v === 'readers' ? 'Check the list again' : busy ? 'Refreshing…' : 'Refresh';
     r.title = say; r.setAttribute('aria-label', say); r.classList.toggle('spinning', busy); r.disabled = busy;
   }
   async function headRefresh() {
     if (S.view === 'chat') { MSG.checking = true; paintHeadExtra(); try { await msgCheckNow(null); } finally { MSG.checking = false; paintHeadExtra(); } if (MSG.checked) status(`${MSG.checked}.`); return; }
     if (S.view === 'discover') return discoverAction('scan');
+    if (S.view === 'readers') { RDR.err = ''; return loadFellows(true); }
     return refresh();
   }
   // Rows that scroll sideways instead of wrapping (tabs, the Conversations filters): a soft fade on the side
@@ -1042,6 +1045,7 @@
       : S.view === 'myday' ? `<span class="sun" aria-hidden="true">${ICONS.myday}</span>My Day`
       : S.view === 'write' ? `<span class="sun" aria-hidden="true">${ICONS.write}</span>Writing`
       : S.view === 'trending' ? `<span class="sun" aria-hidden="true">${ICONS.trending}</span>Trending`
+      : S.view === 'readers' ? `<span class="sun" aria-hidden="true">${ICONS.readers}</span>Fellow readers`
       : S.view === 'chat' ? `<span class="sun" aria-hidden="true">${ICONS.chat}</span>Chat`
       : S.view === 'journal' ? `<span class="sun" aria-hidden="true">${ICONS.journal}</span>Journal`
       : S.view === 'tumblr' ? `<span class="sun tb-sun" aria-hidden="true">${ICONS.tumblr}</span>Tumblr`
@@ -1057,6 +1061,7 @@
       : S.view === 'annotated' ? `${S.highlights.length} ${S.highlights.length === 1 ? 'highlight' : 'highlights'} in ${new Set(S.highlights.map(h => h.item_id)).size} stories`
       : S.view === 'today' ? (welcomeOn() ? welcomeSub() : bigClock() ? `${unreadIn('today')} unread from the last 24 hours` : `${new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })} · ${unreadIn('today')} unread`)
       : S.view === 'discover' ? discoverSub()
+      : S.view === 'readers' ? fellowSub()
       : S.view === 'trending' ? `What your feeds are writing about ${trDays() === 1 ? 'today' : 'this week'}${trFolder() ? ` in ${folderById(trFolder())?.name || ''}` : ''}`
       : S.view === 'people' ? `${unreadIn('people')} unread from people you read`
       : S.view === 'videos' && musicOn() ? (() => { const n = S.items.filter(isMusicItem).length, c = musicChannels().filter(u => S.feeds.some(f => f.url === u)).length; return c ? `${n} ${n === 1 ? 'song' : 'songs'} from ${c} music ${c === 1 ? 'channel' : 'channels'}` : 'Tap ♪ on a channel to add its videos here'; })()
@@ -1083,7 +1088,7 @@
     $('q').placeholder = onMail ? 'Search email' : 'Search stories';
     $('mailCheck').disabled = !!MAIL.checking || S.refreshing; $('mailCheck').classList.toggle('spinning', !!MAIL.checking);
     { const b = $('hideViewBtn'); if (b) { b.hidden = !OPTIONAL_VIEWS.some(([v]) => v === S.view) || hiddenViews().has(S.view); b.dataset.moreLabel = `Hide ${OPTIONAL_VIEWS.find(([v]) => v === S.view)?.[1] || viewName()} from sidebar`; } }
-    $('viewSub').textContent = ['discover', 'search', 'trending', 'guide', 'talk', 'chat', 'books', 'edition', 'email', 'myday', 'write', 'site', 'tumblr', 'flickr', 'journal'].includes(S.view) ? lead : S.view === 'jobs' ? `${lead} · ${when}` : `${lead}${muted} · ${when}`;
+    $('viewSub').textContent = ['discover', 'readers', 'search', 'trending', 'guide', 'talk', 'chat', 'books', 'edition', 'email', 'myday', 'write', 'site', 'tumblr', 'flickr', 'journal'].includes(S.view) ? lead : S.view === 'jobs' ? `${lead} · ${when}` : `${lead}${muted} · ${when}`;
     paintTalkHead();
     syncWide();
     $('fAll').setAttribute('aria-pressed', String(!S.unreadOnly && !musicOn()));
@@ -1587,7 +1592,7 @@
     else if (k === 'chat') { selectView('chat'); MSG.open = b.dataset.id; renderHead(); msgLoadThread(MSG.open); }
     else if (k === 'write') selectView('write');
     else if (k === 'email') selectView('email');
-    else if (k === 'readers') selectView('discover');
+    else if (k === 'readers') selectView('readers');
   });
   // a new reply, message or email shows on Today without pressing anything
   const wfyRefresh = () => { if (S.view === 'today' && !S.readerId && !document.querySelector('#list input:focus, #list textarea:focus')) renderList(); };
@@ -1609,6 +1614,7 @@
     document.body.classList.toggle('sa-plain', S.view === 'search' && !SR.q);
     syncHome(); paintUpNext();
     if (S.view === 'discover') { $('list').innerHTML = discoverHtml(); return; }
+    if (S.view === 'readers') { $('list').innerHTML = fellowHtml(); return; }
     if (S.view === 'trending') { $('list').innerHTML = trendingHtml(); return; }
     if (S.view === 'guide') { $('list').innerHTML = guideHtml(); buildGuideToc(); store.set('guideSeen', '1'); return; }
     if (S.view === 'talk') {
@@ -2036,7 +2042,7 @@
       if (!MYDAY_APP) setTimeout(scanSites, 4000);
       const oldMine = store.get('myFeed'); // earlier builds kept this on one device only
       if (oldMine && !('mine' in S.prefs)) { const f = feedById(oldMine); S.prefs.mine = oldMine === 'none' ? 'none' : f ? f.url : undefined; if (S.prefs.mine) savePrefs(); store.set('myFeed', ''); }
-      const valid = ['today', 'trending', 'chat', 'journal', 'myday', 'write', 'site', 'tumblr', 'flickr', 'edition', 'email', 'all', 'saved', 'annotated', 'recent', 'discover', 'search', 'people', 'guide', 'talk', 'jobs', 'books', 'videos'].includes(S.view) || folderOf(S.view) || feedById(S.view);
+      const valid = ['today', 'readers', 'trending', 'chat', 'journal', 'myday', 'write', 'site', 'tumblr', 'flickr', 'edition', 'email', 'all', 'saved', 'annotated', 'recent', 'discover', 'search', 'people', 'guide', 'talk', 'jobs', 'books', 'videos'].includes(S.view) || folderOf(S.view) || feedById(S.view);
       if (!valid) S.view = 'all';
       if (!loadedOnce && hiddenViews().has(S.view)) S.view = 'today';
       if (MYDAY_APP) S.view = 'myday';
@@ -5010,7 +5016,7 @@
   });
 
   function discoverHtml() {
-    return discSearchDoorHtml() + fellowHtml() + sharedChannelsHtml() + smallWebHtml() + blogrollHtml();
+    return discSearchDoorHtml() + sharedChannelsHtml() + smallWebHtml() + blogrollHtml();
   }
 
   // ---- Fellow readers: a blogroll of people who read with The Reading Room and keep a blog, that anyone can join
@@ -5029,7 +5035,7 @@
       invoke('readers_waiting').catch(() => null),
     ]);
     Object.assign(RDR, { list: Array.isArray(list) ? list : [], me: me || null, waiting: Array.isArray(waiting) ? waiting : null, loading: false, at: Date.now() });
-    if (S.view === 'discover') renderList();
+    if (S.view === 'readers') { renderHead(); renderList(); }
   }
   function rdrMine() {
     const f = myFeed(), acct = SOC.accounts.site || SOC.accounts.wordpress || null;
@@ -5061,10 +5067,9 @@
         <span>${waiting ? `${esc(rdrHost(me.site))} is waiting for a quick look, usually within a day. Then it shows up here and on readingroomapp.com.` : `${esc(rdrHost(me.site))} shows up for other readers here and on readingroomapp.com/lists/readers.`}</span></div>
         <div class="rd-acts"><button class="btn" type="button" data-rdr="edit">${waiting ? 'Change or leave' : 'Edit or leave'}</button></div></div>`;
     }
-    if (store.get('rdrNotNow')) return '';
     return `<div class="rd-join"><div class="rd-em" aria-hidden="true">📚</div><div><b>Add your blog to the readers’ blogroll</b>
       <span>Other people who read with The Reading Room can find you here, and you can find them. Only your name, blog and one line about it are shown.</span></div>
-      <div class="rd-acts"><button class="btn" type="button" data-rdr="notnow">Not now</button><button class="btn primary" type="button" data-rdr="join">Join</button></div></div>`;
+      <div class="rd-acts"><button class="btn primary" type="button" data-rdr="join">Join</button></div></div>`;
   }
   function rdrWaitingHtml() {
     const w = RDR.waiting;
@@ -5073,27 +5078,39 @@
       ${w.map(r => `<div class="rd-wrow"><div><b>${esc(r.name)}</b> ${isWeb(r.site) ? `<a href="${esc(r.site)}">${esc(rdrHost(r.site))}</a>` : ''}${r.line ? `<span>“${esc(r.line)}”</span>` : ''}</div>
         <div class="rd-acts"><button class="btn" type="button" data-rdr="decline" data-id="${Number(r.id)}">Not a fit</button><button class="btn primary" type="button" data-rdr="approve" data-id="${Number(r.id)}">Approve</button></div></div>`).join('')}</div>`;
   }
-  function fellowHtml() {
-    const head = `<h2 class="sec-h">Fellow readers</h2><p class="disc-intro">People who read with The Reading Room and keep a blog of their own. They added themselves to be found. Newest first.</p>`;
-    if (!RDR.list) { setTimeout(() => loadFellows(), 0); return head + `<p class="note">Loading the list…</p><hr class="t-rule">`; }
-    if (Date.now() - RDR.at > 30 * 60e3) setTimeout(() => loadFellows(), 0);
+  function rdrPeople() {
     const mine = rdrHost(RDR.me?.site || rdrMine().site), hidden = rdrHidden();
-    const people = RDR.list.filter(r => r && isWeb(r.site) && rdrHost(r.site) !== mine && !hidden.has(rdrHost(r.site)));
-    const show = people.slice(0, RDR.all ? 200 : 4);
+    return (RDR.list || []).filter(r => r && isWeb(r.site) && rdrHost(r.site) !== mine && !hidden.has(rdrHost(r.site)));
+  }
+  const rdrIsNew = r => r.joined && Date.now() - new Date(r.joined).getTime() < 7 * 864e5;
+  function fellowSub() {
+    if (!RDR.list) return 'People who read with The Reading Room and keep a blog of their own';
+    const p = rdrPeople(), k = p.filter(rdrIsNew).length;
+    return `${p.length} ${p.length === 1 ? 'person reads' : 'people read'} with The Reading Room${k ? ` · ${k} new this week` : ''}`;
+  }
+  function fellowHtml() {
+    if (!RDR.list) { setTimeout(() => loadFellows(), 0); return rdrWaitingHtml() + rdrMeCard() + `<p class="note">Loading the list…</p>`; }
+    if (Date.now() - RDR.at > 30 * 60e3) setTimeout(() => loadFellows(), 0);
+    const people = rdrPeople();
+    const counts = {};
+    people.forEach(r => (r.topics || []).forEach(t => { counts[t] = (counts[t] || 0) + 1; }));
+    const topics = Object.keys(counts).sort((x, y) => counts[y] - counts[x] || x.localeCompare(y));
+    if (RDR.topic && !counts[RDR.topic]) RDR.topic = '';
+    const shown = RDR.topic ? people.filter(r => (r.topics || []).includes(RDR.topic)) : people;
+    const fresh = shown.filter(rdrIsNew), rest = shown.filter(r => !rdrIsNew(r));
     const following = (S.lists || []).some(l => l.url === RDR_OPML);
-    return head + rdrWaitingHtml() + rdrMeCard()
+    return rdrWaitingHtml() + rdrMeCard()
       + (RDR.err && !people.length ? `<p class="note">${esc(RDR.err)} <button class="linkish" type="button" data-rdr="retry">Try again</button></p>` : '')
-      + (!RDR.err && !people.length ? `<p class="note">No one else is on the list yet.</p>` : '')
-      + show.map(rdrCard).join('')
-      + (people.length ? `<div class="rd-all">${!RDR.all && people.length > show.length ? `<button class="btn" type="button" data-rdr="all">Show all ${people.length}</button>` : ''}
-          ${following ? '<span class="t-on">✓ Following the whole list</span>' : `<button class="btn" type="button" data-rdr="followall">Follow the whole list</button><span class="note">Lands in a “Fellow readers” folder, and new readers are added for you.</span>`}</div>` : '')
-      + (store.get('rdrNotNow') && !RDR.me ? `<p class="disc-foot"><button class="linkish" type="button" data-rdr="join">Add your blog to this list</button></p>` : '')
-      + `<hr class="t-rule">`;
+      + (!RDR.err && !people.length ? `<p class="note">No one else is on the list yet. Add your blog and be the first one people find.</p>` : '')
+      + (people.length ? `<div class="rd-all">${following ? '<span class="t-on">✓ Following everyone</span>' : `<button class="btn" type="button" data-rdr="followall">Follow everyone (${people.length})</button><span class="note">Lands in a “Fellow readers” folder, and new readers are added for you.</span>`}</div>` : '')
+      + (topics.length > 1 ? `<div class="nb-chips rd-chips"><button class="nb-chip" type="button" data-rdr="topic" data-k="" aria-pressed="${!RDR.topic}">Everyone</button>${topics.map(t => `<button class="nb-chip" type="button" data-rdr="topic" data-k="${esc(t)}" aria-pressed="${RDR.topic === t}">${esc(t)} <span class="tcount">${counts[t]}</span></button>`).join('')}</div>` : '')
+      + (fresh.length ? `<h2 class="sec-h">New this week</h2>` + fresh.map(rdrCard).join('') : '')
+      + (rest.length ? `<h2 class="sec-h">${fresh.length ? 'Everyone else' : 'Everyone'}</h2>` + rest.map(rdrCard).join('') : '');
   }
   function rdrSheet() {
     const me = RDR.me, d = me || rdrMine(), pick = new Set(me?.topics || []);
     const el = sheet('rdrSheet', `<h2>${me ? 'Your entry' : 'Join the readers’ blogroll'}</h2>
-      <p>${me ? 'Change what other readers see, or take your blog off the list.' : 'Other Reading Room readers will find your blog in Discover and on readingroomapp.com. It’s a list of people, so it’s for personal blogs, not shops or news sites.'}</p>
+      <p>${me ? 'Change what other readers see, or take your blog off the list.' : 'Other Reading Room readers will find your blog in the Fellow readers tab and on readingroomapp.com. It’s a list of people, so it’s for personal blogs, not shops or news sites.'}</p>
       <form id="rdrForm" class="rd-form">
         <label>Your blog<input id="rdrSite" type="url" inputmode="url" autocomplete="url" spellcheck="false" placeholder="yourname.blog" value="${esc(d.site || '')}"${me ? ' readonly' : ''}></label>
         <label>Your name<input id="rdrName" maxlength="60" autocomplete="name" value="${esc(d.name || '')}"></label>
@@ -5138,6 +5155,7 @@
     if (k === 'join' || k === 'edit') return rdrSheet();
     if (k === 'notnow') { store.set('rdrNotNow', '1'); renderList(); return; }
     if (k === 'all') { RDR.all = true; renderList(); return; }
+    if (k === 'topic') { RDR.topic = b.dataset.k || ''; renderList(); return; }
     if (k === 'retry') { RDR.err = ''; loadFellows(true); return; }
     if (k === 'hide') { const h = rdrHidden(); h.add(b.dataset.host); store.set('rdrHidden', JSON.stringify([...h])); renderList(); return; }
     if (k === 'followall') {
@@ -12372,7 +12390,7 @@
     if (!SOC.accounts.site) return;
     invoke('site_comments').then(c => { SOC.comments = c; youAlerts(); if (S.view === 'talk') { renderList(); renderRail(); } }).catch(() => { if (!SOC.comments) SOC.comments = { comments: [], waiting: 0 }; });
     // New Fellow readers waiting for your approval, like comments (only answers for the list's owner)
-    invoke('readers_waiting').then(w => { RDR.waiting = Array.isArray(w) ? w : null; youAlerts(); renderRail(); if (S.view === 'discover') renderList(); }).catch(() => {});
+    invoke('readers_waiting').then(w => { RDR.waiting = Array.isArray(w) ? w : null; youAlerts(); renderRail(); if (S.view === 'readers') { renderHead(); renderList(); } }).catch(() => {});
     if (SOC.accounts.tumblr) invoke('tumblr_activity').then(t => { SOC.tumblr = t || []; SOC.tumblrErr = ''; youAlerts(); if (S.view === 'talk') { renderList(); renderRail(); } })
       .catch(e => { SOC.tumblrErr = msg(e); if (!SOC.tumblr && S.view === 'talk') renderList(); });
     else SOC.tumblr = null;
