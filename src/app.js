@@ -64,6 +64,8 @@
   const socialSeen = () => { try { return Number(localStorage.getItem('socialSeen')) || 0; } catch { return 0; } };
   const newReplies = () => (SOC.conv?.replies || []).filter(r => Date.parse(r.created_at) > socialSeen()).length;
   // Discover's results (see the Discover section)
+  // Fellow readers (Discover): the list, your entry, and sign-ups waiting for you if you run the list
+  const RDR = { list: null, me: null, waiting: null, err: '', loading: false, all: false, at: 0 };
   const D = { report: null, running: false, done: 0, total: 0, open: new Set(), busy: new Set(), q: '', searching: false, res: null, added: new Map(), imgs: new Map(), small: null, smallErr: '', smallMore: false };
   const ICONS = {
     gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
@@ -497,7 +499,7 @@
       write: [...wrNavItems(), jnNavItem(), tbNavItem(), ...flNavItems(), ...chatNavItems()],
       explore: [
         { view: 'search', label: 'Search', count: '', icon: ICONS.search },
-        { view: 'discover', label: 'Discover', count: newSuggestions() || '', icon: ICONS.discover },
+        { view: 'discover', label: 'Discover', count: (newSuggestions() + (RDR.waiting?.length || 0)) || '', icon: ICONS.discover },
         { view: 'talk', label: 'Café', count: (newYou() + newAnswers() + nbUnread().length) || '', icon: ICONS.talk },
         { view: 'trending', label: 'Trending', count: '', icon: ICONS.trending },
         { view: 'jobs', label: 'Help Wanted', count: newJobs() || '', icon: ICONS.jobs }],
@@ -1542,6 +1544,7 @@
       title: `${c.name || 'Someone'} ${c.kind === 'comment' ? 'commented on' : 'mentioned'} ${c.post_title ? `“${c.post_title}”` : 'your post'}`, sub: clip(c.text), go: 'you', tag: 'Café' });
     for (const c of SOC.tumblr || []) if (fresh(c.date) && TUMBLR_SAID[c.kind]) out.push({ date: c.date, who: c.name || 'Someone', face: c.avatar, title: `${c.name || 'Someone'} ${TUMBLR_SAID[c.kind]}${['tumblr-reply', 'tumblr-reblog_with_content'].includes(c.kind) ? (c.post_title ? ` “${c.post_title}”` : ' your post') : ''} on Tumblr`, sub: clip(c.text), go: 'you', tag: 'Café' });
     for (const c of SOC.flickr || []) if (fresh(c.date)) out.push({ date: c.date, who: c.name || 'Someone', face: c.face, title: `${c.name || 'Someone'} commented on your Flickr photo`, sub: clip(c.text), go: 'you', tag: 'Café' });
+    for (const r of RDR.waiting || []) out.push({ date: r.joined, who: r.name || 'Someone', title: `${r.name || 'Someone'} asked to join Fellow readers`, sub: r.line ? `${clip(r.line)} · ${hostOfU(r.site)}` : hostOfU(r.site), go: 'readers', tag: 'Discover' });
     // other sites linking to you: the post itself, until you've read it
     let toMe = new Set(); try { toMe = nbIndex().toMe; } catch {}
     for (const i of S.items) if (toMe.has(i.id) && !i.read && Date.now() - Date.parse(i.date) < 7 * DAY) { const w = nbWho(i)?.title || hostOfU(i.link); out.push({ date: i.date, who: w, title: `${w} linked to you`, sub: headline(i), open: i.id, tag: 'Café' }); }
@@ -1584,6 +1587,7 @@
     else if (k === 'chat') { selectView('chat'); MSG.open = b.dataset.id; renderHead(); msgLoadThread(MSG.open); }
     else if (k === 'write') selectView('write');
     else if (k === 'email') selectView('email');
+    else if (k === 'readers') selectView('discover');
   });
   // a new reply, message or email shows on Today without pressing anything
   const wfyRefresh = () => { if (S.view === 'today' && !S.readerId && !document.querySelector('#list input:focus, #list textarea:focus')) renderList(); };
@@ -5012,7 +5016,6 @@
   // ---- Fellow readers: a blogroll of people who read with The Reading Room and keep a blog, that anyone can join
   // from here (David, Dec 18, 2026). The list is a file on readingroomapp.com; joining goes to a small plugin on
   // David's blog, where he approves each one (readers.rs). Only what people choose to show is ever sent.
-  const RDR = { list: null, me: null, waiting: null, err: '', loading: false, all: false, at: 0 };
   const RDR_TOPICS = ['Books', 'Design', 'Family', 'Faith', 'Food', 'Gardens', 'Music', 'Photos', 'Tech', 'Travel', 'Weeknotes', 'Writing'];
   const RDR_OPML = 'https://readingroomapp.com/lists/readers.opml';
   const rdrHost = u => { try { return new URL(u).hostname.replace(/^www\./, '').toLowerCase(); } catch { return ''; } };
@@ -10336,12 +10339,13 @@
     for (const c of SOC.comments?.held || []) ev.push({ k: 'o:' + c.id, date: c.date, who: c.name || 'Someone', what: `left a comment on “${c.post_title || 'your post'}” for you to approve`, text: c.text });
     for (const c of SOC.comments?.comments || []) ev.push({ k: 'o:' + c.id, date: c.date, who: c.name || 'Someone', what: c.kind === 'comment' ? `commented on “${c.post_title || 'your post'}”` : c.kind === 'like' ? `liked “${c.post_title || 'your post'}”` : `mentioned “${c.post_title || 'your post'}”`, text: c.text });
     for (const c of SOC.flickr || []) ev.push({ k: 'f:' + c.id, date: c.date, who: c.name || 'Someone', what: `commented on your Flickr photo “${c.photo || 'a photo'}”`, text: c.text });
+    for (const r of RDR.waiting || []) ev.push({ k: 'j:' + r.id, date: r.joined || new Date().toISOString(), who: r.name || 'Someone', what: 'asked to join Fellow readers', text: r.line ? `${r.line} (${hostOfU(r.site)})` : hostOfU(r.site) });
     for (const i of S.items) if (x.toMe.has(i.id)) ev.push({ k: 'l:' + i.id, date: i.date, who: nbWho(i)?.title || hostOfU(i.link), what: 'linked to you', text: headline(i) });
     const had = alertedSet() || new Set();
     const save = () => store.set('youAlerted', JSON.stringify([...had].slice(-ALERT_MAX)));
     // The first time each kind has loaded, just remember what's there: no burst of old news
     let seeded; try { seeded = new Set(JSON.parse(store.get('youSeeded') || '[]')); } catch { seeded = new Set(); }
-    const loaded = { r: !!SOC.conv, m: !!SOC.mentions, o: !!SOC.comments, f: !!SOC.flickr, l: true };
+    const loaded = { r: !!SOC.conv, m: !!SOC.mentions, o: !!SOC.comments, f: !!SOC.flickr, j: !!RDR.waiting, l: true };
     let changed = false;
     for (const k of Object.keys(loaded)) if (loaded[k] && !seeded.has(k)) { ev.filter(e => e.k[0] === k).forEach(e => had.add(e.k)); seeded.add(k); changed = true; }
     if (changed) { store.set('youSeeded', JSON.stringify([...seeded])); save(); }
@@ -12367,6 +12371,8 @@
   function loadComments() {
     if (!SOC.accounts.site) return;
     invoke('site_comments').then(c => { SOC.comments = c; youAlerts(); if (S.view === 'talk') { renderList(); renderRail(); } }).catch(() => { if (!SOC.comments) SOC.comments = { comments: [], waiting: 0 }; });
+    // New Fellow readers waiting for your approval, like comments (only answers for the list's owner)
+    invoke('readers_waiting').then(w => { RDR.waiting = Array.isArray(w) ? w : null; youAlerts(); renderRail(); if (S.view === 'discover') renderList(); }).catch(() => {});
     if (SOC.accounts.tumblr) invoke('tumblr_activity').then(t => { SOC.tumblr = t || []; SOC.tumblrErr = ''; youAlerts(); if (S.view === 'talk') { renderList(); renderRail(); } })
       .catch(e => { SOC.tumblrErr = msg(e); if (!SOC.tumblr && S.view === 'talk') renderList(); });
     else SOC.tumblr = null;
