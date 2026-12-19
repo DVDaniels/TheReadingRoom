@@ -3,7 +3,7 @@
  * Plugin Name:       The Reading Room readers
  * Plugin URI:        https://readingroomapp.com/lists/readers/
  * Description:       Keeps the "Fellow readers" blogroll for The Reading Room: people who read with the app add their blog from it, you approve each one, and the approved list is published at readingroomapp.com/lists/readers. Stores only what people choose to show (name, blog, feed, one line, topics). No IP addresses are kept.
- * Version:           1.0.0
+ * Version:           1.0.1
  * Requires at least: 6.2
  * Requires PHP:      7.4
  * Author:            David Daniels
@@ -15,7 +15,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'TRR_READERS_VERSION', '1.0.0' );
+define( 'TRR_READERS_VERSION', '1.0.1' );
 define( 'TRR_READERS_TOPICS', array( 'Books', 'Design', 'Family', 'Faith', 'Food', 'Gardens', 'Music', 'Photos', 'Tech', 'Travel', 'Weeknotes', 'Writing' ) );
 define( 'TRR_READERS_PER_HOUR', 5 ); // sign-ups from one connection in an hour
 
@@ -337,3 +337,81 @@ add_filter( 'determine_current_user', function ( $user ) {
 	}
 	return $user;
 }, 5 );
+
+/* ------------------------------------------------------------------------------------------------
+ * On the site, like comments: a count bubble on Fellow readers in the wp-admin menu and in the
+ * toolbar while someone is waiting, and Approve / Not a fit links on each waiting entry.
+ * ------------------------------------------------------------------------------------------------ */
+
+function trr_readers_waiting_count() {
+	$c = wp_count_posts( 'trr_reader' );
+	return isset( $c->pending ) ? (int) $c->pending : 0;
+}
+
+add_action( 'admin_menu', function () {
+	global $menu;
+	$n = trr_readers_waiting_count();
+	if ( ! $n || ! current_user_can( 'manage_options' ) ) {
+		return;
+	}
+	foreach ( (array) $menu as $i => $item ) {
+		if ( isset( $item[2] ) && 'edit.php?post_type=trr_reader' === $item[2] ) {
+			$menu[ $i ][0] .= ' <span class="awaiting-mod count-' . $n . '"><span class="pending-count">' . number_format_i18n( $n ) . '</span></span>'; // phpcs:ignore WordPress.WP.GlobalVariablesOverride
+		}
+	}
+}, 99 );
+
+add_action( 'admin_bar_menu', function ( $bar ) {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		return;
+	}
+	$n = trr_readers_waiting_count();
+	if ( ! $n ) {
+		return;
+	}
+	$bar->add_node( array(
+		'id'    => 'trr-readers',
+		'title' => '<span class="ab-icon dashicons dashicons-groups" style="top:2px"></span><span class="ab-label">' . number_format_i18n( $n ) . '</span>',
+		'href'  => admin_url( 'edit.php?post_status=pending&post_type=trr_reader' ),
+		'meta'  => array( 'title' => sprintf( _n( '%d reader waiting to join Fellow readers', '%d readers waiting to join Fellow readers', $n, 'the-reading-room-readers' ), $n ) ),
+	) );
+}, 70 );
+
+add_filter( 'post_row_actions', function ( $actions, $post ) {
+	if ( 'trr_reader' !== $post->post_type || ! current_user_can( 'manage_options' ) ) {
+		return $actions;
+	}
+	$go  = function ( $what ) use ( $post ) {
+		return wp_nonce_url( admin_url( 'admin-post.php?action=trr_reader_' . $what . '&id=' . $post->ID ), 'trr_reader_' . $what . '_' . $post->ID );
+	};
+	$out = array();
+	if ( 'pending' === $post->post_status ) {
+		$out['trr_approve'] = '<a href="' . esc_url( $go( 'approve' ) ) . '">Approve</a>';
+		$out['trr_remove']  = '<a href="' . esc_url( $go( 'remove' ) ) . '" style="color:#b32d2e">Not a fit</a>';
+	} else {
+		$out['trr_remove'] = '<a href="' . esc_url( $go( 'remove' ) ) . '" style="color:#b32d2e">Take off the list</a>';
+	}
+	$site = get_post_meta( $post->ID, 'trr_site', true );
+	if ( $site ) {
+		$out['trr_visit'] = '<a href="' . esc_url( $site ) . '" target="_blank" rel="noopener">Visit blog</a>';
+	}
+	return $out;
+}, 10, 2 );
+
+foreach ( array( 'approve', 'remove' ) as $trr_what ) {
+	add_action( 'admin_post_trr_reader_' . $trr_what, function () use ( $trr_what ) {
+		$id = isset( $_GET['id'] ) ? absint( $_GET['id'] ) : 0;
+		check_admin_referer( 'trr_reader_' . $trr_what . '_' . $id );
+		$p = get_post( $id );
+		if ( ! current_user_can( 'manage_options' ) || ! $p || 'trr_reader' !== $p->post_type ) {
+			wp_die( 'That entry is gone.' );
+		}
+		if ( 'approve' === $trr_what ) {
+			wp_update_post( array( 'ID' => $id, 'post_status' => 'publish' ) );
+		} else {
+			wp_delete_post( $id, true );
+		}
+		wp_safe_redirect( admin_url( 'edit.php?post_type=trr_reader' ) );
+		exit;
+	} );
+}
