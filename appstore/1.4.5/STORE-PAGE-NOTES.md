@@ -17,5 +17,7 @@
 - **Screenshots** (tools/screenshots/store145.py): bigger headlines you can read at search-result size, a bigger
   screen, and paper and green frames taking turns so the first three pictures look different side by side.
   1 "Leave social media. Keep the people." (People feed; Mac shows the Café), 2 Today, 3 Café as "A neighborhood,
-  not a timeline", 4 reader, 5 a person's page, 6 the 1.4.4 "Written by people" poster, 7 Email.
+  not a timeline", 4 reader as "Your favorite sites, no pop-ups" (David's idea), 5 Fellow readers (new in 1.4.5),
+  6 the 1.4.4 "Written by people" poster, 7 a person's page (iPhone cropped below the Café header so it doesn't look like
+  a second Café page; caption with webmentions and the fediverse, David's words), 8 Email.
 - Subtitle and keywords stay as 1.4.4.

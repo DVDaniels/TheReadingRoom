@@ -1,6 +1,7 @@
 """1.4.5 store set (Dec 20, 2026): bigger headlines you can read in search results, a bigger screen, and
 light (paper) and green frames taking turns so the first three pictures don't blur together.
-Needs out/<device>-s*.png from today-shots.sh; shot 6 reuses the 1.4.4 "Written by people" poster."""
+Needs out/<device>-s*.png from today-shots.sh, s10 (Fellow readers, readers-blogroll mock) and iphone-s11 (the person page
+shot tall and cropped below the Café header; iPad uses s3); shot 6 reuses the 1.4.4 "Written by people" poster."""
 import sys, pathlib, shutil
 KIT = pathlib.Path(__file__).resolve().parent; REPO = KIT.parents[1]
 sys.path.insert(0, str(KIT)); import frame
@@ -15,10 +16,11 @@ SHOTS = [
     ('s8', 's2', 'paper', 'Leave social media.<br>Keep the people.', 'Real people writing on their own blogs, in one feed.', PILLS),
     ('s6', 's6', 'green', 'Your morning, written by people', 'The newest posts from the people you read.', ''),
     ('s1', 's1', 'paper', 'A neighborhood, not a timeline', "See who's around today and what they're talking about.", ''),
-    ('s4', 's4', 'green', 'Just the words and the pictures', 'A clean place to read. Highlight what stays with you.', ''),
-    ('s3', 's3', 'paper', 'A page for each person', 'Their posts, who they talk with, and the blogs they recommend.', ''),
-    (None, None, 'poster', '', '', ''),
-    ('s5', 's5', 'paper', 'Email from people first', 'Newsletters to one side, flags and folders kept on your mail server.', ''),
+    ('s4', 's4', 'green', 'Your favorite sites, no pop-ups', 'No ads, no cookie banners, no autoplay. Just the words and the pictures.', ''),
+    ('s10', 's10', 'paper', 'Meet fellow readers', 'A blogroll of people who read here too. Follow one, or everyone.', ''),
+    (None, None, 'poster', '', '', ''),  # 1.4.4 poster
+    ('s11', 's3', 'paper', 'A page for each person', 'Their posts, their replies and webmentions. The fediverse, instead of social media.', ''),
+    ('s5', 's5', 'green', 'Email from people first', 'Newsletters to one side, flags and folders kept on your mail server.', ''),
 ]
 BASE = """
 @font-face { font-family: N; src: url(data:font/woff2;base64,%s); font-weight: 200 800; }
