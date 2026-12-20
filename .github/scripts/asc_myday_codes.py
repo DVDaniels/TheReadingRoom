@@ -2,8 +2,8 @@
 
 usage: asc_myday_codes.py [count]   — makes (once) a free offer "Staff and family" on com.daviddaniels.myday.unlock,
                                       for everyone, in every territory, then a batch of one-time codes
-                                      (Apple's smallest batch is 500) that run out in about 6 months,
-                                      and prints the codes. Run again: no new batch, just prints the codes.
+                                      (Apple's smallest batch is 500) that run out in about 6 months.
+                                      It says how many codes are ready but never prints them (public repo).
 Each code works once. Redeem: App Store app › your picture › Redeem Gift Card or Code, or
 https://apps.apple.com/redeem?ctx=offercodes&id=6843383796&code=CODE. Apple says codes can take an hour (sometimes
 a day or more) to start working.
@@ -62,6 +62,7 @@ if not batches:
 for b in batches:
     print("batch", b["id"], b["attributes"])
     r = get(f"{API}/inAppPurchaseOfferCodeOneTimeUseCodes/{b['id']}/values")
-    print("=== CODES", b["id"])
-    print(r.text.strip())
-    print("=== END CODES")
+    # The repo is public, so its Actions logs are too: never print the codes. Download the .csv in
+    # App Store Connect › My Day › In-App Purchases › Unlock My Day › Offer Codes instead.
+    n = len([l for l in r.text.splitlines() if l.strip()])
+    print(f"batch {b['id']}: {n} codes ready" if n else f"batch {b['id']}: Apple is still making the codes")
