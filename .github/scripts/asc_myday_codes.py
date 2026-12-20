@@ -38,7 +38,7 @@ for o in offers:
 offer = next((o for o in offers if o["attributes"].get("name") == NAME), None)
 if not offer:
     terr = [t["id"] for t in call("GET", "/territories", params={"limit": 200})["data"]]
-    inc = [{"type": "inAppPurchaseOfferPrices", "id": f"${t}", "relationships": {"territory": {"data": {"type": "territories", "id": t}}}}
+    inc = [{"type": "inAppPurchaseOfferPrices", "id": "${" + t + "}", "relationships": {"territory": {"data": {"type": "territories", "id": t}}}}
            for t in terr]
     offer = call("POST", "/inAppPurchaseOfferCodes", json={
         "data": {"type": "inAppPurchaseOfferCodes",
