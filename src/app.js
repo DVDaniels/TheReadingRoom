@@ -64,6 +64,8 @@
   const socialSeen = () => { try { return Number(localStorage.getItem('socialSeen')) || 0; } catch { return 0; } };
   const newReplies = () => (SOC.conv?.replies || []).filter(r => Date.parse(r.created_at) > socialSeen()).length;
   // Discover's results (see the Discover section)
+  // Fellow readers (Discover): the list, your entry, and sign-ups waiting for you if you run the list
+  const RDR = { list: null, me: null, waiting: null, err: '', loading: false, all: false, topic: '', at: 0 };
   const D = { report: null, running: false, done: 0, total: 0, open: new Set(), busy: new Set(), q: '', searching: false, res: null, added: new Map(), imgs: new Map(), small: null, smallErr: '', smallMore: false };
   const ICONS = {
     gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
@@ -95,6 +97,7 @@
     wordpress: '<svg viewBox="0 0 24 24" fill="none" stroke="#21759B" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><path d="M5.6 8.4h2.6M7 8.4l3.1 9 2-5.6M10.4 8.4h2.4M11.6 8.4l3.2 9 2.4-7.3c.4-1.1.1-1.7-.6-1.9"/></svg>', // the WordPress tab: WordPress's W, in WordPress blue (David, Nov 26)
     write: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>',
     chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 5h12v8H7l-4 3z"/><path d="M9 16v1h8l4 3V9h-3"/></svg>',
+    readers: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M21 20a6 6 0 0 0-4-5.6"/></svg>',
     talk: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5" stroke-linecap="round"/></svg>',
     trending: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>',
     search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
@@ -222,7 +225,7 @@
     return String(i.feed_id) === String(view);
   }
   // (Email's Sent, Archive, Trash and Spam always show everything: their emails come in read)
-  const usesUnreadFilter = () => !['saved', 'recent', 'annotated', 'discover', 'search', 'trending', 'guide', 'talk', 'jobs', 'books', 'edition', 'myday', 'write', 'site', 'tumblr', 'flickr', 'chat', 'journal'].includes(S.view) && !(S.view === 'email' && typeof mailFolder === 'function' && mailFolder() !== 'inbox');
+  const usesUnreadFilter = () => !['saved', 'recent', 'annotated', 'discover', 'readers', 'search', 'trending', 'guide', 'talk', 'jobs', 'books', 'edition', 'myday', 'write', 'site', 'tumblr', 'flickr', 'chat', 'journal'].includes(S.view) && !(S.view === 'email' && typeof mailFolder === 'function' && mailFolder() !== 'inbox');
   // ---- muted words: stories mentioning them stay out of sight (not in Read later or Annotated)
   let muteRe = null;
   function buildMutes() {
@@ -499,6 +502,7 @@
         { view: 'search', label: 'Search', count: '', icon: ICONS.search },
         { view: 'discover', label: 'Discover', count: newSuggestions() || '', icon: ICONS.discover },
         { view: 'talk', label: 'Café', count: (newYou() + newAnswers() + nbUnread().length) || '', icon: ICONS.talk },
+        { view: 'readers', label: 'Fellow readers', count: RDR.waiting?.length || '', icon: ICONS.readers },
         { view: 'trending', label: 'Trending', count: '', icon: ICONS.trending },
         { view: 'jobs', label: 'Help Wanted', count: newJobs() || '', icon: ICONS.jobs }],
       library: [
@@ -909,7 +913,7 @@
   // Full-window pages: Discover, the guide and Conversations always; Help Wanted until you open an ad,
   // then it sits beside the reader like any list, with Back to close the ad.
   function syncWide() {
-    document.body.classList.toggle('discover-view', ['discover', 'trending', 'guide', 'talk', 'books', 'chat'].includes(S.view) || ((S.view === 'jobs' || S.view === 'search' || S.view === 'edition' || S.view === 'myday' || S.view === 'write' || S.view === 'site' || S.view === 'tumblr' || S.view === 'flickr' || S.view === 'journal') && !S.readerId));
+    document.body.classList.toggle('discover-view', ['discover', 'readers', 'trending', 'guide', 'talk', 'books', 'chat'].includes(S.view) || ((S.view === 'jobs' || S.view === 'search' || S.view === 'edition' || S.view === 'myday' || S.view === 'write' || S.view === 'site' || S.view === 'tumblr' || S.view === 'flickr' || S.view === 'journal') && !S.readerId));
     // Writing uses My Day's width and panels
     document.body.classList.toggle('myday-view', S.view === 'myday' || S.view === 'write' || S.view === 'site' || S.view === 'tumblr' || S.view === 'flickr' || S.view === 'journal');
     document.body.classList.toggle('books-view', S.view === 'books');
@@ -1010,12 +1014,13 @@
     const r = $('refresh');
     r.hidden = (v === 'email' && !!MAIL.account) || ['books', 'edition', 'search', 'guide', 'myday', 'write', 'site', 'tumblr', 'flickr', 'journal', 'talk'].includes(v);
     const busy = v === 'discover' ? !!D.running : v === 'chat' ? !!MSG.checking : S.refreshing;
-    const say = v === 'chat' ? (MSG.checked || 'Check for new messages') : v === 'discover' ? 'Look again' : busy ? 'Refreshing…' : 'Refresh';
+    const say = v === 'chat' ? (MSG.checked || 'Check for new messages') : v === 'discover' ? 'Look again' : v === 'readers' ? 'Check the list again' : busy ? 'Refreshing…' : 'Refresh';
     r.title = say; r.setAttribute('aria-label', say); r.classList.toggle('spinning', busy); r.disabled = busy;
   }
   async function headRefresh() {
     if (S.view === 'chat') { MSG.checking = true; paintHeadExtra(); try { await msgCheckNow(null); } finally { MSG.checking = false; paintHeadExtra(); } if (MSG.checked) status(`${MSG.checked}.`); return; }
     if (S.view === 'discover') return discoverAction('scan');
+    if (S.view === 'readers') { RDR.err = ''; return loadFellows(true); }
     return refresh();
   }
   // Rows that scroll sideways instead of wrapping (tabs, the Conversations filters): a soft fade on the side
@@ -1040,6 +1045,7 @@
       : S.view === 'myday' ? `<span class="sun" aria-hidden="true">${ICONS.myday}</span>My Day`
       : S.view === 'write' ? `<span class="sun" aria-hidden="true">${ICONS.write}</span>Writing`
       : S.view === 'trending' ? `<span class="sun" aria-hidden="true">${ICONS.trending}</span>Trending`
+      : S.view === 'readers' ? `<span class="sun" aria-hidden="true">${ICONS.readers}</span>Fellow readers`
       : S.view === 'chat' ? `<span class="sun" aria-hidden="true">${ICONS.chat}</span>Chat`
       : S.view === 'journal' ? `<span class="sun" aria-hidden="true">${ICONS.journal}</span>Journal`
       : S.view === 'tumblr' ? `<span class="sun tb-sun" aria-hidden="true">${ICONS.tumblr}</span>Tumblr`
@@ -1055,6 +1061,7 @@
       : S.view === 'annotated' ? `${S.highlights.length} ${S.highlights.length === 1 ? 'highlight' : 'highlights'} in ${new Set(S.highlights.map(h => h.item_id)).size} stories`
       : S.view === 'today' ? (welcomeOn() ? welcomeSub() : bigClock() ? `${unreadIn('today')} unread from the last 24 hours` : `${new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })} · ${unreadIn('today')} unread`)
       : S.view === 'discover' ? discoverSub()
+      : S.view === 'readers' ? fellowSub()
       : S.view === 'trending' ? `What your feeds are writing about ${trDays() === 1 ? 'today' : 'this week'}${trFolder() ? ` in ${folderById(trFolder())?.name || ''}` : ''}`
       : S.view === 'people' ? `${unreadIn('people')} unread from people you read`
       : S.view === 'videos' && musicOn() ? (() => { const n = S.items.filter(isMusicItem).length, c = musicChannels().filter(u => S.feeds.some(f => f.url === u)).length; return c ? `${n} ${n === 1 ? 'song' : 'songs'} from ${c} music ${c === 1 ? 'channel' : 'channels'}` : 'Tap ♪ on a channel to add its videos here'; })()
@@ -1081,7 +1088,7 @@
     $('q').placeholder = onMail ? 'Search email' : 'Search stories';
     $('mailCheck').disabled = !!MAIL.checking || S.refreshing; $('mailCheck').classList.toggle('spinning', !!MAIL.checking);
     { const b = $('hideViewBtn'); if (b) { b.hidden = !OPTIONAL_VIEWS.some(([v]) => v === S.view) || hiddenViews().has(S.view); b.dataset.moreLabel = `Hide ${OPTIONAL_VIEWS.find(([v]) => v === S.view)?.[1] || viewName()} from sidebar`; } }
-    $('viewSub').textContent = ['discover', 'search', 'trending', 'guide', 'talk', 'chat', 'books', 'edition', 'email', 'myday', 'write', 'site', 'tumblr', 'flickr', 'journal'].includes(S.view) ? lead : S.view === 'jobs' ? `${lead} · ${when}` : `${lead}${muted} · ${when}`;
+    $('viewSub').textContent = ['discover', 'readers', 'search', 'trending', 'guide', 'talk', 'chat', 'books', 'edition', 'email', 'myday', 'write', 'site', 'tumblr', 'flickr', 'journal'].includes(S.view) ? lead : S.view === 'jobs' ? `${lead} · ${when}` : `${lead}${muted} · ${when}`;
     paintTalkHead();
     syncWide();
     $('fAll').setAttribute('aria-pressed', String(!S.unreadOnly && !musicOn()));
@@ -1542,6 +1549,7 @@
       title: `${c.name || 'Someone'} ${c.kind === 'comment' ? 'commented on' : 'mentioned'} ${c.post_title ? `“${c.post_title}”` : 'your post'}`, sub: clip(c.text), go: 'you', tag: 'Café' });
     for (const c of SOC.tumblr || []) if (fresh(c.date) && TUMBLR_SAID[c.kind]) out.push({ date: c.date, who: c.name || 'Someone', face: c.avatar, title: `${c.name || 'Someone'} ${TUMBLR_SAID[c.kind]}${['tumblr-reply', 'tumblr-reblog_with_content'].includes(c.kind) ? (c.post_title ? ` “${c.post_title}”` : ' your post') : ''} on Tumblr`, sub: clip(c.text), go: 'you', tag: 'Café' });
     for (const c of SOC.flickr || []) if (fresh(c.date)) out.push({ date: c.date, who: c.name || 'Someone', face: c.face, title: `${c.name || 'Someone'} commented on your Flickr photo`, sub: clip(c.text), go: 'you', tag: 'Café' });
+    for (const r of RDR.waiting || []) out.push({ date: r.joined, who: r.name || 'Someone', title: `${r.name || 'Someone'} asked to join Fellow readers`, sub: r.line ? `${clip(r.line)} · ${hostOfU(r.site)}` : hostOfU(r.site), go: 'readers', tag: 'Discover' });
     // other sites linking to you: the post itself, until you've read it
     let toMe = new Set(); try { toMe = nbIndex().toMe; } catch {}
     for (const i of S.items) if (toMe.has(i.id) && !i.read && Date.now() - Date.parse(i.date) < 7 * DAY) { const w = nbWho(i)?.title || hostOfU(i.link); out.push({ date: i.date, who: w, title: `${w} linked to you`, sub: headline(i), open: i.id, tag: 'Café' }); }
@@ -1584,6 +1592,7 @@
     else if (k === 'chat') { selectView('chat'); MSG.open = b.dataset.id; renderHead(); msgLoadThread(MSG.open); }
     else if (k === 'write') selectView('write');
     else if (k === 'email') selectView('email');
+    else if (k === 'readers') selectView('readers');
   });
   // a new reply, message or email shows on Today without pressing anything
   const wfyRefresh = () => { if (S.view === 'today' && !S.readerId && !document.querySelector('#list input:focus, #list textarea:focus')) renderList(); };
@@ -1605,6 +1614,7 @@
     document.body.classList.toggle('sa-plain', S.view === 'search' && !SR.q);
     syncHome(); paintUpNext();
     if (S.view === 'discover') { $('list').innerHTML = discoverHtml(); return; }
+    if (S.view === 'readers') { $('list').innerHTML = fellowHtml(); return; }
     if (S.view === 'trending') { $('list').innerHTML = trendingHtml(); return; }
     if (S.view === 'guide') { $('list').innerHTML = guideHtml(); buildGuideToc(); store.set('guideSeen', '1'); return; }
     if (S.view === 'talk') {
@@ -2032,7 +2042,7 @@
       if (!MYDAY_APP) setTimeout(scanSites, 4000);
       const oldMine = store.get('myFeed'); // earlier builds kept this on one device only
       if (oldMine && !('mine' in S.prefs)) { const f = feedById(oldMine); S.prefs.mine = oldMine === 'none' ? 'none' : f ? f.url : undefined; if (S.prefs.mine) savePrefs(); store.set('myFeed', ''); }
-      const valid = ['today', 'trending', 'chat', 'journal', 'myday', 'write', 'site', 'tumblr', 'flickr', 'edition', 'email', 'all', 'saved', 'annotated', 'recent', 'discover', 'search', 'people', 'guide', 'talk', 'jobs', 'books', 'videos'].includes(S.view) || folderOf(S.view) || feedById(S.view);
+      const valid = ['today', 'readers', 'trending', 'chat', 'journal', 'myday', 'write', 'site', 'tumblr', 'flickr', 'edition', 'email', 'all', 'saved', 'annotated', 'recent', 'discover', 'search', 'people', 'guide', 'talk', 'jobs', 'books', 'videos'].includes(S.view) || folderOf(S.view) || feedById(S.view);
       if (!valid) S.view = 'all';
       if (!loadedOnce && hiddenViews().has(S.view)) S.view = 'today';
       if (MYDAY_APP) S.view = 'myday';
@@ -5006,13 +5016,12 @@
   });
 
   function discoverHtml() {
-    return discSearchDoorHtml() + fellowHtml() + sharedChannelsHtml() + smallWebHtml() + blogrollHtml();
+    return discSearchDoorHtml() + sharedChannelsHtml() + smallWebHtml() + blogrollHtml();
   }
 
   // ---- Fellow readers: a blogroll of people who read with The Reading Room and keep a blog, that anyone can join
   // from here (David, Dec 18, 2026). The list is a file on readingroomapp.com; joining goes to a small plugin on
   // David's blog, where he approves each one (readers.rs). Only what people choose to show is ever sent.
-  const RDR = { list: null, me: null, waiting: null, err: '', loading: false, all: false, at: 0 };
   const RDR_TOPICS = ['Books', 'Design', 'Family', 'Faith', 'Food', 'Gardens', 'Music', 'Photos', 'Tech', 'Travel', 'Weeknotes', 'Writing'];
   const RDR_OPML = 'https://readingroomapp.com/lists/readers.opml';
   const rdrHost = u => { try { return new URL(u).hostname.replace(/^www\./, '').toLowerCase(); } catch { return ''; } };
@@ -5026,7 +5035,7 @@
       invoke('readers_waiting').catch(() => null),
     ]);
     Object.assign(RDR, { list: Array.isArray(list) ? list : [], me: me || null, waiting: Array.isArray(waiting) ? waiting : null, loading: false, at: Date.now() });
-    if (S.view === 'discover') renderList();
+    if (S.view === 'readers') { renderHead(); renderList(); }
   }
   function rdrMine() {
     const f = myFeed(), acct = SOC.accounts.site || SOC.accounts.wordpress || null;
@@ -5058,10 +5067,9 @@
         <span>${waiting ? `${esc(rdrHost(me.site))} is waiting for a quick look, usually within a day. Then it shows up here and on readingroomapp.com.` : `${esc(rdrHost(me.site))} shows up for other readers here and on readingroomapp.com/lists/readers.`}</span></div>
         <div class="rd-acts"><button class="btn" type="button" data-rdr="edit">${waiting ? 'Change or leave' : 'Edit or leave'}</button></div></div>`;
     }
-    if (store.get('rdrNotNow')) return '';
     return `<div class="rd-join"><div class="rd-em" aria-hidden="true">📚</div><div><b>Add your blog to the readers’ blogroll</b>
       <span>Other people who read with The Reading Room can find you here, and you can find them. Only your name, blog and one line about it are shown.</span></div>
-      <div class="rd-acts"><button class="btn" type="button" data-rdr="notnow">Not now</button><button class="btn primary" type="button" data-rdr="join">Join</button></div></div>`;
+      <div class="rd-acts"><button class="btn primary" type="button" data-rdr="join">Join</button></div></div>`;
   }
   function rdrWaitingHtml() {
     const w = RDR.waiting;
@@ -5070,27 +5078,39 @@
       ${w.map(r => `<div class="rd-wrow"><div><b>${esc(r.name)}</b> ${isWeb(r.site) ? `<a href="${esc(r.site)}">${esc(rdrHost(r.site))}</a>` : ''}${r.line ? `<span>“${esc(r.line)}”</span>` : ''}</div>
         <div class="rd-acts"><button class="btn" type="button" data-rdr="decline" data-id="${Number(r.id)}">Not a fit</button><button class="btn primary" type="button" data-rdr="approve" data-id="${Number(r.id)}">Approve</button></div></div>`).join('')}</div>`;
   }
-  function fellowHtml() {
-    const head = `<h2 class="sec-h">Fellow readers</h2><p class="disc-intro">People who read with The Reading Room and keep a blog of their own. They added themselves to be found. Newest first.</p>`;
-    if (!RDR.list) { setTimeout(() => loadFellows(), 0); return head + `<p class="note">Loading the list…</p><hr class="t-rule">`; }
-    if (Date.now() - RDR.at > 30 * 60e3) setTimeout(() => loadFellows(), 0);
+  function rdrPeople() {
     const mine = rdrHost(RDR.me?.site || rdrMine().site), hidden = rdrHidden();
-    const people = RDR.list.filter(r => r && isWeb(r.site) && rdrHost(r.site) !== mine && !hidden.has(rdrHost(r.site)));
-    const show = people.slice(0, RDR.all ? 200 : 4);
+    return (RDR.list || []).filter(r => r && isWeb(r.site) && rdrHost(r.site) !== mine && !hidden.has(rdrHost(r.site)));
+  }
+  const rdrIsNew = r => r.joined && Date.now() - new Date(r.joined).getTime() < 7 * 864e5;
+  function fellowSub() {
+    if (!RDR.list) return 'People who read with The Reading Room and keep a blog of their own';
+    const p = rdrPeople(), k = p.filter(rdrIsNew).length;
+    return `${p.length} ${p.length === 1 ? 'person reads' : 'people read'} with The Reading Room${k ? ` · ${k} new this week` : ''}`;
+  }
+  function fellowHtml() {
+    if (!RDR.list) { setTimeout(() => loadFellows(), 0); return rdrWaitingHtml() + rdrMeCard() + `<p class="note">Loading the list…</p>`; }
+    if (Date.now() - RDR.at > 30 * 60e3) setTimeout(() => loadFellows(), 0);
+    const people = rdrPeople();
+    const counts = {};
+    people.forEach(r => (r.topics || []).forEach(t => { counts[t] = (counts[t] || 0) + 1; }));
+    const topics = Object.keys(counts).sort((x, y) => counts[y] - counts[x] || x.localeCompare(y));
+    if (RDR.topic && !counts[RDR.topic]) RDR.topic = '';
+    const shown = RDR.topic ? people.filter(r => (r.topics || []).includes(RDR.topic)) : people;
+    const fresh = shown.filter(rdrIsNew), rest = shown.filter(r => !rdrIsNew(r));
     const following = (S.lists || []).some(l => l.url === RDR_OPML);
-    return head + rdrWaitingHtml() + rdrMeCard()
+    return rdrWaitingHtml() + rdrMeCard()
       + (RDR.err && !people.length ? `<p class="note">${esc(RDR.err)} <button class="linkish" type="button" data-rdr="retry">Try again</button></p>` : '')
-      + (!RDR.err && !people.length ? `<p class="note">No one else is on the list yet.</p>` : '')
-      + show.map(rdrCard).join('')
-      + (people.length ? `<div class="rd-all">${!RDR.all && people.length > show.length ? `<button class="btn" type="button" data-rdr="all">Show all ${people.length}</button>` : ''}
-          ${following ? '<span class="t-on">✓ Following the whole list</span>' : `<button class="btn" type="button" data-rdr="followall">Follow the whole list</button><span class="note">Lands in a “Fellow readers” folder, and new readers are added for you.</span>`}</div>` : '')
-      + (store.get('rdrNotNow') && !RDR.me ? `<p class="disc-foot"><button class="linkish" type="button" data-rdr="join">Add your blog to this list</button></p>` : '')
-      + `<hr class="t-rule">`;
+      + (!RDR.err && !people.length ? `<p class="note">No one else is on the list yet. Add your blog and be the first one people find.</p>` : '')
+      + (people.length ? `<div class="rd-all">${following ? '<span class="t-on">✓ Following everyone</span>' : `<button class="btn" type="button" data-rdr="followall">Follow everyone (${people.length})</button><span class="note">Lands in a “Fellow readers” folder, and new readers are added for you.</span>`}</div>` : '')
+      + (topics.length > 1 ? `<div class="nb-chips rd-chips"><button class="nb-chip" type="button" data-rdr="topic" data-k="" aria-pressed="${!RDR.topic}">Everyone</button>${topics.map(t => `<button class="nb-chip" type="button" data-rdr="topic" data-k="${esc(t)}" aria-pressed="${RDR.topic === t}">${esc(t)} <span class="tcount">${counts[t]}</span></button>`).join('')}</div>` : '')
+      + (fresh.length ? `<h2 class="sec-h">New this week</h2>` + fresh.map(rdrCard).join('') : '')
+      + (rest.length ? `<h2 class="sec-h">${fresh.length ? 'Everyone else' : 'Everyone'}</h2>` + rest.map(rdrCard).join('') : '');
   }
   function rdrSheet() {
     const me = RDR.me, d = me || rdrMine(), pick = new Set(me?.topics || []);
     const el = sheet('rdrSheet', `<h2>${me ? 'Your entry' : 'Join the readers’ blogroll'}</h2>
-      <p>${me ? 'Change what other readers see, or take your blog off the list.' : 'Other Reading Room readers will find your blog in Discover and on readingroomapp.com. It’s a list of people, so it’s for personal blogs, not shops or news sites.'}</p>
+      <p>${me ? 'Change what other readers see, or take your blog off the list.' : 'Other Reading Room readers will find your blog in the Fellow readers tab and on readingroomapp.com. It’s a list of people, so it’s for personal blogs, not shops or news sites.'}</p>
       <form id="rdrForm" class="rd-form">
         <label>Your blog<input id="rdrSite" type="url" inputmode="url" autocomplete="url" spellcheck="false" placeholder="yourname.blog" value="${esc(d.site || '')}"${me ? ' readonly' : ''}></label>
         <label>Your name<input id="rdrName" maxlength="60" autocomplete="name" value="${esc(d.name || '')}"></label>
@@ -5135,6 +5155,7 @@
     if (k === 'join' || k === 'edit') return rdrSheet();
     if (k === 'notnow') { store.set('rdrNotNow', '1'); renderList(); return; }
     if (k === 'all') { RDR.all = true; renderList(); return; }
+    if (k === 'topic') { RDR.topic = b.dataset.k || ''; renderList(); return; }
     if (k === 'retry') { RDR.err = ''; loadFellows(true); return; }
     if (k === 'hide') { const h = rdrHidden(); h.add(b.dataset.host); store.set('rdrHidden', JSON.stringify([...h])); renderList(); return; }
     if (k === 'followall') {
@@ -8910,7 +8931,7 @@
     const nets = copyNets();
     const quote = it ? S.highlights.find(h => h.item_id === it.id)?.text || '' : '';
     const f = it && feedById(it.feed_id);
-    let photo = '';
+    let photo = '', uns = null; // uns: the credit of a photo picked from Unsplash ({by, by_url, link})
     const el = sheet('notePanel', `<div class="sheet-grip" id="nGrip" title="Drag to move the note. Double-click to put it back in the middle.">
         <span class="grip-dots" aria-hidden="true"></span><div class="grip-t"><h2>${it ? 'Note about this' : 'New note'}</h2>
         <small>Drag here to move it out of the way. The page behind still works.</small></div>
@@ -8919,10 +8940,12 @@
       <input class="n-field n-title" id="nTitle" type="text" placeholder="Title (optional)" maxlength="200" autocomplete="off">
       <textarea id="nText" rows="5" placeholder="${it ? 'What did you think? Mention the writer to let them know.' : 'What’s on your mind?'}"></textarea>
       <div class="n-tools">${quote ? '<button class="b-link" id="nQuote" type="button">Add your highlight as a quote</button>' : ''}
-        <button class="b-link" id="nPhotoBtn" type="button">+ Add a photo</button>${SOC.accounts?.flickr ? '<button class="b-link" id="nFlickrBtn" type="button">+ From Flickr</button>' : ''}${it ? '' : '<button class="b-link" id="nLinkBtn" type="button">+ Add a link</button>'}
+        <button class="b-link" id="nPhotoBtn" type="button">+ Add a photo</button>${SOC.accounts?.flickr ? '<button class="b-link" id="nFlickrBtn" type="button">+ From Flickr</button>' : ''}${APP?.unsplash ? '<button class="b-link" id="nUnsBtn" type="button">+ From Unsplash</button>' : ''}${it ? '' : '<button class="b-link" id="nLinkBtn" type="button">+ Add a link</button>'}
         <span class="n-room" id="nRoom"></span><input id="nPhoto" type="file" accept="image/*" hidden></div>
       <input class="n-field" id="nLink" type="url" placeholder="https:// a link to add" hidden autocapitalize="off" spellcheck="false">
-      <div class="n-photo" id="nPhotoBox" hidden><img id="nPrev" alt=""><div><input class="n-field" id="nAlt" placeholder="Describe the photo for people who can’t see it" maxlength="1000"><button class="b-link" id="nPhotoX" type="button">Remove photo</button></div></div>
+      <div class="n-photo" id="nPhotoBox" hidden><img id="nPrev" alt=""><div><input class="n-field" id="nAlt" placeholder="Describe the photo for people who can’t see it" maxlength="1000"><button class="b-link" id="nPhotoX" type="button">Remove photo</button>
+        <div class="n-uns" id="nUns" hidden><p class="n-uns-by" id="nUnsBy"></p>
+          <div class="n-uns-where" role="radiogroup" aria-label="Where the photo goes"><label><input type="radio" name="nUnsWhere" value="featured" checked> Featured image only</label><label><input type="radio" name="nUnsWhere" value="both"> Also show it in the note</label></div></div></div></div>
       ${postToChoice() ? `<div class="n-home n-pt">${postToHtml('data-npt', false)}</div>` : ''}
       <label class="n-home"${postToChoice() ? ' hidden' : ''}><input type="checkbox" id="nSite"${postToChoice() ? ' disabled' : ' checked'}><span class="slim-ini n-ini" style="background:hsl(${hueFor(wp.site)} 45% 42%)">${esc((wp.name || '?').trim()[0].toUpperCase())}</span>
         <span><b>Post to ${esc(wp.site.replace(/^https?:\/\//, ''))}</b><small id="nSiteSay">As a note: without a title, its first words are used. It goes on your Notes page and in its feed.</small></span></label>
@@ -8978,18 +9001,28 @@
     $('nPhoto').onchange = async () => {
       const file = $('nPhoto').files[0]; if (!file) return;
       $('nNote').textContent = 'Getting the photo ready…'; $('nNote').classList.remove('err');
-      try { photo = await shrinkPhoto(file); $('nPrev').src = photo; $('nPhotoBox').hidden = false; $('nPhotoBtn').hidden = true; if ($('nFlickrBtn')) $('nFlickrBtn').hidden = true; $('nNote').textContent = ''; keep(); $('nAlt').focus(); }
+      try { photo = await shrinkPhoto(file); unsSet(null); $('nPrev').src = photo; $('nPhotoBox').hidden = false; $('nPhotoBtn').hidden = true; if ($('nFlickrBtn')) $('nFlickrBtn').hidden = true; if ($('nUnsBtn')) $('nUnsBtn').hidden = true; $('nNote').textContent = ''; keep(); $('nAlt').focus(); }
       catch { photo = ''; $('nNote').textContent = 'Couldn’t open that picture. Try another one, or save it as a JPEG first.'; $('nNote').classList.add('err'); }
       $('nPhoto').value = ''; count();
     };
-    $('nPhotoX').onclick = () => { photo = ''; $('nPhotoBox').hidden = true; $('nPhotoBtn').hidden = false; if ($('nFlickrBtn')) $('nFlickrBtn').hidden = false; $('nAlt').value = ''; keep(); count(); };
+    $('nPhotoX').onclick = () => { photo = ''; unsSet(null); $('nPhotoBox').hidden = true; $('nPhotoBtn').hidden = false; if ($('nFlickrBtn')) $('nFlickrBtn').hidden = false; if ($('nUnsBtn')) $('nUnsBtn').hidden = false; $('nAlt').value = ''; keep(); count(); };
     // one of your Flickr photos as the note's picture (it's copied to your site like any picture)
-    const flSet = (data, alt) => { photo = data; $('nPrev').src = data; $('nPhotoBox').hidden = false; $('nPhotoBtn').hidden = true; if ($('nFlickrBtn')) $('nFlickrBtn').hidden = true; if (!$('nAlt').value.trim()) $('nAlt').value = alt || ''; $('nNote').textContent = ''; keep(); count(); $('nAlt').focus(); };
+    const flSet = (data, alt, credit) => { photo = data; unsSet(credit || null); $('nPrev').src = data; $('nPhotoBox').hidden = false; $('nPhotoBtn').hidden = true; if ($('nFlickrBtn')) $('nFlickrBtn').hidden = true; if ($('nUnsBtn')) $('nUnsBtn').hidden = true; if (!$('nAlt').value.trim()) $('nAlt').value = alt || ''; $('nNote').textContent = ''; keep(); count(); $('nAlt').focus(); };
     if ($('nFlickrBtn')) $('nFlickrBtn').onclick = () => flPick(flSet);
+    // a free photo from Unsplash (David, Dec 18): the note's featured image, credited to its photographer as Unsplash asks
+    function unsSet(c) {
+      uns = c && c.by ? { by: c.by, by_url: c.by_url || '', link: c.link || '', src: c.src || '' } : null;
+      $('nUns').hidden = !uns;
+      if (uns) $('nUnsBy').innerHTML = `Photo by <button class="b-link" type="button" data-mext="${esc(uns.by_url)}">${esc(uns.by)}</button> on <button class="b-link" type="button" data-mext="${esc(uns.link)}">Unsplash</button> · <button class="b-link" id="nUnsAgain" type="button">Pick another</button>`;
+      if (uns) $('nUnsAgain').onclick = () => unPick(flSet, $('nTitle').value);
+    }
+    const unsWhere = () => el.querySelector('input[name="nUnsWhere"]:checked')?.value || 'featured';
+    el.querySelectorAll('input[name="nUnsWhere"]').forEach(x => x.onchange = () => keep());
+    if ($('nUnsBtn')) $('nUnsBtn').onclick = () => unPick(flSet, $('nTitle').value);
     const say = (t, err) => { $('nNote').textContent = t; $('nNote').classList.toggle('err', !!err); };
     // Keep what's written as it's written, and bring it back next time
     const keep = () => {
-      const d = { title: $('nTitle').value, text: text.value, link: $('nLink').hidden ? '' : $('nLink').value, alt: $('nAlt').value, rss: $('nRss').checked };
+      const d = { title: $('nTitle').value, text: text.value, link: $('nLink').hidden ? '' : $('nLink').value, alt: $('nAlt').value, rss: $('nRss').checked, uns, unsWhere: unsWhere() };
       if (d.title.trim() || d.text.trim() || d.link.trim() || photo) store.set(dkey, JSON.stringify(d)); else store.set(dkey, '');
       if (photo) NOTE_PH.set(dkey, photo); else NOTE_PH.delete(dkey);
     };
@@ -8999,10 +9032,11 @@
       $('nTitle').value = kept?.title || ''; text.value = kept?.text || '';
       if (kept?.link && $('nLinkBtn')) { $('nLink').hidden = false; $('nLinkBtn').hidden = true; $('nLink').value = kept.link; }
       const ph = NOTE_PH.get(dkey);
-      if (ph) { photo = ph; $('nPrev').src = ph; $('nPhotoBox').hidden = false; $('nPhotoBtn').hidden = true; if ($('nFlickrBtn')) $('nFlickrBtn').hidden = true; }
+      if (ph && kept?.uns) { unsSet(kept.uns); const w = el.querySelector(`input[name="nUnsWhere"][value="${kept.unsWhere === 'both' ? 'both' : 'featured'}"]`); if (w) w.checked = true; }
+      if (ph) { photo = ph; $('nPrev').src = ph; $('nPhotoBox').hidden = false; $('nPhotoBtn').hidden = true; if ($('nFlickrBtn')) $('nFlickrBtn').hidden = true; if ($('nUnsBtn')) $('nUnsBtn').hidden = true; }
       $('nAlt').value = kept?.alt || '';
       $('nNote').innerHTML = 'Your unfinished note is back. <button class="b-link" id="nDiscard" type="button">Start over</button>';
-      $('nDiscard').onclick = () => { forget(); $('nTitle').value = text.value = $('nAlt').value = ''; photo = ''; $('nPhotoBox').hidden = true; $('nPhotoBtn').hidden = false; say(''); count(); text.focus(); };
+      $('nDiscard').onclick = () => { forget(); $('nTitle').value = text.value = $('nAlt').value = ''; photo = ''; unsSet(null); $('nPhotoBox').hidden = true; $('nPhotoBtn').hidden = false; say(''); count(); text.focus(); };
     }
     if (give?.text && !text.value.trim()) { text.value = give.text; text.focus(); text.setSelectionRange(text.value.length, text.value.length); count(); }
     if (give?.photo) { flSet(give.photo, give.alt); text.focus(); }
@@ -9026,14 +9060,14 @@
       try {
         if (toSite()) {
           say(draft ? 'Saving the draft…' : `Posting to ${rss() ? 'RSS Club on ' : ''}${wp.site.replace(/^https?:\/\//, '')}…`);
-          const r = await invoke('site_note', { title: $('nTitle').value.trim(), text: words, link: link(), linkTitle: it ? headline(it) : '', photo, alt, draft, linkImage: it && isWeb(it.image) ? it.image : '', linkSite: it ? (srcLabel(it) || f?.title || '') : '', category: rss() ? 'rss-club' : null });
+          const r = await invoke('site_note', { title: $('nTitle').value.trim(), text: words, link: link(), linkTitle: it ? headline(it) : '', photo, alt, draft, linkImage: it && isWeb(it.image) ? it.image : '', linkSite: it ? (srcLabel(it) || f?.title || '') : '', category: rss() ? 'rss-club' : null, featuredOnly: !!uns && unsWhere() === 'featured', credit: photo && uns ? uns : null });
           if (draft && !toTumblr()) { forget(); el.hidden = true; status(`Saved as a draft on your site. Finish it in ${siteApp()} whenever you like.`); return; }
           home = r.url; forget();
         }
         // Post to Tumblr or Both: the full note on Tumblr (not a copy that links home)
         if (toTumblr()) {
           say(draft ? 'Saving the draft on Tumblr…' : 'Posting to Tumblr…');
-          const r = await invoke('tumblr_write', { kind: 'note', title: $('nTitle').value.trim(), text: words, photo, alt, draft, link: link(), linkTitle: it ? headline(it) : '' });
+          const r = await invoke('tumblr_write', { kind: 'note', title: $('nTitle').value.trim(), text: photo && uns ? `${words}\n\nPhoto by ${uns.by} on Unsplash: ${uns.link}`.trim() : words, photo, alt, draft, link: link(), linkTitle: it ? headline(it) : '' });
           if (draft) { forget(); el.hidden = true; status(toSite() ? 'Saved as a draft on your site and on Tumblr.' : 'Saved to your Tumblr drafts.'); return; }
           if (!home) home = r.url; onTumblrToo = true; forget();
         }
@@ -9042,8 +9076,17 @@
           say(home ? 'Posted on your site. Sharing the copies…' : 'Posting…');
           const t = $('nTitle').value.trim();
           // a titled note's copies lead with the title (a copy with a photo gets no link card to carry it)
-          const copy = home && t ? (words ? `${t}\n\n${words}` : t) : words;
-          const res = await invoke('social_share_note', { networks: picks, text: copy, link: home || link(), title: home ? (t || `A note on ${wp.name || 'my site'}`) : (it ? headline(it) : ''), photo, alt, video: home ? link() : '', videoTitle: it ? headline(it) : '',
+          let copy = home && t ? (words ? `${t}\n\n${words}` : t) : words;
+          // an Unsplash photo goes on the copies too, like any photo, with a short credit (David, Dec 18: leaving it to
+          // the link card showed no picture on Bluesky, and the card repeated the words)
+          const cphoto = photo;
+          if (photo && uns) {
+            // the credit stays whole: the words make room for it, so a long note is cut before it, not the credit
+            const cr = `📷 ${uns.by} / Unsplash`, room = Math.min(...picks.map(p => LIMIT[p] || 300)) - [home, link()].filter(Boolean).reduce((n, l) => n + [...l].length + 2, 0) - [...cr].length - 2;
+            if ([...copy].length > room) copy = [...copy].slice(0, Math.max(0, room - 1)).join('').trimEnd() + '…';
+            copy = `${copy}\n\n${cr}`.trim();
+          }
+          const res = await invoke('social_share_note', { networks: picks, text: copy, link: home || link(), title: home ? (t || `A note on ${wp.name || 'my site'}`) : (it ? headline(it) : ''), photo: cphoto, alt: cphoto ? alt : '', video: home ? link() : '', videoTitle: it ? headline(it) : '',
             // the post the note is about becomes the copy's card (Bluesky) or preview (Mastodon); the link home goes in the words
             about: home ? link() : '', aboutTitle: it ? headline(it) : '', aboutSite: it ? (srcLabel(it) || f?.title || (String(it.id).startsWith('flickr-person-') ? 'Flickr' : '')) : '', aboutImage: it && isWeb(it.image) ? it.image : '' });
           shared = res.filter(r => !r.error).map(r => NET[r.network]); bad = res.filter(r => r.error);
@@ -10314,12 +10357,13 @@
     for (const c of SOC.comments?.held || []) ev.push({ k: 'o:' + c.id, date: c.date, who: c.name || 'Someone', what: `left a comment on “${c.post_title || 'your post'}” for you to approve`, text: c.text });
     for (const c of SOC.comments?.comments || []) ev.push({ k: 'o:' + c.id, date: c.date, who: c.name || 'Someone', what: c.kind === 'comment' ? `commented on “${c.post_title || 'your post'}”` : c.kind === 'like' ? `liked “${c.post_title || 'your post'}”` : `mentioned “${c.post_title || 'your post'}”`, text: c.text });
     for (const c of SOC.flickr || []) ev.push({ k: 'f:' + c.id, date: c.date, who: c.name || 'Someone', what: `commented on your Flickr photo “${c.photo || 'a photo'}”`, text: c.text });
+    for (const r of RDR.waiting || []) ev.push({ k: 'j:' + r.id, date: r.joined || new Date().toISOString(), who: r.name || 'Someone', what: 'asked to join Fellow readers', text: r.line ? `${r.line} (${hostOfU(r.site)})` : hostOfU(r.site) });
     for (const i of S.items) if (x.toMe.has(i.id)) ev.push({ k: 'l:' + i.id, date: i.date, who: nbWho(i)?.title || hostOfU(i.link), what: 'linked to you', text: headline(i) });
     const had = alertedSet() || new Set();
     const save = () => store.set('youAlerted', JSON.stringify([...had].slice(-ALERT_MAX)));
     // The first time each kind has loaded, just remember what's there: no burst of old news
     let seeded; try { seeded = new Set(JSON.parse(store.get('youSeeded') || '[]')); } catch { seeded = new Set(); }
-    const loaded = { r: !!SOC.conv, m: !!SOC.mentions, o: !!SOC.comments, f: !!SOC.flickr, l: true };
+    const loaded = { r: !!SOC.conv, m: !!SOC.mentions, o: !!SOC.comments, f: !!SOC.flickr, j: !!RDR.waiting, l: true };
     let changed = false;
     for (const k of Object.keys(loaded)) if (loaded[k] && !seeded.has(k)) { ev.filter(e => e.k[0] === k).forEach(e => had.add(e.k)); seeded.add(k); changed = true; }
     if (changed) { store.set('youSeeded', JSON.stringify([...seeded])); save(); }
@@ -10425,7 +10469,7 @@
     }
     SOC.nbUnreadIds = unreadHere.map(i => i.id);
     const readTop = unreadHere.length > 1 ? `<button class="btn nb-readtop" data-talk="nbreadall">Mark all ${unreadHere.length} as read</button>` : '';
-    const opener = nbOpener(posts, soc, x, facesHtml, chips, readTop);
+    const opener = cafePulseHtml(posts, soc) + nbOpener(posts, soc, x, facesHtml, chips, readTop);
     const tlabel = topic && (topicCloud(posts).find(c => c.k === topic)?.label || topic);
     const bars = (grp ? `<div class="nb-bar"><span><b>${esc(grp.name)}</b> · ${groupIds(grp).size} ${groupIds(grp).size === 1 ? 'person' : 'people'}</span><button class="linkish" data-talk="grpedit" data-g="${esc(grp.id)}">Rename or delete</button><button class="nb-x sm" data-talk="nbgroup" data-g="" aria-label="Show everyone" title="Show everyone">×</button></div>` : '')
       + (topic ? `<div class="nb-bar"><span>Posts about <b>#${esc(tlabel)}</b></span><button class="linkish" data-talk="topicmute" data-t="${esc(topic)}">Mute this topic</button><button class="nb-x sm" data-talk="topic" data-t="" aria-label="All topics" title="All topics">×</button></div>` : '');
@@ -10764,6 +10808,98 @@
   }
 
   // "Since you were here": what's new, in a sentence, before you scroll
+  // ---- How busy is the Café? (David, Dec 18: "How many people are in the café? And is it busy today?")
+  // The app has no server and doesn't watch anyone, so "in the Café" means your own people: who has posted today
+  // and in the last hour, next to how many posts a usual day of the same weekday has had by this time. The usual
+  // day comes from the last four weeks of post dates (Rust post_times: kept stories plus the archive of older ones).
+  const PULSE = { day: '', times: null, asking: false };
+  function pulseTimes() {
+    const day = new Date().toDateString();
+    if (PULSE.day === day || PULSE.asking) return PULSE.times;
+    PULSE.asking = true;
+    const feeds = S.feeds.filter(f => kindOf(f) === 'person' && !isEmailFeed(f) && !isOwn(f.id)).map(f => f.id);
+    invoke('post_times', { feeds, days: 29 }).then(r => { PULSE.times = r || []; PULSE.day = day; })
+      .catch(() => { PULSE.times = []; PULSE.day = day; })
+      .finally(() => { PULSE.asking = false; if (S.view === 'talk') renderList(); });
+    return PULSE.times;
+  }
+  const hourLabel = h => new Date(2026, 0, 1, h).toLocaleTimeString([], { hour: 'numeric' }).replace(':00', '').replace(/\s/g, '\u202f');
+  function cafePulse(posts, soc) {
+    const now = new Date(), start = new Date(now); start.setHours(0, 0, 0, 0);
+    const t0 = start.getTime(), hourAgo = now.getTime() - 3600e3;
+    // Who dropped by today (blog posts and their notes on Mastodon and Bluesky), and who's around this last hour
+    const today = new Map(), recent = new Map();
+    const seen = (f, at) => { if (!f || isOwn(f.id) || at < t0) return; today.set(f.id, f); if (at > hourAgo) recent.set(f.id, f); };
+    for (const i of posts) seen(nbWho(i), Date.parse(i.date));
+    for (const s of soc.notes) seen(s.f, Date.parse(s.n.created_at));
+    const nowH = now.getHours();
+    const todayBars = Array(24).fill(0);
+    let todayN = 0;
+    for (const i of posts) { const at = Date.parse(i.date); if (at >= t0 && at <= now.getTime() && !isOwn(i.feed_id)) { todayBars[new Date(at).getHours()]++; todayN++; } }
+    // A usual day: the same weekday over the last four weeks (every day when that's too thin)
+    const times = pulseTimes();
+    let usual = null, usualBars = null, peak = -1;
+    if (times && times.length) {
+      const days = new Map(); // date string → { wd, bars }
+      for (const [, d] of times) {
+        const at = new Date(d); if (isNaN(at) || at.getTime() >= t0) continue;
+        const k = at.toDateString();
+        if (!days.has(k)) days.set(k, { wd: at.getDay(), bars: Array(24).fill(0) });
+        days.get(k).bars[at.getHours()]++;
+      }
+      const oldest = Math.min(...[...days.keys()].map(k => Date.parse(k)));
+      const span = Math.round((t0 - oldest) / DAY); // how many days back we can see
+      if (span >= 7) {
+        const sameDay = [], every = [];
+        for (let k = 1; k <= Math.min(span, 28); k++) {
+          const d = new Date(t0 - k * DAY + 12 * 3600e3); // noon, so a clock change can't skip a day
+          const bars = days.get(d.toDateString())?.bars || Array(24).fill(0);
+          every.push(bars); if (d.getDay() === now.getDay()) sameDay.push(bars);
+        }
+        const sum = list => list.reduce((n, b) => n + b.reduce((a, c) => a + c, 0), 0);
+        const use = sameDay.length >= 2 && sum(sameDay) >= 6 ? sameDay : every;
+        usualBars = Array.from({ length: 24 }, (_, h) => use.reduce((n, b) => n + b[h], 0) / use.length);
+        const frac = now.getMinutes() / 60;
+        usual = usualBars.slice(0, nowH).reduce((a, c) => a + c, 0) + usualBars[nowH] * frac;
+        peak = usualBars.indexOf(Math.max(...usualBars));
+        PULSE.sameDay = use === sameDay;
+      }
+    }
+    let level = '', word = '';
+    if (usual !== null) {
+      const r = (todayN + 1) / (usual + 1); // +1 keeps an early morning's 1 vs 0 from reading as "twice as busy"
+      level = r >= 1.8 ? 'packed' : r >= 1.3 ? 'busy' : r <= 0.55 ? 'quiet' : r <= 0.8 ? 'slow' : 'usual';
+      const wd = now.toLocaleDateString([], { weekday: 'long' });
+      const forDay = PULSE.sameDay ? ` for a ${wd}` : '';
+      word = { packed: `Much busier than usual${forDay}`, busy: `Busier than usual${forDay}`, usual: `About as busy as a usual ${PULSE.sameDay ? wd : 'day'}`, slow: `A bit quieter than usual${forDay}`, quiet: `Quieter than usual${forDay}` }[level];
+    }
+    const people = S.feeds.filter(f => kindOf(f) === 'person' && !isEmailFeed(f) && !isSocialFeed(f) && !isOwn(f.id)).length;
+    return { today, recent, todayN, todayBars, usual, usualBars, peak, level, word, people, nowH };
+  }
+  function cafePulseHtml(posts, soc) {
+    const small = store.get('pulseMin') === '1';
+    const p = cafePulse(posts, soc);
+    const dropped = p.today.size, here = [...p.recent.values()];
+    const head = p.word || (PULSE.times === null ? 'Looking in…' : dropped ? 'Today in the Café' : 'Quiet so far today');
+    // David, Dec 18: the people you read are the Café's regulars
+    const who = !dropped ? 'None of your regulars have stopped by the Café yet today'
+      : `${dropped} ${dropped === 1 ? 'regular' : 'regulars'} stopped by the Café today`;
+    const line = [who, here.length ? `${here.length} in the last hour` : ''].filter(Boolean).join(' · ');
+    const max = Math.max(1, ...p.todayBars, ...(p.usualBars || []));
+    const bars = p.usualBars || p.todayN ? `<div class="pl-bars" role="img" aria-label="Posts by hour today${p.usualBars ? ', next to a usual day' : ''}">${p.todayBars.map((n, h) => {
+      const u = p.usualBars ? p.usualBars[h] : 0;
+      return `<span class="pl-h${h === p.nowH ? ' now' : ''}${h > p.nowH ? ' later' : ''}" title="${esc(hourLabel(h))}: ${h > p.nowH ? '' : `${n} today · `}${p.usualBars ? `about ${Math.round(u * 10) / 10} on a usual day` : ''}"><i class="u" style="height:${Math.round(u / max * 100)}%"></i>${h <= p.nowH ? `<i class="t" style="height:${Math.round(n / max * 100)}%"></i>` : ''}</span>`;
+    }).join('')}</div><div class="pl-axis"><span>${hourLabel(0)}</span><span>${hourLabel(6)}</span><span>${hourLabel(12)}</span><span>${hourLabel(18)}</span><span></span></div>` : '';
+    const key = p.usualBars ? `<p class="pl-key"><i class="t"></i>Today <i class="u"></i>A usual ${PULSE.sameDay ? new Date().toLocaleDateString([], { weekday: 'long' }) : 'day'}${p.peak >= 0 && p.usualBars[p.peak] > 0 ? ` · busiest around ${esc(hourLabel(p.peak))}` : ''}</p>`
+      : PULSE.times ? '<p class="pl-key">Give it a week, and this shows how today compares with a usual day.</p>' : '';
+    const faces = here.length ? `<div class="pl-here"><span>Here now</span>${here.slice(0, 6).map(f => `<button class="pl-face" data-talk="nbwho" data-feed="${esc(f.id)}" title="${esc(f.title)} posted in the last hour">${nbFace(f, 'nb-av sm')}</button>`).join('')}${here.length > 6 ? `<b>+${here.length - 6}</b>` : ''}</div>` : '';
+    if (small) return `<section class="pl small ${p.level || 'none'}" aria-label="How busy the Café is today"><div class="pl-text"><div class="pl-top"><span class="pl-dot" aria-hidden="true"></span><span class="pl-h1">${esc(head)}</span><span class="pl-line">${esc(line)}</span><button class="nb-min" data-talk="pulsemin" title="Show more" aria-label="Show more">+</button></div></div></section>`;
+    return `<section class="pl ${p.level || 'none'}" aria-label="How busy the Café is today">
+      <div class="pl-text"><div class="pl-top"><span class="pl-dot" aria-hidden="true"></span><span class="nb-open-k">How busy</span><button class="nb-min" data-talk="pulsemin" title="${small ? 'Show more' : 'Fold away'}" aria-label="${small ? 'Show more' : 'Fold away'}">${small ? '+' : '–'}</button></div>
+        <p class="pl-h1">${esc(head)}</p><p class="pl-line">${esc(line)}</p>${faces}</div>
+      <div class="pl-chart">${bars}${key}</div></section>`;
+  }
+
   function nbOpener(posts, soc, x, facesHtml = '', chips = '', readTop = '') {
     const first = !SOC.nbVisit, cut = first ? Date.now() - 7 * DAY : SOC.nbVisit, mine = myFeed();
     const fresh = posts.filter(i => Date.parse(i.date) > cut && !isOwn(i.feed_id));
@@ -11981,6 +12117,63 @@
     const wait = setInterval(() => { if (el.hidden) { clearInterval(wait); return; } if (FL.mine != null || FL.mErr) { clearInterval(wait); paint(); } }, 400);
   }
 
+  // Picking a free photo from Unsplash for a note (David, Dec 18). The grid shows Unsplash's own pictures, as
+  // Unsplash asks; the photo you tap is fetched (and Unsplash told, which it requires) by the Rust side.
+  const UN = { q: '', o: 'landscape', list: null, page: 1, pages: 1, err: '', busy: false };
+  const UN_STOP = new Set('a an and are as at be but by for from had has have i i\'m in is it it\'s its just me my of on or our so that the this to was we were what when with you your'.split(' '));
+  // a search to start from: the note's title (without it, Unsplash's own picks), so the first photos already fit
+  const unGuess = words => [...new Set((words || '').toLowerCase().replace(/https?:\/\/\S+/g, ' ').match(/[a-z][a-z'-]{3,}/g) || [])]
+    .filter(w => !UN_STOP.has(w)).slice(0, 3).join(' ');
+  function unPick(done, words) {
+    let el = $('unPick');
+    if (!el) { el = document.createElement('div'); el.id = 'unPick'; el.className = 'flv fl-pick un-pick'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Pick a free photo from Unsplash'); document.body.appendChild(el); }
+    const ORI = [['landscape', 'Wide'], ['portrait', 'Tall'], ['squarish', 'Square']];
+    const paint = (sayText, bad) => {
+      const list = UN.list || [];
+      el.innerHTML = `<div class="flp-sheet"><div class="flv-top"><b>Pick a free photo from Unsplash</b><button class="btn" type="button" data-unpick="close">Cancel</button></div>
+        <form class="un-search" id="unForm"><input id="unQ" type="search" placeholder="Search free photos" value="${esc(UN.q)}" autocomplete="off" enterkeyhint="search"><button class="btn" type="submit">Search</button></form>
+        <div class="un-chips">${ORI.map(([k, n]) => `<button type="button" class="un-chip${UN.o === k ? ' on' : ''}" data-unori="${k}" aria-pressed="${UN.o === k}">${n}</button>`).join('')}</div>
+        ${sayText ? `<p class="tm-tip tb-say${bad ? ' err' : ''}">${esc(sayText)}</p>` : ''}
+        ${UN.list == null ? `<p class="day-note">${UN.err ? esc(UN.err) : 'Looking on Unsplash…'}</p>` : list.length ? `<div class="un-grid">${list.map((p, i) => `<button class="un-tile" type="button" data-unpick="${i}" style="background:${esc(p.color || '#ccc')}" title="${esc(p.alt || '')}"><img src="${esc(p.thumb)}" alt="${esc(p.alt || '')}" loading="lazy" referrerpolicy="no-referrer"><span>${esc(p.by)}</span></button>`).join('')}</div>
+          ${UN.page < UN.pages ? `<div class="un-more"><button class="btn" type="button" data-unmore="1"${UN.busy ? ' disabled' : ''}>${UN.busy ? 'Getting more…' : 'More photos'}</button></div>` : ''}` : `<p class="day-note">No photos for “${esc(UN.q)}”. Try other words.</p>`}
+        <p class="tm-tip">Free to use. The photo goes to your site as the note’s featured image, with “Photo by … on Unsplash” under the note, as Unsplash asks.</p></div>`;
+      el.hidden = false;
+      $('unForm').onsubmit = e => { e.preventDefault(); UN.q = $('unQ').value.trim(); find(); };
+    };
+    const find = async more => {
+      if (more) { if (UN.busy) return; UN.busy = true; paint(); } else { UN.list = null; UN.err = ''; UN.page = 1; paint(); }
+      const q = UN.q, o = UN.o, page = more ? UN.page + 1 : 1;
+      try {
+        const r = await invoke('unsplash_search', { query: q, orientation: o, page });
+        if (q !== UN.q || o !== UN.o) return; // a newer search took over
+        UN.list = more ? [...(UN.list || []), ...r.photos] : r.photos; UN.page = page; UN.pages = r.pages || 1;
+      } catch (err) { if (!more) { UN.list = null; UN.err = msg(err); } }
+      UN.busy = false;
+      if (!el.hidden) paint();
+    };
+    el.onclick = async e => {
+      const o = e.target.closest('[data-unori]'); if (o) { UN.o = o.dataset.unori; UN.q = $('unQ').value.trim(); find(); return; }
+      if (e.target.closest('[data-unmore]')) { find(true); return; }
+      const b = e.target.closest('[data-unpick]');
+      if (e.target === el || b?.dataset.unpick === 'close') { el.hidden = true; return; }
+      if (!b) return;
+      const p = (UN.list || [])[+b.dataset.unpick]; if (!p) return;
+      paint('Getting the photo from Unsplash…');
+      try {
+        let data = await invoke('unsplash_pick', { url: p.full, dl: p.dl });
+        // under Bluesky's 1 MB picture limit, like a photo from your device (a copy goes there with the note)
+        const bin = atob(data.split(',')[1] || ''), buf = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+        data = await shrinkPhoto(new Blob([buf], { type: 'image/jpeg' }));
+        el.hidden = true; done(data, p.alt ? p.alt.charAt(0).toUpperCase() + p.alt.slice(1) : '', { by: p.by, by_url: p.by_url, link: p.link, src: p.full }); }
+      catch (err) { paint(msg(err), true); }
+    };
+    el.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); el.hidden = true; } };
+    const guess = unGuess(words);
+    if (UN.list == null || (guess && !UN.q)) { UN.q = UN.q || guess; find(); } else paint();
+    setTimeout(() => $('unQ')?.focus(), 30);
+  }
+
   // ---- On your site (David, Dec 15): comments on your own WordPress posts, waiting ones first, answered and
   // moderated here instead of in wp-admin. Only for an account that can moderate comments (Rust site_comments
   // reads them with context=edit and never asks for the writer's email or IP). The words come as plain text.
@@ -12196,6 +12389,8 @@
   function loadComments() {
     if (!SOC.accounts.site) return;
     invoke('site_comments').then(c => { SOC.comments = c; youAlerts(); if (S.view === 'talk') { renderList(); renderRail(); } }).catch(() => { if (!SOC.comments) SOC.comments = { comments: [], waiting: 0 }; });
+    // New Fellow readers waiting for your approval, like comments (only answers for the list's owner)
+    invoke('readers_waiting').then(w => { RDR.waiting = Array.isArray(w) ? w : null; youAlerts(); renderRail(); if (S.view === 'readers') { renderHead(); renderList(); } }).catch(() => {});
     if (SOC.accounts.tumblr) invoke('tumblr_activity').then(t => { SOC.tumblr = t || []; SOC.tumblrErr = ''; youAlerts(); if (S.view === 'talk') { renderList(); renderRail(); } })
       .catch(e => { SOC.tumblrErr = msg(e); if (!SOC.tumblr && S.view === 'talk') renderList(); });
     else SOC.tumblr = null;
@@ -12571,8 +12766,8 @@
     paintTalkHead();
     // Three tabs (in the title row): the Neighborhood, Following (Mastodon and Bluesky), and You
     const { tab } = talkTabsInfo();
-    if (tab === 'blogs') return `<div class="nb-col">${who ? personHtml(who) : neighborhoodHtml()}</div>`;
-    if (tab === 'you') return `<div class="nb-col">${profilesHtml()}${youHtml()}</div>`;
+    if (tab === 'blogs') return `<div class="nb-col nb-wide">${who ? personHtml(who) : neighborhoodHtml()}</div>`;
+    if (tab === 'you') return `<div class="nb-col nb-wide">${profilesHtml()}${youHtml()}</div>`;
     if (tab === 'search') return talkSearchHtml();
     return `<div class="tcols"><div class="tmain"><h2 class="sec-t">Shared by people you follow</h2><p class="sec-s">Only the posts that share something to read. No doom-scrolling.</p>${sharedHtml()}</div>
         <aside class="tside">${sideHtml()}</aside></div>`;
@@ -12581,7 +12776,7 @@
   // Reading them needs an App Password made with "Allow access to your direct messages" ticked; without it Bluesky
   // says no and the tab shows how to make one. Checked every 3 minutes while Bluesky is connected; an alert for a new
   // message when Conversations' alerts are on. Opening a chat marks it read on Bluesky too.
-  const MSG = { chats: null, err: '', needPw: false, open: null, thread: null, threadErr: '', cursor: '', older: '', drafts: {}, attach: {}, sending: false, seen: null, loading: false };
+  const MSG = { chats: null, err: '', needPw: false, open: null, thread: null, threadErr: '', cursor: '', older: '', drafts: {}, attach: {}, sending: false, seen: null, loading: false, leaveAsk: null, leaving: false };
   // in Write, only while Bluesky is connected; part of Plus (David, Nov 29: called Chat like Bluesky does)
   const chatNavItems = () => SOC.accounts.bluesky ? [{ view: 'chat', label: 'Chat', count: msgUnread() || '', icon: ICONS.chat }] : [];
   const msgUnread = () => MSG.needPw || !plusOk() ? 0 : (MSG.chats || []).filter(c => !c.muted).reduce((n, c) => n + (c.unread || 0), 0);
@@ -12595,7 +12790,9 @@
     MSG.loading = true;
     try {
       const r = await invoke('bsky_chats', { cursor: null });
-      MSG.chats = r.chats || []; MSG.cursor = r.cursor || ''; MSG.err = ''; MSG.needPw = false;
+      // chats with people you've blocked on Bluesky (or who blocked you) stay out of the list (David, Dec 17)
+      MSG.chats = (r.chats || []).filter(c => !c.blocked); MSG.cursor = r.cursor || ''; MSG.err = ''; MSG.needPw = false;
+      if (MSG.open && !msgChat(MSG.open)) { MSG.open = null; MSG.thread = null; }
       msgAlerts(); wfyRefresh();
       // a new message in the chat you have open comes in without pressing anything
       const o = MSG.open && msgChat(MSG.open);
@@ -12668,6 +12865,20 @@
     finally { MSG.sending = false; }
     renderList(); msgToEnd(); setTimeout(() => $('msgText')?.focus(), 0);
   }
+  // Leave chat: Bluesky's "Leave conversation", so it goes from the list here and on Bluesky (David, Dec 17)
+  async function msgLeave() {
+    const id = MSG.open; if (!id || MSG.leaving) return;
+    const who = msgWho(msgChat(id));
+    MSG.leaving = true; renderList();
+    try {
+      await invoke('bsky_chat_leave', { id });
+      MSG.chats = (MSG.chats || []).filter(c => c.id !== id); delete MSG.drafts[id]; delete MSG.attach[id];
+      MSG.open = null; MSG.thread = null; MSG.leaveAsk = null;
+      status(`You left your chat with ${who}.`); renderRail(); renderHead();
+    } catch (e) { status(msg(e), true); }
+    finally { MSG.leaving = false; }
+    renderList();
+  }
   function msgDay(iso) {
     const d = new Date(iso), t = new Date(); if (isNaN(d)) return '';
     const y = new Date(t); y.setDate(t.getDate() - 1);
@@ -12723,7 +12934,9 @@
     return `<div class="nb-col msg">
       <div class="msg-head"><button class="btn" type="button" data-msg="back">‹ Chats</button>${msgFace(p)}
         <span class="msg-mid"><b>${esc(msgWho(c))}</b>${c.with.length === 1 ? `<span class="msg-h">@${esc(p.handle)}</span>` : ''}</span>
-        <button class="linkish" type="button" data-msg="url" data-url="https://bsky.app/messages/${esc(c.id)}">Open on Bluesky</button></div>
+        <button class="linkish" type="button" data-msg="url" data-url="https://bsky.app/messages/${esc(c.id)}">Open on Bluesky</button>
+        <button class="linkish" type="button" data-msg="leave">Leave chat</button></div>
+      ${MSG.leaveAsk === c.id ? `<div class="msg-attach msg-leave"><span>Leave this chat? It goes from your chats here and on Bluesky. ${esc(p.name || 'They')} can still see what you sent.</span><span><button class="btn" type="button" data-msg="leavecancel">Keep it</button> <button class="btn primary" type="button" data-msg="leaveyes"${MSG.leaving ? ' disabled' : ''}>${MSG.leaving ? 'Leaving…' : 'Leave'}</button></span></div>` : ''}
       ${c.request ? '<p class="note msg-req">This is a message request from someone you don’t follow. Answering accepts it; to decline or report it, open it on Bluesky.</p>' : ''}
       <div class="msg-thread" id="msgThread">${MSG.older ? '<button class="linkish msg-older" data-msg="older">Show earlier messages</button>' : ''}${bubbles}</div>
       ${MSG.attach[c.id] ? `<div class="msg-attach"><span>Sending ${esc(MSG.attach[c.id].label)}</span><button class="linkish" type="button" data-msg="unattach" aria-label="Don’t send it">Remove</button></div>` : ''}
@@ -12735,10 +12948,13 @@
     const b = e.target.closest?.('[data-msg]'); if (!b) return;
     const k = b.dataset.msg;
     if (k === 'open') { MSG.open = b.dataset.id; renderHead(); msgLoadThread(MSG.open); $('main').scrollTo({ top: 0 }); return; }
-    if (k === 'back') { MSG.open = null; MSG.thread = null; renderHead(); renderList(); return; }
+    if (k === 'back') { MSG.open = null; MSG.thread = null; MSG.leaveAsk = null; renderHead(); renderList(); return; }
     if (k === 'refresh') { msgCheckNow(b); return; }
     if (k === 'new') { openChatPicker(); return; }
     if (k === 'send') { msgSend(); return; }
+    if (k === 'leave') { MSG.leaveAsk = MSG.open; renderList(); return; }
+    if (k === 'leavecancel') { MSG.leaveAsk = null; renderList(); return; }
+    if (k === 'leaveyes') { msgLeave(); return; }
     if (k === 'unattach') { delete MSG.attach[MSG.open]; renderList(); return; }
     if (k === 'older') { msgLoadOlder(); return; }
     if (k === 'retry') { MSG.err = ''; MSG.needPw = false; MSG.chats = null; renderList(); return; }
@@ -12963,6 +13179,7 @@
     if (k === 'nbwelcomed') { store.set('nbWelcomed', '1'); renderList(); return; }
     if (k === 'nbhinted') { store.set('nbHinted', '1'); renderList(); return; }
     if (k === 'nbdots') { SOC.moreOpen = b.dataset.id; renderList(); return; }
+    if (k === 'pulsemin') { store.set('pulseMin', store.get('pulseMin') === '1' ? '0' : '1'); renderList(); return; }
     if (k === 'nbmin') { store.set('nbMin', store.get('nbMin') === '1' ? '0' : '1'); renderList(); return; }
     if (k === 'nbmore') { SOC.nbShown = (SOC.nbShown || 30) + 30; renderList(); return; }
     if (k === 'nbsave') { const it = item(b.dataset.id); if (it) { mark(it.id, { saved: !it.saved }); status(it.saved ? 'Removed from Read later.' : 'Saved to Read later.'); } return; }

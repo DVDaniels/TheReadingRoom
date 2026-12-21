@@ -13,6 +13,7 @@ mod reply;
 mod social;
 mod tumblr;
 mod flickr;
+mod unsplash;
 mod micropub;
 mod sources;
 mod sync;
@@ -3833,6 +3834,26 @@ async fn smallweb_feed(state: State<'_, Shared>) -> Result<Vec<topics::SmallPost
     topics::smallweb(&state.client).await.map(|p| p.into_iter().take(30).collect())
 }
 
+/// When the people you read posted over the last few weeks (kept stories and the light archive copies of older ones),
+/// so the Café can say how busy today is next to a usual day. Only dates leave the database, never text.
+#[tauri::command]
+fn post_times(state: State<'_, Shared>, feeds: Vec<i64>, days: i64) -> Result<Vec<(i64, String)>, String> {
+    if feeds.is_empty() {
+        return Ok(Vec::new());
+    }
+    let since = (chrono::Utc::now() - chrono::Duration::days(days.clamp(1, 60))).format("%Y-%m-%dT%H:%M:%SZ").to_string();
+    let ids = feeds.iter().map(|f| f.to_string()).collect::<Vec<_>>().join(",");
+    let conn = state.db.lock().unwrap();
+    let mut st = conn
+        .prepare(&format!(
+            "SELECT feed_id, date FROM items WHERE date >= ?1 AND feed_id IN ({ids})
+             UNION SELECT feed_id, date FROM archive WHERE date >= ?1 AND feed_id IN ({ids})"
+        ))
+        .map_err(err)?;
+    let rows = st.query_map([&since], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))).map_err(err)?;
+    Ok(rows.filter_map(Result::ok).collect())
+}
+
 /// Everyone on one writer's blogroll, for their page in Conversations.
 #[tauri::command]
 async fn person_blogroll(state: State<'_, Shared>, site: String) -> Result<Vec<discover::Entry>, String> {
@@ -3960,7 +3981,9 @@ fn app_info(app: AppHandle) -> serde_json::Value {
     // the Journal's map tiles: CARTO's key (CARTO_KEY at build time; tile keys are public by design)
     let map_key = option_env!("CARTO_KEY").map(str::trim).unwrap_or("");
     let flavor = if is_myday_app(&app) { "myday" } else { "readingroom" };
-    serde_json::json!({ "platform": platform, "mobile": cfg!(mobile), "version": env!("CARGO_PKG_VERSION"), "map_key": map_key, "flavor": flavor })
+    serde_json::json!({ "platform": platform, "mobile": cfg!(mobile), "version": env!("CARGO_PKG_VERSION"), "map_key": map_key, "flavor": flavor,
+        // the Note sheet's "+ From Unsplash" shows only in builds made with Unsplash's key
+        "unsplash": !option_env!("UNSPLASH_KEY").unwrap_or("").trim().is_empty() })
 }
 
 #[tauri::command]
@@ -4379,6 +4402,7 @@ pub fn run() {
             social::bsky_chats,
             social::bsky_chat_messages,
             social::bsky_chat_read,
+            social::bsky_chat_leave,
             social::bsky_chat_send,
             social::bsky_chat_people,
             social::bsky_chat_start,
@@ -4414,6 +4438,8 @@ pub fn run() {
             flickr::flickr_person,
             flickr::flickr_edit,
             flickr::flickr_picture,
+            unsplash::unsplash_search,
+            unsplash::unsplash_pick,
             flickr::flickr_albums,
             flickr::flickr_album,
             flickr::flickr_faves,
@@ -4450,6 +4476,7 @@ pub fn run() {
             person_blogroll,
             goodweb::good_web,
             now_page,
+            post_times,
             social::site_like,
             social::social_like,
             webmention::wm_counts,

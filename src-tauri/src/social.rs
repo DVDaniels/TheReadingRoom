@@ -418,6 +418,8 @@ fn chat_person(a: &Value) -> Value {
         "name": Some(st(a, "displayName")).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| handle.clone()),
         "avatar": st(a, "avatar"),
         "url": format!("https://bsky.app/profile/{handle}"),
+        // you blocked them, or they blocked you, on Bluesky
+        "blocked": !st(a, "viewer.blocking").is_empty() || a["viewer"]["blockedBy"].as_bool() == Some(true),
     })
 }
 
@@ -475,6 +477,8 @@ fn chat_item(c: &Value, me: &str) -> Value {
         "unread": c["unreadCount"].as_i64().unwrap_or(0),
         "muted": c["muted"].as_bool().unwrap_or(false),
         "request": st(c, "status") == "request",
+        // a chat with only people you've blocked (or who blocked you): the app leaves it out
+        "blocked": !members.is_empty() && members.iter().all(|m| m["blocked"].as_bool() == Some(true)),
     })
 }
 
@@ -545,6 +549,13 @@ pub async fn bsky_chat_messages(id: String, cursor: Option<String>) -> Result<Va
 #[tauri::command]
 pub async fn bsky_chat_read(id: String) -> Result<(), String> {
     bsky(false, "chat.bsky.convo.updateRead", &[], Some(json!({ "convoId": id }))).await.map(|_| ())
+}
+
+/// Leave a chat: it goes from your list on Bluesky too (Bluesky's "Leave conversation"). Your messages stay with the
+/// other person.
+#[tauri::command]
+pub async fn bsky_chat_leave(id: String) -> Result<(), String> {
+    bsky(false, "chat.bsky.convo.leaveConvo", &[], Some(json!({ "convoId": id }))).await.map(|_| ())
 }
 
 /// Answer in a chat. Answering a message request accepts it first, the way it does in Bluesky.
@@ -3150,7 +3161,13 @@ pub async fn site_upload_file(bytes: Vec<u8>, name: &str, mime: &str) -> Result<
 /// photo as the featured image only. A draft stays on your
 /// site, unpublished.
 #[tauri::command]
-pub async fn site_note(title: Option<String>, text: String, link: String, link_title: String, photo: String, alt: String, draft: bool, link_image: Option<String>, link_site: Option<String>, repost: Option<bool>, reply: Option<bool>, category: Option<String>, featured_only: Option<bool>) -> Result<SiteNote, String> {
+pub async fn site_note(title: Option<String>, text: String, link: String, link_title: String, photo: String, alt: String, draft: bool, link_image: Option<String>, link_site: Option<String>, repost: Option<bool>, reply: Option<bool>, category: Option<String>, featured_only: Option<bool>, credit: Option<Value>) -> Result<SiteNote, String> {
+    // a photo picked from Unsplash carries its credit ("Photo by … on Unsplash"); sites that take only words get it as a line
+    let credit = credit.filter(|c| !c.is_null());
+    let text = match (credit.as_ref().and_then(crate::unsplash::credit_text), crate::micropub::is_home() || crate::tumblr::is_home()) {
+        (Some(line), true) if !photo.is_empty() => format!("{}\n\n{line}", text.trim_end()),
+        _ => text,
+    };
     if crate::micropub::is_home() {
         let _ = (link_image, link_site, featured_only);
         return crate::micropub::note(title.unwrap_or_default(), text, link.clone(), link_title, photo, alt, draft, repost.unwrap_or(false), reply.unwrap_or(false), category).await;
@@ -3194,17 +3211,28 @@ pub async fn site_note(title: Option<String>, text: String, link: String, link_t
         let m = call(up).await.map_err(wp_fail)?;
         media_id = m["id"].as_i64().unwrap_or(0);
         image = st(&m, "source_url");
-        if media_id > 0 && !alt.trim().is_empty() {
-            let _ = wp(reqwest::Method::POST, &format!("/wp/v2/media/{media_id}"), Some(json!({ "alt_text": alt.trim() }))).await;
+        let caption = credit.as_ref().and_then(crate::unsplash::credit_html);
+        if media_id > 0 && (!alt.trim().is_empty() || caption.is_some()) {
+            let mut meta = json!({});
+            if !alt.trim().is_empty() { meta["alt_text"] = json!(alt.trim()); }
+            if let Some(c) = &caption { meta["caption"] = json!(c); }
+            let _ = wp(reqwest::Method::POST, &format!("/wp/v2/media/{media_id}"), Some(meta)).await;
         }
-        // `featured_only`: the photo is just the post's featured image (weeknotes), not also in the words
+        // `featured_only`: the photo is just the post's featured image (weeknotes, Unsplash photos), not also in the words
         if !image.is_empty() && !featured_only.unwrap_or(false) {
-            // an image block with "click to enlarge" on, so readers can see the photo full size
+            // an image block with "click to enlarge" on, so readers can see the photo full size (and its credit, if it has one)
+            let cap = caption.as_ref().map(|c| format!("<figcaption class=\"wp-element-caption\">{c}</figcaption>")).unwrap_or_default();
+            // an Unsplash photo in the words is hotlinked from Unsplash, as its API rules ask (the featured image has
+            // to be a copy in your Media Library, which is what Unsplash's own WordPress plugin does too)
+            let shown = credit.as_ref().and_then(crate::unsplash::hotlink).unwrap_or_else(|| image.clone());
             html.push_str(&format!(
-                "\n<!-- wp:image {{\"id\":{media_id},\"sizeSlug\":\"large\",\"linkDestination\":\"none\",\"lightbox\":{{\"enabled\":true}},\"className\":\"note-photo\"}} -->\n<figure class=\"wp-block-image size-large note-photo\"><img src=\"{}\" alt=\"{}\" class=\"wp-image-{media_id}\"/></figure>\n<!-- /wp:image -->",
-                html_escape::encode_double_quoted_attribute(&image),
+                "\n<!-- wp:image {{\"id\":{media_id},\"sizeSlug\":\"large\",\"linkDestination\":\"none\",\"lightbox\":{{\"enabled\":true}},\"className\":\"note-photo\"}} -->\n<figure class=\"wp-block-image size-large note-photo\"><img src=\"{}\" alt=\"{}\" class=\"wp-image-{media_id}\"/>{cap}</figure>\n<!-- /wp:image -->",
+                html_escape::encode_double_quoted_attribute(&shown),
                 html_escape::encode_double_quoted_attribute(alt.trim())
             ));
+        } else if let Some(c) = &caption {
+            // featured image only: the credit still goes at the end of the note, as Unsplash asks
+            html.push_str(&format!("\n<!-- wp:paragraph {{\"className\":\"photo-credit\",\"fontSize\":\"small\"}} -->\n<p class=\"photo-credit has-small-font-size\">{c}</p>\n<!-- /wp:paragraph -->"));
         }
     }
     // a video you're writing about plays right in the post (unless the note already shows it)
