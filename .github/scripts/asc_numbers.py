@@ -165,3 +165,18 @@ if vendor:
         for row in csv.DictReader(io.StringIO(gzip.decompress(r.content).decode()), delimiter="\t"):
             if row.get("Apple Identifier") == APP or row.get("Parent Identifier"):
                 print(f"  {day} | type={row.get('Product Type Identifier')} | units={row.get('Units')} | proceeds={row.get('Developer Proceeds')} {row.get('Currency of Proceeds')} | {row.get('Device')} | {row.get('Country Code')} | {row.get('Title')}")
+
+# ---------- devices per app version (updates + first installs), and installs vs deletions
+print("=== VERSIONS (App Downloads Standard): download type | version | device | count")
+v = defaultdict(float)
+for r in rows.get("App Downloads Standard", []):
+    v[(r.get("Download Type", ""), r.get("App Version", ""), device(r))] += num(r.get("Counts"))
+for k in sorted(v, key=lambda k: (k[1], k[0], k[2])):
+    print(f"  {k[0]} | {k[1]} | {k[2]} | {v[k]:g}")
+print("=== INSTALL/DELETE events: event | device | month | count | unique devices")
+e = defaultdict(lambda: [0.0, 0.0])
+for r in rows.get("App Store Installation and Deletion Standard", []):
+    k = (r.get("Event", ""), device(r), r.get("Date", "")[:7])
+    e[k][0] += num(r.get("Counts")); e[k][1] += num(r.get("Unique Devices"))
+for k in sorted(e):
+    print(f"  {k[0]} | {k[1]} | {k[2]} | {e[k][0]:g} | {e[k][1]:g}")
