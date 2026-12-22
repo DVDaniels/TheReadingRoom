@@ -74,6 +74,7 @@ WANT = ("App Downloads Standard", "App Store Discovery and Engagement Standard",
         "App Downloads Detailed", "App Store Discovery and Engagement Detailed")
 rows = defaultdict(list)  # report name -> list of dict rows
 seen_inst = set()
+seen_rows = set()
 for q in reqs:
     reps = get_all(f"/analyticsReportRequests/{q['id']}/reports")
     names = sorted(r["attributes"]["name"] for r in reps)
@@ -98,6 +99,10 @@ for q in reqs:
                 except OSError:
                     pass
                 for row in csv.DictReader(io.StringIO(raw.decode("utf-8", "replace")), delimiter="\t"):
+                    key = (name,) + tuple(row.values())
+                    if key in seen_rows:  # the snapshot and ongoing requests overlap by a day or two
+                        continue
+                    seen_rows.add(key)
                     rows[name].append(row)
 
 def num(x):
