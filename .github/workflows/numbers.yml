@@ -1,0 +1,30 @@
+name: App Store numbers
+
+# Run by hand (or on a push to the app-numbers branch). Prints downloads, store page views,
+# purchases and ratings in the run log.
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "How many days back"
+        default: "21"
+  push:
+    branches: [app-numbers]
+
+jobs:
+  numbers:
+    runs-on: ubuntu-latest
+    env:
+      # The reports key (ASC_REPORTS_KEY_*) can see sales and analytics; the build key can't.
+      API_KEY_ID: ${{ secrets.ASC_REPORTS_KEY_ID || secrets.APPLE_API_KEY_ID }}
+      API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+      API_KEY_P8: ${{ secrets.ASC_REPORTS_KEY_P8 || secrets.APPLE_API_KEY_P8 }}
+      VENDOR: ${{ secrets.ASC_VENDOR_NUMBER }}
+      DAYS: ${{ inputs.days || '21' }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install pyjwt cryptography requests
+      - run: |
+          mkdir -p "$HOME/private_keys"
+          printf '%s' "$API_KEY_P8" > "$HOME/private_keys/AuthKey_$API_KEY_ID.p8"
+          python .github/scripts/asc_numbers.py
