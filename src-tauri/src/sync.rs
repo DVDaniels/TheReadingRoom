@@ -61,8 +61,14 @@ const PLANNER_KEYS_LATER: &[&str] = &["notes", "notesRev", "notesGone"];
 /// Set at start-up in My Day by The Reading Room: it sends and takes only the planner's part.
 pub static PLANNER_ONLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub(crate) fn planner_only() -> bool {
+    #[cfg(test)]
+    return TEST_PLANNER_ONLY.with(|c| c.get());
+    #[cfg(not(test))]
     PLANNER_ONLY.load(std::sync::atomic::Ordering::Relaxed)
 }
+// Tests run side by side, so each test thread keeps its own switch instead of sharing PLANNER_ONLY.
+#[cfg(test)]
+thread_local! { static TEST_PLANNER_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
 
 /// Settings split in two: (reading part, planner part).
 pub fn split_prefs(v: &serde_json::Value) -> (serde_json::Value, serde_json::Value) {
@@ -757,13 +763,13 @@ mod tests {
         let (mut rr, _d1) = fresh("only-rr");
         let (mut pl, _d2) = fresh("only-pl");
         save_prefs(&rr, &serde_json::from_str(r#"{"hidden":["x.com"],"mydays":{"2026-12-05":{"b3":["Write"]}}}"#).unwrap(), "2026-12-05T08:00:00.000Z").unwrap();
-        PLANNER_ONLY.store(true, std::sync::atomic::Ordering::Relaxed);
+        TEST_PLANNER_ONLY.with(|c| c.set(true));
         merge(&mut pl, &export(&rr, "rr", "RR").unwrap()).unwrap();
         let p = db::get_meta(&pl, "prefs").unwrap().unwrap();
         assert!(p.contains("Write") && !p.contains("x.com"), "{p}");
         save_prefs(&pl, &serde_json::from_str(r#"{"theme":"dark","mydays":{"2026-12-05":{"b3":["Write","Run"]}}}"#).unwrap(), "2026-12-05T09:00:00.000Z").unwrap();
         let fp = export(&pl, "pl", "PL").unwrap();
-        PLANNER_ONLY.store(false, std::sync::atomic::Ordering::Relaxed);
+        TEST_PLANNER_ONLY.with(|c| c.set(false));
         assert!(fp.prefs.is_none() && fp.planner.is_some());
         merge(&mut rr, &fp).unwrap();
         let p = db::get_meta(&rr, "prefs").unwrap().unwrap();
@@ -777,14 +783,14 @@ mod tests {
         save_prefs(&rr, &serde_json::from_str(r#"{"compass":{"goals":[{"title":"Year goal"}]},"mydays":{"2026-12-05":{"b3":[{"t":"From RR"}]}}}"#).unwrap(), "2026-12-05T08:00:00.000Z").unwrap();
         // the new app was tried later the same day: other rituals, and a day of its own
         save_prefs(&pl, &serde_json::from_str(r#"{"compass":{"rituals":{"m":["Test"]}},"mydays":{"2026-12-04":{"win":"Only here"}}}"#).unwrap(), "2026-12-05T09:00:00.000Z").unwrap();
-        PLANNER_ONLY.store(true, std::sync::atomic::Ordering::Relaxed);
+        TEST_PLANNER_ONLY.with(|c| c.set(true));
         merge(&mut pl, &export(&rr, "rr", "RR").unwrap()).unwrap();
         let p = db::get_meta(&pl, "prefs").unwrap().unwrap();
         assert!(p.contains("Year goal") && p.contains("From RR") && p.contains("Only here") && !p.contains("\"Test\""), "{p}");
         // after that, newest wins as usual, and days only one side has are kept
         save_prefs(&pl, &serde_json::from_str(&p.replace("From RR", "Edited in My Day")).unwrap(), "2026-12-05T10:00:00.000Z").unwrap();
         let fp = export(&pl, "pl", "PL").unwrap();
-        PLANNER_ONLY.store(false, std::sync::atomic::Ordering::Relaxed);
+        TEST_PLANNER_ONLY.with(|c| c.set(false));
         merge(&mut rr, &fp).unwrap();
         let p = db::get_meta(&rr, "prefs").unwrap().unwrap();
         assert!(p.contains("Edited in My Day") && p.contains("Only here"), "{p}");
@@ -795,11 +801,11 @@ mod tests {
         let (a, _da) = fresh("notes-a");
         let (mut b, _db) = fresh("notes-b");
         save_prefs(&a, &serde_json::from_str(r#"{"notes":[{"id":"n1","t":"Ideas","b":"Plant tulips"}],"notesRev":"2026-12-08"}"#).unwrap(), "2026-12-08T10:00:00.000Z").unwrap();
-        PLANNER_ONLY.store(true, std::sync::atomic::Ordering::Relaxed);
+        TEST_PLANNER_ONLY.with(|c| c.set(true));
         let fa = export(&a, "a", "A").unwrap();
         db::set_meta(&b, "planner_joined", "1").unwrap();
         merge(&mut b, &fa).unwrap();
-        PLANNER_ONLY.store(false, std::sync::atomic::Ordering::Relaxed);
+        TEST_PLANNER_ONLY.with(|c| c.set(false));
         let p = db::get_meta(&b, "prefs").unwrap().unwrap();
         assert!(p.contains("Plant tulips") && p.contains("2026-12-08"), "notes didn't arrive: {p}");
         // a newer planner from an older build (no notes in it) keeps the notes this device has
@@ -816,10 +822,10 @@ mod tests {
         let p = db::get_meta(&b, "prefs").unwrap().unwrap();
         assert!(p.contains("Only on A") && p.contains("Only on B") && !p.contains("Plant tulips"), "{p}");
         // and the other way: A's planner is older than B's, yet B's new page reaches A
-        PLANNER_ONLY.store(true, std::sync::atomic::Ordering::Relaxed);
+        TEST_PLANNER_ONLY.with(|c| c.set(true));
         let mut a = a;
         merge(&mut a, &export(&b, "b", "B").unwrap()).unwrap();
-        PLANNER_ONLY.store(false, std::sync::atomic::Ordering::Relaxed);
+        TEST_PLANNER_ONLY.with(|c| c.set(false));
         let pa = db::get_meta(&a, "prefs").unwrap().unwrap();
         assert!(pa.contains("Only on B") && pa.contains("Only on A"), "{pa}");
     }
