@@ -371,12 +371,13 @@ def submit(platform, version_string):
     if not sub:
         sub = call("POST", "/reviewSubmissions", json={"data": {"type": "reviewSubmissions", "attributes": {"platform": platform},
               "relationships": {"app": {"data": {"type": "apps", "id": AID}}}}})["data"]
-    items = call("GET", f"/reviewSubmissions/{sub['id']}/items")["data"]
-    if not items:
+    items = call("GET", f"/reviewSubmissions/{sub['id']}/items", params={"include": "appStoreVersion"})["data"]
+    # a draft can already hold in-app purchases added on the website: the version still has to go in with them
+    if not any(((it.get("relationships") or {}).get("appStoreVersion") or {}).get("data") for it in items):
         call("POST", "/reviewSubmissionItems", json={"data": {"type": "reviewSubmissionItems",
              "relationships": {"reviewSubmission": {"data": {"type": "reviewSubmissions", "id": sub["id"]}},
                                "appStoreVersion": {"data": {"type": "appStoreVersions", "id": v["id"]}}}}})
-    else:
+    if items:
         for it in items:  # answered issues from an earlier round count as resolved
             if it["attributes"].get("state") == "UNRESOLVED":
                 call("PATCH", f"/reviewSubmissionItems/{it['id']}", json={"data": {"type": "reviewSubmissionItems",

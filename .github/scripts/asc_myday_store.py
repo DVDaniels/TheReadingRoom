@@ -106,6 +106,12 @@ def products():
                                    "availableTerritories": {"data": [{"type": "territories", "id": t} for t in terr]}}}})
             note(p["name"], f"available in {len(terr)} territories")
         shot = soft(v2, "Screenshot lookup", "GET", f"/inAppPurchases/{iid}/appStoreReviewScreenshot")
+        sd = (shot or {}).get("data")
+        if sd and ((sd.get("attributes") or {}).get("assetDeliveryState") or {}).get("state") == "FAILED":
+            # Apple turned it down (wrong size, for one): take it off so the fixed one goes up
+            soft(call, "Old review screenshot", "DELETE", f"/inAppPurchaseAppStoreReviewScreenshots/{sd['id']}")
+            note(p["name"], "old review screenshot removed (Apple turned it down)")
+            shot = None
         if not (shot or {}).get("data") and os.path.exists("appstore/myday/iap-review.png"):
             soft(upload, "Review screenshot", "inAppPurchaseAppStoreReviewScreenshots", "inAppPurchaseV2", iid, "appstore/myday/iap-review.png")
             note(p["name"], "review screenshot uploaded")
