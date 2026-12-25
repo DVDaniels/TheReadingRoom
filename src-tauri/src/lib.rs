@@ -1768,6 +1768,16 @@ fn nudge_set(id: String, title: String, body: String, hour: i64, minute: i64, on
     let _ = (id, title, body, hour, minute, on);
 }
 
+/// One notification at a set time (`at`, in seconds since 1970), or take it away (off). The system keeps it, so it
+/// comes even when the app is closed.
+#[tauri::command]
+fn remind_at(id: String, title: String, body: String, at: f64, on: bool) {
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    alerts::once(&id, &title, &body, at, on);
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+    let _ = (id, title, body, at, on);
+}
+
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 mod alerts {
     use block2::{DynBlock, RcBlock};
@@ -1776,7 +1786,7 @@ mod alerts {
     use objc2::{define_class, msg_send, AnyThread};
     use objc2_foundation::{NSArray, NSDateComponents, NSError, NSString};
     use objc2_user_notifications::{
-        UNAuthorizationOptions, UNCalendarNotificationTrigger, UNMutableNotificationContent, UNNotification, UNNotificationPresentationOptions, UNNotificationRequest,
+        UNAuthorizationOptions, UNCalendarNotificationTrigger, UNTimeIntervalNotificationTrigger, UNMutableNotificationContent, UNNotification, UNNotificationPresentationOptions, UNNotificationRequest,
         UNNotificationResponse, UNNotificationSound, UNUserNotificationCenter, UNUserNotificationCenterDelegate,
     };
     use std::sync::{Mutex, OnceLock};
@@ -1791,6 +1801,7 @@ mod alerts {
         else if id.starts_with("you-") || id.starts_with("msg-") { "replies" }
         else if id.starts_with("mail-") { "email" }
         else if id.starts_with("friend-") { "close-friends" }
+        else if id.starts_with("live-") { "live-videos" }
         else { "keyword-alerts" }
     }
 
@@ -1861,6 +1872,32 @@ mod alerts {
             when.setHour(hour as _);
             when.setMinute(minute as _);
             let trigger = UNCalendarNotificationTrigger::triggerWithDateMatchingComponents_repeats(&when, true);
+            let req = UNNotificationRequest::requestWithIdentifier_content_trigger(&NSString::from_str(&i), &content, Some(&trigger));
+            UNUserNotificationCenter::currentNotificationCenter().addNotificationRequest_withCompletionHandler(&req, None);
+        });
+        center.requestAuthorizationWithOptions_completionHandler(UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound, &done);
+    }
+
+    /// One notification at a set time (replacing any with this id), or take it away.
+    pub fn once(id: &str, title: &str, body: &str, at: f64, on: bool) {
+        let center = UNUserNotificationCenter::currentNotificationCenter();
+        center.removePendingNotificationRequestsWithIdentifiers(&NSArray::from_retained_slice(&[NSString::from_str(id)]));
+        if !on {
+            return;
+        }
+        let (t, b, i) = (title.to_string(), body.to_string(), id.to_string());
+        let done = RcBlock::new(move |granted: Bool, _err: *mut NSError| {
+            if !granted.as_bool() {
+                return;
+            }
+            let content = UNMutableNotificationContent::new();
+            content.setTitle(&NSString::from_str(&t));
+            content.setBody(&NSString::from_str(&b));
+            content.setThreadIdentifier(&NSString::from_str(thread_for(&i)));
+            content.setSound(Some(&UNNotificationSound::defaultSound()));
+            // the system refuses a wait of zero or less
+            let wait = (at - chrono::Utc::now().timestamp_millis() as f64 / 1000.0).max(1.0);
+            let trigger = UNTimeIntervalNotificationTrigger::triggerWithTimeInterval_repeats(wait, false);
             let req = UNNotificationRequest::requestWithIdentifier_content_trigger(&NSString::from_str(&i), &content, Some(&trigger));
             UNUserNotificationCenter::currentNotificationCenter().addNotificationRequest_withCompletionHandler(&req, None);
         });
@@ -3983,7 +4020,9 @@ fn app_info(app: AppHandle) -> serde_json::Value {
     let flavor = if is_myday_app(&app) { "myday" } else { "readingroom" };
     serde_json::json!({ "platform": platform, "mobile": cfg!(mobile), "version": env!("CARGO_PKG_VERSION"), "map_key": map_key, "flavor": flavor,
         // the Note sheet's "+ From Unsplash" shows only in builds made with Unsplash's key
-        "unsplash": !option_env!("UNSPLASH_KEY").unwrap_or("").trim().is_empty() })
+        "unsplash": !option_env!("UNSPLASH_KEY").unwrap_or("").trim().is_empty(),
+        // Videos' "Live today" shows only in builds made with a YouTube key
+        "yt_live": youtube::can_look_up_live() })
 }
 
 #[tauri::command]
@@ -4499,6 +4538,7 @@ pub fn run() {
             social::site_post_gone,
             offline::offline_save,
             youtube::video_channels,
+            youtube::youtube_live,
             offline::offline_path,
             offline::offline_remove,
             offline::offline_usage,
@@ -4555,6 +4595,7 @@ pub fn run() {
             event_move,
             event_delete,
             nudge_set,
+            remind_at,
             event_edit,
             reminder_due,
             reminder_rename,
