@@ -16,6 +16,7 @@ NEW
 - The broom beside New folder, above your feeds, opens Feed checkup.
 - Rest takes a quiet feed out of your sidebar until it posts again.
 - When a feed can't be reached, the checkup can look for its new address.
+- Trending: a topic's stories are in one easy list now, with a close button that stays in place.
 
 FIXED
 - Feed checkup no longer lists your own Saved pages as a quiet feed.
