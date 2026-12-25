@@ -5144,11 +5144,13 @@
   const lvPlaying = () => npOn()?.closest('.lvtoday') ? npOn().dataset.np : '';
   const LV_SMALL = new Set(); // videos with no large still
   const lvPlay = (id, x) => `type="button" data-lvplay="${esc(id)}" aria-label="${x.s === 'upcoming' ? 'Open' : 'Watch'} ${esc(x.t)}"`;
+  // A live stream's chat, on YouTube: a small window of its own on the Mac, the YouTube app on iPhone and iPad
+  const lvChatBtn = (id, cls) => `<button class="${cls}" type="button" data-lvchat="${esc(id)}" aria-label="Chat on YouTube" title="${IOS ? 'Open the stream on YouTube, with its chat' : 'Open this stream’s chat in a small window'}">Chat</button>`;
   const LV_STOP = '<button class="btn lv-stop" type="button" data-lvstop>Close</button>';
   function lvHeroHtml([id, x]) {
     const live = x.s === 'live', on = [lvChan(x), live && x.w ? `${lvNum(x.w)} watching` : '', live ? `started ${lvAgo(x.at)} ago` : `${lvDay(x.at)} at ${lvTime(x.at)}`].filter(Boolean).join(' · ');
     return `<button class="lv-hero" data-lvkey="${esc(id)}" ${lvPlay(id, x)} ${lvSpot('top', id, x.t)}><img ${LV_SMALL.has(id) ? `src="https://i.ytimg.com/vi/${esc(id)}/hqdefault.jpg"` : `src="https://i.ytimg.com/vi/${esc(id)}/hq720.jpg" data-lvbig="${esc(id)}"`} alt="""" referrerpolicy="no-referrer"><span class="lv-top">${lvTag(x)}<span>YouTube</span></span><span class="lv-cap"><b>${esc(x.t)}</b><span>${esc(on)}</span></span></button>
-      <div class="lv-act">${lvPlaying() === 'top:' + id ? `<b>${esc(x.t)}</b>${LV_STOP}` : live ? `<span class="lv-soon">On now</span><button class="btn primary" ${lvPlay(id, x)}>▶ Watch</button>` : `<div class="lv-count" data-lvcount="${x.at}" role="timer">${lvCountHtml(x.at)}</div>${x.at > Date.now() ? lvBell(id, x, true) : ''}`}</div>`;
+      <div class="lv-act">${lvPlaying() === 'top:' + id ? `<b>${esc(x.t)}</b>${live ? lvChatBtn(id, 'btn') : ''}${LV_STOP}` : live ? `<span class="lv-soon">On now</span>${lvChatBtn(id, 'btn')}<button class="btn primary" ${lvPlay(id, x)}>▶ Watch</button>` : `<div class="lv-count" data-lvcount="${x.at}" role="timer">${lvCountHtml(x.at)}</div>${x.at > Date.now() ? lvBell(id, x, true) : ''}`}</div>`;
   }
   const lvRowHtml = ([id, x]) => `<div class="lv-row" data-lvkey="${esc(id)}"><button class="lv-pic" ${lvPlay(id, x)} ${lvSpot('next', id, x.t)}><img src="https://i.ytimg.com/vi/${esc(id)}/mqdefault.jpg" alt="" loading="lazy" referrerpolicy="no-referrer"></button>
       <div class="lv-body"><b>${esc(x.t)}</b><span>${lvTag(x)}${x.s === 'live' ? (x.w ? `${esc(lvNum(x.w))} watching` : 'On now') : `${esc(lvDay(x.at))} ${esc(lvTime(x.at))}`}</span>${lvChanLink(lvFeed(x))}</div>
@@ -5204,7 +5206,7 @@
     const x = v.x, soon = x?.s === 'upcoming', live = x?.s === 'live', play = `type="button" data-lvplay="${esc(v.id)}"`;
     const bits = [LV.left ? lvDay(v.at) : '', live ? '' : lvTime(v.at), live && x.w ? `${lvNum(x.w)} watching` : '', !live && !soon && x?.n ? `${lvNum(x.n)} ${x.n === 1 ? 'view' : 'views'}` : ''].filter(Boolean).join(' · ');
     return `<div class="lv-item${v.seen && !live && !soon ? ' seen' : ''}" data-lvkey="${esc(v.id)}"><button class="lv-pic" ${play} ${lvSpot('day', v.id, v.t)} tabindex="-1" aria-hidden="true"><img src="https://i.ytimg.com/vi/${esc(v.id)}/mqdefault.jpg" alt="" loading="lazy" referrerpolicy="no-referrer">${v.d ? `<i>${lvLen(v.d)}</i>` : ''}</button>
-      <div class="lv-body"><b>${live || soon || v.seen ? '' : '<span class="lv-dot" role="img" aria-label="Not watched"></span>'}${esc(v.t)}</b>${lvChanLink(v.f)}<span>${live || soon ? lvTag(x) : ''}${esc(bits)}</span><div class="lv-links">${live || soon ? '' : `<button class="linkish lv-mark" type="button" data-lvseen="${esc(v.id)}" aria-label="Mark ${v.seen ? 'unwatched' : 'watched'}: ${esc(v.t)}">Mark ${v.seen ? 'unwatched' : 'watched'}</button>`}<button class="linkish lv-share" type="button" data-lvshare="${esc(v.id)}" aria-haspopup="menu" aria-label="Share ${esc(v.t)}">Share</button></div></div>
+      <div class="lv-body"><b>${live || soon || v.seen ? '' : '<span class="lv-dot" role="img" aria-label="Not watched"></span>'}${esc(v.t)}</b>${lvChanLink(v.f)}<span>${live || soon ? lvTag(x) : ''}${esc(bits)}</span><div class="lv-links">${live || soon ? '' : `<button class="linkish lv-mark" type="button" data-lvseen="${esc(v.id)}" aria-label="Mark ${v.seen ? 'unwatched' : 'watched'}: ${esc(v.t)}">Mark ${v.seen ? 'unwatched' : 'watched'}</button>`}${live ? lvChatBtn(v.id, 'linkish lv-share') : ''}<button class="linkish lv-share" type="button" data-lvshare="${esc(v.id)}" aria-haspopup="menu" aria-label="Share ${esc(v.t)}">Share</button></div></div>
       ${lvPlaying() === 'day:' + v.id ? LV_STOP : soon ? (v.at > Date.now() ? lvBell(v.id, x) : '<span class="lv-soon">Any minute</span>') : `<button class="btn${v.seen && !live ? '' : ' primary'} lv-watch" ${play} aria-label="Watch ${esc(v.t)}">▶<span>${v.seen && !live ? 'Again' : 'Watch'}</span></button>`}</div>`;
   }
   // On a wide window the day you pick opens on the right, where Up next is (David, Dec 25: "it would make more sense to
@@ -5353,11 +5355,12 @@
       ${cal}</section>`;
   }
   document.addEventListener('click', e => {
-    const b = e.target.closest?.('[data-lvplay], [data-lvrem], [data-lvmore], [data-lvday], [data-lvgo], [data-lvspan], [data-lvkind], [data-lvleft], [data-lvseen], [data-lvstop], [data-lvclose], [data-lvturn], [data-lvshare], [data-lvchan], [data-chback], [data-chmore], [data-chabout], [data-chyt], [data-chretry]'); if (!b) return;
+    const b = e.target.closest?.('[data-lvplay], [data-lvrem], [data-lvmore], [data-lvday], [data-lvgo], [data-lvspan], [data-lvkind], [data-lvleft], [data-lvseen], [data-lvstop], [data-lvclose], [data-lvturn], [data-lvshare], [data-lvchan], [data-lvchat], [data-chback], [data-chmore], [data-chabout], [data-chyt], [data-chretry]'); if (!b) return;
     e.preventDefault();
     const D = b.dataset;
     if (D.lvstop !== undefined) { const el = npOn(); if (el) el.replaceWith(el._btn); renderList(); return; }
     if (D.lvclose !== undefined) { lvSide(false); return; }
+    if (D.lvchat) { invoke('open_live_chat', { id: D.lvchat }).catch(err => status(msg(err), true)); return; }
     if (D.lvchan) { chShow(D.lvchan); return; }
     if (D.chback !== undefined) { chBack(); return; }
     if (D.chmore !== undefined || D.chretry !== undefined) { const f = chOpen(); if (f) chLoad(f, D.chmore !== undefined); return; }
@@ -5432,7 +5435,7 @@
     const day = new Date(v.at), when = !v.at ? '' : soon ? `${lvDay(v.at)} ${lvTime(v.at)}` : Math.abs(lvDays(v.at)) < 7 ? lvDay(v.at) : day.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: day.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
     const bits = [live ? (v.x.w ? `${lvNum(v.x.w)} watching` : 'On now') : when, !v.x && v.n ? `${lvNum(v.n)} ${v.n === 1 ? 'view' : 'views'}` : ''].filter(Boolean).join(' · ');
     return `<div class="cp-v${v.seen && !v.x ? ' seen' : ''}" data-lvkey="${esc(v.id)}"><button class="lv-pic" ${play} ${lvSpot('chan', v.id, v.t)} aria-label="${soon ? 'Open' : 'Watch'} ${esc(v.t)}"><img src="https://i.ytimg.com/vi/${esc(v.id)}/mqdefault.jpg" alt="" loading="lazy" referrerpolicy="no-referrer">${v.d ? `<i>${lvLen(v.d)}</i>` : ''}</button>
-      <div class="lv-body"><b>${know && !v.seen ? '<span class="lv-dot" role="img" aria-label="Not watched"></span>' : ''}${esc(v.t)}</b><span>${v.x ? lvTag(v.x) : ''}${esc(bits)}</span><div class="lv-links">${lvPlaying() === 'chan:' + v.id ? '<button class="linkish lv-share" type="button" data-lvstop>Close</button>' : ''}${know ? `<button class="linkish lv-mark" type="button" data-lvseen="${esc(v.id)}" aria-label="Mark ${v.seen ? 'unwatched' : 'watched'}: ${esc(v.t)}">Mark ${v.seen ? 'unwatched' : 'watched'}</button>` : ''}<button class="linkish lv-share" type="button" data-lvshare="${esc(v.id)}" aria-haspopup="menu" aria-label="Share ${esc(v.t)}">Share</button></div></div></div>`;
+      <div class="lv-body"><b>${know && !v.seen ? '<span class="lv-dot" role="img" aria-label="Not watched"></span>' : ''}${esc(v.t)}</b><span>${v.x ? lvTag(v.x) : ''}${esc(bits)}</span><div class="lv-links">${lvPlaying() === 'chan:' + v.id ? '<button class="linkish lv-share" type="button" data-lvstop>Close</button>' : ''}${know ? `<button class="linkish lv-mark" type="button" data-lvseen="${esc(v.id)}" aria-label="Mark ${v.seen ? 'unwatched' : 'watched'}: ${esc(v.t)}">Mark ${v.seen ? 'unwatched' : 'watched'}</button>` : ''}${live ? lvChatBtn(v.id, 'linkish lv-share') : ''}<button class="linkish lv-share" type="button" data-lvshare="${esc(v.id)}" aria-haspopup="menu" aria-label="Share ${esc(v.t)}">Share</button></div></div></div>`;
   }
   function chHtml(f) {
     const c = CH.get(f.url) || {}, a = c.about, vids = chVideos(f), fav = favChannels().includes(f.url), side = lvBeside();
@@ -5902,6 +5905,7 @@
     if (f) openMini({ kind: 'yt', item: it.id, title: f.title && f.title !== 'Video' ? f.title : headline(it), v: f._v, t: f._t });
   }
   const MINI_ICONS = {
+    chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 5h16v11H10l-4 4v-4H4z"/></svg>',
     pip: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="11" width="7" height="6" rx="1" fill="currentColor" stroke="none"/></svg>',
     window: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6"/><path d="M20 4l-8 8"/><path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></svg>',
     close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
@@ -5919,7 +5923,7 @@
     const btn = (k, label) => `<button type="button" class="icon" data-mini="${k}" aria-label="${esc(label)}" title="${esc(label)}">${MINI_ICONS[k]}</button>`;
     box.innerHTML = `<div class="mp-media"></div><div class="mp-row">
       <button type="button" class="mp-title linkish" data-mini="open" title="${esc(CUES.mini)}">${esc(o.title || 'Playing')}</button>
-      ${o.kind === 'vfile' && pipOk(o.el) ? btn('pip', 'Picture in picture') : ''}${!IOS && vid ? btn('window', 'Open in its own window') : ''}${btn('close', 'Stop')}</div>`;
+      ${o.kind === 'vfile' && pipOk(o.el) ? btn('pip', 'Picture in picture') : ''}${o.kind === 'yt' && LV.v[o.v]?.s === 'live' ? btn('chat', 'Chat on YouTube') : ''}${!IOS && vid ? btn('window', 'Open in its own window') : ''}${btn('close', 'Stop')}</div>`;
     const m = box.querySelector('.mp-media');
     if (o.kind === 'yt') m.innerHTML = `<div class="r-video">${ytPlayer(o.v, o.title, { t: o.t, auto: 1 })}</div>`;
     else { o.el.removeAttribute('id'); m.appendChild(o.el); } // moved in one step, so it doesn't stop
@@ -6056,6 +6060,7 @@
     if (k === 'close') closeMini();
     else if (k === 'pip' && MINI.el) pip(MINI.el);
     else if (k === 'open') { if (item(MINI.item)) openReader(MINI.item); else if (isWeb(MINI.page)) invoke('open_external', { url: MINI.page }).catch(() => {}); else status('That story is no longer in your list.', true); }
+    else if (k === 'chat') invoke('open_live_chat', { id: MINI.v }).catch(err => status(msg(err), true));
     else if (k === 'window') {
       let url, t = MINI.t;
       if (MINI.kind === 'yt') { const f = $('mini').querySelector('iframe'); if (f && f._v === MINI.v) t = f._t; url = ytPlayUrl(MINI.v, MINI.title, { t, auto: 1 }); }
