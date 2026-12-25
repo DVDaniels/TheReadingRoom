@@ -5019,11 +5019,15 @@
   // the YouTube channels you follow, on top of Videos. The feeds list a scheduled stream but not that it is one, so
   // the app asks YouTube about each video once (youtube_live), and again only while it's live or still to come: the
   // app's daily lookups are shared by everyone. What it learned stays on this device, and it also remembers when
-  // each channel was last live, which is how the count at the bottom works.
-  // LV.v: video id → { s: 'live' | 'upcoming' | 'none', t: title, at: start (ms), c: checked (ms), f: feed address }
+  // each channel was last live, which is how the count at the bottom works. YouTube's API policies allow keeping what
+  // the API says for 30 days: anything older is forgotten (and asked again if the video is still in the list).
+  // LV.v: video id → { s: 'live' | 'upcoming' | 'none', t: title, at: start (ms), c: when YouTube said so (ms), f: feed address }
   const LV = (() => { let d = null; try { d = JSON.parse(store.get('lvSeen') || 'null'); } catch {}
-    return { v: d?.v || {}, last: d?.last || {}, rem: d?.rem || {}, busy: false, wait: 0, week: false, who: false }; })();
-  const LV_LATELY = 60 * DAY, LV_BELL = '<path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7"/><path d="M10 20a2 2 0 0 0 4 0"/>';
+    // what YouTube said more than 30 days ago isn't shown or kept (lvCheck deletes it for good)
+    const now = Date.now(), v = Object.fromEntries(Object.entries(d?.v || {}).filter(([, x]) => x.c && now - x.c <= 30 * DAY)),
+      last = Object.fromEntries(Object.entries(d?.last || {}).filter(([, t]) => now - t <= 30 * DAY));
+    return { v, last, rem: d?.rem || {}, busy: false, wait: 0, week: false, who: false }; })();
+  const LV_LATELY = 30 * DAY, LV_KEEP = 30 * DAY, LV_BELL = '<path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7"/><path d="M10 20a2 2 0 0 0 4 0"/>';
   const lvOn = () => !!APP?.yt_live && videosOn();
   const lvSave = () => store.set('lvSeen', JSON.stringify({ v: LV.v, last: LV.last, rem: LV.rem }));
   const lvTime = ms => new Date(ms).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -5040,7 +5044,9 @@
     for (const i of S.items) { const id = ytId(i.link), f = id && feedById(i.feed_id); if (f && isYouTubeFeed(f)) mine.set(id, [f.url, i.date || '']); }
     // forget videos the app let go, and channels you no longer follow
     for (const [id, x] of Object.entries(LV.v)) if (!feeds.has(x.f) && x.s !== 'none') { lvRemind(id, false); delete LV.v[id]; } else if (x.s === 'none' && !mine.has(id)) delete LV.v[id];
-    for (const u of Object.keys(LV.last)) if (!feeds.has(u)) delete LV.last[u];
+    for (const u of Object.keys(LV.last)) if (!feeds.has(u) || now - LV.last[u] > LV_KEEP) delete LV.last[u];
+    // nothing YouTube said is kept past 30 days: forget it, and ask again about a video that's still in the list
+    for (const [id, x] of Object.entries(LV.v)) if (!x.c || now - x.c > LV_KEEP) { if (x.s !== 'none') lvRemind(id, false); delete LV.v[id]; }
     const fresh = [...mine].filter(([id, [, d]]) => !LV.v[id] && now - new Date(d).getTime() < LV_LATELY).sort((a, b) => b[1][1].localeCompare(a[1][1])).map(([id]) => id);
     const ids = [...Object.keys(LV.v).filter(id => lvStale(LV.v[id], now)), ...fresh].slice(0, 200);
     if (!ids.length) return;
@@ -5052,7 +5058,7 @@
         if ((x?.state === 'live' || x?.state === 'ended') && at) LV.last[f] = Math.max(LV.last[f] || 0, at);
         // taken down, over, or never a stream: nothing more to ask about it
         const on = x && (x.state === 'live' || (x.state === 'upcoming' && at > now - 2 * DAY));
-        const was = LV.v[id]; LV.v[id] = on ? { s: x.state, t: x.title, at, c: now, f } : { s: 'none' };
+        const was = LV.v[id]; LV.v[id] = on ? { s: x.state, t: x.title, at, c: now, f } : { s: 'none', c: now };
         if (LV.rem[id]) { if (!on || x.state === 'live') { if (!on) lvRemind(id, false); else delete LV.rem[id]; } else if (was?.at !== at) lvRemind(id, true); }
       }
       LV.wait = 0;
@@ -5091,7 +5097,7 @@
     const who = lately.length ? `<button class="linkish lv-count" type="button" data-lvwho aria-expanded="${LV.who}">${lately.length} of the ${chans.length} YouTube ${chans.length === 1 ? 'channel' : 'channels'} you follow ${lately.length === 1 ? 'has' : 'have'} gone live lately</button>` : '';
     return `<section class="lvtoday"><div class="lv-head"><h3>Live today</h3>${later.length ? `<button class="linkish" type="button" data-lvweek aria-expanded="${LV.week}">${LV.week ? 'Just today' : `This week (${later.length})`}</button>` : ''}</div>
       ${today.map(row).join('') || '<p class="note">Nothing live or scheduled today.</p>'}${LV.week && later.length ? `<h4>Later this week</h4>${later.map(row).join('')}` : ''}
-      <div class="lv-foot">${who}${LV.who && lately.length ? `<ul class="lv-who">${lately.map(f => `<li><span>${esc(f.title)}</span><span>${all.some(([, x]) => x.f === f.url && x.s === 'live') ? 'Live now' : `Last live ${esc(new Date(LV.last[f.url]).toLocaleDateString(undefined, { month: 'long', day: 'numeric' }))}`}</span></li>`).join('')}</ul><p class="note">From each channel’s newest videos in the last two months. A stream that wasn’t scheduled shows up here once it has started.</p>` : ''}</div></section>`;
+      <div class="lv-foot">${who}${LV.who && lately.length ? `<ul class="lv-who">${lately.map(f => `<li><span>${esc(f.title)}</span><span>${all.some(([, x]) => x.f === f.url && x.s === 'live') ? 'Live now' : `Last live ${esc(new Date(LV.last[f.url]).toLocaleDateString(undefined, { month: 'long', day: 'numeric' }))}`}</span></li>`).join('')}</ul><p class="note">From each channel’s newest videos in the last 30 days. A stream that wasn’t scheduled shows up here once it has started.</p>` : ''}</div></section>`;
   }
   document.addEventListener('click', e => {
     const b = e.target.closest?.('[data-lvplay], [data-lvrem], [data-lvweek], [data-lvwho]'); if (!b) return;

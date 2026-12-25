@@ -592,10 +592,7 @@ async fn add_feed(
             }
         }
     }
-    let youtube = tries.iter().any(|t| t.contains("youtube.com/"));
-    let fetched = found.ok_or_else(|| {
-        if youtube { feeds::YOUTUBE_HICCUP.to_string() } else { first_err.unwrap_or_else(|| "Couldn't read that feed.".into()) }
-    })?;
+    let fetched = found.ok_or_else(|| first_err.unwrap_or_else(|| "Couldn't read that feed.".into()))?;
     let name = title
         .map(|t| t.trim().to_string())
         .filter(|t| !t.is_empty())
