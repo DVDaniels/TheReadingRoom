@@ -1624,6 +1624,7 @@
   function renderList() { const keep = keepTyping(); renderListNow(); keep(); paintMailPhoneBar(); paintMailTokens(); }
   function renderListNow() {
     document.body.classList.toggle('sa-plain', S.view === 'search' && !SR.q);
+    if (LV.chan !== LV.railChan) { LV.railChan = LV.chan; renderRail(); } // the favorite whose page is open is marked in the sidebar
     syncHome(); paintUpNext();
     if (S.view !== 'talk' && !(S.view === 'videos' && lvPlaying())) leaveNoteVideo();
     if (S.view === 'discover') { $('list').innerHTML = discoverHtml(); return; }
@@ -4986,8 +4987,8 @@
     if (!open) return [head];
     return [head, ...feeds.map(f => {
       const n = S.items.filter(i => !i.read && i.feed_id === f.id && isVideoItem(i)).length;
-      const on = S.view === 'videos' && String(S.vchan) === String(f.id);
-      return { view: 'videos', sub: true, html: `<button class="navsub" type="button" data-vchanside="${esc(f.id)}" aria-current="${on}" title="${esc(f.title)}: only this channel's videos"><span class="navsub-star" aria-hidden="true">★</span><span class="name">${esc(f.title)}</span><span class="count">${fmtCount(n)}</span></button>` };
+      const on = S.view === 'videos' && String(S.vchan || LV.chan) === String(f.id);
+      return { view: 'videos', sub: true, html: `<button class="navsub" type="button" data-vchanside="${esc(f.id)}" aria-current="${on}" title="${esc(f.title)}: ${chCan(f) ? 'open its page' : 'only this channel’s videos'}"><span class="navsub-star" aria-hidden="true">★</span><span class="name">${esc(f.title)}</span><span class="count">${fmtCount(n)}</span></button>` };
     })];
   }
   function toggleFavChannel(url) {
@@ -5389,6 +5390,7 @@
   // app"): its banner, who they are and their videos, each playing in place. On the right side on a wide window, in
   // place of the list on a smaller one. YouTube is asked when you open it; that's kept only while the app is open.
   const CH = new Map(); // feed address → { at, about, list, next, busy, err }
+  const chCan = f => !!f && lvOn() && isYouTubeFeed(f);
   const chOpen = () => LV.chan ? S.feeds.find(f => String(f.id) === LV.chan) : null;
   const chInList = () => S.view === 'videos' && !S.q && !S.vchan && !musicOn() && lvOn() && !lvBeside() && !!chOpen();
   async function chLoad(f, more) {
@@ -5438,7 +5440,8 @@
   }
   const chScrolls = () => ['readerEmpty', 'listView', 'main'].map($).filter(Boolean);
   function chShow(id) {
-    LV.back = chScrolls().map(el => [el, el.scrollTop]); LV.chan = String(id); LV.chAbout = false;
+    if (!chOpen()) LV.back = chScrolls().map(el => [el, el.scrollTop]); // from one channel to another, Back still goes to where you started
+    LV.chan = String(id); LV.chAbout = false;
     const f = chOpen(); if (!f) { LV.chan = null; return; }
     if (lvWide()) lvSide(true); else { renderList(); for (const el of chScrolls()) el.scrollTop = 0; }
     chLoad(f);
@@ -15115,7 +15118,15 @@
     if (e.target.closest('[data-vidfold]')) { store.set('vidFolded', vidFolded() ? '' : '1'); renderRail(); return; }
     if (e.target.closest('[data-vfavfold]')) { store.set('vfavFolded', favsFolded() ? '' : '1'); renderRail(); return; }
     const vs = e.target.closest('[data-vchanside]');
-    if (vs) { closeReader(true); if (S.view !== 'videos') selectView('videos'); S.vchan = vs.dataset.vchanside; S.shown = 60; render(); $('listView').scrollTo({ top: 0 }); return; }
+    if (vs) {
+      closeReader(true); if (S.view !== 'videos') selectView('videos');
+      // a YouTube favorite opens the channel's page (David, Dec 25); any other channel, its videos as a list
+      if (chCan(feedById(vs.dataset.vchanside))) {
+        S.vchan = null; S.music = false; if (S.q || $('q').value) { S.q = ''; $('q').value = ''; }
+        if (isPhone()) setScreen('list');
+        renderHead(); chShow(vs.dataset.vchanside); return;
+      }
+      S.vchan = vs.dataset.vchanside; LV.chan = null; S.shown = 60; render(); $('listView').scrollTo({ top: 0 }); return; }
     const v = e.target.closest('[data-view]');
     if (v) { closeReader(true); selectView(v.dataset.view); return; }
     if (e.target.closest('[data-guide-posse]')) { closeReader(true); selectView('guide'); setTimeout(() => document.getElementById('g-posse')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 80); return; }
