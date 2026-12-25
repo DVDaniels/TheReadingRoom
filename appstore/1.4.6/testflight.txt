@@ -6,6 +6,7 @@ NEW
 - Tap a count, like "2 blog replies", to see who it was, right on the card.
 - The check button marks everything as read, and asks first.
 - Café, You: your numbers are in one tile, with a row for each network you've connected. Tumblr has a row now too.
+- Café, You: photos show beside your posts, in replies and mentions, and with comments on your site. Pictures marked sensitive stay hidden.
 - Videos: what the YouTube channels you follow have live or premiering, now or next, with a countdown. Tap Remind me for an alert 10 minutes before.
 - This week shows which channel was on each day. Catch up has their recent streams and premieres, ready to play.
 
@@ -19,7 +20,7 @@ CHANGED
 
 PLEASE TRY
 - Open the Café and try the Filter menu, the How busy line and the counts at the bottom of the card.
-- If you've connected Bluesky, Mastodon, Tumblr or Flickr, open Café, then You. Do the numbers match what those sites show?
+- If you've connected Bluesky, Mastodon, Tumblr or Flickr, open Café, then You. Do the numbers match what those sites show? Do the right pictures show?
 - If you follow YouTube channels, open Videos. Is it right about what's on, and which are premieres?
 - Add a YouTube channel by its @name (like youtube.com/@name). Does it show its videos?
 
