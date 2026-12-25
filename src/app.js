@@ -9710,7 +9710,7 @@
       if (f && Date.parse(n.created_at) > since && !byLink.has(normU(n.url))) notes.push({ n, f });
     }
     const cross = crossPosts(notes, since);
-    return { shares, notes: notes.filter(s => !cross.hidden.has(noteKey(s.n))), hidden: cross.hidden };
+    return { shares, notes: notes.filter(s => !cross.hidden.has(noteKey(s.n))), allNotes: notes, hidden: cross.hidden, twins: cross.twins, twinOf: cross.twinOf };
   }
   // ---- Cross-posts: the same words posted to Mastodon and Bluesky (or a short note on the blog copied to both) show
   // once. The copy kept is the blog's own if there is one, then the Mastodon/Bluesky post (Like and Reply work there),
@@ -9730,36 +9730,68 @@
   // The same outside page linked from both copies (its address, cut short or not)
   const crossLink = u => normU(u).replace(/(…|\.\.\.)$/, '');
   const sameLink = (a, b) => a.some(x => x.length > 12 && b.some(y => y.length > 12 && (x === y || x.startsWith(y) || y.startsWith(x))));
+  // One person with two Mastodon accounts, say their own and their blog's (David, Dec 25): the same name on two
+  // addresses of theirs (@michael@mitchelltribe.rodeo and @michael@mitchelltribe.social), a site's own account beside
+  // its writer's (@example.com@example.com), or the same username and full name on two servers. Anyone else is
+  // someone else, however alike their posts: two people can both say "Merry Christmas!".
+  const SHARED_SERVERS = /^(mastodon|mstdn|masto|social|fosstodon|hachyderm|infosec|mas|pixelfed|threads|misskey|pleroma|toot|tech|art|indieweb|gab)$/;
+  const mastoAcct = (handle, url, name = '') => {
+    const [user, host] = (handle || '').toLowerCase().replace(/^@/, '').split('@'), at = host || hostOfU(url);
+    return user && at ? { id: user + '@' + at, user, host: at, name: name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim() } : null;
+  };
+  const feedAcct = f => { const m = (f?.url || '').match(/\/@([\w.]+)\.rss$/); return m ? mastoAcct('@' + m[1], f.url, f.title) : null; };
+  function sameOwner(a, b) {
+    if (a.host === b.host) return a.user === a.host || b.user === b.host;
+    if (a.user !== b.user) return false;
+    const own = h => { const p = h.split('.'); return p.length === 2 && p[0].length > 3 && !SHARED_SERVERS.test(p[0]) ? p[0] : ''; };
+    return (!!own(a.host) && own(a.host) === own(b.host)) || (a.name === b.name && a.name.includes(' '));
+  }
   let CROSS = {}, ALSO = new Map();
   function crossPosts(notes, since) {
-    if (CROSS.items === S.items && CROSS.feeds === S.feeds && CROSS.shared === SOC.shared && CROSS.readers === SOC.readers && CROSS.pv === PV) return CROSS;
+    if (CROSS.items === S.items && CROSS.feeds === S.feeds && CROSS.shared === SOC.shared && CROSS.readers === SOC.readers && CROSS.pv === PV && CROSS.mute === muteRe) return CROSS;
     const byWho = new Map(), add = e => { if (!e.who || e.text.length < 12) return; if (!byWho.has(e.who)) byWho.set(e.who, []); byWho.get(e.who).push(e); };
     for (const i of S.items) {
       if (Date.parse(i.date) <= since || !isShort(i)) continue;
       const f = feedById(i.feed_id); if (!f || isEmailItem(i)) continue;
       const net = socialNet(f);
-      add({ key: 'i:' + i.id, who: nbWho(i)?.id, src: net || 'blog', rank: net ? 2 : 0, at: Date.parse(i.date), url: i.link, out: (i.links || '').split(' ').filter(Boolean).map(crossLink), text: crossText(i.summary || i.title) });
+      add({ key: 'i:' + i.id, who: nbWho(i)?.id, name: nbWho(i)?.title, acct: net === 'mastodon' ? feedAcct(f) : null, off: !inScope(i, 'people') || isMuted(i) || isFolded(i, 'people') || topicMuted(i), src: net || 'blog', rank: net ? 2 : 0, at: Date.parse(i.date), url: i.link, out: (i.links || '').split(' ').filter(Boolean).map(crossLink), text: crossText(i.summary || i.title) });
     }
-    for (const { n, f } of notes) add({ key: noteKey(n), who: f.id, src: n.network, rank: 1, at: Date.parse(n.created_at), url: n.url, out: [n.link, ...((n.text || '').match(/https?:\/\/\S+/g) || [])].filter(Boolean).map(crossLink), text: crossText(n.text) });
-    const hidden = new Set(), also = new Map();
+    for (const { n, f } of notes) add({ key: noteKey(n), who: f.id, name: f.title, acct: n.network === 'mastodon' ? mastoAcct(n.author.handle, n.author.url || n.url, n.author.name) : null, src: n.network, rank: 1, at: Date.parse(n.created_at), url: n.url, out: [n.link, ...((n.text || '').match(/https?:\/\/\S+/g) || [])].filter(Boolean).map(crossLink), text: crossText(n.text) });
+    const hidden = new Set(), also = new Map(), left = [];
     for (const list of byWho.values()) {
-      if (list.length < 2) continue;
       list.sort((a, b) => a.rank - b.rank || a.at - b.at);
       const kept = [];
       for (const e of list) {
         const k = kept.find(x => x.src !== e.src && !x.srcs.has(e.src) && Math.abs(x.at - e.at) < 36 * 3600e3 && (sameWords(x.text, e.text) || sameLink(x.out, e.out)));
-        if (!k) { kept.push({ ...e, srcs: new Set([e.src]) }); continue; }
-        hidden.add(e.key); k.srcs.add(e.src);
+        if (!k) { kept.push({ ...e, srcs: new Set([e.src]), accts: e.acct ? [e.acct] : [] }); continue; }
+        hidden.add(e.key); k.srcs.add(e.src); if (e.acct) k.accts.push(e.acct);
         if (!also.has(k.key)) also.set(k.key, []);
         also.get(k.key).push({ net: e.src, url: e.url });
       }
+      left.push(...kept.filter(k => k.accts.length && !k.off));
+    }
+    // Then the same post from a person's other Mastodon account. The card kept is the one that went to more places,
+    // then the first posted. twins: kept card → whose copies it stands for; twinOf: hidden copy → whose card shows it.
+    const twins = new Map(), twinOf = new Map(), stay = [];
+    left.sort((a, b) => a.rank - b.rank || b.srcs.size - a.srcs.size || a.at - b.at);
+    for (const e of left) {
+      const k = stay.find(x => Math.abs(x.at - e.at) < 36 * 3600e3 && !x.accts.some(a => e.accts.some(b => a.id === b.id))
+        && x.accts.some(a => e.accts.some(b => x.who === e.who || sameOwner(a, b))) && sameWords(x.text, e.text));
+      if (!k) { stay.push(e); continue; }
+      hidden.add(e.key); k.accts.push(...e.accts); twinOf.set(e.key, k.who);
+      if (!twins.has(k.key)) twins.set(k.key, []);
+      twins.get(k.key).push(e.who);
+      const had = also.get(k.key) || [];
+      had.push({ from: e.name && e.name !== k.name ? e.name : '@' + e.accts[0].id, url: e.url });
+      for (const a of also.get(e.key) || []) if (a.net !== 'mastodon' && !k.srcs.has(a.net)) { k.srcs.add(a.net); had.push(a); }
+      also.set(k.key, had);
     }
     ALSO = also;
-    CROSS = { items: S.items, feeds: S.feeds, shared: SOC.shared, readers: SOC.readers, pv: PV, hidden, also };
+    CROSS = { items: S.items, feeds: S.feeds, shared: SOC.shared, readers: SOC.readers, pv: PV, mute: muteRe, hidden, also, twins, twinOf };
     return CROSS;
   }
-  // "Also on Bluesky" under a card that was posted in more than one place
-  const alsoHtml = key => (ALSO.get(key) || []).map(a => `<button class="linkish" data-talk="open" data-url="${esc(a.url)}">Also on ${a.net === 'blog' ? 'their blog' : NET[a.net] || a.net}</button>`).join('');
+  // "Also on Bluesky" under a card that was posted in more than one place, "Also from Michael’s Journal" for a second account
+  const alsoHtml = key => (ALSO.get(key) || []).map(a => `<button class="linkish" data-talk="open" data-url="${esc(a.url)}">Also ${a.from ? `from ${esc(a.from)}` : `on ${a.net === 'blog' ? 'their blog' : NET[a.net] || a.net}`}</button>`).join('');
   function sharesHtml(i, soc) {
     const people = new Map();
     for (const n of soc?.shares?.get(i.id) || []) if (!people.has(n.author.handle)) people.set(n.author.handle, { name: n.author.name, url: n.url, net: n.network });
@@ -10737,9 +10769,9 @@
       threads.get(root.id).replies.push(i); inThread.add(i.id); inThread.add(root.id);
     }
     let all = [
-      ...posts.filter(i => !inThread.has(i.id)).map(i => ({ i, date: i.date, who: [nbWho(i)?.id] })),
+      ...posts.filter(i => !inThread.has(i.id)).map(i => ({ i, date: i.date, who: [nbWho(i)?.id, ...(soc.twins.get('i:' + i.id) || [])] })),
       ...[...threads.values()].map(t => { t.replies.sort((a, b) => a.date.localeCompare(b.date)); return { t, date: t.replies[t.replies.length - 1].date, who: [t.root, ...t.replies].map(i => nbWho(i)?.id) }; }),
-      ...soc.notes.map(s => ({ s, date: s.n.created_at, who: [s.f.id] })),
+      ...soc.notes.map(s => ({ s, date: s.n.created_at, who: [s.f.id, ...(soc.twins.get(noteKey(s.n)) || [])] })),
     ].sort((a, b) => b.date.localeCompare(a.date));
     const talky = e => e.t || (e.i && (x.answers.has(e.i.id) || x.toMe.has(e.i.id) || x.mentions.has(e.i.id) || soc.shares.has(e.i.id)));
     const who = SOC.nbWho && feedById(SOC.nbWho);
@@ -11030,8 +11062,10 @@
   function personHtml(f) {
     const x = nbIndex(), soc = nbSocial(), pid = f.id;
     const mineIds = new Set(S.feeds.filter(g => personId(g.id) === pid || g.id === pid).map(g => g.id));
-    const theirs = S.items.filter(i => mineIds.has(i.feed_id) && !isEmailItem(i) && !isFolded(i, 'people') && !soc.hidden.has('i:' + i.id)).sort((a, b) => b.date.localeCompare(a.date));
-    const notes = soc.notes.filter(s => s.f.id === pid);
+    // a copy folded into their other account's card still shows on this account's own page
+    const shows = k => !soc.hidden.has(k) || (soc.twinOf.has(k) && soc.twinOf.get(k) !== pid);
+    const theirs = S.items.filter(i => mineIds.has(i.feed_id) && !isEmailItem(i) && !isFolded(i, 'people') && shows('i:' + i.id)).sort((a, b) => b.date.localeCompare(a.date));
+    const notes = soc.allNotes.filter(s => s.f.id === pid && shows(noteKey(s.n)));
     const host = bareHost(hostOfU(isWeb(f.site) ? f.site : f.url));
     const accts = (SOC.readers || []).filter(r => r.feedId === pid);
     const plinks = (PL[siteOf(f)]?.links || []).filter(l => !accts.some(r => NET[r.network] === l.label));
