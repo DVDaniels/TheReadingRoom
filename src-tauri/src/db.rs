@@ -47,6 +47,8 @@ pub struct Feed {
     pub latest: Option<String>,
     /// The feed accepts tips (its value tag): JSON {kind, names, address}, or empty
     pub tips: String,
+    /// When it stopped answering (empty while it works), for the feed checkup
+    pub err_since: Option<String>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -259,6 +261,12 @@ pub fn open(path: &Path, seed_defaults: bool) -> rusqlite::Result<Connection> {
     if !has_column(&conn, "folders", "parent_id")? {
         conn.execute("ALTER TABLE folders ADD COLUMN parent_id INTEGER", [])?;
     }
+    // Version 1.4.6: since when a feed hasn't answered, and the address a feed had before it moved
+    for col in ["err_since", "was"] {
+        if !has_column(&conn, "feeds", col)? {
+            conn.execute(&format!("ALTER TABLE feeds ADD COLUMN {col} TEXT"), [])?;
+        }
+    }
     conn.execute_batch(TRACKING)?;
     // Search everything: a light copy (title, link, a bit of the summary) of stories as they're trimmed away
     conn.execute_batch("CREATE TABLE IF NOT EXISTS archive (id TEXT PRIMARY KEY, feed_id INTEGER, title TEXT NOT NULL, link TEXT DEFAULT '',
@@ -426,12 +434,13 @@ fn feed_from_row(r: &rusqlite::Row) -> rusqlite::Result<Feed> {
         recent: r.get(8)?,
         latest: r.get(9)?,
         tips: r.get::<_, Option<String>>(10)?.unwrap_or_default(),
+        err_since: r.get(11)?,
     })
 }
 
 const FEED_COLS: &str = "id, url, title, site, status, error, last_fetched, folder_id,
     (SELECT COUNT(*) FROM items i WHERE i.feed_id = feeds.id AND i.date >= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-30 days')) AS recent,
-    (SELECT MAX(date) FROM items i WHERE i.feed_id = feeds.id) AS latest, tips";
+    (SELECT MAX(date) FROM items i WHERE i.feed_id = feeds.id) AS latest, tips, err_since";
 
 pub fn feeds(conn: &Connection) -> rusqlite::Result<Vec<Feed>> {
     let mut st = conn.prepare(&format!("SELECT {FEED_COLS} FROM feeds ORDER BY title COLLATE NOCASE"))?;
@@ -487,6 +496,104 @@ pub fn remove_feed(conn: &Connection, id: i64) -> rusqlite::Result<()> {
     conn.execute("DELETE FROM items WHERE feed_id=?1", [id])?;
     conn.execute("DELETE FROM feeds WHERE id=?1", [id])?;
     Ok(())
+}
+
+/// Unfollow several feeds at once (the feed checkup), keeping a copy so it can be undone until the next time or
+/// until the app closes.
+pub fn remove_feeds(conn: &mut Connection, ids: &[i64]) -> rusqlite::Result<usize> {
+    let tx = conn.transaction()?;
+    let list = if ids.is_empty() { "-1".to_string() } else { ids.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(",") };
+    tx.execute_batch(&format!(
+        "DROP TABLE IF EXISTS temp.gone_feeds; DROP TABLE IF EXISTS temp.gone_items; DROP TABLE IF EXISTS temp.gone_highlights;
+         CREATE TEMP TABLE gone_feeds AS SELECT * FROM main.feeds WHERE id IN ({list});
+         CREATE TEMP TABLE gone_items AS SELECT * FROM main.items WHERE feed_id IN ({list});
+         CREATE TEMP TABLE gone_highlights AS SELECT * FROM main.highlights WHERE item_id IN (SELECT id FROM main.items WHERE feed_id IN ({list}));"
+    ))?;
+    let n = tx.query_row("SELECT COUNT(*) FROM temp.gone_feeds", [], |r| r.get::<_, i64>(0))? as usize;
+    for id in ids {
+        remove_feed(&tx, *id)?;
+    }
+    tx.commit()?;
+    Ok(n)
+}
+
+/// Bring back what `remove_feeds` last took away: the feeds, their stories (read and saved marks too) and highlights.
+/// Highlights get a new sync id, because the old one may already be marked as deleted on your other devices.
+pub fn undo_remove_feeds(conn: &mut Connection) -> rusqlite::Result<usize> {
+    let tx = conn.transaction()?;
+    let kept: i64 = tx.query_row("SELECT COUNT(*) FROM sqlite_temp_master WHERE name='gone_feeds'", [], |r| r.get(0))?;
+    if kept == 0 {
+        return Ok(0);
+    }
+    let n = tx.execute("INSERT OR IGNORE INTO main.feeds SELECT * FROM temp.gone_feeds", [])?;
+    // the saved and read marks count as made now, so they also win on a device that already let the feed go
+    tx.execute_batch(
+        "UPDATE temp.gone_highlights SET uid = lower(hex(randomblob(16)));
+         INSERT OR IGNORE INTO main.items SELECT * FROM temp.gone_items WHERE feed_id IN (SELECT id FROM main.feeds);
+         INSERT OR IGNORE INTO main.highlights SELECT * FROM temp.gone_highlights WHERE item_id IN (SELECT id FROM main.items);
+         DROP TABLE temp.gone_feeds; DROP TABLE temp.gone_items; DROP TABLE temp.gone_highlights;",
+    )?;
+    tx.commit()?;
+    Ok(n)
+}
+
+/// A feed that moved: the same feed, with its stories, folder and name, at its new address.
+pub fn move_feed(conn: &mut Connection, id: i64, url: &str) -> rusqlite::Result<()> {
+    let tx = conn.transaction()?;
+    let old: String = tx.query_row("SELECT url FROM feeds WHERE id=?1", [id], |r| r.get(0))?;
+    tx.execute(
+        "UPDATE feeds SET url=?1, was=?2, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id=?3",
+        params![url, old, id],
+    )?;
+    tx.execute("INSERT OR REPLACE INTO tombstones VALUES ('feed', ?1, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))", [&old])?;
+    tx.execute("DELETE FROM tombstones WHERE kind='feed' AND key=?1", [url])?;
+    tx.commit()
+}
+
+/// What the feed checkup needs to know about a feed before suggesting anything.
+#[derive(Serialize, Clone, Debug)]
+pub struct FeedFacts {
+    pub id: i64,
+    /// The usual number of days between its posts (only for feeds quiet for a while, with a few posts to go by)
+    pub pace: Option<f64>,
+    pub saved: i64,
+    pub highlights: i64,
+}
+
+pub fn feed_facts(conn: &Connection) -> rusqlite::Result<Vec<FeedFacts>> {
+    let mut st = conn.prepare(
+        "SELECT f.id, (SELECT COUNT(*) FROM items i WHERE i.feed_id=f.id AND i.saved=1),
+                (SELECT COUNT(*) FROM highlights h JOIN items i ON i.id=h.item_id WHERE i.feed_id=f.id),
+                COALESCE((SELECT MAX(date) FROM items i WHERE i.feed_id=f.id) < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-80 days'), 0)
+         FROM feeds f WHERE f.url NOT LIKE 'saved:%'",
+    )?;
+    let rows: Vec<(FeedFacts, bool)> = st
+        .query_map([], |r| Ok((FeedFacts { id: r.get(0)?, pace: None, saved: r.get(1)?, highlights: r.get(2)? }, r.get(3)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut dates = conn.prepare("SELECT DISTINCT substr(date, 1, 10) FROM items WHERE feed_id=?1 ORDER BY date DESC LIMIT 13")?;
+    let mut out = Vec::with_capacity(rows.len());
+    for (mut f, quiet) in rows {
+        if quiet {
+            let days: Vec<chrono::NaiveDate> = dates
+                .query_map([f.id], |r| r.get::<_, String>(0))?
+                .filter_map(|d| d.ok().and_then(|d| chrono::NaiveDate::parse_from_str(&d, "%Y-%m-%d").ok()))
+                .collect();
+            f.pace = usual_gap(&days);
+        }
+        out.push(f);
+    }
+    Ok(out)
+}
+
+/// The middle gap, in days, between posts (newest first). It takes four posts on different days to call it a pace.
+fn usual_gap(days: &[chrono::NaiveDate]) -> Option<f64> {
+    if days.len() < 4 {
+        return None;
+    }
+    let mut gaps: Vec<i64> = days.windows(2).map(|w| (w[0] - w[1]).num_days()).collect();
+    gaps.sort_unstable();
+    let m = gaps.len() / 2;
+    Some(if gaps.len() % 2 == 1 { gaps[m] as f64 } else { (gaps[m - 1] + gaps[m]) as f64 / 2.0 })
 }
 
 pub fn rename_feed(conn: &Connection, id: i64, title: &str) -> rusqlite::Result<()> {
@@ -585,7 +692,7 @@ pub fn set_page_image(conn: &Connection, id: &str, image: &str) -> rusqlite::Res
 
 pub fn feed_error(conn: &Connection, id: i64, msg: &str, now: &str) -> rusqlite::Result<()> {
     conn.execute(
-        "UPDATE feeds SET status='error', error=?1, last_fetched=?2 WHERE id=?3",
+        "UPDATE feeds SET status='error', error=?1, last_fetched=?2, err_since=COALESCE(err_since, ?2) WHERE id=?3",
         params![msg, now, id],
     )?;
     Ok(())
@@ -667,7 +774,7 @@ pub fn store_fetch(
     };
     let site = if site.is_empty() { feed.site.clone() } else { site.to_string() };
     tx.execute(
-        "UPDATE feeds SET status='ok', error='', site=?1, title=?2, last_fetched=?3 WHERE id=?4",
+        "UPDATE feeds SET status='ok', error='', err_since=NULL, site=?1, title=?2, last_fetched=?3 WHERE id=?4",
         params![site, title, now, feed.id],
     )?;
     // Before trimming old stories away, keep a light copy of them for Search everything
@@ -748,6 +855,72 @@ pub fn set_meta(conn: &Connection, key: &str, value: &str) -> rusqlite::Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn checkup_db(name: &str) -> Connection {
+        let dir = std::env::temp_dir().join(format!("rr-checkup-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        open(&dir.join("t.db"), false).unwrap()
+    }
+    fn posts(c: &mut Connection, feed_id: i64, dates: &[&str]) {
+        let f = feed(c, feed_id).unwrap().unwrap();
+        let items: Vec<NewItem> = dates.iter().map(|d| NewItem {
+            id: format!("{feed_id}-{d}"), title: "T".into(), link: format!("https://x{feed_id}.com/{d}"), date: format!("{d}T00:00:00Z"), comments: -1, ..Default::default()
+        }).collect();
+        store_fetch(c, &f, "", "", &items, "2026-12-01T00:00:00Z").unwrap();
+    }
+
+    #[test]
+    fn unfollow_several_and_undo() {
+        let mut c = checkup_db("undo");
+        let folder = folder_named(&c, "Friends").unwrap();
+        let a = add_feed(&c, "https://a.com/feed", "A", "", Some(folder)).unwrap();
+        let b = add_feed(&c, "https://b.com/feed", "B", "", None).unwrap();
+        let keep = add_feed(&c, "https://k.com/feed", "K", "", None).unwrap();
+        posts(&mut c, a, &["2024-01-01", "2024-02-01"]);
+        posts(&mut c, b, &["2024-01-01"]);
+        posts(&mut c, keep, &["2024-01-01"]);
+        mark(&mut c, &[format!("{a}-2024-01-01")], Some(true), Some(true), "2026-12-01T00:00:00Z").unwrap();
+        add_highlight(&c, &format!("{a}-2024-01-01"), "words", "a note", 0, "2026-12-01T00:00:00Z").unwrap();
+        let old_uid: String = c.query_row("SELECT uid FROM highlights", [], |r| r.get(0)).unwrap();
+
+        assert_eq!(remove_feeds(&mut c, &[a, b]).unwrap(), 2);
+        assert_eq!(feeds(&c).unwrap().len(), 1);
+        assert!(highlights(&c).unwrap().is_empty());
+
+        assert_eq!(undo_remove_feeds(&mut c).unwrap(), 2);
+        assert_eq!(feed(&c, a).unwrap().unwrap().folder_id, Some(folder));
+        let it = items(&c, 50).unwrap();
+        assert_eq!(it.len(), 4);
+        let saved = it.iter().find(|i| i.saved).unwrap();
+        assert!(saved.read);
+        assert_eq!(highlights(&c).unwrap()[0].note, "a note");
+        let uid: String = c.query_row("SELECT uid FROM highlights", [], |r| r.get(0)).unwrap();
+        assert_ne!(uid, old_uid, "its old id is marked deleted for other devices");
+        let gone: i64 = c.query_row("SELECT COUNT(*) FROM tombstones WHERE kind='feed'", [], |r| r.get(0)).unwrap();
+        assert_eq!(gone, 0);
+        assert_eq!(undo_remove_feeds(&mut c).unwrap(), 0, "only once");
+    }
+
+    #[test]
+    fn checkup_facts_and_errors() {
+        let mut c = checkup_db("facts");
+        let slow = add_feed(&c, "https://slow.com/feed", "Slow", "", None).unwrap();
+        let new = add_feed(&c, "https://new.com/feed", "New", "", None).unwrap();
+        add_feed(&c, "saved:pages", "Saved pages", "", None).unwrap();
+        posts(&mut c, slow, &["2023-01-01", "2023-07-01", "2024-01-01", "2024-07-01"]);
+        posts(&mut c, new, &["2024-07-01"]);
+        let f = feed_facts(&c).unwrap();
+        assert_eq!(f.len(), 2, "saved pages isn't a feed to clean up");
+        assert_eq!(f.iter().find(|x| x.id == slow).unwrap().pace, Some(182.0));
+        assert_eq!(f.iter().find(|x| x.id == new).unwrap().pace, None);
+
+        feed_error(&c, slow, "404", "2026-12-02T00:00:00Z").unwrap();
+        feed_error(&c, slow, "404", "2026-12-05T00:00:00Z").unwrap();
+        assert_eq!(feed(&c, slow).unwrap().unwrap().err_since.as_deref(), Some("2026-12-02T00:00:00Z"));
+        posts(&mut c, slow, &["2026-01-01"]);
+        assert_eq!(feed(&c, slow).unwrap().unwrap().err_since, None);
+    }
 
     #[test]
     fn folders_and_upgrade() {

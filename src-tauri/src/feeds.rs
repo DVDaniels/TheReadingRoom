@@ -450,6 +450,23 @@ fn is_youtube_page(url: &str) -> bool {
     host == "youtube.com" && !url.contains("/feeds/videos.xml")
 }
 
+/// Where to ask for a feed that stopped answering: its site, then the front door of the site and of the feed's own
+/// address. Channels, watched pages and other addresses the app builds itself have nowhere else to look.
+pub fn places_to_look(feed_url: &str, site: &str) -> Vec<String> {
+    if crate::share::is_saved_feed(feed_url) || crate::watch::is_watch(feed_url) || feed_url.contains("youtube.com/") || feed_url.contains("news.google.com/") {
+        return vec![];
+    }
+    let mut out: Vec<String> = Vec::new();
+    let mut add = |u: String| if u != feed_url && !out.contains(&u) { out.push(u) };
+    for u in [site, feed_url] {
+        let Ok(p) = url::Url::parse(u) else { continue };
+        if !matches!(p.scheme(), "http" | "https") || p.host_str().is_none() { continue }
+        if u == site { add(p.to_string()); }
+        if let Ok(door) = p.join("/") { add(door.to_string()); }
+    }
+    out
+}
+
 /// Where sites usually keep their feed, tried in order from the site's front door.
 const USUAL_FEEDS: [&str; 8] = ["/feed/", "/feed/all/", "/rss/", "/rss.xml", "/feed.xml", "/atom.xml", "/index.xml", "/feeds/posts/default"];
 
@@ -885,6 +902,14 @@ mod tips_tests {
 #[cfg(test)]
 mod tests {
     use super::reader_question;
+
+    #[test]
+    fn where_a_lost_feed_may_be() {
+        assert_eq!(places_to_look("https://feeds.a.com/x", "https://a.com/blog/"), vec!["https://a.com/blog/", "https://a.com/", "https://feeds.a.com/"]);
+        assert_eq!(places_to_look("https://a.com/feed", ""), vec!["https://a.com/"]);
+        assert!(places_to_look("https://www.youtube.com/feeds/videos.xml?channel_id=UC1", "https://www.youtube.com/channel/UC1").is_empty());
+        assert!(places_to_look("saved:pages", "").is_empty());
+    }
 
     #[test]
     fn questions_for_readers() {

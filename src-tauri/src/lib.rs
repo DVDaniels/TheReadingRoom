@@ -1973,6 +1973,86 @@ fn remove_feed(app: AppHandle, state: State<'_, Shared>, id: i64) -> Result<(), 
     Ok(())
 }
 
+/// Feed checkup: unfollow the ticked feeds together. `undo_remove_feeds` brings them back.
+#[tauri::command(async)]
+fn remove_feeds(app: AppHandle, state: State<'_, Shared>, ids: Vec<i64>) -> Result<usize, String> {
+    let n = db::remove_feeds(&mut state.db.lock().unwrap(), &ids).map_err(err)?;
+    changed(state.inner());
+    update_badge(&app);
+    Ok(n)
+}
+
+#[tauri::command(async)]
+fn undo_remove_feeds(app: AppHandle, state: State<'_, Shared>) -> Result<usize, String> {
+    let n = db::undo_remove_feeds(&mut state.db.lock().unwrap()).map_err(err)?;
+    changed(state.inner());
+    update_badge(&app);
+    Ok(n)
+}
+
+/// Feed checkup: how often each quiet feed used to post, and what you've kept from it.
+#[tauri::command(async)]
+fn feed_facts(state: State<'_, Shared>) -> Result<Vec<db::FeedFacts>, String> {
+    db::feed_facts(&state.db.lock().unwrap()).map_err(err)
+}
+
+#[derive(serde::Serialize)]
+struct FeedCheck {
+    /// "ok" (it answers again), "moved" (its site lists a feed at `url`) or "gone"
+    state: &'static str,
+    url: String,
+    title: String,
+    error: String,
+}
+
+/// Feed checkup: try a feed that can't be reached once more; if it still doesn't answer, ask its site where its feed is now.
+#[tauri::command]
+async fn check_feed(app: AppHandle, state: State<'_, Shared>, id: i64) -> Result<FeedCheck, String> {
+    let feed = db::feed(&state.db.lock().unwrap(), id).map_err(err)?.ok_or("That feed isn't here anymore.")?;
+    let error = match feeds::fetch_patient(&state.client, &feed.url).await {
+        Ok(mut f) => {
+            {
+                let mut conn = state.db.lock().unwrap();
+                if watch::is_watch(&feed.url) {
+                    watch::finalize(&conn, &feed.title, &mut f);
+                }
+                let items = feeds::to_new_items(id, &f.items);
+                db::store_fetch(&mut conn, &feed, &f.title, &f.site, &items, &feeds::now_iso()).map_err(err)?;
+            }
+            update_badge(&app);
+            return Ok(FeedCheck { state: "ok", url: feed.url, title: feed.title, error: String::new() });
+        }
+        Err(e) => e,
+    };
+    let _ = db::feed_error(&state.db.lock().unwrap(), id, &error, &feeds::now_iso());
+    for place in feeds::places_to_look(&feed.url, &feed.site) {
+        let Ok(f) = feeds::fetch(&state.client, &place).await else { continue };
+        if f.url != feed.url && !f.items.is_empty() {
+            return Ok(FeedCheck { state: "moved", url: f.url, title: f.title, error });
+        }
+    }
+    Ok(FeedCheck { state: "gone", url: String::new(), title: String::new(), error })
+}
+
+/// Feed checkup: use the new address `check_feed` found. The feed keeps its name, folder, stories and highlights.
+#[tauri::command]
+async fn move_feed(app: AppHandle, state: State<'_, Shared>, id: i64, url: String) -> Result<(), String> {
+    let f = feeds::fetch(&state.client, &url).await?;
+    {
+        let mut conn = state.db.lock().unwrap();
+        if db::url_exists(&conn, &f.url).map_err(err)? {
+            return Err("You already follow the feed at that address, so you can unfollow this one.".into());
+        }
+        db::move_feed(&mut conn, id, &f.url).map_err(err)?;
+        let feed = db::feed(&conn, id).map_err(err)?.ok_or("That feed isn't here anymore.")?;
+        let items = feeds::to_new_items(id, &f.items);
+        db::store_fetch(&mut conn, &feed, &f.title, &f.site, &items, &feeds::now_iso()).map_err(err)?;
+    }
+    changed(state.inner());
+    update_badge(&app);
+    Ok(())
+}
+
 #[tauri::command(async)]
 fn rename_feed(state: State<'_, Shared>, id: i64, title: String) -> Result<(), String> {
     let title: String = title.trim().chars().take(120).collect();
@@ -4617,6 +4697,11 @@ pub fn run() {
             notify,
             print_page,
             remove_feed,
+            remove_feeds,
+            undo_remove_feeds,
+            feed_facts,
+            check_feed,
+            move_feed,
             rename_feed,
             create_folder,
             set_folder_parent,
