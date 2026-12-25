@@ -368,8 +368,9 @@ pub fn discover(html: &str, base: &str) -> Option<String> {
 }
 
 /// Like `fetch`, but patient with YouTube, whose feeds answer "not found" on and off for channels that
-/// exist (a known YouTube problem since late 2025), and for some channels every time: wait a moment and ask
-/// once more, then read the channel's Videos page.
+/// exist (a known YouTube problem since late 2025): wait a moment and ask once more. The app reads YouTube only
+/// through its feeds and API, never its web pages (YouTube's API policies don't allow reading the pages), so a
+/// channel whose feed stays down waits for the next check.
 pub async fn fetch_patient(client: &reqwest::Client, url: &str) -> Result<Fetched, String> {
     if crate::share::is_saved_feed(url) {
         return Ok(crate::share::empty_fetch(url));
@@ -385,22 +386,16 @@ pub async fn fetch_patient(client: &reqwest::Client, url: &str) -> Result<Fetche
                 if let Ok(f) = fetch(client, url).await {
                     return Ok(f);
                 }
+                return Err(YOUTUBE_HICCUP.to_string());
             }
-            // YouTube keeps refusing some channels' feeds: read the channel's Videos page instead
-            crate::youtube::from_page(client, url).await.map_err(|_| YOUTUBE_HICCUP.to_string())
+            Err(e)
         }
         // YouTube also answers some apps with a feed that has the channel's name but no videos, while the
-        // same feed lists them in a browser: ask once more, then read the channel's Videos page. A channel
-        // that really has no videos keeps its empty feed.
+        // same feed lists them in a browser: ask once more. A channel that really has no videos keeps its empty feed.
         Ok(f) if f.items.is_empty() && url.contains("youtube.com/") => {
             tokio::time::sleep(Duration::from_millis(1500)).await;
-            if let Ok(again) = fetch(client, url).await {
-                if !again.items.is_empty() {
-                    return Ok(again);
-                }
-            }
-            match crate::youtube::from_page(client, url).await {
-                Ok(page) if !page.items.is_empty() => Ok(page),
+            match fetch(client, url).await {
+                Ok(again) if !again.items.is_empty() => Ok(again),
                 _ => Ok(f),
             }
         }
@@ -408,10 +403,20 @@ pub async fn fetch_patient(client: &reqwest::Client, url: &str) -> Result<Fetche
     }
 }
 
-pub const YOUTUBE_HICCUP: &str = "YouTube isn't giving out a feed for this channel right now, and its Videos page couldn't be read either. Check that the address is a YouTube channel, or try again later.";
+pub const YOUTUBE_HICCUP: &str = "YouTube isn't giving out a feed for this channel right now. Check that the address is a YouTube channel, or try again later.";
 
 /// Fetch a feed, following a website address to the feed it advertises.
 pub async fn fetch(client: &reqwest::Client, url: &str) -> Result<Fetched, String> {
+    // a YouTube channel's page: go straight to its feed (the app doesn't read YouTube's pages)
+    if is_youtube_page(url) {
+        return match crate::youtube::channel_feed(client, url).await? {
+            Some(feed) => {
+                let (body, final_url, _) = get(client, &feed).await?;
+                parse(&body, &final_url)
+            }
+            None => Err("That YouTube address isn't a channel. Paste the channel's address (youtube.com/@name or /channel/…).".into()),
+        };
+    }
     let page = match get(client, url).await {
         Ok(p) => p,
         // Big sites (The Atlantic, many newspapers) turn away apps at their web pages but welcome
@@ -437,6 +442,12 @@ pub async fn fetch(client: &reqwest::Client, url: &str) -> Result<Fetched, Strin
         }
     }
     parse(&body, &final_url)
+}
+
+/// A page on youtube.com (a channel, a video, a /c/ address), as opposed to one of its feeds.
+fn is_youtube_page(url: &str) -> bool {
+    let host = url::Url::parse(url).ok().and_then(|u| u.host_str().map(|h| h.trim_start_matches("www.").trim_start_matches("m.").to_ascii_lowercase())).unwrap_or_default();
+    host == "youtube.com" && !url.contains("/feeds/videos.xml")
 }
 
 /// Where sites usually keep their feed, tried in order from the site's front door.

@@ -222,7 +222,8 @@ pub fn channel_link(html: &str) -> Option<String> {
 
 async fn site_channel(client: &reqwest::Client, site: &str, url: &str) -> Option<Channel> {
     if url.contains("youtube.com/") {
-        let f = crate::youtube::from_page(client, url).await.ok()?;
+        // the channel's own feed (its page names it); never the channel's web page itself
+        let f = crate::feeds::fetch(client, url).await.ok()?;
         let recent: Vec<Vid> = f.items.iter().take(3).map(|i| Vid { title: i.title.clone(), url: i.link.clone(), image: i.image.clone(), date: i.date.clone() }).collect();
         if recent.is_empty() {
             return None;

@@ -593,10 +593,7 @@ async fn add_feed(
             }
         }
     }
-    let youtube = tries.iter().any(|t| t.contains("youtube.com/"));
-    let fetched = found.ok_or_else(|| {
-        if youtube { feeds::YOUTUBE_HICCUP.to_string() } else { first_err.unwrap_or_else(|| "Couldn't read that feed.".into()) }
-    })?;
+    let fetched = found.ok_or_else(|| first_err.unwrap_or_else(|| "Couldn't read that feed.".into()))?;
     let name = title
         .map(|t| t.trim().to_string())
         .filter(|t| !t.is_empty())
@@ -1769,6 +1766,16 @@ fn nudge_set(id: String, title: String, body: String, hour: i64, minute: i64, on
     let _ = (id, title, body, hour, minute, on);
 }
 
+/// One notification at a set time (`at`, in seconds since 1970), or take it away (off). The system keeps it, so it
+/// comes even when the app is closed.
+#[tauri::command]
+fn remind_at(id: String, title: String, body: String, at: f64, on: bool) {
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    alerts::once(&id, &title, &body, at, on);
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+    let _ = (id, title, body, at, on);
+}
+
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 mod alerts {
     use block2::{DynBlock, RcBlock};
@@ -1777,7 +1784,7 @@ mod alerts {
     use objc2::{define_class, msg_send, AnyThread};
     use objc2_foundation::{NSArray, NSDateComponents, NSError, NSString};
     use objc2_user_notifications::{
-        UNAuthorizationOptions, UNCalendarNotificationTrigger, UNMutableNotificationContent, UNNotification, UNNotificationPresentationOptions, UNNotificationRequest,
+        UNAuthorizationOptions, UNCalendarNotificationTrigger, UNTimeIntervalNotificationTrigger, UNMutableNotificationContent, UNNotification, UNNotificationPresentationOptions, UNNotificationRequest,
         UNNotificationResponse, UNNotificationSound, UNUserNotificationCenter, UNUserNotificationCenterDelegate,
     };
     use std::sync::{Mutex, OnceLock};
@@ -1792,6 +1799,7 @@ mod alerts {
         else if id.starts_with("you-") || id.starts_with("msg-") { "replies" }
         else if id.starts_with("mail-") { "email" }
         else if id.starts_with("friend-") { "close-friends" }
+        else if id.starts_with("live-") { "live-videos" }
         else { "keyword-alerts" }
     }
 
@@ -1862,6 +1870,32 @@ mod alerts {
             when.setHour(hour as _);
             when.setMinute(minute as _);
             let trigger = UNCalendarNotificationTrigger::triggerWithDateMatchingComponents_repeats(&when, true);
+            let req = UNNotificationRequest::requestWithIdentifier_content_trigger(&NSString::from_str(&i), &content, Some(&trigger));
+            UNUserNotificationCenter::currentNotificationCenter().addNotificationRequest_withCompletionHandler(&req, None);
+        });
+        center.requestAuthorizationWithOptions_completionHandler(UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound, &done);
+    }
+
+    /// One notification at a set time (replacing any with this id), or take it away.
+    pub fn once(id: &str, title: &str, body: &str, at: f64, on: bool) {
+        let center = UNUserNotificationCenter::currentNotificationCenter();
+        center.removePendingNotificationRequestsWithIdentifiers(&NSArray::from_retained_slice(&[NSString::from_str(id)]));
+        if !on {
+            return;
+        }
+        let (t, b, i) = (title.to_string(), body.to_string(), id.to_string());
+        let done = RcBlock::new(move |granted: Bool, _err: *mut NSError| {
+            if !granted.as_bool() {
+                return;
+            }
+            let content = UNMutableNotificationContent::new();
+            content.setTitle(&NSString::from_str(&t));
+            content.setBody(&NSString::from_str(&b));
+            content.setThreadIdentifier(&NSString::from_str(thread_for(&i)));
+            content.setSound(Some(&UNNotificationSound::defaultSound()));
+            // the system refuses a wait of zero or less
+            let wait = (at - chrono::Utc::now().timestamp_millis() as f64 / 1000.0).max(1.0);
+            let trigger = UNTimeIntervalNotificationTrigger::triggerWithTimeInterval_repeats(wait, false);
             let req = UNNotificationRequest::requestWithIdentifier_content_trigger(&NSString::from_str(&i), &content, Some(&trigger));
             UNUserNotificationCenter::currentNotificationCenter().addNotificationRequest_withCompletionHandler(&req, None);
         });
@@ -2330,32 +2364,6 @@ async fn open_share(app: AppHandle, url: String) -> Result<(), String> {
 #[cfg(desktop)]
 const SAFARI_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15";
 
-/// On a youtube.com watch page in the video window: hide everything but the player and stretch it over the window.
-/// YouTube changes pages without reloading, so the style stays put and the player is nudged to resize a few times.
-#[cfg(desktop)]
-const PLAYER_ONLY_JS: &str = r#"(() => {
-  if (!/(^|\.)youtube\.com$/.test(location.hostname)) return;
-  const css = `
-    html, body, ytd-app { overflow: hidden !important; background: #000 !important; }
-    #masthead-container, ytd-masthead, tp-yt-app-drawer, ytd-mini-guide-renderer, #secondary, #below, #comments,
-    ytd-watch-metadata, #related, #chat, ytd-popup-container, tp-yt-iron-overlay-backdrop, ytd-consent-bump-v2-lightbox, #cinematics, #cinematics-container { display: none !important; }
-    #movie_player { position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important;
-      max-height: none !important; z-index: 2147483646 !important; background: #000 !important; }
-    #movie_player .html5-video-container { position: absolute !important; inset: 0 !important; width: 100% !important; height: 100% !important; }
-    #movie_player video { width: 100% !important; height: 100% !important; left: 0 !important; top: 0 !important; object-fit: contain !important; }`;
-  const add = () => {
-    if (!location.pathname.startsWith('/watch')) { document.getElementById('rr-player-only')?.remove(); return; }
-    if (document.getElementById('rr-player-only')) return;
-    const to = document.head || document.documentElement; if (!to) return; // too early: the timer below tries again
-    const st = document.createElement('style'); st.id = 'rr-player-only'; st.textContent = css;
-    to.appendChild(st);
-  };
-  add();
-  document.addEventListener('DOMContentLoaded', add);
-  window.addEventListener('yt-navigate-finish', add);
-  let n = 0; const t = setInterval(() => { add(); window.dispatchEvent(new Event('resize')); if (++n > 20) clearInterval(t); }, 500);
-})();"#;
-
 #[cfg(desktop)]
 #[tauri::command]
 async fn open_player(app: AppHandle, url: String, title: String) -> Result<(), String> {
@@ -2373,11 +2381,10 @@ async fn open_player(app: AppHandle, url: String, title: String) -> Result<(), S
         .inner_size(640.0, 360.0)
         .min_inner_size(320.0, 180.0)
         .always_on_top(true)
-        // Members-only videos play only on youtube.com's own page; in this window that page shows just the player
-        // (David, Nov 28: "any way to get these videos in just the video screen?"). Same Safari identity as the web
+        // Members-only videos play only on youtube.com's own page, shown as YouTube made it (Dec 25: hiding the rest
+        // of the page could count as changing YouTube's site under its API policies). Same Safari identity as the web
         // window, which shares its YouTube sign-in.
         .user_agent(SAFARI_UA)
-        .initialization_script(PLAYER_ONLY_JS)
         .build()
         .map_err(|e| e.to_string())?;
     Ok(())
@@ -3984,7 +3991,9 @@ fn app_info(app: AppHandle) -> serde_json::Value {
     let flavor = if is_myday_app(&app) { "myday" } else { "readingroom" };
     serde_json::json!({ "platform": platform, "mobile": cfg!(mobile), "version": env!("CARGO_PKG_VERSION"), "map_key": map_key, "flavor": flavor,
         // the Note sheet's "+ From Unsplash" shows only in builds made with Unsplash's key
-        "unsplash": !option_env!("UNSPLASH_KEY").unwrap_or("").trim().is_empty() })
+        "unsplash": !option_env!("UNSPLASH_KEY").unwrap_or("").trim().is_empty(),
+        // Videos' "Live today" shows only in builds made with a YouTube key
+        "yt_live": youtube::can_look_up_live() })
 }
 
 #[tauri::command]
@@ -4532,6 +4541,7 @@ pub fn run() {
             social::site_post_gone,
             offline::offline_save,
             youtube::video_channels,
+            youtube::youtube_live,
             offline::offline_path,
             offline::offline_remove,
             offline::offline_usage,
@@ -4588,6 +4598,7 @@ pub fn run() {
             event_move,
             event_delete,
             nudge_set,
+            remind_at,
             event_edit,
             reminder_due,
             reminder_rename,
