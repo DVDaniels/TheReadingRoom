@@ -2491,6 +2491,57 @@ async fn open_share(app: AppHandle, url: String) -> Result<(), String> {
     Ok(())
 }
 
+/// The page YouTube itself opens for "Pop out chat"; None when that isn't a video id.
+fn live_chat_url(id: &str) -> Option<url::Url> {
+    let ok = id.len() == 11 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    if !ok { return None; }
+    url::Url::parse(&format!("https://www.youtube.com/live_chat?is_popout=1&v={id}")).ok()
+}
+
+/// A live stream's chat in a small window beside the app (David, Dec 25), so the video keeps playing in the app. It's
+/// YouTube's own chat page, with the sign-in from the app's web window; it gets no access to the app. One window, reused.
+#[cfg(desktop)]
+#[tauri::command]
+async fn open_live_chat(app: AppHandle, id: String) -> Result<(), String> {
+    let u = live_chat_url(&id).ok_or("That video has no chat to open.")?;
+    if let Some(w) = app.get_webview_window("livechat") {
+        w.navigate(u).map_err(|e| e.to_string())?;
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+        return Ok(());
+    }
+    let opener = app.clone();
+    WebviewWindowBuilder::new(&app, "livechat", WebviewUrl::External(u))
+        .title("Live chat on YouTube")
+        .inner_size(420.0, 720.0)
+        .min_inner_size(320.0, 400.0)
+        .user_agent(SAFARI_UA) // Google refuses to sign in without it
+        // Signing in stays in this window; anything else someone posted a link to opens in the app's web window
+        .on_new_window(move |url, _features| {
+            let app = opener.clone();
+            tauri::async_runtime::spawn(async move {
+                if url.host_str() == Some("accounts.google.com") {
+                    if let Some(w) = app.get_webview_window("livechat") { let _ = w.navigate(url); }
+                } else {
+                    let _ = open_web(app, url.to_string()).await;
+                }
+            });
+            tauri::webview::NewWindowResponse::Deny
+        })
+        .build()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// iPhone and iPad: the stream itself, in the YouTube app or Safari, where its chat is.
+#[cfg(mobile)]
+#[tauri::command]
+async fn open_live_chat(app: AppHandle, id: String) -> Result<(), String> {
+    live_chat_url(&id).ok_or("That video has no chat to open.")?;
+    open_web(app, format!("https://www.youtube.com/watch?v={id}")).await
+}
+
 /// A video in its own small window that floats above the app while you keep reading (Mac). The window
 /// shows the video's page only (readingroomapp.com/play for YouTube, or the file itself) and gets no
 /// access to the app. One window, reused.
@@ -4846,6 +4897,7 @@ pub fn run() {
             web_nav,
             web_state,
             open_share,
+            open_live_chat,
             open_player,
             open_external,
             review::request_review,
@@ -4920,4 +4972,15 @@ pub fn run() {
             #[cfg(not(any(target_os = "macos", target_os = "ios")))]
             let _ = (app, event);
         });
+}
+
+#[cfg(test)]
+mod live_chat_tests {
+    use super::live_chat_url;
+
+    #[test]
+    fn chat_only_for_a_video_id() {
+        assert_eq!(live_chat_url("a-B_4567890").unwrap().as_str(), "https://www.youtube.com/live_chat?is_popout=1&v=a-B_4567890");
+        assert!(live_chat_url("short").is_none() && live_chat_url("abc&evil=12").is_none() && live_chat_url("").is_none());
+    }
 }
