@@ -11,6 +11,7 @@ NEW
 - Videos: what the YouTube channels you follow have live or premiering, now or next, with a countdown. Tap Remind me for an alert 10 minutes before.
 - This week shows which channel was on each day. Catch up has their recent streams and premieres, ready to play.
 - Sort my feeds (in Settings, or above your feeds when many aren't in a folder) puts loose feeds into folders by topic or by kind. You see the folders first and can change anything. Undo is there for a minute.
+- Tidy my folders (in Settings) has ideas for folders you already have: split a big one, join two alike, or move a feed that looks out of place. Take the ones you like, or choose Start fresh. Undo is there for a minute.
 - Feed checkup (in Settings) helps you clean up feeds. Choose 3 months, 6 months or 1 year of quiet, tick feeds, then unfollow them together, with Undo.
 - Rest takes a quiet feed out of your sidebar until it posts again.
 - When a feed can't be reached, the checkup can look for its new address.
@@ -30,6 +31,7 @@ PLEASE TRY
 - If you follow YouTube channels, open Videos. Is it right about what's on, and which are premieres?
 - Add a YouTube channel by its @name (like youtube.com/@name). Does it show its videos?
 - Open Settings, Sort my feeds. Are the topics right? Which feeds landed in the wrong place or under Not sure?
+- Open Settings, Tidy my folders. Do the ideas make sense for your feeds? Is anything called out of place that isn't?
 - Open Settings, Feed checkup. Unfollow a quiet feed, then press Undo. Did it come back in its folder, with anything you saved?
 
 Tell us what you find: readingroomapp.com/support

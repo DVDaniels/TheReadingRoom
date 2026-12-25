@@ -23,7 +23,7 @@ pub const DEFAULT_FEEDS: &[(&str, &str)] = &[
     ("Hacker News: Who is hiring?", "https://hnrss.org/whoishiring/jobs"),
 ];
 
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, serde::Deserialize, Clone, Debug)]
 pub struct Folder {
     pub id: i64,
     pub name: String,
@@ -476,6 +476,110 @@ pub fn unsort_feeds(conn: &mut Connection, done: &Sorted) -> rusqlite::Result<us
         let used: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM feeds WHERE folder_id=?1) OR EXISTS(SELECT 1 FROM folders WHERE parent_id=?1)", [id], |r| r.get(0))?;
         if !used { delete_folder(&tx, *id)?; }
+    }
+    tx.commit()?;
+    Ok(n)
+}
+
+/// One folder of "Tidy my folders": where it is (or a new one's name, and the folder it goes inside), and the feeds
+/// that move into it, each with the folder it was in when the ideas were made.
+#[derive(serde::Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct TidyGroup {
+    #[serde(default)]
+    pub folder_id: Option<i64>,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub parent: Option<i64>,
+    pub feeds: Vec<(i64, Option<i64>)>,
+}
+
+/// What a tidy did, so Undo can put exactly that back.
+#[derive(Serialize, serde::Deserialize, Default, Debug)]
+pub struct Tidied {
+    pub made: Vec<i64>,
+    /// (feed, the folder it was in, the folder it went into)
+    pub moved: Vec<(i64, Option<i64>, i64)>,
+    /// folders left empty by it, which it removed
+    pub dropped: Vec<Folder>,
+}
+
+fn folder_in_use(conn: &Connection, id: i64) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM feeds WHERE folder_id=?1) OR EXISTS(SELECT 1 FROM folders WHERE parent_id=?1)", [id], |r| r.get(0))
+}
+
+/// Move feeds between folders, all together or not at all. A feed that has moved since the ideas were made stays put.
+/// `drop`: folders to remove if this leaves them with nothing in them.
+pub fn tidy_feeds(conn: &mut Connection, groups: &[TidyGroup], drop: &[i64]) -> rusqlite::Result<Tidied> {
+    let tx = conn.transaction()?;
+    let mut out = Tidied::default();
+    for g in groups {
+        let mut go = vec![];
+        for (id, from) in &g.feeds {
+            let there: Option<Option<i64>> = tx.query_row(
+                "SELECT (SELECT id FROM folders WHERE id=feeds.folder_id) FROM feeds WHERE id=?1", [id], |r| r.get(0)).optional()?;
+            if there == Some(*from) { go.push((*id, *from)) }
+        }
+        let name: String = g.name.trim().chars().take(60).collect();
+        if go.is_empty() { continue }
+        let known: Option<i64> = match g.folder_id {
+            Some(id) => tx.query_row("SELECT id FROM folders WHERE id=?1", [id], |r| r.get(0)).optional()?,
+            None => tx.query_row("SELECT id FROM folders WHERE name=?1 COLLATE NOCASE", [&name], |r| r.get(0)).optional()?,
+        };
+        let folder = match known {
+            Some(id) => id,
+            None if g.folder_id.is_some() || name.is_empty() => continue, // a folder that went away meanwhile
+            None => { let id = folder_named_in(&tx, &name, g.parent)?; out.made.push(id); id }
+        };
+        for (id, from) in go {
+            if from == Some(folder) { continue }
+            set_feed_folder(&tx, id, Some(folder))?;
+            out.moved.push((id, from, folder));
+        }
+    }
+    for id in drop {
+        let emptied = out.moved.iter().any(|m| m.1 == Some(*id)); // only one this emptied, never one that was already empty
+        if !emptied || out.made.contains(id) || folder_in_use(&tx, *id)? { continue }
+        if let Some(f) = folders(&tx)?.into_iter().find(|f| f.id == *id) {
+            delete_folder(&tx, *id)?;
+            out.dropped.push(f);
+        }
+    }
+    tx.commit()?;
+    Ok(out)
+}
+
+/// Undo a tidy: removed folders come back, feeds still where it put them go back to where they were, and the folders
+/// it made go if nothing else is in them.
+pub fn untidy_feeds(conn: &mut Connection, done: &Tidied) -> rusqlite::Result<usize> {
+    let tx = conn.transaction()?;
+    let mut back = std::collections::HashMap::new(); // a removed folder's id, and the one that stands for it now
+    for f in &done.dropped {
+        let same: Option<i64> = tx.query_row("SELECT id FROM folders WHERE name=?1 COLLATE NOCASE", [&f.name], |r| r.get(0)).optional()?;
+        let id = match same {
+            Some(id) => id,
+            None => {
+                tx.execute("INSERT INTO folders(id, name) VALUES (?1, ?2)", params![f.id, f.name])?;
+                let top: Option<i64> = match f.parent_id {
+                    Some(p) => tx.query_row("SELECT id FROM folders WHERE id=?1 AND parent_id IS NULL", [p], |r| r.get(0)).optional()?,
+                    None => None,
+                };
+                if top.is_some() { set_folder_parent(&tx, f.id, top)?; }
+                f.id
+            }
+        };
+        back.insert(f.id, id);
+    }
+    let mut n = 0;
+    for (feed, from, to) in &done.moved {
+        let from = from.map(|id| back.get(&id).copied().unwrap_or(id));
+        n += tx.execute(
+            "UPDATE feeds SET folder_id=(SELECT id FROM folders WHERE id=?1) WHERE id=?2 AND folder_id=?3", params![from, feed, to])?;
+    }
+    for id in &done.made {
+        if !folder_in_use(&tx, *id)? { delete_folder(&tx, *id)?; }
     }
     tx.commit()?;
     Ok(n)
@@ -971,6 +1075,42 @@ mod tests {
         unsort_feeds(&mut c, &left).unwrap();
         assert_eq!(folders(&c).unwrap().iter().map(|f| f.name.clone()).collect::<Vec<_>>(), ["Food & Gardens"]);
         assert_eq!(at(&c, kept), Some(mine));
+    }
+
+    #[test]
+    fn tidy_folders_and_undo() {
+        let mut c = checkup_db("tidy");
+        c.execute("DELETE FROM feeds", []).unwrap();
+        let [tech, food, recipes, empty] = ["Tech", "Food", "Recipes", "Empty"].map(|n| folder_named(&c, n).unwrap());
+        let sub = folder_named_in(&c, "Bread", Some(food)).unwrap();
+        let mut n = 0;
+        let mut add = |c: &Connection, f: Option<i64>| { n += 1; add_feed(c, &format!("https://t{n}.example/feed"), &format!("T{n}"), "", f).unwrap() };
+        let (code, code2, soup, stew, rye, loose, loaf) = (add(&c, Some(tech)), add(&c, Some(tech)), add(&c, Some(recipes)), add(&c, Some(food)), add(&c, Some(tech)), add(&c, None), add(&c, Some(sub)));
+        let all = [code, code2, soup, stew, rye, loose, loaf];
+        let at = |c: &Connection| -> Vec<Option<i64>> { all.iter().map(|id| c.query_row("SELECT folder_id FROM feeds WHERE id=?1", [id], |r| r.get(0)).unwrap()).collect() };
+        let shape = |c: &Connection| folders(c).unwrap().into_iter().map(|f| (f.id, f.name, f.parent_id)).collect::<Vec<_>>();
+        let (was, had) = (at(&c), shape(&c));
+        let ideas = [
+            TidyGroup { folder_id: None, name: "Web & Coding".into(), parent: Some(tech), feeds: vec![(code, Some(tech)), (code2, Some(tech))] },
+            TidyGroup { folder_id: Some(food), name: String::new(), parent: None, feeds: vec![(soup, Some(recipes)), (rye, Some(tech)), (loose, None), (loaf, Some(sub)), (stew, Some(recipes))] },
+            TidyGroup { folder_id: Some(99_999), name: "Gone".into(), parent: None, feeds: vec![(rye, Some(food))] },
+        ];
+        let done = tidy_feeds(&mut c, &ideas, &[recipes, sub, tech, empty]).unwrap();
+        assert_eq!((done.made.len(), done.moved.len()), (1, 6), "stew wasn't where the idea said, so it stays");
+        let web = done.made[0];
+        assert_eq!(at(&c), [Some(web), Some(web), Some(food), Some(food), Some(food), Some(food), Some(food)]);
+        assert_eq!(folders(&c).unwrap().iter().find(|f| f.id == web).unwrap().parent_id, Some(tech));
+        assert_eq!(done.dropped.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["Recipes", "Bread"], "Tech still holds a folder; Empty was empty before");
+        assert_eq!(untidy_feeds(&mut c, &done).unwrap(), 6);
+        assert_eq!((at(&c), shape(&c)), (was, had), "Undo puts everything back, folders inside folders too");
+        // Undo leaves alone what you moved since, and joins a folder you've made again under the same name
+        let done = tidy_feeds(&mut c, &ideas, &[recipes, sub]).unwrap();
+        set_feed_folder(&c, code, None).unwrap();
+        let again = folder_named(&c, "recipes").unwrap();
+        assert_eq!(untidy_feeds(&mut c, &done).unwrap(), 5);
+        let now = at(&c);
+        assert_eq!((now[0], now[1], now[2], now[6]), (None, Some(tech), Some(again), Some(sub)));
+        assert!(!folders(&c).unwrap().iter().any(|f| f.name == "Web & Coding"));
     }
 
     #[test]
