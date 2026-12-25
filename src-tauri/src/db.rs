@@ -414,6 +414,73 @@ pub fn delete_folder(conn: &Connection, id: i64) -> rusqlite::Result<()> {
     Ok(())
 }
 
+/// One folder of "Sort my feeds": one you have (`folder_id`), or a new one by name; and the feeds that go in it.
+#[derive(serde::Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct SortGroup {
+    #[serde(default)]
+    pub folder_id: Option<i64>,
+    #[serde(default)]
+    pub name: String,
+    pub feeds: Vec<i64>,
+}
+
+/// What a sort did, so Undo can put exactly that back.
+#[derive(Serialize, serde::Deserialize, Default, Debug, PartialEq)]
+pub struct Sorted {
+    /// folders the sort made
+    pub made: Vec<i64>,
+    /// (feed, the folder it went into)
+    pub moved: Vec<(i64, i64)>,
+}
+
+/// Put loose feeds into folders, all together or not at all. Only feeds that are still in no folder move.
+pub fn sort_feeds(conn: &mut Connection, groups: &[SortGroup]) -> rusqlite::Result<Sorted> {
+    let tx = conn.transaction()?;
+    let mut out = Sorted::default();
+    for g in groups {
+        let mut loose = vec![];
+        for id in &g.feeds {
+            let free: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM feeds WHERE id=?1 AND (folder_id IS NULL OR folder_id NOT IN (SELECT id FROM folders)))", [id], |r| r.get(0))?;
+            if free { loose.push(*id) }
+        }
+        let name: String = g.name.trim().chars().take(60).collect();
+        if loose.is_empty() || (g.folder_id.is_none() && name.is_empty()) { continue }
+        let known: Option<i64> = match g.folder_id {
+            Some(id) => tx.query_row("SELECT id FROM folders WHERE id=?1", [id], |r| r.get(0)).optional()?,
+            None => tx.query_row("SELECT id FROM folders WHERE name=?1 COLLATE NOCASE", [&name], |r| r.get(0)).optional()?,
+        };
+        let folder = match known {
+            Some(id) => id,
+            None if name.is_empty() => continue, // a folder that went away meanwhile
+            None => { let id = folder_named(&tx, &name)?; out.made.push(id); id }
+        };
+        for id in loose {
+            set_feed_folder(&tx, id, Some(folder))?;
+            out.moved.push((id, folder));
+        }
+    }
+    tx.commit()?;
+    Ok(out)
+}
+
+/// Undo a sort: feeds still where it put them come out again, and the folders it made go if nothing else is in them.
+pub fn unsort_feeds(conn: &mut Connection, done: &Sorted) -> rusqlite::Result<usize> {
+    let tx = conn.transaction()?;
+    let mut n = 0;
+    for (feed, folder) in &done.moved {
+        n += tx.execute("UPDATE feeds SET folder_id=NULL WHERE id=?1 AND folder_id=?2", params![feed, folder])?;
+    }
+    for id in &done.made {
+        let used: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM feeds WHERE folder_id=?1) OR EXISTS(SELECT 1 FROM folders WHERE parent_id=?1)", [id], |r| r.get(0))?;
+        if !used { delete_folder(&tx, *id)?; }
+    }
+    tx.commit()?;
+    Ok(n)
+}
+
 pub fn set_feed_folder(conn: &Connection, feed_id: i64, folder_id: Option<i64>) -> rusqlite::Result<()> {
     conn.execute("UPDATE feeds SET folder_id=?1 WHERE id=?2", params![folder_id, feed_id])?;
     Ok(())
@@ -868,6 +935,42 @@ mod tests {
             id: format!("{feed_id}-{d}"), title: "T".into(), link: format!("https://x{feed_id}.com/{d}"), date: format!("{d}T00:00:00Z"), comments: -1, ..Default::default()
         }).collect();
         store_fetch(c, &f, "", "", &items, "2026-12-01T00:00:00Z").unwrap();
+    }
+
+    #[test]
+    fn sort_loose_feeds_and_undo() {
+        let mut c = checkup_db("sort");
+        c.execute("DELETE FROM feeds", []).unwrap();
+        let mine = folder_named(&c, "Food & Gardens").unwrap();
+        let kept = add_feed(&c, "https://kept.example/feed", "Kept", "", Some(mine)).unwrap();
+        let ids: Vec<i64> = (0..4).map(|i| add_feed(&c, &format!("https://f{i}.example/feed"), &format!("F{i}"), "", None).unwrap()).collect();
+        let at = |c: &Connection, id: i64| -> Option<i64> { c.query_row("SELECT folder_id FROM feeds WHERE id=?1", [id], |r| r.get(0)).unwrap() };
+        let g = |folder_id, name: &str, feeds: &[i64]| SortGroup { folder_id, name: name.into(), feeds: feeds.to_vec() };
+        let done = sort_feeds(&mut c, &[
+            g(None, "Books", &[ids[0], ids[1], kept]),
+            g(Some(mine), "", &[ids[2]]),
+            g(Some(99_999), "", &[ids[3]]),
+            g(None, "  ", &[ids[3]]),
+        ]).unwrap();
+        assert_eq!(done.made.len(), 1);
+        assert_eq!(done.moved.len(), 3);
+        assert_eq!(at(&c, kept), Some(mine), "a feed in your own folder never moves");
+        assert_eq!(at(&c, ids[2]), Some(mine));
+        assert_eq!(at(&c, ids[3]), None);
+        // a name you already use joins that folder, any case
+        let again = sort_feeds(&mut c, &[g(None, "books", &[ids[3]])]).unwrap();
+        assert!(again.made.is_empty());
+        assert_eq!(at(&c, ids[3]), at(&c, ids[0]));
+        // Undo leaves alone what you moved since, and a folder that still holds something
+        set_feed_folder(&c, ids[1], Some(mine)).unwrap();
+        assert_eq!(unsort_feeds(&mut c, &done).unwrap(), 2);
+        assert_eq!((at(&c, ids[0]), at(&c, ids[1]), at(&c, ids[2])), (None, Some(mine), None));
+        assert!(folders(&c).unwrap().iter().any(|f| f.name == "Books"), "the second sort still uses it");
+        assert_eq!(unsort_feeds(&mut c, &again).unwrap(), 1);
+        let left = Sorted { made: done.made, moved: vec![] };
+        unsort_feeds(&mut c, &left).unwrap();
+        assert_eq!(folders(&c).unwrap().iter().map(|f| f.name.clone()).collect::<Vec<_>>(), ["Food & Gardens"]);
+        assert_eq!(at(&c, kept), Some(mine));
     }
 
     #[test]

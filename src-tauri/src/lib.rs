@@ -2148,6 +2148,21 @@ fn set_feed_folder(state: State<'_, Shared>, feed_id: i64, folder_id: Option<i64
     r
 }
 
+/// Sort my feeds: put loose feeds into the folders you agreed to. The page works out the folders itself.
+#[tauri::command(async)]
+fn sort_feeds(state: State<'_, Shared>, groups: Vec<db::SortGroup>) -> Result<db::Sorted, String> {
+    let r = db::sort_feeds(&mut state.db.lock().unwrap(), &groups).map_err(err);
+    changed(state.inner());
+    r
+}
+
+#[tauri::command(async)]
+fn unsort_feeds(state: State<'_, Shared>, done: db::Sorted) -> Result<usize, String> {
+    let r = db::unsort_feeds(&mut state.db.lock().unwrap(), &done).map_err(err);
+    changed(state.inner());
+    r
+}
+
 // ---- reader, web window, sharing, highlights
 
 #[tauri::command]
@@ -4708,6 +4723,8 @@ pub fn run() {
             rename_folder,
             delete_folder,
             set_feed_folder,
+            sort_feeds,
+            unsort_feeds,
             get_article,
             open_web,
             web_nav,

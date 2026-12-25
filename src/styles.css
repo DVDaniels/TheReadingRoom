@@ -1875,6 +1875,55 @@ html.ios .rail .nav button.grp { padding: 12px 10px 4px 4px; font-size: 15px; }
 .ck-note .linkish { white-space: nowrap; }
 .ck-x { border: 0; background: none; color: var(--muted); font-size: 19px; line-height: 1; padding: 6px; margin: -6px; cursor: pointer; }
 
+/* ---------------------------------------------------------------- Sort my feeds */
+.sf-offer { position: relative; margin: 2px 4px 10px; padding: 11px 32px 11px 13px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); font-size: 13.5px; line-height: 1.4; color: var(--ink); }
+.sf-offer > span { display: block; }
+#feeds .sf-offer button, #feeds .sf-offer button:hover { min-height: 0; display: block; width: auto; margin: 4px 0 0; padding: 0; border-radius: 0; background: none; color: var(--accent); font-size: 13.5px; font-weight: 500; }
+#feeds .sf-offer .ck-x, #feeds .sf-offer .ck-x:hover { position: absolute; top: 3px; right: 3px; left: auto; margin: 0; padding: 8px; color: var(--muted); font-size: 19px; font-weight: 400; line-height: 1; }
+html.ios .sf-offer { margin: 2px 0 12px; padding: 14px 40px 12px 16px; font-size: 16px; }
+html.ios #feeds .sf-offer .linkish { min-height: 0; margin: 0; padding: 6px 0; font-size: 16px; }
+html.ios #feeds .sf-offer .ck-x { min-height: 0; padding: 12px; font-size: 21px; }
+@media (min-width: 761px) { body.rail-slim .sf-offer { display: none; } }
+.sf-group { padding: 12px 0 13px; border-bottom: 1px solid var(--line); }
+.sf-group:last-of-type { border: 0; }
+.sf-group h3 { display: flex; align-items: center; gap: 8px; min-height: 24px; margin: 0 0 8px; font-size: 15.5px; font-weight: 600; color: var(--ink); }
+.sf-group h3 > span { min-width: 0; overflow-wrap: anywhere; }
+.sf-group h3 i { font-style: normal; font-weight: 400; font-size: 13.5px; color: var(--muted); }
+.sf-group h3 em { flex: none; font-style: normal; font-size: 11.5px; font-weight: 500; color: var(--accent); background: var(--accent-soft); border-radius: 6px; padding: 2px 7px; }
+.sf-group h3 small { margin-left: auto; font-size: 13px; font-weight: 400; color: var(--muted); }
+.sf-pen { margin: -8px -8px -8px auto; padding: 8px; border: 0; background: none; color: var(--muted); display: inline-flex; cursor: pointer; }
+.sf-pen:hover { color: var(--ink); }
+.sf-pen svg { width: 15px; height: 15px; }
+.sf-name { flex: 1; min-width: 0; padding: 5px 9px; border: 1px solid var(--accent); border-radius: 8px; background: var(--bg); color: var(--ink); font: inherit; font-weight: 500; }
+.sf-feeds { display: flex; flex-wrap: wrap; gap: 7px; }
+.sf-feed { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; padding: 5px 10px 5px 6px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; }
+.sf-feed:hover { border-color: color-mix(in srgb, var(--muted) 60%, transparent); }
+.sf-feed[aria-expanded="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.sf-feed .fav { width: 20px; height: 20px; font-size: 11px; }
+.sf-feed > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html.ios .sf-feeds { gap: 8px; }
+html.ios .sf-feed { padding: 8px 11px 8px 8px; font-size: 15px; }
+.ck-bar .sf-still { font-weight: 400; color: var(--muted); }
+.sf-menu { position: fixed; z-index: 5; display: flex; flex-direction: column; width: 290px; max-height: calc(100vh - 24px); overflow: hidden; padding: 14px 0 6px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--ink); box-shadow: 0 14px 44px rgba(0, 0, 0, .28); }
+.sf-menu p { flex: none; margin: 0; padding: 0 16px 11px; border-bottom: 1px solid var(--line); font-size: 13px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
+.sf-menu p b { display: block; margin-bottom: 2px; font-size: 14.5px; font-weight: 600; color: var(--ink); }
+.sf-opts { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 5px 0; }
+.sf-more { flex: none; padding-top: 5px; border-top: 1px solid var(--line); }
+.sf-menu button[role] { display: flex; align-items: center; width: 100%; padding: 7px 16px; border: 0; background: none; color: inherit; font: inherit; font-size: 14.5px; text-align: left; cursor: pointer; }
+.sf-menu button[role]:hover, .sf-menu button[role]:focus-visible { background: color-mix(in srgb, var(--ink) 6%, transparent); outline: none; }
+.sf-menu button[aria-checked="true"] { color: var(--accent); font-weight: 500; }
+.sf-menu button[aria-checked="true"]::after { content: "✓"; margin-left: auto; }
+.sf-new { display: flex; gap: 8px; padding: 4px 16px 8px; }
+.sf-new input { flex: 1; min-width: 0; padding: 6px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); font: inherit; font-size: 14px; }
+html.ios .sf-menu button[role] { padding: 12px 16px; font-size: 16px; }
+html.ios .sf-new input, html.ios .sf-name { font-size: 16px; }
+@media (max-width: 760px) { html.ios .sf-menu { left: 16px; right: 16px; width: auto; bottom: calc(16px + env(safe-area-inset-bottom)); max-height: 72vh; } }
+.sf-undo { position: fixed; z-index: 60; left: 50%; bottom: calc(28px + env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; align-items: center; gap: 6px; max-width: calc(100vw - 32px); padding: 6px 8px 6px 18px; border-radius: 12px; background: var(--ink); color: var(--bg); font-size: 14.5px; box-shadow: 0 8px 30px rgba(0, 0, 0, .25); }
+.sf-undo span { margin-right: auto; }
+.sf-undo button { border: 0; background: none; color: inherit; font: inherit; font-weight: 600; padding: 8px 10px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.sf-undo .x { font-size: 19px; line-height: 1; font-weight: 400; text-decoration: none; opacity: .75; }
+@media (max-width: 760px) { html.ios .sf-undo { left: 16px; right: 16px; bottom: calc(104px + env(safe-area-inset-bottom)); transform: none; } }
+
 /* ---------------------------------------------------------------- Rules and alerts */
 .sheet.wide-sheet { width: min(680px, 100%); }
 .rules { list-style: none; margin: 14px 0 10px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
