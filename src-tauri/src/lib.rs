@@ -3919,6 +3919,34 @@ async fn page_images(state: State<'_, Shared>, urls: Vec<String>) -> Result<Vec<
         .await)
 }
 
+/// A few pictures as data addresses, so the Café can tell when two posts carry the same photo (a page can't read
+/// the pixels of another site's picture). Never a local address, and nothing over 8 MB.
+#[tauri::command]
+async fn picture_data(state: State<'_, Shared>, urls: Vec<String>) -> Result<Vec<(String, String)>, String> {
+    let client = state.client.clone();
+    Ok(stream::iter(urls.into_iter().take(24))
+        .map(|u| { let c = client.clone(); async move { let d = picture_of(&c, &u).await.unwrap_or_default(); (u, d) } })
+        .buffer_unordered(6)
+        .collect()
+        .await)
+}
+
+async fn picture_of(client: &reqwest::Client, url: &str) -> Option<String> {
+    use base64::Engine;
+    const MOST: usize = 8_000_000;
+    if !webmention::public_address(&url::Url::parse(url).ok()?) { return None; }
+    let mut r = client.get(url).header("Accept", "image/*").timeout(Duration::from_secs(20)).send().await.ok()?;
+    if !r.status().is_success() || !webmention::public_address(r.url()) { return None; }
+    let mime = r.headers().get("content-type")?.to_str().ok()?.split(';').next()?.trim().to_ascii_lowercase();
+    if !mime.starts_with("image/") { return None; }
+    let mut bytes = Vec::new();
+    while let Some(part) = r.chunk().await.ok()? {
+        if bytes.len() + part.len() > MOST { return None; }
+        bytes.extend_from_slice(&part);
+    }
+    Some(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes)))
+}
+
 /// The videos a few blog posts show, to play them in the Café.
 #[tauri::command]
 async fn page_videos(state: State<'_, Shared>, urls: Vec<String>) -> Result<Vec<(String, String)>, String> {
@@ -4754,6 +4782,7 @@ pub fn run() {
             books_opened,
             audiobook,
             page_images,
+            picture_data,
             page_videos,
             social::site_accounts,
             social::social_resolve,
