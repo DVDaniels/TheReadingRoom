@@ -19167,7 +19167,7 @@
   // aren't in one, by topic (feedsort.js: the writers' own tags, then the words in their posts) or by kind. Nothing moves
   // until Sort is pressed, folders you made keep what's in them, and Undo puts it all back. It's worked out on this
   // device: no AI, and the list of feeds isn't sent anywhere.
-  const SF = { by: 'topic', plans: {}, pick: 0, at: 0, naming: false, rename: '', timer: 0, working: false };
+  const SF = { tidy: false, by: 'topic', plans: {}, about: new Map(), pick: 0, at: 0, naming: false, rename: '', timer: 0, working: false };
   const looseFeeds = () => ckFeeds().filter(f => (!f.folder_id || !folderById(f.folder_id)) && !isEmailFeed(f) && !isResting(f));
   const SF_OFFER = 8; // fewer loose feeds than this are easy enough to look through
   function sortOfferHtml() {
@@ -19185,23 +19185,35 @@
 
   const sfList = a => a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`;
   const sfOwnFolders = () => S.folders.filter(f => !listOfFolder(f.id)); // a followed list looks after its own folder
+  const inFolder = id => S.feeds.filter(f => f.folder_id === id).length;
   // Where a suggested group goes: a folder of yours with that name or about that topic, or a new one
   function sfFolderFor(name, topic) {
     const own = sfOwnFolders(), same = own.find(f => f.name.toLowerCase() === name.toLowerCase());
     if (same || !topic) return same || null;
-    return own.map(f => ({ f, t: FeedSort.topicsOfFolder(f.name) })).filter(x => x.t.includes(topic)).sort((a, b) => a.t.length - b.t.length)[0]?.f || null;
+    return own.map(f => ({ f, t: FeedSort.topicsOfFolder(f.name) })).filter(x => x.t.includes(topic)).sort((a, b) => a.t.length - b.t.length || inFolder(b.f.id) - inFolder(a.f.id))[0]?.f || null;
   }
   const sfFreeName = name => S.folders.some(f => f.name.toLowerCase() === name.toLowerCase()) ? `My ${name}` : name; // taken by a followed list
-  function sfPlan(by) {
-    const posts = new Map(), groups = new Map(), out = [], why = {};
+  function sfPosts() {
+    const posts = new Map();
     for (const i of S.items) { const l = posts.get(i.feed_id); if (!l) posts.set(i.feed_id, [i]); else if (l.length < 20) l.push(i); }
+    return posts;
+  }
+  // What a feed is about, worked out once each time the sheet opens
+  function sfAbout(f, l) {
+    if (!SF.about.has(f.id)) SF.about.set(f.id, FeedSort.topicOf({ title: f.title, news: kindOf(f) === 'pub' }, l || []));
+    return SF.about.get(f.id);
+  }
+  const sfReason = r => r.outlet ? 'its name sounds like a news site' : r.tags.length ? `its posts are tagged ${sfList(r.tags)}` : r.words.length ? `its posts mention ${sfList(r.words)}` : 'of its name';
+  // by: 'topic' or 'kind' for the feeds in no folder; 'fresh' (Tidy my folders) for all of them, by topic
+  function sfPlan(by) {
+    const posts = sfPosts(), groups = new Map(), out = [], why = {}, fresh = by === 'fresh', least = fresh ? 3 : 2;
     const put = (key, name, topic, f, because) => {
       const own = sfFolderFor(name, topic)?.id || null; if (own) key = 'own:' + own; // two topics can share a folder of yours
       const g = groups.get(key) || { key, name, folder: own, feeds: [] };
       if (!g.folder) g.name = sfFreeName(name);
       groups.set(key, g); g.feeds.push(f.id); why[f.id] = because;
     };
-    for (const f of looseFeeds()) {
+    for (const f of fresh ? tdFeeds().filter(f => !TD.keep.has(f.folder_id)) : looseFeeds()) {
       const l = posts.get(f.id) || [], pub = kindOf(f) === 'pub';
       if (by === 'kind') {
         const video = l.filter(isVideoItem).length, audio = l.filter(i => i.audio && !isVideoItem(i)).length;
@@ -19210,13 +19222,14 @@
         else if (pub) put('n', 'News & magazines', '', f, (S.prefs.kinds || {})[f.url] ? 'you set it as a publication' : 'it posts often, or its name sounds like a publication');
         else put('p', 'People', '', f, 'it looks like one person’s site');
       } else {
-        const r = FeedSort.topicOf({ title: f.title, news: pub }, l);
-        if (r.topic) put(r.topic, r.topic, r.topic, f, r.outlet ? 'its name sounds like a news site' : r.tags.length ? `its posts are tagged ${sfList(r.tags)}` : r.words.length ? `its posts mention ${sfList(r.words)}` : 'of its name');
+        const r = sfAbout(f, l), to = fresh && r.topic ? sfFolderFor(r.topic, r.topic) : null;
+        if (to && TD.keep.has(to.id)) { out.push(f.id); why[f.id] = `It would go in ${folderLabel(to)}, but you’re leaving that folder alone.`; }
+        else if (r.topic) put(r.topic, r.topic, r.topic, f, sfReason(r));
         else { out.push(f.id); why[f.id] = r.why === 'few' ? 'It hasn’t posted enough here to tell.' : 'It writes about a mix of things.'; }
       }
     }
-    // One feed doesn't need a new folder of its own
-    for (const [k, g] of groups) if (by === 'topic' && !g.folder && g.feeds.length === 1) { groups.delete(k); out.push(g.feeds[0]); why[g.feeds[0]] = `It looks like ${g.name}, but it’s the only one.`; }
+    // One feed doesn't need a new folder of its own (nor two, when they have one already)
+    for (const [k, g] of groups) if (by !== 'kind' && !g.folder && g.feeds.length < least) { groups.delete(k); for (const id of g.feeds) { out.push(id); why[id] = `It looks like ${g.name}, but ${g.feeds.length === 1 ? 'it’s the only one' : `there are only ${g.feeds.length}`}.`; } }
     for (const g of groups.values()) { for (const id of g.feeds) why[id] = `In ${sfName(g)} because ${why[id]}.`; g.feeds = sfByName(g.feeds); }
     const l = [...groups.values()];
     return { by, groups: [...l.filter(g => !g.folder).sort((a, b) => a.name.localeCompare(b.name)), ...l.filter(g => g.folder).sort((a, b) => sfName(a).localeCompare(sfName(b)))], out: sfByName(out), why };
@@ -19225,10 +19238,10 @@
   const sfName = g => g.folder && folderById(g.folder) ? folderLabel(folderById(g.folder)) : g.name;
   const sfNow = () => (SF.plans[SF.by] ||= sfPlan(SF.by));
 
-  const sfChip = id => { const f = feedById(id); return f ? `<button class="sf-feed" type="button" data-sf="pick" data-id="${id}" aria-haspopup="menu" aria-expanded="${SF.pick === id}"><span class="fav" style="background:hsl(${hueFor(f.url)} 45% 42%)" aria-hidden="true">${esc((f.title || '?').trim()[0] || '?')}</span><span>${esc(f.title)}</span></button>` : ''; };
+  const sfChip = id => { const f = feedById(id); return f ? `<button class="sf-feed${SF.tidy && TD.skip.has(id) ? ' off' : ''}" type="button" data-sf="pick" data-id="${id}" aria-haspopup="menu" aria-expanded="${SF.pick === id}"><span class="fav" style="background:hsl(${hueFor(f.url)} 45% 42%)" aria-hidden="true">${esc((f.title || '?').trim()[0] || '?')}</span><span>${esc(f.title)}</span></button>` : ''; };
   function sortHtml() {
     const loose = looseFeeds().length, head = b => `<div class="ck-head"><h2>Sort my feeds</h2><button class="btn" type="button" data-sf="close">${b}</button></div>`;
-    if (!loose) return `${head('Done')}<p class="ck-lead">Every feed is already in a folder.</p><div class="ck-barwrap"></div>`;
+    if (!loose) return `${head('Done')}<p class="ck-lead">Every feed is already in a folder.</p>${sfOwnFolders().length ? '<p><button class="btn" type="button" data-sf="tidy">Get ideas for your folders</button></p>' : ''}<div class="ck-barwrap"></div>`;
     const p = sfNow(), shown = p.groups.filter(g => g.feeds.length), n = shown.reduce((m, g) => m + g.feeds.length, 0);
     return `${head('Not now')}
       <p class="ck-lead">${shown.length ? `Here’s one way to sort the ${loose === 1 ? 'feed that isn’t' : `${loose} feeds that aren’t`} in a folder.` : 'No clear groups this way.'} ${IOS ? 'Tap' : 'Click'} a feed to move it.</p>
@@ -19240,14 +19253,14 @@
       <div class="ck-barwrap"><div class="ck-bar"><span class="sf-still">Nothing has moved yet.${isPhone() ? '' : ' Your own folders stay as they are.'}</span><button class="btn primary" type="button" data-sf="go"${n && !SF.working ? '' : ' disabled'}>${SF.working ? 'Sorting…' : `Sort ${ckPlural(n, 'feed', 'feeds')}`}</button></div></div>`;
   }
   function openSort() {
-    Object.assign(SF, { by: 'topic', plans: {}, pick: 0, rename: '', naming: false, working: false });
+    Object.assign(SF, { tidy: false, by: 'topic', plans: {}, about: new Map(), pick: 0, rename: '', naming: false, working: false });
     drawSort();
   }
   function drawSort() {
     const old = $('sortPanel'), top = old && !old.hidden ? old.querySelector('.sheet')?.scrollTop || 0 : 0;
-    const el = sheet('sortPanel', sortHtml(), 'Sort my feeds'), sh = el.querySelector('.sheet');
+    const el = sheet('sortPanel', SF.tidy ? tidyHtml() : sortHtml(), SF.tidy ? 'Tidy my folders' : 'Sort my feeds'), sh = el.querySelector('.sheet');
     sh.classList.add('ck', 'sf'); sh.scrollTop = top;
-    el.onclick = sfClick;
+    el.onclick = sfClick; el.onchange = SF.tidy ? tdTick : null;
     sh.onscroll = () => { if (SF.pick && Math.abs(sh.scrollTop - SF.at) > 6) sfCloseMenu(); };
     el.onkeydown = e => {
       if (e.key === 'Escape' && (SF.pick || SF.rename)) { e.preventDefault(); e.stopPropagation(); SF.rename = ''; const id = SF.pick; sfCloseMenu(); drawSort(); if (id) el.querySelector(`.sf-feed[data-id="${id}"]`)?.focus(); }
@@ -19275,16 +19288,16 @@
 
   function sfCloseMenu() { const m = $('sfMenu'); if (m) m.remove(); if (SF.pick) $('sortPanel')?.querySelector(`.sf-feed[data-id="${SF.pick}"]`)?.setAttribute('aria-expanded', 'false'); SF.pick = 0; SF.naming = false; }
   function sfMenu(id) {
-    const p = sfNow(), f = feedById(id), chip = $('sortPanel').querySelector(`.sf-feed[data-id="${id}"]`); if (!f || !chip) return;
+    const small = SF.tidy && TD.mode === 'small', p = small ? { groups: [], why: {} } : sfNow(), f = feedById(id), chip = $('sortPanel').querySelector(`.sf-feed[data-id="${id}"]`); if (!f || !chip) return;
     $('sfMenu')?.remove(); SF.pick = id; SF.at = $('sortPanel').querySelector('.sheet').scrollTop; chip.setAttribute('aria-expanded', 'true');
     const at = p.groups.find(g => g.feeds.includes(id)), used = new Set(p.groups.map(g => g.folder).filter(Boolean));
     const opt = (on, to, t) => `<button type="button" role="menuitemradio" aria-checked="${on}" data-sf="to" data-to="${esc(to)}">${esc(t)}</button>`;
     const m = document.createElement('div'); m.id = 'sfMenu'; m.className = 'sf-menu'; m.setAttribute('role', 'menu'); m.setAttribute('aria-label', `Move ${f.title}`);
-    m.innerHTML = `<p><b>${esc(f.title)}</b>${esc(p.why[id] || '')}</p><div class="sf-opts">
+    m.innerHTML = small ? tdMenuHtml(f) : `<p><b>${esc(f.title)}</b>${esc(p.why[id] || '')}</p><div class="sf-opts">
       ${p.groups.filter(g => g.feeds.length || g.folder).map(g => opt(g === at, 'g:' + g.key, sfName(g))).join('')}
       ${sfOwnFolders().filter(x => !used.has(x.id)).map(x => opt(false, 'f:' + x.id, folderLabel(x))).join('')}</div>
       <div class="sf-more">${SF.naming ? '<form class="sf-new"><input type="text" maxlength="60" placeholder="Folder name" aria-label="New folder name" autocomplete="off"><button class="btn primary" type="submit">Add</button></form>' : '<button type="button" role="menuitem" data-sf="naming">New folder…</button>'}
-      ${opt(!at, 'out', 'Leave it out of folders')}</div>`;
+      ${opt(!at, 'out', SF.tidy ? 'Leave it where it is' : 'Leave it out of folders')}</div>`;
     $('sortPanel').appendChild(m);
     if (!isPhone()) {
       const r = chip.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight;
@@ -19298,8 +19311,12 @@
   async function sfClick(e) {
     const b = e.target.closest('[data-sf]');
     if (!b) { if (SF.pick && !e.target.closest('#sfMenu')) sfCloseMenu(); return; }
-    const act = b.dataset.sf, p = looseFeeds().length ? sfNow() : null;
-    if (act === 'close') { sfCloseMenu(); $('sortPanel').hidden = true; if (p) sfAsked(); return; }
+    const act = b.dataset.sf;
+    if (act === 'close') { sfCloseMenu(); $('sortPanel').hidden = true; if (!SF.tidy && looseFeeds().length) sfAsked(); return; }
+    if (act === 'tidy') { openTidy(); return; }
+    if (act === 'loose') { openSort(); return; }
+    if (SF.tidy && tdClick(act, b)) return;
+    const p = SF.tidy ? (TD.mode === 'fresh' ? sfNow() : null) : looseFeeds().length ? sfNow() : null;
     if (act === 'by') { sfCloseMenu(); SF.by = b.dataset.k; SF.rename = ''; drawSort(); return; }
     if (act === 'rename') { sfCloseMenu(); SF.rename = b.dataset.key; drawSort(); return; }
     if (act === 'pick') { const id = Number(b.dataset.id), same = SF.pick === id; sfCloseMenu(); if (!same) sfMenu(id); return; }
@@ -19308,7 +19325,7 @@
       const id = SF.pick, to = b.dataset.to; if (!id) return;
       if (b.getAttribute('aria-checked') !== 'true') {
         sfTake(p, id); p.why[id] = 'You put it here.';
-        if (to === 'out') { p.out = sfByName([...p.out, id]); p.why[id] = 'You left it out.'; }
+        if (to === 'out') { p.out = sfByName([...p.out, id]); p.why[id] = SF.tidy ? 'You left it where it is.' : 'You left it out.'; }
         else if (to.startsWith('g:')) { const g = p.groups.find(x => x.key === to.slice(2)); g.feeds = sfByName([...g.feeds, id]); }
         else sfInto(p, folderById(to.slice(2)).name, [id]);
       }
@@ -19325,20 +19342,158 @@
     }
   }
   // What it did, with Undo, for a minute
-  function sfDone(done) {
+  function sfDone(done, tidied) {
     clearTimeout(SF.timer); $('sfUndo')?.remove();
     const n = done.moved.length, k = new Set(done.moved.map(m => m[1])).size;
     const el = document.createElement('div'); el.id = 'sfUndo'; el.className = 'sf-undo'; el.setAttribute('role', 'status');
-    el.innerHTML = `<span>${n ? `Sorted ${ckPlural(n, 'feed', 'feeds')} into ${ckPlural(k, 'folder', 'folders')}.` : 'Nothing needed to move.'}</span>${n ? '<button type="button" data-u="undo">Undo</button>' : ''}<button type="button" class="x" data-u="no" aria-label="Close">×</button>`;
+    el.innerHTML = `<span>${n ? tidied ? `Tidied your folders. ${ckPlural(n, 'feed', 'feeds')} moved.` : `Sorted ${ckPlural(n, 'feed', 'feeds')} into ${ckPlural(k, 'folder', 'folders')}.` : 'Nothing needed to move.'}</span>${n ? '<button type="button" data-u="undo">Undo</button>' : ''}<button type="button" class="x" data-u="no" aria-label="Close">×</button>`;
     document.body.appendChild(el); SF.timer = setTimeout(() => el.remove(), 60000);
     el.onclick = async e => {
       const b = e.target.closest('[data-u]'); if (!b) return;
       if (b.dataset.u === 'no') { el.remove(); return; }
       b.disabled = true;
-      try { const back = await invoke('unsort_feeds', { done }); el.remove(); await load(); S.prefs.sortNo = looseFeeds().length; savePrefs(); renderRail(); status(`Put ${ckPlural(back, 'feed', 'feeds')} back.`); }
+      try { const back = await invoke(tidied ? 'untidy_feeds' : 'unsort_feeds', { done }); el.remove(); await tdLoad(); if (!tidied) { S.prefs.sortNo = looseFeeds().length; savePrefs(); } renderRail(); status(`Put ${ckPlural(back, 'feed', 'feeds')} back.`); }
       catch (err) { b.disabled = false; status(msg(err), true); }
     };
   }
+
+  // ------------------------------------------------------------ Tidy my folders
+  // Ideas for feeds that are already in folders (David, Dec 25). Small changes: a few ideas you can take or leave, each
+  // with its reason. Start fresh: all of them sorted by topic again, beside how it is now. Folders for people or
+  // favourites aren't about a topic, so they're left alone. FeedSort.tidy has the rules; nothing leaves this device.
+  const TD = { mode: 'small', ready: false, plan: null, off: new Set(), skip: new Set(), keep: new Set(), open: new Set(), all: new Set() };
+  const tdFeeds = () => ckFeeds().filter(f => !isEmailFeed(f) && !(f.folder_id && listOfFolder(f.folder_id))); // a followed list looks after its own
+  const tdAt = f => (f.folder_id && folderById(f.folder_id) ? f.folder_id : null);
+  function openTidy() {
+    sfCloseMenu();
+    Object.assign(SF, { tidy: true, by: 'fresh', plans: {}, about: new Map(), pick: 0, rename: '', naming: false, working: false });
+    const keep = sfOwnFolders().filter(f => FeedSort.folderKind(f.name).kind === 'keep').map(f => f.id);
+    Object.assign(TD, { mode: 'small', ready: false, plan: null, off: new Set(), skip: new Set(), keep: new Set(keep), open: new Set(), all: new Set() });
+    const el = drawSort(); el.querySelector('.sheet').scrollTop = 0;
+    setTimeout(() => { // reading through hundreds of feeds can take a second: show the sheet first
+      if (!SF.tidy || el.hidden) return;
+      const posts = sfPosts(), feeds = tdFeeds(); feeds.forEach(f => sfAbout(f, posts.get(f.id)));
+      TD.plan = FeedSort.tidy(S.folders.map(f => ({ id: f.id, name: f.name, parent: f.parent_id || null, locked: !!listOfFolder(f.id) })), feeds.map(f => ({ id: f.id, folder: tdAt(f) })), SF.about);
+      TD.ready = true; drawSort();
+    }, 60);
+  }
+  const tdName = id => { const f = folderById(id); return f ? folderLabel(f) : ''; };
+  const tdFeedsOf = idea => idea.groups.flatMap(g => g.feeds);
+  const tdOn = () => (TD.plan?.ideas || []).filter(i => !TD.off.has(i.key) && tdFeedsOf(i).some(id => !TD.skip.has(id)));
+  const tdSentence = t => t[0].toUpperCase() + t.slice(1) + '.';
+  const tdBecause = id => { const r = SF.about.get(id); return !r?.topic ? '' : r.outlet || r.tags.length || r.words.length ? tdSentence(sfReason(r)) : `Its name sounds like ${r.topic}.`; };
+  function tdIdeaHtml(i) {
+    const from = esc(tdName(i.from)), ids = tdFeedsOf(i), n = ids.length, one = i.kind === 'move' && n === 1, had = n + i.left;
+    const title = i.kind === 'split' ? `Split up ${from}` : i.kind === 'join' ? `Put ${from} and ${esc(tdName(i.to))} together` : i.kind === 'clear' ? `Sort out ${from}`
+      : `Move ${one ? esc(feedById(ids[0])?.title || '') : `${n} feeds`} from ${from} to ${esc(tdName(i.to))}`;
+    const why = i.kind === 'split' ? `It has ${i.total} feeds. ${i.groups.length === 1 ? 'One group stands out, and would go in a folder inside it.' : `${i.groups.length} groups stand out, and would go in folders inside it.`}`
+      : i.kind === 'join' ? `Both look like ${esc(i.topic)}, and ${from} only has ${ckPlural(n, 'feed', 'feeds')}.`
+      : i.kind === 'clear' ? (i.left ? `${n} of its ${had} feeds ${n === 1 ? 'fits' : 'fit'} elsewhere. The other ${i.left === 1 ? 'one stays' : `${i.left} stay`}.` : `${n === 1 ? 'Its only feed fits' : `All ${n} of its feeds fit`} elsewhere${i.drop ? ', so the folder goes away' : ''}.`)
+      : one ? esc(tdBecause(ids[0])) : `They look out of place in ${from}.`;
+    const group = (g, k) => {
+      const key = i.key + '/' + k, most = 5, more = !TD.all.has(key) && g.feeds.length > most + 1;
+      return `<div class="td-into"><b>${esc(g.folder ? tdName(g.folder) : g.name)}<i>${g.folder ? '+' : ''}${g.feeds.length}</i>${g.folder ? '' : '<em>New</em>'}</b>
+        <div class="sf-feeds">${(more ? g.feeds.slice(0, most) : g.feeds).map(sfChip).join('')}${more ? `<button class="sf-feed td-more" type="button" data-sf="more" data-k="${esc(key)}">${g.feeds.length - most} more</button>` : ''}</div></div>`;
+    };
+    const id = 'td-' + i.key.replace(/\W/g, '-');
+    return `<section class="td-idea"><label class="ck-tick"><input type="checkbox" data-tdidea="${esc(i.key)}" aria-labelledby="${id}"${TD.off.has(i.key) ? '' : ' checked'}></label>
+      <div><h3 id="${id}">${title}</h3><p>${why}</p>${one ? '' : i.groups.map(group).join('')}</div></section>`;
+  }
+  function tdMenuHtml(f) {
+    const i = TD.plan.ideas.find(x => tdFeedsOf(x).includes(f.id)), off = TD.skip.has(f.id);
+    return `<p><b>${esc(f.title)}</b>${esc(tdBecause(f.id) || (i?.kind === 'join' ? `It’s in ${tdName(i.from)}.` : ''))}</p>
+      <div class="sf-opts"><button type="button" role="menuitem" data-sf="skip">${off ? 'Move it after all' : `Leave it in ${esc(tdName(i.from))}`}</button></div>`;
+  }
+  // Start fresh: where every feed would be
+  function tdAfter() {
+    const p = sfNow(), at = new Map(), rows = new Map();
+    for (const g of p.groups) for (const id of g.feeds) at.set(id, g.folder && folderById(g.folder) ? g.folder : 'g:' + g.key);
+    const feeds = tdFeeds().map(f => ({ id: f.id, was: tdAt(f), to: at.has(f.id) ? at.get(f.id) : tdAt(f) }));
+    for (const f of sfOwnFolders()) rows.set(f.id, { key: String(f.id), name: folderLabel(f), folder: f.id, had: [], has: [] });
+    for (const g of p.groups) if (!(g.folder && folderById(g.folder)) && g.feeds.length) rows.set('g:' + g.key, { key: 'g:' + g.key, name: g.name, group: g, had: [], has: [] });
+    rows.set(null, { key: 'loose', name: 'Not in a folder', had: [], has: [] });
+    for (const f of feeds) { rows.get(f.was)?.had.push(f.id); rows.get(f.to)?.has.push(f.id); }
+    const list = [...rows.values()], loose = list.pop(); list.sort((a, b) => a.name.localeCompare(b.name)); list.push(loose);
+    return { p, list, moves: feeds.filter(f => f.was !== f.to), gone: list.filter(r => r.folder && r.had.length && !r.has.length && !subfoldersOf(folderById(r.folder)).length) };
+  }
+  const TD_FOLDER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5h6l2 2.2h10V19H3z"/></svg>';
+  function tdFreshHtml() {
+    const { list, moves, gone } = tdAfter(), now = list.filter(r => r.had.length), next = list.filter(r => r.has.length), folders = l => ckPlural(l.filter(r => r.key !== 'loose').length, 'folder', 'folders');
+    const tag = r => {
+      if (r.group) return '<em>new</em>';
+      const inn = r.has.filter(id => !r.had.includes(id)).length, out = r.had.filter(id => !r.has.includes(id)).length;
+      if (inn && out) return `<em>${inn} in, ${out} out</em>`;
+      return inn ? `<em>+${inn}</em>` : out ? `<em>was ${r.had.length}</em>` : r.folder && TD.keep.has(r.folder) ? '<em class="same">left alone</em>' : '';
+    };
+    const row = r => {
+      const on = TD.open.has(r.key), naming = r.group && SF.rename === r.group.key;
+      return `<li>${naming ? `<div class="td-row">${TD_FOLDER}<input type="text" class="sf-name" data-key="${esc(r.group.key)}" value="${esc(r.group.name)}" maxlength="60" aria-label="Folder name" autocomplete="off"></div>`
+        : `<button class="td-row" type="button" data-sf="row" data-k="${esc(r.key)}" aria-expanded="${on}">${TD_FOLDER}<span>${esc(r.name)}</span>${tag(r)}<i>${r.has.length}</i></button>`}
+        ${on ? `<div class="sf-feeds">${sfByName([...r.has]).map(id => (r.folder && TD.keep.has(r.folder) ? tdPlain(id) : sfChip(id))).join('')}</div>${r.group && !naming ? `<button class="linkish td-ren" type="button" data-sf="rename" data-key="${esc(r.group.key)}">Rename this folder</button>` : ''}` : ''}</li>`;
+    };
+    const keepable = sfOwnFolders().filter(f => inFolder(f.id)).sort((a, b) => folderLabel(a).localeCompare(folderLabel(b)));
+    return { n: moves.length, html: `<div class="td-two"><div class="now"><h3>Now<i>${folders(now)}</i></h3><ul>${now.map(r => `<li><div class="td-row">${TD_FOLDER}<span>${esc(r.name)}</span><i>${r.had.length}</i></div></li>`).join('')}</ul></div>
+        <div class="to"><h3>Suggested<i>${folders(next)}${isPhone() ? `, ${now.filter(r => r.key !== 'loose').length} now` : ''}</i></h3><ul>${next.map(row).join('')}</ul></div></div>
+      ${gone.length ? `<p class="note">${esc(sfList(gone.map(r => r.name)))} would go away, because nothing is left in ${gone.length === 1 ? 'it' : 'them'}.</p>` : ''}
+      ${keepable.length ? `<section class="td-keep"><h3>Folders to leave alone</h3><p>Nothing moves in or out of these by itself. The ones ticked for you don’t look like a topic.</p><div class="td-ticks">${keepable.map(f => `<label><span class="ck-tick"><input type="checkbox" data-tdkeep="${f.id}"${TD.keep.has(f.id) ? ' checked' : ''}></span><span>${esc(folderLabel(f))}</span></label>`).join('')}</div></section>` : ''}` };
+  }
+  const tdPlain = id => { const f = feedById(id); return f ? `<span class="sf-feed td-plain"><span class="fav" style="background:hsl(${hueFor(f.url)} 45% 42%)" aria-hidden="true">${esc((f.title || '?').trim()[0] || '?')}</span><span>${esc(f.title)}</span></span>` : ''; };
+  function tidyHtml() {
+    const own = sfOwnFolders().filter(f => inFolder(f.id)), loose = looseFeeds().length, head = b => `<div class="ck-head"><h2>Tidy my folders</h2><button class="btn" type="button" data-sf="close">${b}</button></div>`;
+    const sort = loose ? `<p class="note td-loose">${loose === 1 ? 'One feed isn’t' : `${loose} feeds aren’t`} in a folder. <button class="linkish" type="button" data-sf="loose">Sort ${loose === 1 ? 'it' : 'them'} for me</button></p>` : '';
+    if (!own.length) return `${head('Done')}<p class="ck-lead">None of your feeds are in folders yet.</p>${sort}<div class="ck-barwrap"></div>`;
+    if (!TD.ready) return `${head('Not now')}<p class="ck-lead" role="status">Looking through your feeds…</p><div class="ck-barwrap"></div>`;
+    const seg = `<div class="seg ck-seg" role="group" aria-label="How much to change">${[['small', 'Small changes'], ['fresh', 'Start fresh']].map(([k, t]) => `<button type="button" data-sf="mode" data-k="${k}" aria-pressed="${TD.mode === k}">${t}</button>`).join('')}</div>`;
+    const bar = (still, label, ok) => `<div class="ck-barwrap"><div class="ck-bar"><span class="sf-still">${still}</span><button class="btn primary" type="button" data-sf="tidygo"${ok && !SF.working ? '' : ' disabled'}>${SF.working ? 'Tidying…' : label}</button></div></div>`;
+    if (TD.mode === 'fresh') {
+      const f = tdFreshHtml();
+      return `${head('Not now')}<p class="ck-lead">All your feeds, sorted by topic from the beginning. ${IOS ? 'Tap' : 'Click'} a folder to see what’s in it.</p>${seg}${f.html}${bar(f.n ? `Nothing has moved yet. ${ckPlural(f.n, 'feed', 'feeds')} would.` : 'Nothing would move.', 'Use this setup', f.n)}`;
+    }
+    const ideas = TD.plan.ideas, n = tdOn().length, fine = TD.plan.fine.filter(id => !listOfFolder(id)).map(tdName).sort((a, b) => a.localeCompare(b));
+    return `${head(ideas.length ? 'Not now' : 'Done')}<p class="ck-lead">${ideas.length ? `${ckPlural(ideas.length, 'idea', 'ideas')} for your ${ckPlural(own.length, 'folder', 'folders')}. ${ideas.length === 1 ? 'Take it or leave it.' : 'Take the ones you like, and leave the rest.'}` : 'Your folders look good. Nothing stands out as being in the wrong place.'}</p>${seg}
+      ${ideas.map(tdIdeaHtml).join('')}
+      ${ideas.length && fine.length ? `<section class="td-fine"><h3>Fine as they are</h3><p>${esc(sfList(fine))}</p></section>` : ''}${sort}
+      ${ideas.length ? bar('Nothing has moved yet.', n ? `Make ${ckPlural(n, 'change', 'changes')}` : 'Make changes', n) : '<div class="ck-barwrap"></div>'}`;
+  }
+  function tdTick(e) {
+    const a = e.target.closest('[data-tdidea], [data-tdkeep]'); if (!a) return;
+    sfCloseMenu();
+    if (a.dataset.tdidea) { if (a.checked) TD.off.delete(a.dataset.tdidea); else TD.off.add(a.dataset.tdidea); }
+    else { const id = Number(a.dataset.tdkeep); if (a.checked) TD.keep.add(id); else TD.keep.delete(id); delete SF.plans.fresh; SF.rename = ''; }
+    const sel = a.dataset.tdidea ? `[data-tdidea="${CSS.escape(a.dataset.tdidea)}"]` : `[data-tdkeep="${a.dataset.tdkeep}"]`;
+    drawSort().querySelector(sel)?.focus({ preventScroll: true });
+  }
+  function tdClick(act, b) { // true: dealt with here
+    if (act === 'mode') { sfCloseMenu(); SF.rename = ''; TD.mode = b.dataset.k; drawSort().querySelector('.sheet').scrollTop = 0; return true; }
+    if (act === 'more') { TD.all.add(b.dataset.k); drawSort(); return true; }
+    if (act === 'row') { sfCloseMenu(); const k = b.dataset.k; if (TD.open.has(k)) TD.open.delete(k); else TD.open.add(k); drawSort().querySelector(`[data-sf="row"][data-k="${CSS.escape(k)}"]`)?.focus({ preventScroll: true }); return true; }
+    if (act === 'skip') { const id = SF.pick; if (TD.skip.has(id)) TD.skip.delete(id); else TD.skip.add(id); sfCloseMenu(); drawSort().querySelector(`.sf-feed[data-id="${id}"]`)?.focus({ preventScroll: true }); return true; }
+    if (act === 'tidygo') { tdGo(); return true; }
+    return false;
+  }
+  async function tdGo() {
+    if (SF.working) return;
+    const from = id => [id, tdAt(feedById(id))], ok = id => feedById(id);
+    let groups, drop;
+    if (TD.mode === 'fresh') {
+      const a = tdAfter(), p = a.p, moving = new Set(a.moves.map(m => m.id));
+      groups = p.groups.map(g => ({ folderId: g.folder && folderById(g.folder) ? g.folder : null, name: g.name, parent: null, feeds: g.feeds.filter(id => moving.has(id) && ok(id)).map(from) }));
+      drop = a.gone.map(r => r.folder);
+    } else {
+      const on = tdOn();
+      groups = on.flatMap(i => i.groups.map(g => ({ folderId: g.folder || null, name: g.name, parent: g.parent || null, feeds: g.feeds.filter(id => !TD.skip.has(id) && ok(id)).map(from) })));
+      drop = on.map(i => i.drop).filter(Boolean);
+    }
+    groups = groups.filter(g => g.feeds.length); if (!groups.length) return;
+    sfCloseMenu(); SF.working = true; drawSort();
+    try {
+      const done = await invoke('tidy_feeds', { groups, drop });
+      await tdLoad(); $('sortPanel').hidden = true; renderRail(); sfDone(done, true);
+    } catch (err) { SF.working = false; drawSort(); status(msg(err), true); }
+    SF.working = false;
+  }
+  // A folder you were looking at can go away
+  async function tdLoad() { await load(); if (String(S.view).startsWith('folder:') && !folderOf(S.view)) selectView('all'); }
 
   // ------------------------------------------------------------ Rules and keyword alerts
   // A rule: words (any of them, in the title or the summary), optionally one feed, and what to do.
@@ -21197,7 +21352,7 @@
 
   $('rulesBtn').onclick = openRules;
   $('checkupBtn').onclick = $('cleanFeedsBtn').onclick = openCheckup;
-  $('sortFeedsBtn').onclick = openSort;
+  $('sortFeedsBtn').onclick = openSort; $('tidyFoldersBtn').onclick = openTidy;
   $('yearBtn').onclick = () => openYear();
 
   // ------------------------------------------------------------ Easier and more modern (David, Dec 11)
@@ -21420,6 +21575,8 @@
       ['Follow a blog…', 'add feed subscribe new site rss', () => openAdd(), mac ? '⌘N' : ''],
       ['New folder…', 'folder', () => openNewFolder(), mac ? '⇧⌘N' : ''],
       ['Clean up feeds…', 'feed checkup cleaner quiet broken unfollow rest tidy remove delete', () => openCheckup(), ''],
+      ['Sort my feeds…', 'organize folders loose topic kind', () => openSort(), ''],
+      ['Tidy my folders…', 'organize reorganize folders split join start fresh ideas', () => openTidy(), ''],
       ['Refresh all feeds', 'check update reload', () => refresh(), mac ? '⌘R' : ''],
       usesUnreadFilter() ? ['Mark everything here read', 'mark all read clear', () => $('markAll').click(), ''] : null,
       have.has('write') ? ['Write a blog post', 'new post writing note', () => selectView('write'), ''] : null,

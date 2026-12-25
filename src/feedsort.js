@@ -78,7 +78,9 @@
     if (top.length) {
       const [name, s] = top[0], second = top[1] ? top[1][1].n : 0;
       const enough = own.has(name) ? s.n / n >= 0.6 : s.posts >= 3 && s.posts / n >= 0.3 && s.n / n >= 0.65;
-      if (enough && s.n >= second * 1.25) return { topic: name, tags: best(s.tags, 3), words: best(s.words, 3), byName: own.has(name) };
+      // near: everything it's about to some degree; sure: enough to say it's in the wrong folder (tidy, below)
+      const near = top.filter(x => x[1].n >= s.n * 0.35).map(x => x[0]);
+      if (enough && s.n >= second * 1.25) return { topic: name, tags: best(s.tags, 3), words: best(s.words, 3), byName: own.has(name), near, sure: posts.length >= 4 && s.n / n >= 0.8 && s.n >= second * 1.6 };
     }
     if (feed.news && GENERIC_NEWS.test(feed.title || '')) return { topic: 'News', tags: [], words: [], outlet: true };
     return { topic: '', why: posts.length < 3 ? 'few' : 'mixed' };
@@ -91,6 +93,78 @@
     return rx().filter(t => t.name.toLowerCase() === low || hits(t.strong, name).length || t.name.toLowerCase().split(/ & | the /).some(part => part.length > 2 && new RegExp(`(^|[^\\p{L}])${part.replace(/s$/, '')}s?($|[^\\p{L}])`, 'iu').test(low))).map(t => t.name);
   }
 
-  const api = { topicOf, topicsOfFolder, topics: TOPICS.map(t => t[0]) };
+  // ---- Tidy my folders: ideas for folders people made themselves
+  // Folders for people, favourites or a kind of thing ("Friends", "Must read", "Blogs") aren't about a topic, so their feeds are where they belong
+  const NOT_TOPICS = /^(my |the |all |other |some )*(close |old |good )?(friends?|family|people|folks|personal|favou?rites?|faves?|best|top|must[ -]?reads?|daily|today|weekly|first|important|priority|vip|work|local|news|headlines|newspapers?|blogs?|bloggers?|writers?|authors|magazines?|podcasts?|videos?|youtube|newsletters?|reading room|read(ing)? list|read later)\b/i;
+  const CATCH_ALL = /^(my )?(misc\.?|miscellaneous|other|others|other stuff|stuff|random|random stuff|general|various|assorted|everything( else)?|the rest|rest|unsorted|uncategori[sz]ed|unfiled|to sort|sort me|grab bag|mixed|mixed bag|odds (and|&) ends|bits (and|&) (bobs|pieces)|new|new folder|new feeds|untitled( folder)?|feeds|my feeds|default|imported)$/i;
+  function folderKind(name) {
+    const n = (name || '').trim();
+    if (CATCH_ALL.test(n)) return { kind: 'any', topics: [] };
+    if (NOT_TOPICS.test(n)) return { kind: 'keep', topics: /^(the )?(news|headlines|newspapers?)$/i.test(n) ? ['News'] : [] };
+    const topics = topicsOfFolder(n);
+    return { kind: topics.length ? 'topic' : 'keep', topics };
+  }
+  const BIG = 12, GROUP = 3, SMALL = 3; // a folder worth splitting; feeds that make a folder; a folder small enough to join another
+
+  // folders: [{ id, name, parent, locked }] (locked: a followed list keeps it); feeds: [{ id, folder }]; about: feed id → topicOf()
+  // → { ideas: [{ kind: split|join|move|clear, from, to, topic, drop, groups: [{ folder, name, parent, topic, feeds }], left }], fine: [folder ids] }
+  // Each feed is in one idea at most, so any of them can be left out.
+  function tidy(folders, feeds, about) {
+    const info = new Map(folders.map(f => [f.id, { ...f, ...folderKind(f.name), feeds: feeds.filter(x => x.folder === f.id).map(x => x.id) }]));
+    const all = [...info.values()], open = all.filter(f => !f.locked), kids = f => all.some(x => x.parent === f.id), ideas = [], used = new Set();
+    const related = (a, b) => a.parent === b.id || b.parent === a.id;
+    const taken = new Set(all.map(f => f.name.toLowerCase()));
+    // Two folders for one thing: a small one goes into the bigger one
+    const joins = new Map();
+    for (const f of open.filter(f => f.kind === 'topic' && f.feeds.length && f.feeds.length <= SMALL && !kids(f)).sort((a, b) => a.feeds.length - b.feeds.length || b.id - a.id)) {
+      const to = open.filter(t => t !== f && !joins.has(t.id) && ![...joins.values()].includes(f.id) && t.kind === 'topic' && !related(f, t) && t.feeds.length >= f.feeds.length && f.topics.every(x => t.topics.includes(x))
+        // and what's in it has to agree, so "Vinyl" and "Music" stay apart when one isn't about music at all
+        && f.feeds.some(id => about.get(id)?.near?.some(n => t.topics.includes(n)))).sort((a, b) => a.topics.length - b.topics.length || b.feeds.length - a.feeds.length)[0];
+      if (!to) continue;
+      joins.set(f.id, to.id); f.feeds.forEach(id => used.add(id));
+      ideas.push({ kind: 'join', from: f.id, to: to.id, topic: f.topics[0], drop: f.id, groups: [{ folder: to.id, name: to.name, feeds: [...f.feeds] }], left: 0 });
+    }
+    const home = topic => { // the folder you have for a topic
+      const t = open.filter(f => f.topics.includes(topic) && !joins.has(f.id)).sort((a, b) => a.topics.length - b.topics.length || b.feeds.length - a.feeds.length)[0];
+      return t || null;
+    };
+    const news = (topic, n) => n >= GROUP && !taken.has(topic.toLowerCase());
+    const byTopic = ids => { const m = new Map(); for (const id of ids) { const t = about.get(id)?.topic; if (t && !used.has(id)) m.set(t, [...(m.get(t) || []), id]); } return m; };
+    const add = idea => { idea.groups.forEach(g => g.feeds.forEach(id => used.add(id))); ideas.push(idea); };
+
+    for (const f of open) {
+      if (joins.has(f.id) || !f.feeds.length) continue;
+      if (f.kind === 'topic') { // feeds that look out of place in it
+        const to = new Map(), covers = new Set([...f.topics, ...(info.get(f.parent)?.topics || [])]);
+        for (const id of f.feeds) {
+          const a = about.get(id); if (!a?.sure || a.near.some(n => covers.has(n))) continue;
+          const h = home(a.topic); if (h && h !== f && h.id !== f.parent) to.set(h.id, [...(to.get(h.id) || []), id]);
+        }
+        for (const [t, ids] of to) add({ kind: 'move', from: f.id, to: t, topic: '', drop: null, groups: [{ folder: t, name: info.get(t).name, feeds: ids }], left: f.feeds.length - ids.length });
+      }
+      if (f.kind === 'any') { // Misc: what fits elsewhere, and new folders for what there's enough of
+        const groups = [];
+        for (const [topic, ids] of byTopic(f.feeds)) {
+          const h = home(topic), same = groups.find(g => h && g.folder === h.id);
+          if (same) same.feeds.push(...ids);
+          else if (h) groups.push({ folder: h.id, name: h.name, topic, feeds: ids });
+          else if (news(topic, ids.length)) groups.push({ folder: null, name: topic, parent: null, topic, feeds: ids });
+        }
+        const n = groups.reduce((m, g) => m + g.feeds.length, 0);
+        if (n) add({ kind: 'clear', from: f.id, to: null, topic: '', drop: n === f.feeds.length && !kids(f) ? f.id : null, groups, left: f.feeds.length - n });
+      }
+      const rest = f.feeds.filter(id => !used.has(id));
+      if (f.kind === 'topic' && !f.parent && rest.length >= BIG) { // too big: folders inside it for the groups that stand out
+        const groups = [...byTopic(rest)].filter(([t, ids]) => !f.topics.includes(t) && !home(t) && news(t, ids.length) && ids.length < rest.length).map(([topic, feeds]) => ({ folder: null, name: topic, parent: f.id, topic, feeds }));
+        if (groups.length) add({ kind: 'split', from: f.id, to: null, topic: '', drop: null, groups, total: f.feeds.length, left: rest.length - groups.reduce((m, g) => m + g.feeds.length, 0) });
+      }
+    }
+    const order = ['split', 'join', 'clear', 'move'], touched = new Set(ideas.map(i => i.from));
+    ideas.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || b.groups.reduce((m, g) => m + g.feeds.length, 0) - a.groups.reduce((m, g) => m + g.feeds.length, 0));
+    ideas.forEach((x, i) => { x.key = `${x.kind}:${x.from}:${x.to || i}`; x.groups.sort((a, b) => b.feeds.length - a.feeds.length); });
+    return { ideas, fine: all.filter(f => !touched.has(f.id) && f.feeds.length).map(f => f.id) };
+  }
+
+  const api = { tidy, folderKind, topicOf, topicsOfFolder, topics: TOPICS.map(t => t[0]) };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else window.FeedSort = api;
 })();

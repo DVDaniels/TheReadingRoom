@@ -2163,6 +2163,21 @@ fn unsort_feeds(state: State<'_, Shared>, done: db::Sorted) -> Result<usize, Str
     r
 }
 
+/// Tidy my folders: move feeds between folders the way you agreed to, and remove the ones that leaves empty.
+#[tauri::command(async)]
+fn tidy_feeds(state: State<'_, Shared>, groups: Vec<db::TidyGroup>, drop: Vec<i64>) -> Result<db::Tidied, String> {
+    let r = db::tidy_feeds(&mut state.db.lock().unwrap(), &groups, &drop).map_err(err);
+    changed(state.inner());
+    r
+}
+
+#[tauri::command(async)]
+fn untidy_feeds(state: State<'_, Shared>, done: db::Tidied) -> Result<usize, String> {
+    let r = db::untidy_feeds(&mut state.db.lock().unwrap(), &done).map_err(err);
+    changed(state.inner());
+    r
+}
+
 // ---- reader, web window, sharing, highlights
 
 #[tauri::command]
@@ -4738,6 +4753,8 @@ pub fn run() {
             set_feed_folder,
             sort_feeds,
             unsort_feeds,
+            tidy_feeds,
+            untidy_feeds,
             get_article,
             open_web,
             web_nav,
