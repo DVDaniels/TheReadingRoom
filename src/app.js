@@ -4741,7 +4741,13 @@
   });
 
   // Typing in Search stories filters the list you're on; this line takes the same words to Search
-  const everywhereHtml = () => S.q && S.q.trim().length > 1 && S.view !== 'email' ? `<button class="sa-everywhere" type="button" data-everywhere>Search everywhere for “${esc(S.q.trim())}” ›</button>` : '';
+  const everywhereHtml = () => S.q && S.q.trim().length > 1 && S.view !== 'email' ? `<button class="sa-everywhere" type="button" data-everywhere>Search everywhere for “${esc(S.q.trim())}” ›</button>${S.view === 'videos' ? `<button class="sa-everywhere" type="button" data-ytsearch title="Opens YouTube’s own results">Search YouTube for “${esc(S.q.trim())}” ↗</button>` : ''}` : '';
+  // All of YouTube (David, Dec 25): its own results page, since its API allows only 100 searches a day for everyone
+  // together. sp= asks for videos only, without the row of Shorts; the YouTube app on iPhone gets the plain address.
+  document.addEventListener('click', e => {
+    if (!e.target.closest?.('[data-ytsearch]') || !S.q.trim()) return;
+    openWeb(`https://www.youtube.com/results?search_query=${encodeURIComponent(S.q.trim())}${IOS ? '' : '&sp=EgIQAQ%253D%253D'}`);
+  });
   // ---- Sites like this one, on a person's page: Marginalia's "similar" sites (linked from the same places), blogs
   // (ones with a feed) first, the ones you follow left out.
   const SIM = new Map(); // host → { list, err, busy }
@@ -15737,7 +15743,16 @@
   // you posted a comment in the web window: follow its replies (the toolbar shows "Following replies")
   listen('web-commented', e => { const p = e.payload || {}; const u = String(p.url || ''); if (isWeb(u)) followComment(u, String(p.title || '').replace(/\s+[–—|-]\s+[^–—|-]+$/, ''), true).then(c => { if (c) status(`Following replies to your comment on “${c.title || hostOfU(c.post)}”. They show up in Café › You.`); }); });
   listen('web-replies', () => { SOC.tab = 'you'; SOC.youChip = 'myreplies'; SOC.person = null; selectView('talk'); });
-  listen('web-follow', e => { const u = String(e.payload || ''); if (!isWeb(u)) return; openAdd(); $('feedUrl').value = u; $('addForm').requestSubmit(); });
+  listen('web-follow', async e => {
+    let u = String(e.payload || ''); if (!isWeb(u)) return;
+    const vid = ytId(u); // a YouTube video: follow the channel it's from
+    if (vid) {
+      const info = (await invoke('video_channels', { ids: [vid] }).catch(() => []))?.[0];
+      if (!isWeb(info?.channel_url)) { status('Couldn’t tell whose video that is. Open the channel’s page and press Follow channel there.', true); return; }
+      u = info.channel_url;
+    }
+    openAdd(); $('feedUrl').value = u; $('addForm').requestSubmit();
+  });
   // "Open in The Reading Room" on a website (readingroom://subscribe?url=…) or a feed:// link: ask, then follow
   async function followFromLink() {
     const u = await invoke('take_open_link').catch(() => null);
