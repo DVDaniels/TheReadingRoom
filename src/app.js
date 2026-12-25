@@ -2243,7 +2243,7 @@
         <ul class="g-list">
           <li><b>Mastodon:</b> type their handle, like <code>@name@mastodon.social</code>.</li>
           <li><b>Bluesky:</b> type <code>@name.bsky.social</code> or paste their profile link.</li>
-          <li><b>YouTube:</b> paste a channel’s address, or a link to any of its videos. New videos play right in the app, in the Videos tab (Settings can hide it). To answer a video, Comment on YouTube copies your words and opens it, so you can paste them under the video (the same works for Rumble, Vimeo, Odysee, Dailymotion and TikTok).</li>
+          <li><b>YouTube:</b> paste a channel’s address, or a link to any of its videos.${IOS ? '' : ' To bring in the channels you already subscribe to, choose <b>+ Add a feed</b>, then <b>Add my YouTube subscriptions</b>.'} New videos play right in the app, in the Videos tab (Settings can hide it). To answer a video, Comment on YouTube copies your words and opens it, so you can paste them under the video (the same works for Rumble, Vimeo, Odysee, Dailymotion and TikTok).</li>
           <li><b>Podcasts:</b> paste a show’s Apple Podcasts link or its feed. Episodes play in the app and remember where you stopped.</li>
         </ul>
         <p style="margin-top:12px">Type words instead of an address, like <code>space exploration</code>, and you’ll follow that topic through Google News. Moving from another reader? Use <b>Import OPML</b> in Settings to bring your whole list across. Someone shares a link to a list of feeds, like a blogroll or a club? Choose <b>+ Add a feed</b>, then <b>Follow a list of feeds</b>: you get every feed in it, and new ones as the list grows.</p></section>
@@ -15185,7 +15185,7 @@
 
   // keyboard (⌘R, ⌘N, ⇧⌘N, ⌘[ come from the app menu)
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape') { if (!$('settingsPanel').hidden) { closeSettings(); return; } if (!$('wxPanel').hidden) { $('wxPanel').hidden = true; return; } if (!$('voicePanel').hidden) { $('voicePanel').hidden = true; return; } if (!$('mutePanel').hidden) { $('mutePanel').hidden = true; return; } if (!$('syncPanel').hidden) { closeSync(); return; } if (hidePops()) return; if (S.readerId) { closeReader(); return; } }
+    if (e.key === 'Escape') { if ($('ytsPanel') && !$('ytsPanel').hidden) { YTS.run++; $('ytsPanel').hidden = true; return; } if (!$('settingsPanel').hidden) { closeSettings(); return; } if (!$('wxPanel').hidden) { $('wxPanel').hidden = true; return; } if (!$('voicePanel').hidden) { $('voicePanel').hidden = true; return; } if (!$('mutePanel').hidden) { $('mutePanel').hidden = true; return; } if (!$('syncPanel').hidden) { closeSync(); return; } if (hidePops()) return; if (S.readerId) { closeReader(); return; } }
     if (!$('syncPanel').hidden) return;
     if (e.target.closest('input, textarea, select') || e.metaKey || e.ctrlKey || e.altKey) return;
     const list = visible().slice(0, S.shown);
@@ -19429,6 +19429,208 @@
     };
   }
 
+  // ------------------------------------------------------------ Add my YouTube subscriptions
+  // Your YouTube subscriptions as feeds in a folder (David, Dec 25). Google gives you a file of them (Google Takeout);
+  // Rust reads it (ytsubs.rs), you tick who to follow, and nothing on YouTube changes. The file has only names, so
+  // each channel's feed is asked for its newest video, to sort the busy ones from the quiet. A newer file later shows
+  // what's different. Which channels the last file had stays on this device (localStorage ytSubs). Mac only for now.
+  const TAKEOUT = 'https://takeout.google.com/takeout/custom/youtube';
+  const YTS = { step: 'steps', list: [], ticks: new Set(), latest: new Map(), show: 'all', sort: 'az', q: '', folder: '', checking: false, touched: false, busy: '', err: '', stopped: null, run: 0 };
+  const ytsLast = () => { try { const x = JSON.parse(store.get('ytSubs') || 'null'); return x && Array.isArray(x.ids) ? x : null; } catch { return null; } };
+  const ytsChannel = f => { const m = /(?:channel_id=|\/channel\/)UC([\w-]{22})/.exec(f.url) || /playlist_id=UU(?:LF|SH)?([\w-]{22})(?![\w-])/.exec(f.url); return m ? 'UC' + m[1] : ''; };
+  const ytsFollowed = () => new Map(S.feeds.filter(f => /youtube\.com\//.test(f.url)).map(f => [ytsChannel(f), f]).filter(x => x[0]));
+  const ytsQuiet = id => YTS.latest.has(id) && YTS.latest.get(id) !== null && !(Date.now() - Date.parse(YTS.latest.get(id)) <= 180 * DAY); // none in six months, or none ever
+  function ytsWhen(id) {
+    if (!YTS.latest.has(id)) return YTS.checking ? '…' : '';
+    const at = YTS.latest.get(id); if (at === null) return 'Couldn’t check'; if (!at) return 'No videos';
+    const day = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()), n = Math.max(0, Math.round((day(new Date()) - day(new Date(at))) / DAY));
+    const ago = (k, w) => `${k} ${w}${k === 1 ? '' : 's'} ago`;
+    return n === 0 ? 'Today' : n === 1 ? 'Yesterday' : n < 7 ? ago(n, 'day') : n < 30 ? ago(Math.floor(n / 7), 'week') : n < 365 ? ago(Math.floor(n / 30.5) || 1, 'month') : ago(Math.floor(n / 365), 'year');
+  }
+  const ytsNew = () => { const old = new Set(ytsLast()?.ids || []), have = ytsFollowed(); return YTS.list.filter(c => !old.has(c.id) && !have.has(c.id)); };
+  function ytsGone() {
+    const now = new Set(YTS.list.map(c => c.id)), have = ytsFollowed(), out = (ytsLast()?.ids || []).filter(id => !now.has(id) && have.has(id)).map(id => have.get(id));
+    if (YTS.stopped && !out.some(f => f.id === YTS.stopped.id)) out.push(YTS.stopped);
+    return out.sort((a, b) => a.title.localeCompare(b.title));
+  }
+  function ytsShown() {
+    const q = YTS.q.trim().toLowerCase(), t = id => YTS.latest.get(id) || '';
+    const l = YTS.list.filter(c => (YTS.show === 'all' || (YTS.show === 'quiet') === ytsQuiet(c.id)) && (!q || c.title.toLowerCase().includes(q)));
+    return l.sort((a, b) => (YTS.sort === 'new' && t(b.id).localeCompare(t(a.id))) || a.title.localeCompare(b.title));
+  }
+  const ytsHead = (t, b) => `<div class="ck-head"><h2>${t}</h2><button class="btn" type="button" data-yts="close">${b}</button></div>`;
+  const ytsFace = (t, u) => `<span class="fav" style="background:hsl(${hueFor(u)} 45% 42%)" aria-hidden="true">${esc([...(t || '?').trim()][0] || '?')}</span>`;
+  const ytsFeedUrl = id => `https://www.youtube.com/feeds/videos.xml?channel_id=${id}`;
+  const ytsRow = (c, have) => have.has(c.id)
+    ? `<div class="yts-row on">${ytsFace(c.title, ytsFeedUrl(c.id))}<b>${esc(c.title)}</b><span>You follow this</span></div>`
+    : `<label class="yts-row"><span class="ck-tick"><input type="checkbox" data-ytstick="${esc(c.id)}"${YTS.ticks.has(c.id) ? ' checked' : ''}></span>${ytsFace(c.title, ytsFeedUrl(c.id))}<b>${esc(c.title)}</b><span data-ytswhen="${esc(c.id)}">${ytsWhen(c.id)}</span></label>`;
+  function ytsBar() {
+    const n = YTS.ticks.size;
+    return `<div class="ck-barwrap"><div class="ck-bar yts-bar"><label>Put them in <select id="ytsFolder">${[...(sfOwnFolders().some(f => f.name.toLowerCase() === 'youtube') ? [] : [['new', sfFreeName('YouTube')]]), ...sfOwnFolders().map(f => ['f:' + f.id, folderLabel(f)]), ['none', 'No folder']].map(([v, t]) => `<option value="${v}"${v === YTS.folder ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
+      <button class="btn primary" type="button" data-yts="follow"${n && !YTS.busy ? '' : ' disabled'}>${YTS.busy || (n ? `Follow ${ckPlural(n, 'channel', 'channels')}` : 'Follow')}</button></div></div>`;
+  }
+  function ytsStepsHtml() {
+    const last = ytsLast();
+    return `${ytsHead('Add my YouTube subscriptions', 'Not now')}
+      <p class="ck-lead">Google can give you a file with every channel you subscribe to. The app reads it, and you pick who to follow here.${last ? ` You last brought one in on ${esc(new Date(last.at).toLocaleDateString(undefined, { month: 'long', day: 'numeric' }))}, so a new one shows what’s different.` : ''}</p>
+      <ol class="yts-steps">
+        <li><div><b>Ask Google for the file</b><p>Sign in on Google’s page. Click <strong>All YouTube data included</strong> and leave only <strong>subscriptions</strong> ticked.</p><button class="btn" type="button" data-yts="google">Open Google’s download page</button></div></li>
+        <li><div><b>Create the export</b><p>Click <strong>Next step</strong>, then <strong>Create export</strong>. Download it when Google says it’s ready.</p></div></li>
+        <li><div><b>Bring it here</b><div class="yts-drop"><span>${YTS.busy ? esc(YTS.busy) : 'Drop the download here, zipped or not'}</span><button class="btn primary" type="button" data-yts="choose"${YTS.busy ? ' disabled' : ''}>Choose file…</button><input id="ytsFile" type="file" accept=".zip,.csv,application/zip,text/csv" hidden></div>${YTS.err ? `<p class="yts-err" role="alert">${esc(YTS.err)}</p>` : ''}</div></li>
+      </ol>
+      <div class="ck-barwrap"><div class="ck-bar"><span class="sf-still">Your YouTube account isn’t changed. The file stays on this computer.</span></div></div>`;
+  }
+  function ytsListHtml() {
+    const have = ytsFollowed(), l = ytsShown(), free = l.filter(c => !have.has(c.id)), all = free.length && free.every(c => YTS.ticks.has(c.id));
+    return `<div class="yts-top"><span>${YTS.checking ? `Looking up each channel’s latest video: <span id="ytsDone">${YTS.latest.size}</span> of ${YTS.list.length}` : `<button class="linkish" type="button" data-yts="sort">${YTS.sort === 'new' ? 'Newest video first' : 'A to Z'}</button>`}</span>
+      ${free.length ? `<button class="linkish" type="button" data-yts="all">${all ? 'Untick all' : `Tick all ${free.length}`}</button>` : ''}</div>
+      ${l.map(c => ytsRow(c, have)).join('') || `<p class="note">${YTS.q.trim() ? 'No channel by that name.' : 'None here.'}</p>`}`;
+  }
+  function ytsPickHtml() {
+    const have = ytsFollowed(), n = YTS.list.length, k = YTS.list.filter(c => have.has(c.id)).length, quiet = YTS.list.filter(c => ytsQuiet(c.id)).length;
+    return `${ytsHead('Add my YouTube subscriptions', 'Cancel')}
+      <p class="ck-lead">${ckPlural(n, 'channel', 'channels')} in your file.${k ? k === n ? ' You already follow all of them.' : ` You already follow ${k} of them.` : ''}</p>
+      <div class="yts-tools"><input id="ytsFind" type="search" placeholder="Find a channel" aria-label="Find a channel" value="${esc(YTS.q)}" autocomplete="off" spellcheck="false">
+        ${YTS.checking ? '' : `<div class="seg" role="group" aria-label="Show">${[['active', 'Active', n - quiet, 'New videos in the last six months'], ['quiet', 'Quiet', quiet, 'Nothing new in six months'], ['all', 'All', n, 'Every channel in the file']].map(([v, t, c, why]) => `<button type="button" data-yts="show" data-k="${v}" aria-pressed="${YTS.show === v}" title="${why}">${t} ${c}</button>`).join('')}</div>`}</div>
+      <div id="ytsList">${ytsListHtml()}</div>${ytsBar()}`;
+  }
+  function ytsNewerHtml() {
+    const fresh = ytsNew(), gone = ytsGone(), have = ytsFollowed(), last = ytsLast();
+    return `${ytsHead('What’s different', 'Done')}
+      <p class="ck-lead">Compared with the file you added on ${esc(new Date(last.at).toLocaleDateString(undefined, { month: 'long', day: 'numeric' }))}.</p>
+      ${fresh.length ? `<h3 class="ck-h">New on YouTube <i>${fresh.length}</i></h3><div class="yts-block">${fresh.map(c => ytsRow(c, have)).join('')}</div>` : ''}
+      ${gone.length ? `<h3 class="ck-h">Unsubscribed on YouTube, still followed here <i>${gone.length}</i></h3><div class="yts-block">${gone.map(f => `<div class="yts-row">${ytsFace(f.title, f.url)}<b>${esc(f.title)}</b>${YTS.stopped?.id === f.id ? '<span>Stopped following</span><button class="btn" type="button" data-yts="back">Undo</button>' : `<button class="btn" type="button" data-yts="stop" data-id="${f.id}" aria-label="Stop following ${esc(f.title)}">Stop following</button>`}</div>`).join('')}</div><p class="note">Nothing is removed unless you say so.</p>` : ''}
+      ${fresh.length || gone.length ? '' : '<p class="yts-same">Nothing has changed since then.</p>'}
+      <p class="yts-every"><button class="linkish" type="button" data-yts="every">See ${YTS.list.length === 1 ? 'the channel' : `all ${YTS.list.length} channels`} in the file</button></p>
+      ${fresh.length ? ytsBar() : '<div class="ck-barwrap"></div>'}`;
+  }
+  function ytsDraw(top) {
+    const old = $('ytsPanel'), at = old && !old.hidden && !top ? old.querySelector('.sheet')?.scrollTop || 0 : 0;
+    const el = sheet('ytsPanel', YTS.step === 'steps' ? ytsStepsHtml() : YTS.step === 'pick' ? ytsPickHtml() : ytsNewerHtml(), YTS.step === 'newer' ? 'What’s different' : 'Add my YouTube subscriptions'), sh = el.querySelector('.sheet');
+    sh.classList.add('ck', 'yts'); sh.scrollTop = at;
+    el.onclick = ytsClick;
+    el.onchange = e => {
+      const t = e.target;
+      if (t.id === 'ytsFile') { const f = [...t.files]; t.value = ''; if (f.length) ytsRead(f); return; }
+      if (t.id === 'ytsFolder') { YTS.folder = t.value; return; }
+      if (t.dataset.ytstick) { YTS.touched = true; if (t.checked) YTS.ticks.add(t.dataset.ytstick); else YTS.ticks.delete(t.dataset.ytstick); ytsPaintBar(); const b = el.querySelector('[data-yts="all"]'); if (b) ytsPaintAll(b); }
+    };
+    el.oninput = e => { if (e.target.id === 'ytsFind') { YTS.q = e.target.value; YTS.touched = true; $('ytsList').innerHTML = ytsListHtml(); } };
+    // Dropping the download anywhere on the sheet; the page behind it has its own ideas about dropped files
+    const files = e => YTS.step === 'steps' && !YTS.busy && [...(e.dataTransfer?.items || [])].some(i => i.kind === 'file');
+    el.ondragover = e => { e.stopPropagation(); if (files(e)) { e.preventDefault(); sh.classList.add('over'); } };
+    el.ondragleave = e => { if (!el.contains(e.relatedTarget)) sh.classList.remove('over'); };
+    el.ondrop = async e => { e.stopPropagation(); e.preventDefault(); sh.classList.remove('over'); if (files(e)) ytsRead(await ytsDropped(e.dataTransfer)); };
+    return el;
+  }
+  function ytsPaintBar() { const b = $('ytsPanel').querySelector('.ck-barwrap'); if (b) b.outerHTML = ytsBar(); }
+  function ytsPaintAll(b) { const have = ytsFollowed(), free = ytsShown().filter(c => !have.has(c.id)); b.textContent = free.every(c => YTS.ticks.has(c.id)) ? 'Untick all' : `Tick all ${free.length}`; }
+  // Safari opens zips by itself, so what's dropped may be the folder that was inside
+  async function ytsDropped(dt) {
+    const out = [], tops = [...dt.items].filter(i => i.kind === 'file').map(i => i.webkitGetAsEntry?.() || i.getAsFile()).filter(Boolean);
+    const walk = async (x, deep) => {
+      if (out.length >= 80) return;
+      if (x instanceof File) { out.push(x); return; }
+      if (x.isFile) { if (!deep || /\.csv$/i.test(x.name)) out.push(await new Promise((ok, no) => x.file(ok, no))); return; }
+      if (deep > 5) return;
+      const r = x.createReader();
+      for (;;) { const l = await new Promise((ok, no) => r.readEntries(ok, no)); if (!l.length) break; for (const y of l) await walk(y, deep + 1); }
+    };
+    try { for (const x of tops) await walk(x, 0); } catch {}
+    return out;
+  }
+  async function ytsRead(files) {
+    if (YTS.busy) return;
+    YTS.busy = 'Reading the file…'; YTS.err = ''; ytsDraw();
+    let best = [], err = files.length ? '' : 'There’s no list of subscriptions in there. Drop the zip from Google, or the CSV file inside it.';
+    for (const f of files) {
+      if (f.size > 300 * 1024 * 1024) { err = 'That download is too big to be just your subscriptions. On Google’s page, leave only “subscriptions” ticked.'; continue; }
+      try { const l = await tauriInvoke('youtube_subs_read', new Uint8Array(await f.arrayBuffer())); if (l.length > best.length) best = l; } catch (e) { err = msg(e); }
+    }
+    YTS.busy = '';
+    if ($('ytsPanel').hidden) return;
+    if (!best.length) { YTS.err = err; ytsDraw(); return; }
+    const own = sfOwnFolders().find(f => f.name.toLowerCase() === 'youtube');
+    Object.assign(YTS, { list: best, ticks: new Set(), latest: new Map(), show: 'all', sort: 'az', q: '', touched: false, stopped: null, folder: own ? 'f:' + own.id : 'new', step: ytsLast() ? 'newer' : 'pick' });
+    ytsCheck();
+  }
+  // Ask the feeds a dozen at a time. The list stays put while you use it: it's only put in order, and the quiet ones
+  // set apart, if you haven't started ticking.
+  async function ytsCheck() {
+    const run = ++YTS.run, want = (YTS.step === 'newer' ? ytsNew() : YTS.list).filter(c => !YTS.latest.has(c.id)).map(c => c.id);
+    const on = () => run === YTS.run && !$('ytsPanel').hidden;
+    YTS.checking = want.length > 0; ytsDraw(true);
+    for (let i = 0; i < want.length && on(); i += 12) {
+      const ids = want.slice(i, i + 12); let got = [];
+      try { got = await invoke('youtube_subs_latest', { ids }); } catch {}
+      if (run !== YTS.run) return;
+      const by = new Map(Array.isArray(got) ? got : []);
+      for (const id of ids) { YTS.latest.set(id, by.get(id) ?? null); const s = $('ytsPanel').querySelector(`[data-ytswhen="${id}"]`); if (s) s.textContent = ytsWhen(id); }
+      if ($('ytsDone')) $('ytsDone').textContent = YTS.latest.size;
+    }
+    if (!on()) return;
+    YTS.checking = false;
+    if (YTS.step !== 'pick') return;
+    const still = !YTS.touched && $('ytsPanel').querySelector('.sheet').scrollTop < 40;
+    if (still) { YTS.sort = 'new'; YTS.show = YTS.list.some(c => !ytsQuiet(c.id)) ? 'active' : 'all'; }
+    const find = document.activeElement?.id === 'ytsFind', at = find ? $('ytsFind').selectionStart : 0;
+    ytsDraw(); if (find) { $('ytsFind').focus({ preventScroll: true }); $('ytsFind').setSelectionRange(at, at); }
+  }
+  const ytsKeep = () => store.set('ytSubs', JSON.stringify({ at: new Date().toISOString(), ids: YTS.list.map(c => c.id) }));
+  function openYtSubs() {
+    if (!$('addForm').hidden) $('cancelAdd').click();
+    Object.assign(YTS, { step: 'steps', busy: '', err: '', checking: false, run: YTS.run + 1, stopped: null });
+    ytsDraw(true);
+  }
+  async function ytsClick(e) {
+    const b = e.target.closest('[data-yts]'); if (!b) return;
+    const act = b.dataset.yts;
+    if (act === 'close') { if (YTS.step === 'newer') ytsKeep(); YTS.run++; $('ytsPanel').hidden = true; return; }
+    if (act === 'google') { invoke('open_external', { url: TAKEOUT }).catch(() => {}); return; }
+    if (act === 'choose') { $('ytsFile').click(); return; }
+    if (act === 'every') { YTS.step = 'pick'; YTS.touched = false; ytsCheck(); return; }
+    if (act === 'show') { YTS.touched = true; YTS.show = b.dataset.k; ytsDraw(true); $('ytsPanel').querySelector(`[data-k="${YTS.show}"]`)?.focus(); return; }
+    if (act === 'sort') { YTS.touched = true; YTS.sort = YTS.sort === 'new' ? 'az' : 'new'; $('ytsList').innerHTML = ytsListHtml(); $('ytsPanel').querySelector('[data-yts="sort"]')?.focus(); return; }
+    if (act === 'all') {
+      const have = ytsFollowed(), free = ytsShown().filter(c => !have.has(c.id)), off = free.every(c => YTS.ticks.has(c.id)); YTS.touched = true;
+      for (const c of free) if (off) YTS.ticks.delete(c.id); else YTS.ticks.add(c.id);
+      $('ytsPanel').querySelectorAll('[data-ytstick]').forEach(t => { t.checked = YTS.ticks.has(t.dataset.ytstick); });
+      ytsPaintBar(); ytsPaintAll(b); return;
+    }
+    if (act === 'stop' || act === 'back') {
+      if (YTS.busy) return; YTS.busy = 'Working…';
+      const f = act === 'stop' ? feedById(Number(b.dataset.id)) : null;
+      try { if (f) { await invoke('remove_feeds', { ids: [f.id] }); YTS.stopped = f; } else { await invoke('undo_remove_feeds'); YTS.stopped = null; } await load(); }
+      catch (err) { status(msg(err), true); }
+      YTS.busy = ''; ytsDraw(); return;
+    }
+    if (act === 'follow' && !YTS.busy && YTS.ticks.size) {
+      YTS.busy = 'Adding…'; ytsPaintBar();
+      const before = store.get('ytSubs'), into = YTS.folder.startsWith('f:') ? Number(YTS.folder.slice(2)) : null;
+      try {
+        const done = await invoke('youtube_subs_add', { channels: YTS.list.filter(c => YTS.ticks.has(c.id)).map(c => [c.id, c.title]), folderId: into, folderName: YTS.folder === 'new' ? sfFreeName('YouTube') : null });
+        ytsKeep(); YTS.run++; YTS.busy = ''; $('ytsPanel').hidden = true;
+        await load();
+        if (done.folder) collapsed.delete(done.folder);
+        selectView(videosOn() ? 'videos' : done.folder ? 'folder:' + done.folder : 'all'); renderRail();
+        ytsAdded(done, before);
+      } catch (err) { YTS.busy = ''; ytsPaintBar(); status(msg(err), true); }
+    }
+  }
+  function ytsAdded(done, before) {
+    clearTimeout(SF.timer); $('sfUndo')?.remove();
+    const n = done.feeds.length, f = done.folder && folderById(done.folder), el = document.createElement('div'); el.id = 'sfUndo'; el.className = 'sf-undo'; el.setAttribute('role', 'status');
+    el.innerHTML = `<span>${n ? `Following ${ckPlural(n, 'channel', 'channels')}${f ? ` in ${esc(f.name)}` : ''}. Their videos are on the way.` : 'You already follow those channels.'}</span>${n ? '<button type="button" data-u="undo">Undo</button>' : ''}<button type="button" class="x" data-u="no" aria-label="Close">×</button>`;
+    document.body.appendChild(el); SF.timer = setTimeout(() => el.remove(), 60000);
+    el.onclick = async e => {
+      const b = e.target.closest('[data-u]'); if (!b) return;
+      if (b.dataset.u === 'no') { el.remove(); return; }
+      b.disabled = true;
+      try { const k = await invoke('youtube_subs_undo', { done }); store.set('ytSubs', before || ''); el.remove(); await load(); status(`Stopped following ${ckPlural(k, 'channel', 'channels')}.`); }
+      catch (err) { b.disabled = false; status(msg(err), true); }
+    };
+  }
+
   // ------------------------------------------------------------ Tidy my folders
   // Ideas for feeds that are already in folders (David, Dec 25). Small changes: a few ideas you can take or leave, each
   // with its reason. Start fresh: all of them sorted by topic again, beside how it is now. Folders for people or
@@ -21424,7 +21626,7 @@
 
   $('rulesBtn').onclick = openRules;
   $('checkupBtn').onclick = $('cleanFeedsBtn').onclick = openCheckup;
-  $('sortFeedsBtn').onclick = openSort; $('tidyFoldersBtn').onclick = openTidy;
+  $('sortFeedsBtn').onclick = openSort; $('tidyFoldersBtn').onclick = openTidy; $('ytSubsBtn').onclick = $('ytSubsAdd').onclick = openYtSubs;
   $('yearBtn').onclick = () => openYear();
 
   // ------------------------------------------------------------ Easier and more modern (David, Dec 11)
@@ -21661,6 +21863,7 @@
       mac && !isPhone() ? ['Show only icons in the sidebar', 'slim sidebar compact', () => $('railToggle').click(), '⌃⌘S'] : null,
       ['Import a list of feeds (OPML)…', 'import opml', () => importOpml(), ''],
       ['Export your feeds (OPML)…', 'export opml backup', () => exportOpml(), ''],
+      IOS ? null : ['Add my YouTube subscriptions…', 'youtube import channels google takeout', () => openYtSubs(), ''],
       ['How The Reading Room works', 'help guide introduction', () => selectView('guide'), '']];
     return a.filter(Boolean);
   }

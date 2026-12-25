@@ -26,6 +26,7 @@ mod fedi;
 mod review;
 mod appicon;
 mod youtube;
+mod ytsubs;
 mod offline;
 mod daybook;
 mod deviceauth;
@@ -4161,6 +4162,62 @@ async fn import_opml(app: AppHandle, state: State<'_, Shared>) -> Result<usize, 
     Ok(new_ids.len())
 }
 
+// ---- "Add my YouTube subscriptions" (ytsubs.rs): Google's file of your subscriptions, as feeds in a folder. Nothing
+// on your YouTube account changes, and the file isn't kept.
+
+/// The channels in Google's file. The page sends the file's bytes as they are.
+#[tauri::command]
+async fn youtube_subs_read(request: tauri::ipc::Request<'_>) -> Result<Vec<ytsubs::Channel>, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("Couldn’t read that file.".into()) };
+    let bytes = bytes.clone();
+    tauri::async_runtime::spawn_blocking(move || ytsubs::read(&bytes)).await.map_err(err)?
+}
+
+/// When each channel's newest video came out, from its feed: empty for a channel with no videos, null when its feed
+/// didn't answer. The page asks for a few at a time.
+#[tauri::command]
+async fn youtube_subs_latest(state: State<'_, Shared>, ids: Vec<String>) -> Result<Vec<(String, Option<String>)>, String> {
+    let ids: Vec<String> = ids.into_iter().filter(|id| ytsubs::is_channel_id(id)).take(24).collect();
+    Ok(stream::iter(ids)
+        .map(|id| {
+            let client = state.client.clone();
+            async move {
+                let r = feeds::fetch_patient(&client, &ytsubs::feed_url(&id)).await;
+                (id, r.ok().map(|f| f.items.iter().map(|i| i.date.clone()).max().unwrap_or_default()))
+            }
+        })
+        .buffer_unordered(6)
+        .collect()
+        .await)
+}
+
+/// Follow the ticked channels, all in one folder (one of yours, or a new one by name), and fetch their videos.
+#[tauri::command]
+async fn youtube_subs_add(app: AppHandle, state: State<'_, Shared>, channels: Vec<(String, String)>, folder_id: Option<i64>, folder_name: Option<String>) -> Result<db::Followed, String> {
+    let done = db::follow_channels(&mut state.db.lock().unwrap(), &channels, folder_id, folder_name.as_deref().unwrap_or("")).map_err(err)?;
+    if !done.feeds.is_empty() {
+        changed(state.inner());
+        let (st, ids) = (state.inner().clone(), done.feeds.clone());
+        tauri::async_runtime::spawn(async move {
+            // a check that's already running would turn this one away
+            for _ in 0..600 {
+                if !st.refreshing.load(Ordering::SeqCst) { break }
+                tokio::time::sleep(Duration::from_millis(500)).await;
+            }
+            refresh_feeds(app, Some(ids)).await;
+        });
+    }
+    Ok(done)
+}
+
+#[tauri::command(async)]
+fn youtube_subs_undo(app: AppHandle, state: State<'_, Shared>, done: db::Followed) -> Result<usize, String> {
+    let n = db::unfollow_channels(&mut state.db.lock().unwrap(), &done).map_err(err)?;
+    changed(state.inner());
+    update_badge(&app);
+    Ok(n)
+}
+
 /// Save some text (your highlights as Markdown) to a file you choose. Mac only; iPhone uses the share sheet.
 #[tauri::command]
 async fn save_text(app: AppHandle, name: String, text: String) -> Result<bool, String> {
@@ -4774,6 +4831,10 @@ pub fn run() {
             sync_now,
             refresh,
             import_opml,
+            youtube_subs_read,
+            youtube_subs_latest,
+            youtube_subs_add,
+            youtube_subs_undo,
             export_opml,
             follow_list,
             readers::readers_list,
