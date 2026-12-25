@@ -2361,7 +2361,7 @@
           <dt>Folders</dt><dd>Drag feeds onto a folder in the sidebar to group them, like Tech or Friends.</dd>
           <dt>Write back</dt><dd>In any story, press Write back to reply to the writer: by email, in their comments, or on Mastodon or Bluesky, whichever they offer.</dd>
           <dt>Listen</dt><dd>In any story, press Listen to have it read aloud. Choose a voice you like.</dd>
-          <dt>Settings</dt><dd>At the bottom of the sidebar: your accounts (Connections), importing and exporting feeds, Feed checkup (rest or unfollow feeds that went quiet, and find ones that moved), Muted words, Rules &amp; alerts, Your year, appearance and app icon, and sync.</dd>
+          <dt>Settings</dt><dd>At the bottom of the sidebar: your accounts (Connections), importing and exporting feeds, Feed checkup (rest or unfollow feeds that went quiet, and find ones that moved; the broom beside New folder in the sidebar opens it too), Muted words, Rules &amp; alerts, Your year, appearance and app icon, and sync.</dd>
           <dt>Aa</dt><dd>Change the text size, width and colors of the reading view.</dd>
         </dl></section>
 
@@ -21175,7 +21175,7 @@
   });
 
   $('rulesBtn').onclick = openRules;
-  $('checkupBtn').onclick = openCheckup;
+  $('checkupBtn').onclick = $('cleanFeedsBtn').onclick = openCheckup;
   $('sortFeedsBtn').onclick = openSort;
   $('yearBtn').onclick = () => openYear();
 
@@ -21398,6 +21398,7 @@
     const a = [
       ['Follow a blog…', 'add feed subscribe new site rss', () => openAdd(), mac ? '⌘N' : ''],
       ['New folder…', 'folder', () => openNewFolder(), mac ? '⇧⌘N' : ''],
+      ['Clean up feeds…', 'feed checkup cleaner quiet broken unfollow rest tidy remove delete', () => openCheckup(), ''],
       ['Refresh all feeds', 'check update reload', () => refresh(), mac ? '⌘R' : ''],
       usesUnreadFilter() ? ['Mark everything here read', 'mark all read clear', () => $('markAll').click(), ''] : null,
       have.has('write') ? ['Write a blog post', 'new post writing note', () => selectView('write'), ''] : null,
