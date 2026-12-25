@@ -7264,7 +7264,7 @@
     $('mpCodeForm')?.addEventListener('submit', e => { e.preventDefault(); mpFinish({ code: $('mpCode').value, token: null }); });
     $('mpTokenForm')?.addEventListener('submit', e => { e.preventDefault(); mpFinish({ code: null, token: $('mpToken').value }); });
     $('tumblrBlog')?.addEventListener('change', async e => {
-      try { SOC.accounts = await invoke('tumblr_pick_blog', { blog: e.target.value }); WR.at = 0; BLOG.data = null; TBL.data = null; note(`Posting to ${e.target.selectedOptions[0].textContent} now.`); renderRail(); }
+      try { SOC.accounts = await invoke('tumblr_pick_blog', { blog: e.target.value }); WR.at = 0; BLOG.data = null; TBL.data = null; SOC.tbProfile = null; note(`Posting to ${e.target.selectedOptions[0].textContent} now.`); renderRail(); }
       catch (err) { note(msg(err), true); }
     });
     $('tumblrForm')?.addEventListener('submit', async e => {
@@ -12394,6 +12394,9 @@
     if (SOC.accounts.tumblr) invoke('tumblr_activity').then(t => { SOC.tumblr = t || []; SOC.tumblrErr = ''; youAlerts(); if (S.view === 'talk') { renderList(); renderRail(); } })
       .catch(e => { SOC.tumblrErr = msg(e); if (!SOC.tumblr && S.view === 'talk') renderList(); });
     else SOC.tumblr = null;
+    if (SOC.accounts.tumblr) invoke('tumblr_profile').then(p => { SOC.tbProfile = p; SOC.tbProfileErr = ''; if (S.view === 'talk' && SOC.tab === 'you') renderList(); })
+      .catch(e => { SOC.tbProfileErr = msg(e); if (S.view === 'talk' && SOC.tab === 'you') renderList(); });
+    else SOC.tbProfile = null;
     if (SOC.accounts.flickr) invoke('flickr_profile').then(p => { SOC.flProfile = p; SOC.flProfileErr = ''; if (S.view === 'talk' && SOC.tab === 'you') renderList(); })
       .catch(e => { SOC.flProfileErr = msg(e); if (S.view === 'talk' && SOC.tab === 'you') renderList(); });
     else SOC.flProfile = null;
@@ -12466,20 +12469,26 @@
     return `<div class="ys">${myPageRow()}${missing}${ps.map(p => {
       const fresh = (SOC.followers || []).filter(f => f.network === p.network && Date.now() - Date.parse(f.followed_at) < WEEK_MS).length;
       return ysRow(p.network, NET[p.network], p.handle, p.url, ysNums([[p.followers, 'Followers'], [p.following, 'Following'], [p.posts, 'Posts']]), fresh ? `+${fresh} ${fresh === 1 ? 'follower' : 'followers'} this week` : '');
-    }).join('')}${flickrRow()}</div>`;
+    }).join('')}${tumblrRow()}${flickrRow()}</div>`;
   }
   const ysRow = (net, name, handle, url, nums, fresh) => `<button class="ys-row" type="button" data-talk="open" data-url="${esc(url)}" title="Open your ${name} profile">
         <span class="ys-ic">${ICON_NET[net]}</span>
         <span class="ys-who"><b>${name}${fresh ? `<em>${fresh}</em>` : ''}</b><span>${esc(handle)}</span></span>
         ${nums}</button>`;
+  const ysWait = (err, name) => `<span class="ys-wait">${err ? esc(err) : `Looking up your ${name} numbers…`}</span>`;
+  // Your Tumblr (David, Dec 24), when it's connected: the blog you post to
+  function tumblrRow() {
+    const a = SOC.accounts?.tumblr; if (!a) return '';
+    const p = SOC.tbProfile;
+    return ysRow('tumblr', 'Tumblr', `${a.blog}.tumblr.com`, a.site, p ? ysNums([[p.followers, 'Followers'], [p.following, 'Following'], [p.posts, 'Posts']]) : ysWait(SOC.tbProfileErr, 'Tumblr'));
+  }
   // Your Flickr, after Bluesky and Mastodon (David, Dec 6). Only when Flickr is connected.
   // Flickr's API has no follower count, so it's your photos' views, who you follow and your photos.
   function flickrRow() {
     const a = SOC.accounts?.flickr; if (!a) return '';
     const p = SOC.flProfile;
     return ysRow('flickr', 'Flickr', `flickr.com/photos/${p?.handle || a.handle}`, p?.url || a.site,
-      p ? ysNums([[p.views, 'Views'], [p.following, 'Following'], [p.photos, 'Photos']])
-        : `<span class="ys-wait">${SOC.flProfileErr ? esc(SOC.flProfileErr) : 'Looking up your Flickr numbers…'}</span>`);
+      p ? ysNums([[p.views, 'Views'], [p.following, 'Following'], [p.photos, 'Photos']]) : ysWait(SOC.flProfileErr, 'Flickr'));
   }
   const normLink = u => (u || '').replace(/^https?:\/\/(www\.)?/, '').replace(/[?#].*$/, '').replace(/\/$/, '').toLowerCase();
   const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
