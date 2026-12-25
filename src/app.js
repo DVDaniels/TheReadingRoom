@@ -1764,6 +1764,8 @@
     }
     if (img.tagName === 'IMG' && img.classList.contains('nb-face-img')) { img.remove(); return; }
     if (img.tagName === 'IMG' && img.classList.contains('nb-pic')) { img.closest('.nb-picb')?.remove(); return; }
+    if (img.tagName === 'IMG' && img.classList.contains('n-pic')) { img.closest('.n-picb')?.remove(); return; }
+    if (img.tagName === 'IMG' && img.classList.contains('ev-pic')) { img.closest('.yu-ev')?.classList.remove('ev-has'); img.closest('.ev-picb')?.remove(); return; }
     if (img.tagName === 'IMG' && img.classList.contains('tp-pic')) { img.closest('.t-post')?.classList.remove('has-pic'); img.closest('.tp-picb')?.remove(); return; }
     if (img.tagName === 'IMG' && img.closest?.('.newpost, .pav')) { img.replaceWith(Object.assign(document.createElement('span'), { className: 'ph' })); return; }
     if (img.tagName === 'IMG' && img.closest?.('.tcols') && img.classList.contains('av')) { img.style.visibility = 'hidden'; return; }
@@ -9292,6 +9294,7 @@
       <div class="n-main">
         <div class="n-who"><b>${esc(a.name)}</b> <span>${esc(a.handle)}</span> <span class="n-net">${ICON_NET[n.network]}</span> <time>${esc(fmtWhen(n.created_at))}</time></div>
         <div class="n-text">${linkText(n.text)}</div>
+        ${notePic(n)}
         ${quoteHtml(n.quote)}
         ${opts.actions === false ? '' : `<div class="n-acts">
           <button class="linkish" data-talk="reply" data-net="${n.network}" data-id="${esc(n.id)}" data-cid="${esc(n.cid)}" data-root="${esc(n.root_id || opts.rootId || '')}" data-rootcid="${esc(n.root_cid || opts.rootCid || '')}" data-handle="${esc(a.handle)}">Reply</button>
@@ -9301,12 +9304,51 @@
         <div class="n-box" data-box="${esc(n.id)}"></div>
       </div></div>`;
   }
-  // A post's picture: the featured image of your own post when it's in your feeds, else the link card's picture
+  // Pictures of pages that came without one (a link card with no picture, one of your older posts no longer in your
+  // feed), looked up once each while the app is open. Never YouTube: its pages aren't read.
+  const PAGE_PICS = new Map(); // address without its #comment → picture ('' when there's none, or while it's looked up)
+  let pagePicWant = new Set(), pagePicT = 0;
+  function pagePic(url) {
+    const u = (url || '').replace(/#.*$/, '');
+    if (!isWeb(u) || /(^|\.)(youtube(-nocookie)?\.com|youtu\.be)$/i.test(hostOfU(u))) return '';
+    if (!PAGE_PICS.has(u)) {
+      PAGE_PICS.set(u, ''); pagePicWant.add(u);
+      clearTimeout(pagePicT); pagePicT = setTimeout(pagePicLoad, 50);
+    }
+    return PAGE_PICS.get(u);
+  }
+  async function pagePicLoad() {
+    const all = [...pagePicWant]; pagePicWant = new Set();
+    let got = false;
+    for (let i = 0; i < all.length; i += 40) {
+      const list = await invoke('page_images', { urls: all.slice(i, i + 40) }).catch(() => null);
+      for (const [u, img] of list || []) if (isWeb(img)) { PAGE_PICS.set(u, img); got = true; }
+    }
+    // don't redraw under a reply you're typing; it shows on the next redraw
+    if (got && S.view === 'talk' && SOC.tab === 'you' && !document.querySelector('.n-form, .sc-rbox')) renderList();
+  }
+  // A post's picture: the photo you put on it, else the featured image of the post it links to (from your feeds, its
+  // link card or its page)
   function postPic(ps, it) {
-    const src = (it && isWeb(it.image) && it.image) || (ps.find(q => isWeb(q.image)) || {}).image || '';
+    const own = ps.find(q => q.photos && isWeb(q.image)), link = ps.find(q => q.link)?.link;
+    const src = own?.image || (it && isWeb(it.image) && it.image) || (ps.find(q => isWeb(q.image)) || {}).image || pagePic(link);
     if (!src) return '';
-    const go = it ? `data-open="${esc(it.id)}"` : `data-talk="open" data-url="${esc(ps.find(q => q.link)?.link || ps[0].url)}"`;
-    return `<button class="tp-picb" ${go} aria-label="Open the post"><img class="tp-pic" src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer"></button>`;
+    const go = it ? `data-open="${esc(it.id)}"` : `data-talk="open" data-url="${esc(link || ps[0].url)}"`;
+    return `<button class="tp-picb" ${go} aria-label="Open the post"><img class="tp-pic" src="${esc(src)}" alt="${esc(own?.image_alt || '')}" loading="lazy" referrerpolicy="no-referrer">${morePics(own)}</button>`;
+  }
+  const morePics = n => n?.photos > 1 ? `<span class="pic-more">+${n.photos - 1}</span>` : '';
+  // The picture in a reply or mention: its own photo opens the post, a link card's opens the link
+  function notePic(n) {
+    if (!isWeb(n.image)) return '';
+    const it = !n.photos && n.link && S.items.find(i => i.link && normU(i.link) === normU(n.link));
+    const go = it ? `data-open="${esc(it.id)}"` : `data-talk="open" data-url="${esc((!n.photos && n.link) || n.url)}"`;
+    const what = n.photos ? `Open on ${NET[n.network]}` : n.link_title || 'Open the link';
+    return `<button class="n-picb" ${go} aria-label="${esc(what)}" title="${esc(what)}"><img class="n-pic" src="${esc(n.image)}" alt="${esc(n.image_alt || '')}" loading="lazy" referrerpolicy="no-referrer">${morePics(n)}</button>`;
+  }
+  // One of your posts, small, beside what someone said about it
+  function evPic(url, open) {
+    const it = url && S.items.find(i => i.link && isWeb(i.image) && normU(i.link) === normU(url)), src = it?.image || pagePic(url);
+    return src ? `<button class="ev-picb" ${it ? `data-open="${esc(it.id)}"` : `${open} data-url="${esc(url)}"`} aria-label="Open your post"><img class="ev-pic" src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer"></button>` : '';
   }
   function postHtml(p) {
     const open = SOC.open.has(p.id), thread = SOC.threads.get(p.id);
@@ -12326,13 +12368,14 @@
     if (site) acts.push(`<button class="linkish" data-talk="sc" data-k="visit" data-url="${esc(site)}" data-year="${esc((c.date || '').slice(0, 4))}" title="Opens their site in the app, where you can follow it">Visit their site</button>`);
     const open = SC.reply === String(c.id);
     const hint = SC.hint === String(c.id) ? `<p class="note sc-hint">They may not see this. <button class="b-link" type="button" data-talk="sc" data-k="visit" data-url="${esc(site)}" data-year="${esc((c.date || '').slice(0, 4))}">Visit their site</button> to say hello.</p>` : '';
-    return `<article class="yu-ev sc-ev${held ? ' held' : ''}" data-sc="${c.id}">${face}<div class="nb-main">
+    const pic = evPic(c.post_link || c.link, 'data-talk="sc" data-k="post"');
+    return `<article class="yu-ev sc-ev${pic ? ' ev-has' : ''}${held ? ' held' : ''}" data-sc="${c.id}">${face}<div class="nb-main">
       <div class="nb-by"><b>${esc(c.name || 'Someone')}</b>${site ? `<button class="linkish sc-host" data-talk="sc" data-k="visit" data-url="${esc(site)}" data-year="${esc((c.date || '').slice(0, 4))}">${esc(hostOfU(site))}</button>` : ''}<time>${esc(fmtWhen(c.date))}</time></div>
       <p class="sc-on">${said} ${c.post_title || c.post_link ? `<button class="linkish" data-talk="sc" data-k="post" data-url="${esc(c.post_link || c.link)}">${esc(c.post_title || 'your post')}</button>` : 'your post'}${from}</p>
       ${c.text && !(c.kind !== 'comment' && c.text.length < 3) ? `<p class="nb-text sc-text">${esc(c.text)}</p>` : ''}
       <div class="nb-acts">${acts.join('')}</div>${hint}
       ${open ? scReplyBox(c) : ''}
-    </div></article>`;
+    </div>${pic}</article>`;
   }
   function scReplyBox(c) {
     const host = (SOC.accounts.site?.site || '').replace(/^https?:\/\//, '').replace(/\/$/, '');
@@ -12466,11 +12509,12 @@
     const what = wm ? (c.kind === 'like' ? 'liked' : c.kind === 'repost' ? 'reposted' : 'mentioned') : 'commented on';
     const face = isWeb(c.avatar) ? `<span class="nb-av md"><img class="nb-face-img" src="${esc(c.avatar)}" alt="" loading="lazy" referrerpolicy="no-referrer">${esc((c.name || '?')[0].toUpperCase())}</span>`
       : `<span class="nb-av md" style="--h:${hueFor(c.name)}">${esc((c.name || '?')[0].toUpperCase())}</span>`;
-    return `<article class="yu-ev${Date.parse(c.date) > socialSeen() ? ' new' : ''}">${face}<div class="nb-main">
+    const pic = evPic(c.post_link || c.link, 'data-talk="open"');
+    return `<article class="yu-ev${pic ? ' ev-has' : ''}${Date.parse(c.date) > socialSeen() ? ' new' : ''}">${face}<div class="nb-main">
       <div class="nb-by"><b>${esc(c.name || 'Someone')}</b><span>${what}${c.post_title ? ` “${esc(c.post_title)}”` : ' your post'}${wm ? ' · from their site' : ''}</span><time>${esc(fmtWhen(c.date))}</time></div>
       ${c.text && !(wm && c.kind !== 'comment' && c.text.length < 3) ? `<p class="nb-text">${esc(c.text.length > 400 ? c.text.slice(0, 390) + '…' : c.text)}</p>` : ''}
       <div class="nb-acts"><button class="linkish" data-talk="open" data-url="${esc(c.link)}">${wm ? 'Open' : 'Reply on your site'}</button>${isWeb(c.url) ? `<button class="linkish" data-talk="open" data-url="${esc(c.url)}">${esc(hostOfU(c.url))}</button>` : ''}</div>
-    </div></article>`;
+    </div>${pic}</article>`;
   }
   function youHtml() {
     const chip = SOC.youChip || '';
@@ -12488,7 +12532,7 @@
     const x = nbIndex(), soc = nbSocial(), mine = myFeed(), host = mine ? bareHost(hostOfU(isWeb(mine.site) ? mine.site : mine.url)) : '';
     const ev = [];
     for (const n of SOC.conv?.replies || []) ev.push({ date: n.created_at, html: `<div class="yu-ev${Date.parse(n.created_at) > socialSeen() ? ' new' : ''}">${noteHtml(n)}</div>` });
-    for (const r of myReplies()) for (const i of answersTo(r)) ev.push({ date: i.date, html: `<article class="yu-ev${i.read ? '' : ' new'}">${nbFace(nbWho(i), 'nb-av md')}<div class="nb-main"><div class="nb-by"><b>${nbName(i)}</b><span>answered your reply to “${esc(r.title)}”</span><time>${esc(fmtWhen(i.date))}</time></div><button class="nb-title sm" data-open="${esc(i.id)}">${esc(headline(i))}</button><div class="nb-acts"><button class="linkish" data-open="${esc(i.id)}">Read</button><button class="linkish" data-talk="open" data-url="${esc(r.url)}">Your reply</button></div></div></article>` });
+    for (const r of myReplies()) for (const i of answersTo(r)) ev.push({ date: i.date, html: `<article class="yu-ev${isWeb(i.image) ? ' ev-has' : ''}${i.read ? '' : ' new'}">${nbFace(nbWho(i), 'nb-av md')}<div class="nb-main"><div class="nb-by"><b>${nbName(i)}</b><span>answered your reply to “${esc(r.title)}”</span><time>${esc(fmtWhen(i.date))}</time></div><button class="nb-title sm" data-open="${esc(i.id)}">${esc(headline(i))}</button><div class="nb-acts"><button class="linkish" data-open="${esc(i.id)}">Read</button><button class="linkish" data-talk="open" data-url="${esc(r.url)}">Your reply</button></div></div>${isWeb(i.image) ? `<button class="ev-picb" data-open="${esc(i.id)}" aria-label="Open the post"><img class="ev-pic" src="${esc(i.image)}" alt="" loading="lazy" referrerpolicy="no-referrer"></button>` : ''}</article>` });
     for (const n of SOC.mentions || []) ev.push({ date: n.created_at, html: `<div class="yu-ev${Date.parse(n.created_at) > socialSeen() ? ' new' : ''}">${noteHtml(n)}</div>` });
     // a Webmention from a blog you read is the same news as its post linking to you: keep the post
     const linking = S.items.filter(i => x.toMe.has(i.id));
