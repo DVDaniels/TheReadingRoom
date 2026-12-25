@@ -9,13 +9,13 @@ NEW
 - Café, You: photos show beside your posts, in replies and mentions, and with comments on your site. Pictures marked sensitive stay hidden.
 - Café, You: press a picture with a play mark to watch the video right there.
 - Videos: what the YouTube channels you follow have live or premiering, now or next, with a countdown. Tap Remind me for an alert 10 minutes before.
-- Videos has a calendar of the last 30 days. Pick a day to see what was on, then play it right there or share it. A blue dot means not watched yet.
-- Videos: tap a channel's name to open its page, with its videos, right in the app.
-- When several videos are live, the big one at the top takes turns.
+- Videos has a calendar. Pick a day to see what was on, then play it right there or share it. All videos goes back as far as your channels' feeds do.
+- Videos: tap a channel's name, or a favorite in the sidebar, to open its page right in the app.
+- Live videos have a Chat button. On the Mac, YouTube's chat opens in a small window while you watch.
 - Everything you haven't watched, under the calendar, puts what you missed in one list.
 - Type in the Videos search, then tap Search YouTube to look through all of YouTube. On the Mac, Follow channel in the web window adds a channel you find.
 - On the Mac, Add my YouTube subscriptions (in Add a feed) reads the file Google gives you, and you pick which channels to follow.
-- Sort my feeds (in Settings, or above your feeds when many aren't in a folder) puts loose feeds into folders by topic or by kind. You see the folders first and can change anything.
+- Sort my feeds (in Settings, or above your feeds when many aren't in a folder) puts loose feeds into folders by topic or by kind.
 - Tidy my folders (in Settings) has ideas for folders you already have: split a big one, join two alike, or move a feed that looks out of place. Take the ones you like.
 - Feed checkup (in Settings) helps you clean up feeds. Choose 3 months, 6 months or 1 year of quiet, then unfollow feeds one at a time, or tick several and unfollow them together. Undo brings them back.
 - A feed you unfollow stays gone. Before, another of your devices could bring it back.
@@ -26,7 +26,7 @@ NEW
 FIXED
 - The buttons on a note (Close, Save as draft, Post) always stay on screen, at any text size (⌘+).
 - The button that shows the right side beside a list stays, and hides it again.
-- Café shows a post once when someone puts the same thing in two places, even a very short post.
+- Café shows a post once when someone puts the same thing in two places, even with other words if the photo is the same.
 - Menus open next to their button when the text is turned up.
 - Feed checkup no longer lists your own Saved pages as a quiet feed.
 - YouTube channels no longer show up as having updated their /now page.
@@ -37,11 +37,11 @@ CHANGED
 
 PLEASE TRY
 - In Videos, tap a channel's name. Does its page look right, and do its videos play?
+- Open Chat on a live stream. Can you sign in and send a message?
 - On the Mac, search YouTube from Videos, open a channel and press Follow channel. Is it the right one?
 - If you've connected Bluesky, Mastodon, Tumblr or Flickr, open Café, then You. Are the numbers and pictures right?
 - If you follow YouTube channels, open Videos. Is it right about what's on, and which are premieres?
 - Open Settings, Sort my feeds. Are the topics right? Which feeds landed in the wrong place or under Not sure?
-- Open Settings, Tidy my folders. Do the ideas make sense for your feeds?
 - Open Settings, Feed checkup. Unfollow a quiet feed, then press Undo. Did it come back in its folder, with anything you saved?
 
 Tell us what you find: readingroomapp.com/support
