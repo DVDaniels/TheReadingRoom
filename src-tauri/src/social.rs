@@ -283,6 +283,10 @@ pub struct Note {
     pub image_alt: String,
     /// How many photos or videos the post carries itself. 0 when `image` is only the link card's picture.
     pub photos: usize,
+    /// The post's own video, to play in the app (`image` is its still)
+    pub video: String,
+    /// The title a blog post arrives with on Mastodon: the first line of `text`
+    pub heading: String,
     pub likes: i64,
     pub reposts: i64,
     /// Who reposted or boosted it into your timeline, if that's how it arrived
@@ -609,6 +613,12 @@ fn bsky_media(embed: &Value) -> (String, String, usize) {
     (still, st(media, "alt"), n)
 }
 
+/// A video a Bluesky post carries itself: its stream's address
+fn bsky_video(embed: &Value) -> String {
+    let media = if embed["media"].is_object() { &embed["media"] } else { embed };
+    Some(st(media, "playlist")).filter(|u| u.starts_with("https://")).unwrap_or_default()
+}
+
 /// The link card or first picture of a Bluesky embed view (external, images, or the media half of recordWithMedia)
 fn bsky_card(embed: &Value) -> (String, String, String, String) {
     let ext = if embed["external"].is_object() { &embed["external"] } else { &embed["media"]["external"] };
@@ -676,6 +686,7 @@ fn bsky_note(post: &Value, kind: &str) -> Note {
         image: if photo.is_empty() { card_pic } else { photo },
         image_alt,
         photos,
+        video: if hidden { String::new() } else { bsky_video(&post["embed"]) },
         quote: bsky_quote(&post["embed"]),
         root_id: st(rec, "reply.root.uri"),
         root_cid: st(rec, "reply.root.cid"),
@@ -823,6 +834,24 @@ fn masto_person(a: &Value) -> Person {
     }
 }
 
+/// A Mastodon post's words, and the title when it's a blog post that came over the fediverse. Mastodon turns that title
+/// into a bold first paragraph with blank lines after it: here it's a line of its own, right above the words, and
+/// there's never more than one empty line in a row.
+fn masto_text(html: &str) -> (String, String) {
+    static HEAD: OnceLock<regex::Regex> = OnceLock::new();
+    static GAPS: OnceLock<regex::Regex> = OnceLock::new();
+    let head = HEAD.get_or_init(|| regex::Regex::new(r"(?is)^\s*(?:<p>\s*<strong>([^<]+)</strong>\s*</p>|<h[1-6][^>]*>([^<]+)</h[1-6]>)").unwrap());
+    let tidy = |t: &str| GAPS.get_or_init(|| regex::Regex::new(r"\n(?:[^\S\n]*\n){2,}").unwrap()).replace_all(&html_text(t), "\n\n").to_string();
+    if let Some(c) = head.captures(html) {
+        let title = html_text(c.get(1).or_else(|| c.get(2)).map_or("", |m| m.as_str()));
+        let body = tidy(&html[c[0].len()..]);
+        if !title.is_empty() && !body.is_empty() {
+            return (format!("{title}\n{body}"), title);
+        }
+    }
+    (tidy(html), String::new())
+}
+
 /// The photos or video a Mastodon post carries itself: the first one's preview and description, and how many there are
 fn masto_media_of(s: &Value) -> (String, String, usize) {
     let shown: Vec<&Value> = s["media_attachments"].as_array()
@@ -835,12 +864,19 @@ fn masto_note(s: &Value, kind: &str) -> Note {
     // marked sensitive by its writer: Mastodon hides the pictures until you ask, so none here
     let hidden = s["sensitive"].as_bool().unwrap_or(false);
     let (photo, image_alt, photos) = if hidden { Default::default() } else { masto_media_of(s) };
+    // plays in the app when the video is what `image` shows (the first one)
+    let video = s["media_attachments"].as_array().filter(|_| !hidden)
+        .and_then(|a| a.iter().find(|m| st(m, "preview_url") == photo && matches!(st(m, "type").as_str(), "video" | "gifv")))
+        .map(|m| st(m, "url")).filter(|u| u.starts_with("https://")).unwrap_or_default();
+    let (text, heading) = masto_text(&st(s, "content"));
     Note {
         network: masto_key().into(),
         id: st(s, "id"),
         url: st(s, "url"),
         author: masto_person(&s["account"]),
-        text: html_text(&st(s, "content")),
+        text,
+        heading,
+        video,
         created_at: st(s, "created_at"),
         replies: s.get("replies_count").and_then(|x| x.as_i64()).unwrap_or(0),
         likes: s.get("favourites_count").and_then(|x| x.as_i64()).unwrap_or(0),
@@ -3941,6 +3977,22 @@ mod quote_tests {
         assert_eq!((n.image.as_str(), n.image_alt.as_str(), n.photos), ("https://m/1.jpg", "A lake", 2));
         assert_eq!((toot(false, json!([])).image.as_str(), toot(false, json!([])).photos), ("https://m/card.jpg", 0));
         assert_eq!(toot(true, two).image, "");
+    }
+
+    #[test]
+    fn mastodon_blog_post_title_sits_on_its_words() {
+        let (text, heading) = masto_text("<p><strong>The Yule Log</strong></p>\n\n<p>A tradition.</p><p><a href=\"https://e/f\">https://e/f</a></p>");
+        assert_eq!((text.as_str(), heading.as_str()), ("The Yule Log\nA tradition.\n\nhttps://e/f", "The Yule Log"));
+        assert_eq!(masto_text("<p>One</p>\n\n\n<p>Two</p>"), ("One\n\nTwo".into(), String::new()));
+        assert_eq!(masto_text("<p><strong>Only this</strong></p>"), ("Only this".into(), String::new()));
+    }
+
+    #[test]
+    fn videos_to_play() {
+        let toot = |sensitive: bool| masto_note(&json!({ "id": "1", "account": {}, "sensitive": sensitive, "media_attachments": [{ "type": "video", "preview_url": "https://m/v.jpg", "url": "https://m/v.mp4" }] }), "post").video;
+        assert_eq!((toot(false).as_str(), toot(true).as_str()), ("https://m/v.mp4", ""));
+        let b = bsky_note(&json!({ "uri": "at://a/app.bsky.feed.post/1", "author": {}, "record": {}, "embed": { "$type": "app.bsky.embed.video#view", "thumbnail": "https://cdn/v.jpg", "playlist": "https://video/p.m3u8" } }), "post");
+        assert_eq!(b.video, "https://video/p.m3u8");
     }
 
     #[test]

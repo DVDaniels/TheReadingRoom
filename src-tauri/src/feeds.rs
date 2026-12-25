@@ -1091,6 +1091,42 @@ Tools: https://example.com/tools?a=1&amp;b=2</media:description>
 
 // ------------------------------------------------------------------ pictures from the story's web page
 
+/// The first video a blog post shows in its own words: a YouTube player (as its watch address) or a video file.
+/// Never asks YouTube itself: its pages aren't read.
+pub async fn page_video(client: &reqwest::Client, link: &str) -> Option<String> {
+    let base = url::Url::parse(link).ok()?;
+    let host = base.host_str()?.trim_start_matches("www.").to_lowercase();
+    if ["youtube.com", "youtu.be", "youtube-nocookie.com"].iter().any(|h| host == *h || host.ends_with(&format!(".{h}"))) {
+        return None;
+    }
+    let mut resp = client.get(link).timeout(Duration::from_secs(12)).send().await.ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let final_url = resp.url().clone();
+    let mut buf: Vec<u8> = Vec::new();
+    while let Ok(Some(chunk)) = resp.chunk().await {
+        buf.extend_from_slice(&chunk);
+        if buf.len() > 1_500_000 {
+            break;
+        }
+    }
+    pick_page_video(&String::from_utf8_lossy(&buf), &final_url)
+}
+
+pub fn pick_page_video(html: &str, base: &url::Url) -> Option<String> {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| Regex::new(r#"(?is)<iframe\b[^>]*?\bsrc\s*=\s*["']?(?:https?:)?//(?:www\.)?youtube(?:-nocookie)?\.com/embed/([A-Za-z0-9_-]{11})|<video\b[^>]*?\ssrc\s*=\s*["']([^"']+)["']"#).unwrap());
+    // the post itself, past the page's header and menus
+    let from = ["class=\"entry-content", "entry-content", "<article", "<main"].iter().find_map(|m| html.find(m)).unwrap_or(0);
+    let c = re.captures(&html[from..])?;
+    if let Some(id) = c.get(1) {
+        return Some(format!("https://www.youtube.com/watch?v={}", id.as_str()));
+    }
+    let src = html_escape::decode_html_entities(c.get(2)?.as_str()).to_string();
+    base.join(&src).ok().filter(|u| u.scheme() == "https").map(|u| u.to_string())
+}
+
 /// The picture a web page offers for sharing (og:image, twitter:image or image_src), if any.
 /// Only reads the top of the page, where those tags live.
 pub async fn page_image(client: &reqwest::Client, link: &str) -> Option<String> {
@@ -1168,7 +1204,16 @@ pub fn pick_page_image(html: &str, base: &url::Url) -> Option<String> {
 
 #[cfg(test)]
 mod page_image_tests {
-    use super::pick_page_image;
+    use super::{pick_page_image, pick_page_video};
+
+    #[test]
+    fn finds_a_posts_video() {
+        let base = url::Url::parse("https://e.com/a/").unwrap();
+        let yt = r#"<header><video src="/top.mp4"></video></header><div class="entry-content wp"><p>Hi</p><iframe loading="lazy" title="Log" src="https://www.youtube.com/embed/VEx4KMzPegc?feature=oembed"></iframe></div>"#;
+        assert_eq!(pick_page_video(yt, &base).as_deref(), Some("https://www.youtube.com/watch?v=VEx4KMzPegc"));
+        assert_eq!(pick_page_video(r#"<article><video controls src="/v.mp4?a=1&amp;b=2"></video></article>"#, &base).as_deref(), Some("https://e.com/v.mp4?a=1&b=2"));
+        assert_eq!(pick_page_video("<article><p><a href='https://youtu.be/VEx4KMzPegc'>a link</a></p></article>", &base), None);
+    }
     #[test]
     fn picks_open_graph_and_resolves_relative() {
         let base = url::Url::parse("https://example.com/post/1").unwrap();

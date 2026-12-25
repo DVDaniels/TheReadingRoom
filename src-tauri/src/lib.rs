@@ -3785,6 +3785,18 @@ async fn page_images(state: State<'_, Shared>, urls: Vec<String>) -> Result<Vec<
         .await)
 }
 
+/// The videos a few blog posts show, to play them in the Café.
+#[tauri::command]
+async fn page_videos(state: State<'_, Shared>, urls: Vec<String>) -> Result<Vec<(String, String)>, String> {
+    use futures::stream::{self, StreamExt};
+    let client = state.client.clone();
+    Ok(stream::iter(urls.into_iter().take(40))
+        .map(|u| { let c = client.clone(); async move { let v = feeds::page_video(&c, &u).await.unwrap_or_default(); (u, v) } })
+        .buffer_unordered(6)
+        .collect()
+        .await)
+}
+
 /// Search a topic for Discover: news coverage and personal sites, without following anything yet.
 #[tauri::command]
 async fn topic_search(state: State<'_, Shared>, query: String) -> Result<topics::Results, String> {
@@ -4546,6 +4558,7 @@ pub fn run() {
             books_opened,
             audiobook,
             page_images,
+            page_videos,
             social::site_accounts,
             social::social_resolve,
             social::social_lookup,

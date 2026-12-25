@@ -1613,6 +1613,7 @@
   function renderListNow() {
     document.body.classList.toggle('sa-plain', S.view === 'search' && !SR.q);
     syncHome(); paintUpNext();
+    if (S.view !== 'talk') leaveNoteVideo();
     if (S.view === 'discover') { $('list').innerHTML = discoverHtml(); return; }
     if (S.view === 'readers') { $('list').innerHTML = fellowHtml(); return; }
     if (S.view === 'trending') { $('list').innerHTML = trendingHtml(); return; }
@@ -1625,7 +1626,8 @@
       const keep = open && { id: open.closest('.n-box').dataset.box.slice(3), text: open.value, focus: document.activeElement === open, at: open.selectionStart };
       // a reply to a comment on your site (On your site): its words are kept as a draft; keep the caret too
       const sc = $('scText'), scKeep = sc && document.activeElement === sc && { at: sc.selectionStart };
-      $('list').innerHTML = talkHtml();
+      const html = talkHtml();
+      if (!redrawAround($('list'), html)) { leaveNoteVideo(); $('list').innerHTML = html; }
       if (keep) { const it = item(keep.id); if (it) nbReplyBox(null, it, keep); }
       if (scKeep && $('scText')) { const t = $('scText'); t.focus({ preventScroll: true }); try { t.setSelectionRange(scKeep.at, scKeep.at); } catch {} }
       return;
@@ -9337,13 +9339,17 @@
       ${q.text ? `<p class="nq-text">${linkText(q.text)}</p>` : ''}${pic}${card}
     </div>`;
   }
+  // your own post, under its link's title: without the same title again on its first line
+  const postWordsOf = p => p.heading && p.link && p.text.startsWith(p.heading + '\n') ? p.text.slice(p.heading.length + 1) : p.text;
+  // a blog post that came over the fediverse: its title in bold over its words
+  const noteWords = n => n.heading && n.text.startsWith(n.heading + '\n') ? `<b class="n-title">${esc(n.heading)}</b>${linkText(n.text.slice(n.heading.length + 1))}` : linkText(n.text);
   function noteHtml(n, opts = {}) {
     const a = n.author; opts.mine = opts.mine || isMe(a);
     return `<div class="n-note${opts.reply ? ' n-reply' : ''}" style="--d:${Math.min(n.depth || 0, 6)}">
       ${isWeb(a.avatar) ? `<img class="n-av" src="${esc(a.avatar)}" alt="" referrerpolicy="no-referrer">` : `<span class="n-av fav" style="background:hsl(${hueFor(a.handle)} 45% 42%)">${esc((a.name || '?')[0])}</span>`}
       <div class="n-main">
         <div class="n-who"><b>${esc(a.name)}</b> <span>${esc(a.handle)}</span> <span class="n-net">${ICON_NET[n.network]}</span> <time>${esc(fmtWhen(n.created_at))}</time></div>
-        <div class="n-text">${linkText(n.text)}</div>
+        <div class="n-text">${noteWords(n)}</div>
         ${notePic(n)}
         ${quoteHtml(n.quote)}
         ${opts.actions === false ? '' : `<div class="n-acts">
@@ -9356,44 +9362,101 @@
   }
   // Pictures of pages that came without one (a link card with no picture, one of your older posts no longer in your
   // feed), looked up once each while the app is open. Never YouTube: its pages aren't read.
-  const PAGE_PICS = new Map(); // address without its #comment → picture ('' when there's none, or while it's looked up)
-  let pagePicWant = new Set(), pagePicT = 0;
-  function pagePic(url) {
-    const u = (url || '').replace(/#.*$/, '');
-    if (!isWeb(u) || /(^|\.)(youtube(-nocookie)?\.com|youtu\.be)$/i.test(hostOfU(u))) return '';
-    if (!PAGE_PICS.has(u)) {
-      PAGE_PICS.set(u, ''); pagePicWant.add(u);
-      clearTimeout(pagePicT); pagePicT = setTimeout(pagePicLoad, 50);
-    }
-    return PAGE_PICS.get(u);
+  function pageLookup(command) {
+    const known = new Map(); // address without its #comment → what was found ('' when nothing, or while it's looked up)
+    let want = new Set(), timer = 0;
+    const run = async () => {
+      const all = [...want]; want = new Set();
+      let got = false;
+      for (let i = 0; i < all.length; i += 40) {
+        const list = await invoke(command, { urls: all.slice(i, i + 40) }).catch(() => null);
+        for (const [u, x] of list || []) if (isWeb(x)) { known.set(u, x); got = true; }
+      }
+      // don't redraw under a reply you're typing; it shows on the next redraw
+      if (got && S.view === 'talk' && SOC.tab === 'you' && !document.querySelector('.n-form, .sc-rbox')) renderList();
+    };
+    return url => {
+      const u = (url || '').replace(/#.*$/, '');
+      if (!isWeb(u) || /(^|\.)(youtube(-nocookie)?\.com|youtu\.be)$/i.test(hostOfU(u))) return '';
+      if (!known.has(u)) { known.set(u, ''); want.add(u); clearTimeout(timer); timer = setTimeout(run, 50); }
+      return known.get(u);
+    };
   }
-  async function pagePicLoad() {
-    const all = [...pagePicWant]; pagePicWant = new Set();
-    let got = false;
-    for (let i = 0; i < all.length; i += 40) {
-      const list = await invoke('page_images', { urls: all.slice(i, i + 40) }).catch(() => null);
-      for (const [u, img] of list || []) if (isWeb(img)) { PAGE_PICS.set(u, img); got = true; }
+  const pagePic = pageLookup('page_images'), pageVideo = pageLookup('page_videos');
+  // ---- Videos in Café › You play right in the post (David, Dec 25: "can it be played inline in the app instead of
+  // going to my site?"): a video on the post itself, a YouTube link, or the video in the blog post it links to (your
+  // own posts, and posts in your feeds that have one). YouTube plays in its own player, as everywhere in the app.
+  function noteVideo(ps) {
+    const own = ps.find(q => isWeb(q.video));
+    if (own) return { key: own.id, src: own.video, page: own.url, title: clipT(own.text || 'Video', 80) };
+    if (ps.some(q => q.photos)) return null; // its own photos come first
+    const me = myDomain();
+    for (const q of ps) {
+      for (const u of new Set([q.link, ...((q.text || '').match(/https?:\/\/[^\s<>"]+[^\s<>".,;:!?)\]]/g) || [])].filter(Boolean))) {
+        let v = ytId(u) ? u : '';
+        const it = !v && S.items.find(i => i.link && normU(i.link) === normU(u));
+        if (!v && ((me && bareHost(hostOfU(u)) === bareHost(me) && normU(u).includes('/')) || it?.videos)) v = pageVideo(u);
+        if (v) return { key: q.id, yt: ytId(v) || '', src: ytId(v) ? '' : v, page: u, title: q.heading || q.link_title || (it && headline(it)) || 'Video' };
+      }
     }
-    // don't redraw under a reply you're typing; it shows on the next redraw
-    if (got && S.view === 'talk' && SOC.tab === 'you' && !document.querySelector('.n-form, .sc-rbox')) renderList();
+    return null;
+  }
+  const playAttrs = v => `data-talk="nplay" data-np="${esc(v.key)}" data-yt="${esc(v.yt || '')}" data-src="${esc(v.src)}" data-page="${esc(v.page)}" data-vtitle="${esc(v.title)}" aria-label="Play “${esc(v.title)}”" title="Play the video"`;
+  const PLAY_BADGE = '<span class="np-badge" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg></span>';
+  const videoStill = v => v?.yt ? `https://i.ytimg.com/vi/${v.yt}/hqdefault.jpg` : '';
+  function playNote(b) {
+    const on = $('list').querySelector('.np-on'); if (on) on.replaceWith(on._btn); // one thing plays at a time
+    closeMini();
+    const d = b.dataset, el = document.createElement('div');
+    el.className = 'np-on r-video'; el.dataset.np = d.np; el._btn = b; el._v = { v: d.yt, src: d.src, page: d.page, title: d.vtitle };
+    el.innerHTML = d.yt ? ytPlayer(d.yt, d.vtitle, { auto: 1 }) : `<video controls autoplay playsinline src="${esc(d.src)}"></video>`;
+    b.replaceWith(el);
+  }
+  // Going somewhere the post isn't: a video still playing carries on in the corner, like one in a story
+  function leaveNoteVideo() {
+    const el = $('list').querySelector('.np-on'); if (!el) return;
+    const o = el._v, f = el.querySelector('iframe'), v = el.querySelector('video');
+    if (f?._on) openMini({ kind: 'yt', v: o.v, t: f._t, title: o.title, page: o.page });
+    else if (v && !v.paused && !v.ended) openMini({ kind: 'vfile', url: o.src, el: v, title: o.title, page: o.page });
+    el.replaceWith(el._btn);
+  }
+  // A redraw while a video plays: everything around the player is swapped and the player itself is never touched,
+  // since moving it would start it over. False when the new page doesn't have that post.
+  function redrawAround(list, html) {
+    const el = list.querySelector('.np-on'); if (!el) return false;
+    const next = document.createElement('div'); next.innerHTML = html;
+    const spot = [...next.querySelectorAll('[data-np]')].find(x => x.dataset.np === el.dataset.np); if (!spot) return false;
+    const path = (n, root) => { const a = []; for (; n !== root; n = n.parentElement) a.unshift(n); return a; };
+    const was = path(el, list), now = path(spot, next); if (was.length !== now.length) return false;
+    was.forEach((o, i) => {
+      const n = now[i], kids = [...n.parentNode.childNodes], at = kids.indexOf(n);
+      while (o.previousSibling) o.previousSibling.remove();
+      while (o.nextSibling) o.nextSibling.remove();
+      o.before(...kids.slice(0, at)); o.after(...kids.slice(at + 1));
+      if (o !== el) o.className = n.className;
+    });
+    el._btn = spot;
+    return true;
   }
   // A post's picture: the photo you put on it, else the featured image of the post it links to (from your feeds, its
   // link card or its page)
   function postPic(ps, it) {
     const own = ps.find(q => q.photos && isWeb(q.image)), link = ps.find(q => q.link)?.link;
-    const src = own?.image || (it && isWeb(it.image) && it.image) || (ps.find(q => isWeb(q.image)) || {}).image || pagePic(link);
+    const src = own?.image || (it && isWeb(it.image) && it.image) || (ps.find(q => isWeb(q.image)) || {}).image || pagePic(link) || videoStill(noteVideo(ps));
     if (!src) return '';
-    const go = it ? `data-open="${esc(it.id)}"` : `data-talk="open" data-url="${esc(link || ps[0].url)}"`;
-    return `<button class="tp-picb" ${go} aria-label="Open the post"><img class="tp-pic" src="${esc(src)}" alt="${esc(own?.image_alt || '')}" loading="lazy" referrerpolicy="no-referrer">${morePics(own)}</button>`;
+    const vid = noteVideo(ps);
+    const go = vid ? playAttrs(vid) : it ? `data-open="${esc(it.id)}"` : `data-talk="open" data-url="${esc(link || ps[0].url)}"`;
+    return `<button class="tp-picb" ${go}${vid ? '' : ' aria-label="Open the post"'}><img class="tp-pic" src="${esc(src)}" alt="${esc(own?.image_alt || '')}" loading="lazy" referrerpolicy="no-referrer">${vid ? PLAY_BADGE : ''}${morePics(own)}</button>`;
   }
   const morePics = n => n?.photos > 1 ? `<span class="pic-more">+${n.photos - 1}</span>` : '';
   // The picture in a reply or mention: its own photo opens the post, a link card's opens the link
   function notePic(n) {
-    if (!isWeb(n.image)) return '';
+    const vid = noteVideo([n]), src = isWeb(n.image) ? n.image : videoStill(vid);
+    if (!src) return '';
     const it = !n.photos && n.link && S.items.find(i => i.link && normU(i.link) === normU(n.link));
-    const go = it ? `data-open="${esc(it.id)}"` : `data-talk="open" data-url="${esc((!n.photos && n.link) || n.url)}"`;
+    const go = vid ? playAttrs(vid) : it ? `data-open="${esc(it.id)}"` : `data-talk="open" data-url="${esc((!n.photos && n.link) || n.url)}"`;
     const what = n.photos ? `Open on ${NET[n.network]}` : n.link_title || 'Open the link';
-    return `<button class="n-picb" ${go} aria-label="${esc(what)}" title="${esc(what)}"><img class="n-pic" src="${esc(n.image)}" alt="${esc(n.image_alt || '')}" loading="lazy" referrerpolicy="no-referrer">${morePics(n)}</button>`;
+    return `<button class="n-picb" ${go}${vid ? '' : ` aria-label="${esc(what)}" title="${esc(what)}"`}><img class="n-pic" src="${esc(src)}" alt="${esc(n.image_alt || '')}" loading="lazy" referrerpolicy="no-referrer">${vid ? PLAY_BADGE : ''}${morePics(n)}</button>`;
   }
   // One of your posts, small, beside what someone said about it
   function evPic(url, open) {
@@ -9407,7 +9470,7 @@
     return `<article class="t-post${pic ? ' has-pic' : ''}"><div class="tp-row"><div class="tp-main">
       <div class="t-story">${!p.link ? `<span class="t-plain">${ICON_NET[p.network]}</span>` : ''}${p.link ? `<button class="t-link" ${it ? `data-open="${esc(it.id)}"` : `data-talk="open" data-url="${esc(p.link)}"`}>${esc(p.link_title || p.link.replace(/^https?:\/\//, ''))}</button>` : ''}
         <span class="t-when">${ICON_NET[p.network]} ${esc(fmtWhen(p.created_at))}</span></div>
-      ${p.text ? `<p class="t-note">${esc(p.text)}</p>` : ''}
+      ${postWordsOf(p) ? `<p class="t-note">${esc(postWordsOf(p))}</p>` : ''}
       <div class="t-meta"><button class="t-count linkish" data-talk="thread" data-net="${p.network}" data-id="${esc(p.id)}">${p.replies ? `${p.replies} ${p.replies === 1 ? 'reply' : 'replies'}` : 'No replies yet'}${p.replies ? (open ? ' ▴' : ' ▾') : ''}</button>
         ${p.reposts ? `<span>${p.reposts} ${p.network === 'mastodon' ? (p.reposts === 1 ? 'boost' : 'boosts') : (p.reposts === 1 ? 'repost' : 'reposts')}</span>` : ''}${p.likes ? `<span>${p.likes} ${p.network === 'mastodon' ? (p.likes === 1 ? 'favorite' : 'favorites') : (p.likes === 1 ? 'like' : 'likes')}</span>` : ''}
         <button class="linkish" data-talk="reply" data-net="${p.network}" data-id="${esc(p.id)}" data-cid="${esc(p.cid || '')}" data-root="${esc(p.id)}" data-rootcid="${esc(p.cid || '')}" data-handle="">Reply</button>
@@ -9732,7 +9795,7 @@
       <div class="nb-main">
         <div class="nb-by"><button class="nb-name" data-talk="nbwho" data-feed="${esc(f.id)}">${nbFeedName(f)}</button><span class="nb-net">${ICON_NET[n.network] || ''} ${esc(n.author.handle)}</span><time>${esc(fmtWhen(n.created_at))}</time>${n.via ? `<span>boosted by ${esc(n.via)}</span>` : ''}${busy}</div>
         ${pic ? `<div class="nb-split">${pic}<div class="nb-words">` : ''}
-        <p class="nb-text">${linkText(n.text)}</p>
+        <p class="nb-text">${noteWords(n)}</p>
         ${card}
         ${quoteHtml(n.quote)}
         <div class="nb-acts">
@@ -12864,7 +12927,7 @@
     return `<article class="t-post${pic ? ' has-pic' : ''}"><div class="tp-row"><div class="tp-main">
       <div class="t-story">${!lp.link ? `<span class="t-plain">${g.map(q => ICON_NET[q.network]).join('')}</span>` : ''}${lp.link ? `<button class="t-link" ${it ? `data-open="${esc(it.id)}"` : `data-talk="open" data-url="${esc(lp.link)}"`}>${esc(lp.link_title || lp.link.replace(/^https?:\/\//, ''))}</button>` : ''}
         <span class="t-when" title="Posted to ${g.map(q => NET[q.network]).join(' and ')}">${g.map(q => ICON_NET[q.network]).join('')} ${esc(fmtWhen(p.created_at))}</span></div>
-      ${p.text ? `<p class="t-note">${esc(p.text)}</p>` : ''}
+      ${postWordsOf(p) ? `<p class="t-note">${esc(postWordsOf(p))}</p>` : ''}
       <div class="t-meta">${replies ? '' : '<span>No replies yet</span>'}${g.map(per).join('')}
         ${g.map(q => `<button class="linkish" data-talk="open" data-url="${esc(q.url)}">Open on ${NET[q.network]}</button>`).join('')}</div>
       </div>${pic}</div>
@@ -13402,6 +13465,7 @@
     if (e.target.id === 'talkRefresh') { SOC.shared = null; SOC.mentions = null; SOC.comments = null; SOC.tumblr = null; SOC.flickr = null; SOC.whole.clear(); loadTalk(); renderList(); return; }
     const b = e.target.closest('[data-talk]'); if (!b) return;
     const k = b.dataset.talk;
+    if (k === 'nplay') { playNote(b); return; }
     if (k === 'nbwho') { if (!b.dataset.feed) { SOC.nbWho = ''; renderList(); return; }
       if (!SOC.person) SOC.personFrom = { tab: SOC.tab, chip: SOC.youChip, top: $('main').scrollTop };
       SOC.person = b.dataset.feed; SOC.personShown = 15; SOC.tab = 'blogs'; renderList(); $('main').scrollTo({ top: 0 }); return; }
@@ -13700,6 +13764,7 @@
   function openReader(id) {
     const it = item(id); if (!it) return;
     if (S.readerId && S.readerId !== id) toMini(); // what's playing keeps going in the corner
+    if (!isSplit()) leaveNoteVideo(); // the story covers the list
     if (!S.readerId && !isSplit()) listScroll = $('main').scrollTop;
     if (!S.readerId && (S.view === 'talk' || S.view === 'trending')) talkScroll = [$('main').scrollTop, $('listView').scrollTop];
     S.readerId = S.selId = id; S.keep.add(id);
