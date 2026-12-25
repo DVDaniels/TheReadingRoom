@@ -7873,7 +7873,7 @@
     $('mpCodeForm')?.addEventListener('submit', e => { e.preventDefault(); mpFinish({ code: $('mpCode').value, token: null }); });
     $('mpTokenForm')?.addEventListener('submit', e => { e.preventDefault(); mpFinish({ code: null, token: $('mpToken').value }); });
     $('tumblrBlog')?.addEventListener('change', async e => {
-      try { SOC.accounts = await invoke('tumblr_pick_blog', { blog: e.target.value }); WR.at = 0; BLOG.data = null; TBL.data = null; note(`Posting to ${e.target.selectedOptions[0].textContent} now.`); renderRail(); }
+      try { SOC.accounts = await invoke('tumblr_pick_blog', { blog: e.target.value }); WR.at = 0; BLOG.data = null; TBL.data = null; SOC.tbProfile = null; note(`Posting to ${e.target.selectedOptions[0].textContent} now.`); renderRail(); }
       catch (err) { note(msg(err), true); }
     });
     $('ytForm')?.addEventListener('submit', async e => {
@@ -13086,7 +13086,9 @@
   };
   // Your site's comments: when Conversations opens, and every 15 minutes for alerts
   function loadYouTube() {
-    if (!SOC.accounts.youtube || !plusOk()) { SOC.yt = null; return; }
+    if (!SOC.accounts.youtube || !plusOk()) { SOC.yt = null; SOC.ytProfile = null; return; }
+    invoke('youtube_profile').then(p => { SOC.ytProfile = p; SOC.ytProfileErr = ''; if (S.view === 'talk' && SOC.tab === 'you') renderList(); })
+      .catch(e => { SOC.ytProfileErr = msg(e); if (S.view === 'talk' && SOC.tab === 'you') renderList(); });
     invoke('youtube_activity', { posted: ytPosted().map(p => ({ id: p.id, channel: p.channel })) })
       .then(t => { SOC.yt = t || []; SOC.ytErr = ''; youAlerts(); renderRail(); if (S.view === 'talk' || S.view === 'channel') renderList(); })
       .catch(e => { SOC.ytErr = msg(e); if (!SOC.yt && S.view === 'talk') renderList(); });
@@ -13100,6 +13102,9 @@
     if (SOC.accounts.tumblr) invoke('tumblr_activity').then(t => { SOC.tumblr = t || []; SOC.tumblrErr = ''; youAlerts(); if (S.view === 'talk') { renderList(); renderRail(); } })
       .catch(e => { SOC.tumblrErr = msg(e); if (!SOC.tumblr && S.view === 'talk') renderList(); });
     else SOC.tumblr = null;
+    if (SOC.accounts.tumblr) invoke('tumblr_profile').then(p => { SOC.tbProfile = p; SOC.tbProfileErr = ''; if (S.view === 'talk' && SOC.tab === 'you') renderList(); })
+      .catch(e => { SOC.tbProfileErr = msg(e); if (S.view === 'talk' && SOC.tab === 'you') renderList(); });
+    else SOC.tbProfile = null;
     if (SOC.accounts.flickr) invoke('flickr_profile').then(p => { SOC.flProfile = p; SOC.flProfileErr = ''; if (S.view === 'talk' && SOC.tab === 'you') renderList(); })
       .catch(e => { SOC.flProfileErr = msg(e); if (S.view === 'talk' && SOC.tab === 'you') renderList(); });
     else SOC.flProfile = null;
@@ -13139,19 +13144,22 @@
   });
   const inTime = (p, ms, why) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(why), ms))]);
   const fmtN = n => n >= 10000 ? (n / 1000).toFixed(0) + 'K' : n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') + 'K' : String(n || 0);
-  // Your own page (the same page everyone you read has), first in the You tab
-  function myPageCard() {
+  // Your numbers in the You tab: one tile, your page on top and each network you've connected in a row under it
+  // (David, Dec 24: "Instead of the 4 tiles, 1 tile with all the different social media platforms listed under it")
+  const ysNums = l => `<span class="ys-nums">${l.map(([n, label]) => `<span class="ys-num">${n == null ? '' : `<strong>${fmtN(n)}</strong><small>${label}</small>`}</span>`).join('')}</span>`;
+  // Your own page (the same page everyone you read has)
+  function myPageRow() {
     const mine = myFeed();
-    if (!mine) return `<button class="pcard mycard" data-talk="pickmine" title="${esc(CUES.mypage)}">
-        <span class="pav mine-empty">${ICONS.site}</span>
-        <span class="pwho"><b>Your page</b><span class="plain">Show the app which site is yours</span></span></button>`;
+    if (!mine) return `<button class="ys-row ys-me" type="button" data-talk="pickmine" title="${esc(CUES.mypage)}">
+        <span class="ys-ic ys-empty">${ICONS.site}</span>
+        <span class="ys-who"><b>Your page</b><span class="plain">Show the app which site is yours</span></span></button>`;
     const pid = personId(mine.id), ids = new Set(S.feeds.filter(g => personId(g.id) === pid || g.id === pid).map(g => g.id));
     const month = S.items.filter(i => ids.has(i.feed_id) && Date.now() - Date.parse(i.date) < 30 * DAY).length;
     const x = nbIndex(), links = S.items.filter(i => x.toMe.has(i.id) && Date.now() - Date.parse(i.date) < 30 * DAY).length;
-    return `<button class="pcard mycard" data-talk="nbwho" data-feed="${esc(pid)}" title="${esc(CUES.mypage)}">
-        <span class="pav mine-face">${nbFace(mine, 'nb-av md')}</span>
-        <span class="pwho"><b>Your page</b><span>${esc(mine.title)} · ${esc(bareHost(hostOfU(isWeb(mine.site) ? mine.site : mine.url)))}</span></span>
-        <span class="pnums"><span class="pnum"><strong>${fmtN(month)}</strong><small>Posts this month</small></span><span class="pnum"><strong>${fmtN(links)}</strong><small>Linked to you</small></span></span></button>`;
+    return `<button class="ys-row ys-me" type="button" data-talk="nbwho" data-feed="${esc(pid)}" title="${esc(CUES.mypage)}">
+        <span class="ys-face">${nbFace(mine, 'nb-av md')}</span>
+        <span class="ys-who"><b>Your page</b><span>${esc(mine.title)} · ${esc(bareHost(hostOfU(isWeb(mine.site) ? mine.site : mine.url)))}</span></span>
+        ${ysNums([[links, 'Linked to you'], [month, 'Posts this month']])}</button>`;
   }
   // No site marked as yours yet: pick it from the people you follow, or add it
   function openPickMine() {
@@ -13165,29 +13173,36 @@
   }
   function profilesHtml() {
     const ps = SOC.profiles || [];
-    const missing = anySocial() && !ps.length && SOC.profilesErr ? `<p class="note pstrip-note">${esc(SOC.profilesErr)} <button class="linkish" type="button" data-talkagain>Try again</button> · <button class="linkish" type="button" data-talkdiag>What’s stuck?</button></p>` : '';
-    return `<div class="pstrip">${myPageCard()}${missing}${ps.map(p => {
+    const missing = anySocial() && !ps.length && SOC.profilesErr ? `<p class="note ys-note">${esc(SOC.profilesErr)} <button class="linkish" type="button" data-talkagain>Try again</button> · <button class="linkish" type="button" data-talkdiag>What’s stuck?</button></p>` : '';
+    return `<div class="ys">${myPageRow()}${missing}${ps.map(p => {
       const fresh = (SOC.followers || []).filter(f => f.network === p.network && Date.now() - Date.parse(f.followed_at) < WEEK_MS).length;
-      return `<button class="pcard" data-talk="open" data-url="${esc(p.url)}" title="Open your ${NET[p.network]} profile">
-        <span class="pav">${isWeb(p.avatar) ? `<img src="${esc(p.avatar)}" alt="" referrerpolicy="no-referrer">` : esc((p.name || '?')[0])}<span class="net">${ICON_NET[p.network]}</span></span>
-        <span class="pwho"><b>${esc(p.name)}</b><span>${esc(p.handle)}</span></span>
-        <span class="pnums"><span class="pnum"><strong>${fmtN(p.followers)}</strong><small>Followers</small>${fresh ? `<em>+${fresh} this week</em>` : ''}</span>
-          <span class="pnum"><strong>${fmtN(p.following)}</strong><small>Following</small></span><span class="pnum"><strong>${fmtN(p.posts)}</strong><small>Posts</small></span></span></button>`;
-    }).join('')}${flickrCard()}</div>`;
+      return ysRow(p.network, NET[p.network], p.handle, p.url, ysNums([[p.followers, 'Followers'], [p.following, 'Following'], [p.posts, 'Posts']]), fresh ? `+${fresh} <i>${fresh === 1 ? 'follower' : 'followers'} </i>this week` : '');
+    }).join('')}${tumblrRow()}${youtubeRow()}${flickrRow()}</div>`;
   }
-  // Your Flickr, fourth beside your page, Bluesky and Mastodon (David, Dec 6). Only when Flickr is connected.
-  // Flickr's API has no follower count, so it's who you follow, your photos and their views.
-  function flickrCard() {
+  const ysRow = (net, name, handle, url, nums, fresh) => `<button class="ys-row" type="button" data-talk="open" data-url="${esc(url)}" title="Open your ${name} profile">
+        <span class="ys-ic">${ICON_NET[net]}</span>
+        <span class="ys-who"><b>${name}${fresh ? `<em>${fresh}</em>` : ''}</b><span>${esc(handle)}</span></span>
+        ${nums}</button>`;
+  const ysWait = (err, name) => `<span class="ys-wait">${err ? esc(err) : `Looking up your ${name} numbers…`}</span>`;
+  // Your Tumblr (David, Dec 24), when it's connected: the blog you post to
+  function tumblrRow() {
+    const a = SOC.accounts?.tumblr; if (!a) return '';
+    const p = SOC.tbProfile;
+    return ysRow('tumblr', 'Tumblr', `${a.blog}.tumblr.com`, a.site, p ? ysNums([[p.followers, 'Followers'], [p.following, 'Following'], [p.posts, 'Posts']]) : ysWait(SOC.tbProfileErr, 'Tumblr'));
+  }
+  // Your YouTube (David, Dec 24): the channel in use in Your channel
+  function youtubeRow() {
+    const a = SOC.accounts?.youtube; if (!a || !plusOk()) return '';
+    const p = SOC.ytProfile?.channel === a.channel ? SOC.ytProfile : null;
+    return ysRow('youtube', 'YouTube', a.handle || a.name, a.site, p ? ysNums([[p.subscribers, 'Subscribers'], [p.views, 'Views'], [p.count, 'Videos']]) : ysWait(SOC.ytProfileErr, 'YouTube'));
+  }
+  // Your Flickr, after Bluesky and Mastodon (David, Dec 6). Only when Flickr is connected.
+  // Flickr's API has no follower count, so it's your photos' views, who you follow and your photos.
+  function flickrRow() {
     const a = SOC.accounts?.flickr; if (!a) return '';
-    const p = SOC.flProfile, url = p?.url || a.site;
-    const face = p?.face || '';
-    const num = (n, label) => n == null ? '' : `<span class="pnum"><strong>${fmtN(n)}</strong><small>${label}</small></span>`;
-    const nums = p ? `${num(p.following, 'Following')}${num(p.photos, 'Photos')}${num(p.views, 'Views')}`
-      : `<span class="plain">${SOC.flProfileErr ? esc(SOC.flProfileErr) : 'Looking up your Flickr numbers…'}</span>`;
-    return `<button class="pcard" data-talk="open" data-url="${esc(url)}" title="Open your Flickr profile">
-        <span class="pav">${isWeb(face) ? `<img src="${esc(face)}" alt="" referrerpolicy="no-referrer">` : esc(((p?.name || a.name || '?')[0]))}<span class="net">${ICON_NET.flickr}</span></span>
-        <span class="pwho"><b>${esc(p?.name || a.name)}</b><span>flickr.com/photos/${esc(p?.handle || a.handle)}</span></span>
-        <span class="pnums">${nums}</span></button>`;
+    const p = SOC.flProfile;
+    return ysRow('flickr', 'Flickr', `flickr.com/photos/${p?.handle || a.handle}`, p?.url || a.site,
+      p ? ysNums([[p.views, 'Views'], [p.following, 'Following'], [p.photos, 'Photos']]) : ysWait(SOC.flProfileErr, 'Flickr'));
   }
   const normLink = u => (u || '').replace(/^https?:\/\/(www\.)?/, '').replace(/[?#].*$/, '').replace(/\/$/, '').toLowerCase();
   const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };

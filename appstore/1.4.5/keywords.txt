@@ -1,0 +1,1 @@
+feed,newsletter,indieweb,blogroll,mastodon,bluesky,news,journal,opml,atom,tumblr,epub,writers,indie
