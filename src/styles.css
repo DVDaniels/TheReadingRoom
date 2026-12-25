@@ -2368,13 +2368,12 @@ button.nb-count:hover { color: var(--accent); text-decoration: underline; }
 
 /* Videos: channels your people share, and "Follow this channel" under a video */
 /* Videos › what's live or premiering from the YouTube channels you follow: the big one, the days around today, Catch up */
-.lvtoday { margin: 4px 0 20px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); overflow: hidden; }
+.lvtoday { container: lvt / inline-size; margin: 4px 0 20px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); overflow: hidden; }
 .lv-sec { padding: 14px 16px; border-top: 1px solid var(--line); }
 .lv-sec:first-child { border-top: 0; }
 .lvtoday h3 { margin: 0; font-size: 1rem; }
 .lvtoday h4 { margin: 0 0 10px; font-size: 15px; font-weight: 600; }
 .lvtoday .note { margin: 4px 0 0; color: var(--muted); font-size: .82em; }
-.lvtoday .lv-from { margin: 0; padding: 0 16px 14px; }
 .lvtoday button { font-family: var(--font-ui); }
 .lv-hero { position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; max-height: 340px; padding: 0; border: 0; background: #000; color: #fff; text-align: left; cursor: pointer; overflow: hidden; }
 .lv-hero img { display: block; width: 100%; height: 100%; object-fit: cover; }
@@ -2402,22 +2401,51 @@ button.nb-count:hover { color: var(--accent); text-decoration: underline; }
 .lv-bell.on { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
 .lv-soon { color: var(--muted); font-size: 12.5px; }
 .lv-more { font-size: 13px; }
+.lv-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.lvtoday .lv-head h4 { margin: 0 auto 0 0; }
+.lv-head h4 span { margin-left: 8px; font-size: 13px; font-weight: 400; color: var(--muted); }
+.lv-seg { display: inline-flex; padding: 3px; border-radius: 999px; background: var(--accent-soft); }
+.lv-seg button { padding: 5px 11px; border: 0; border-radius: 999px; background: none; color: var(--ink); font-size: 12.5px; cursor: pointer; }
+.lv-seg button[aria-pressed="true"] { background: var(--surface); color: var(--accent); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.14); }
+html[data-skin="midnight"] .lv-seg button[aria-pressed="true"] { background: #fff; color: #000; }
+.lv-arrows { display: inline-flex; }
+.lv-arrows .icon { font-size: 22px; line-height: 1; color: var(--ink); }
+.lv-arrows .icon:disabled { opacity: .3; }
 .lv-week { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 3px; }
-.lv-day { display: flex; flex-direction: column; align-items: center; gap: 5px; min-height: 84px; padding: 7px 0 8px; border-radius: 10px; font-size: 11.5px; color: var(--muted); }
+.lv-day { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 5px; min-width: 0; min-height: 104px; padding: 7px 4px 8px; border: 1.5px solid transparent; border-radius: 10px; background: none; color: var(--muted); font-size: 11.5px; cursor: pointer; }
+.lv-day:disabled { cursor: default; }
 .lv-day b { font-size: 14px; font-weight: 600; line-height: 1; color: var(--ink); }
-.lv-day.now { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
-.lv-av { width: 26px; height: 26px; margin-top: 2px; padding: 0; border: 0; border-radius: 50%; background: hsl(var(--h) 45% 42%); color: #fff; font-size: 11px; font-weight: 700; line-height: 26px; text-align: center; cursor: pointer; }
-.lv-av.live, .lv-av.upcoming { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px #C8322B; }
-.lv-av.upcoming { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px #6D4AFF; }
-.lv-cards { display: flex; align-items: flex-start; gap: 12px; margin: 0 -16px; padding: 0 16px 2px; overflow-x: auto; scrollbar-width: none; scroll-padding: 16px; scroll-snap-type: x proximity; }
-.lv-cards::-webkit-scrollbar { display: none; }
-.lv-card { flex: 0 0 188px; padding: 0; border: 0; background: none; color: inherit; text-align: left; font-size: 12.5px; line-height: 1.35; cursor: pointer; scroll-snap-align: start; }
-.lv-card b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-bottom: 2px; font-size: 13.5px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
-.lv-card > span { display: block; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lv-card .lv-still { position: relative; margin-bottom: 8px; border-radius: 10px; background: #000; aspect-ratio: 16 / 9; }
-.lv-still img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.lv-still i { position: absolute; right: 6px; bottom: 6px; padding: 3px 5px; border-radius: 4px; background: rgba(0,0,0,.8); color: #fff; font: 600 11px/1 var(--font-ui); }
-.lv-go { position: absolute; left: 50%; top: 50%; display: grid; place-items: center; width: 34px; height: 34px; margin: -17px; padding-left: 2px; border-radius: 50%; background: rgba(0,0,0,.62); color: #fff; font-size: 13px; }
+.lv-day.now > span:first-child, .lv-day.now b { color: var(--accent); font-weight: 700; }
+.lv-day:not(:disabled):hover { background: var(--accent-soft); }
+.lv-day[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.lv-day em { font-style: normal; font-size: 11px; }
+.lv-th { position: relative; display: block; width: 100%; margin-top: 2px; }
+.lv-th img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; background: #000; }
+.lv-th.new::after { content: ''; position: absolute; right: -3px; top: -4px; width: 11px; height: 11px; box-sizing: border-box; border: 2px solid var(--surface); border-radius: 50%; background: #2F7FE0; }
+.lv-th.seen img { opacity: .4; }
+.lv-th.seen::after { content: '✓'; position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font: 700 14px/1 var(--font-ui); text-shadow: 0 0 3px #000, 0 0 3px #000; }
+.lv-th.live img, .lv-th.upcoming img { outline: 2px solid #C8322B; outline-offset: 1px; }
+.lv-th.upcoming img { outline-color: #7B8494; }
+.lv-th.upcoming.prem img { outline-color: #6D4AFF; }
+.lv-dows, .lv-month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.lv-dows { margin-bottom: 4px; text-align: center; font-size: 11.5px; color: var(--muted); }
+.lv-month .lv-day { min-height: 62px; padding: 6px 5px; border-color: var(--line); }
+.lv-month .lv-day[aria-pressed="true"] { border-color: var(--accent); }
+.lv-month .lv-day.out { visibility: hidden; }
+.lv-month .lv-day em { position: absolute; right: 5px; top: 5px; font-size: 10px; line-height: 1; }
+.lv-item { display: grid; grid-template-columns: 132px minmax(0, 1fr) auto; gap: 13px; align-items: center; padding: 10px 0; }
+.lv-item + .lv-item { border-top: 1px solid var(--line); }
+.lv-item .lv-pic { position: relative; }
+.lv-item .lv-pic i { position: absolute; right: 5px; bottom: 5px; padding: 3px 5px; border-radius: 4px; background: rgba(0,0,0,.8); color: #fff; font: 600 11px/1 var(--font-ui); }
+.lv-item.seen .lv-pic img { opacity: .55; }
+.lv-item.seen .lv-body b { font-weight: 500; color: var(--muted); }
+.lv-body .lv-dot { display: inline-block; width: 8px; height: 8px; margin: 0 7px 1px 0; border-radius: 50%; background: #2F7FE0; }
+.lv-mark { margin-top: 4px; font-size: 12.5px; }
+.lv-watch { white-space: nowrap; }
+.lv-watch span { margin-left: 6px; }
+.lv-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 16px; padding: 12px 16px 14px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--muted); }
+.lv-foot .linkish { font-size: 13px; font-weight: 600; }
+@container lvt (max-width: 460px) { .lv-item { grid-template-columns: 104px minmax(0, 1fr) auto; gap: 10px; } .lv-item .lv-watch { min-width: 44px; } .lv-item .lv-watch span, .lv-sec:has(.lv-week) .lv-head h4 span { display: none; } .lv-week { gap: 2px; } .lv-week .lv-day { padding-left: 2px; padding-right: 2px; } .lv-week .lv-th img { aspect-ratio: 1; } }
 .mychans { margin: 4px 0 14px; }
 .mychans .mc-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
 .mychans h3 { margin: 0; font-size: 1rem; }

@@ -2330,7 +2330,7 @@
         <dl class="g-defs">
           <dt>Today</dt><dd>A morning paper: a short briefing, then everything new from the last day. Under the briefing, <b>Waiting for you</b> lists only what’s for you: replies, comments and links to your posts, messages, emails from people and the post you were writing. Tap a line to go right to it. When nothing is waiting, it isn’t there.</dd>
           <dt>People</dt><dd>Only individuals writing on their own sites. Use “Choose who’s here” to say who counts.</dd>
-          <dt>Videos</dt><dd>YouTube, PeerTube and other channels you follow, and video podcasts, kept out of Today. At the top is what those YouTube channels have live or premiering, now or next, with a bell for a reminder, and what they had on lately. Videos play in the app, and a small player keeps playing while you move around; drag it to any corner. <b>Find channels</b> at the top finds new ones.</dd>
+          <dt>Videos</dt><dd>YouTube, PeerTube and other channels you follow, and video podcasts, kept out of Today. At the top is what those YouTube channels have live or premiering, now or next, with a bell for a reminder. Under it is a calendar of the last 30 days: pick a day to see what was on, with a dot on what you haven’t watched. Videos play in the app, and a small player keeps playing while you move around; drag it to any corner. <b>Find channels</b> at the top finds new ones.</dd>
           <dt>Morning Edition</dt><dd>Yesterday’s reading laid out as a front page.</dd>
           <dt>Email</dt><dd>Read and answer one mailbox of your own, beside everything else. Newsletters, stores and services are kept apart from people.</dd>
         </dl>
@@ -5027,15 +5027,17 @@
   // keeping what the API says for 30 days, so anything older is forgotten; and they don't allow working out new
   // statistics from it, so there are no counts of channels or usual times here.
   // LV.v: video id → { s: 'live' | 'upcoming' | 'ended' | 'none', t: title, at: start (ms), c: when YouTube said so
-  // (ms), f: feed address, p: a premiere, d: length (seconds), n: views, w: watching now }
+  // (ms), f: feed address, p: a premiere, d: length (seconds), n: views, w: watching now,
+  // r: watched (kept here for a stream whose story is no longer loaded) }
   const LV = (() => { let d = null; try { d = JSON.parse(store.get('lvSeen') || 'null'); } catch {}
     // what YouTube said more than 30 days ago isn't shown or kept (lvCheck deletes it for good); the first version kept
     // streams that were over as 'none', so those are asked about once more
     const now = Date.now(), v = Object.fromEntries(Object.entries(d?.v || {}).filter(([, x]) => x.c && now - x.c <= 30 * DAY && (d.k === 2 || x.s !== 'none')));
-    return { v, rem: d?.rem || {}, busy: false, wait: 0, more: false }; })();
+    return { v, rem: d?.rem || {}, busy: false, wait: 0, more: false,
+      month: !!d?.month, all: !!d?.all, off: 0, sel: null, left: false, leftN: 20 }; })(); // the calendar: a month or a week, every video or only live ones, how many weeks or months from now, the open day, the not-watched list
   const LV_LATELY = 30 * DAY, LV_KEEP = 30 * DAY, LV_BELL = '<path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7"/><path d="M10 20a2 2 0 0 0 4 0"/>';
   const lvOn = () => !!APP?.yt_live && videosOn();
-  const lvSave = () => store.set('lvSeen', JSON.stringify({ k: 2, v: LV.v, rem: LV.rem }));
+  const lvSave = () => store.set('lvSeen', JSON.stringify({ k: 2, v: LV.v, rem: LV.rem, month: LV.month, all: LV.all }));
   const lvTime = ms => new Date(ms).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
   // A look at this one again? A live one every 10 minutes; one to come every 6 hours, every 10 minutes near its start
   // and right when it's due; one that's over once a day for its views, while it's in Catch up
@@ -5066,7 +5068,7 @@
         const on = x && (x.state === 'live' || (x.state === 'upcoming' && at > now - 2 * DAY));
         const was = LV.v[id], over = x?.state === 'ended' && now - at < LV_KEEP;
         // taken down, or never a stream: nothing more to ask about it
-        LV.v[id] = on || over ? { s: x.state, t: x.title, at, c: now, f, p: x.premiere || (over && was?.p) || undefined, d: x.secs || 0, n: x.views || 0, w: x.watching || 0 } : { s: 'none', c: now };
+        LV.v[id] = on || over ? { s: x.state, t: x.title, at, c: now, f, p: x.premiere || (over && was?.p) || undefined, d: x.secs || 0, n: x.views || 0, w: x.watching || 0, r: was?.r } : { s: 'none', c: now, d: x?.secs || 0 };
         if (LV.rem[id]) { if (!on || x.state === 'live') { if (!on) lvRemind(id, false); else delete LV.rem[id]; } else if (was?.at !== at) lvRemind(id, true); }
       }
       LV.wait = 0;
@@ -5125,18 +5127,75 @@
   const lvRowHtml = ([id, x]) => `<div class="lv-row"><button class="lv-pic" ${lvPlay(id, x)}><img src="https://i.ytimg.com/vi/${esc(id)}/mqdefault.jpg" alt="" loading="lazy" referrerpolicy="no-referrer"></button>
       <div class="lv-body"><b>${esc(x.t)}</b><span>${lvTag(x)}${x.s === 'live' ? (x.w ? `${esc(lvNum(x.w))} watching` : 'On now') : `${esc(lvDay(x.at))} ${esc(lvTime(x.at))}`}</span><span>${esc(lvChan(x))}</span></div>
       ${x.s === 'live' ? `<button class="btn primary" ${lvPlay(id, x)}>Watch</button>` : x.at < Date.now() ? '<span class="lv-soon">Any minute</span>' : lvBell(id, x)}</div>`;
-  // Five days back and two ahead: who had something on, and who will
-  function lvWeekHtml(known) {
-    const by = new Map();
-    for (const [id, x] of known) { const n = lvDays(x.at); if (n < -5 || n > 2) continue; const day = by.get(n) || new Map(), was = day.get(x.f); if (!was || (was[1].s === 'ended' && x.s !== 'ended')) day.set(x.f, [id, x]); by.set(n, day); }
-    if (!by.size) return '';
-    const word = { live: 'live now', upcoming: 'coming up', ended: 'was on' };
-    return `<div class="lv-sec"><h4>This week</h4><div class="lv-week">${[-5, -4, -3, -2, -1, 0, 1, 2].map(n => {
-      const d = lvMid(Date.now()); d.setDate(d.getDate() + n);
-      const on = [...(by.get(n)?.values() || [])];
-      return `<div class="lv-day${n ? '' : ' now'}"><span>${n ? esc(d.toLocaleDateString(undefined, { weekday: 'short' })) : 'Today'}</span><b>${d.getDate()}</b>${on.slice(0, 3).map(([id, x]) => { const [h, l] = tileFor(lvFeed(x)).split('|'); return `<button class="lv-av ${x.s}" type="button" data-lvplay="${esc(id)}" style="--h:${h}" title="${esc(`${lvChan(x)}: ${x.t}`)}" aria-label="${esc(`${lvChan(x)}, ${word[x.s]}: ${x.t}`)}">${esc(l.toUpperCase())}</button>`; }).join('')}${on.length > 3 ? `<span>+${on.length - 3}</span>` : ''}</div>`; }).join('')}</div></div>`;
+  // ---- The calendar under it (David, Dec 25: "Nice to be able to go back and look at what I missed"): a picture for
+  // each video on its day, marked watched or not. Pick a day to see everything from it below, ready to play. It goes back
+  // 30 days, as far as what YouTube says may be kept. "All videos" adds the channels' other videos, from their feeds.
+  const LV_BACK = 30;
+  // Every video the calendar knows: { id, t, at, f: feed, x: what YouTube said (none for an ordinary video), d, item, seen }
+  function lvAll() {
+    const now = Date.now(), out = new Map(), mine = new Map(), chans = new Map(S.feeds.filter(isYouTubeFeed).map(f => [f.id, f]));
+    for (const i of S.items) { const f = chans.get(i.feed_id), id = f && ytId(i.link); if (id && !mine.has(id)) mine.set(id, [i, f]); }
+    for (const [id, x] of Object.entries(LV.v)) {
+      const f = x.s !== 'none' && lvFeed(x); if (!f) continue;
+      const i = mine.get(id)?.[0]; if (i) x.r = i.read ? 1 : undefined;
+      if (x.s === 'upcoming' && x.at < now - 3600e3) { mine.delete(id); continue; } // an hour late: it isn't coming
+      out.set(id, { id, t: x.t, at: x.at, f, x, d: x.d, item: i, seen: !!x.r });
+    }
+    for (const [id, [i, f]] of mine) if (!out.has(id)) { const at = new Date(i.date || 0).getTime(); if (at <= now) out.set(id, { id, t: headline(i), at, f, x: null, d: LV.v[id]?.d || 0, item: i, seen: !!i.read }); }
+    return [...out.values()].filter(v => lvDays(v.at) >= -LV_BACK).sort((a, b) => (b.x?.s === 'live') - (a.x?.s === 'live') || b.at - a.at);
   }
-  const lvCardHtml = ([id, x]) => `<button class="lv-card" ${lvPlay(id, x)}><span class="lv-still"><img src="https://i.ytimg.com/vi/${esc(id)}/mqdefault.jpg" alt="" loading="lazy" referrerpolicy="no-referrer"><span class="lv-go" aria-hidden="true">▶</span>${x.d ? `<i>${lvLen(x.d)}</i>` : ''}</span><b>${esc(x.t)}</b><span>${esc(lvChan(x))}</span><span>${esc(lvDay(x.at))}${x.n ? ` · ${esc(lvNum(x.n))} ${x.n === 1 ? 'view' : 'views'}` : ''}</span></button>`;
+  function lvSetSeen(id, seen) {
+    const x = LV.v[id], it = S.items.find(i => ytId(i.link) === id && isYouTubeFeed(feedById(i.feed_id)));
+    if (x && x.s !== 'none') { x.r = seen ? 1 : undefined; lvSave(); }
+    if (it && !!it.read !== seen) mark(it.id, { read: seen }); else renderList();
+  }
+  const lvPlus = (ms, n) => { const d = lvMid(ms); d.setDate(d.getDate() + n); return d.getTime(); };
+  // The days on show: five back and two ahead, or a calendar month in whole weeks
+  function lvRange() {
+    const today = lvMid(Date.now());
+    if (!LV.month) { const from = lvPlus(today, LV.off * 7 - 5); return { from, to: lvPlus(from, 7), days: 8 }; }
+    const first = new Date(today.getFullYear(), today.getMonth() + LV.off, 1), last = new Date(today.getFullYear(), today.getMonth() + LV.off + 1, 0);
+    return { from: first.getTime(), to: last.getTime(), grid: lvPlus(first, -first.getDay()), days: Math.ceil((first.getDay() + last.getDate()) / 7) * 7 };
+  }
+  const lvShort = ms => new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  const lvLong = ms => new Date(ms).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+  const lvThumb = v => `<span class="lv-th${v.x && v.x.s !== 'ended' ? ` ${v.x.s}${v.x.p ? ' prem' : ''}` : v.seen ? ' seen' : ' new'}"><img src="https://i.ytimg.com/vi/${esc(v.id)}/mqdefault.jpg" alt="" loading="lazy" referrerpolicy="no-referrer"></span>`;
+  function lvItemHtml(v) {
+    const x = v.x, soon = x?.s === 'upcoming', live = x?.s === 'live', play = `type="button" data-lvplay="${esc(v.id)}"`;
+    const bits = [LV.left ? lvDay(v.at) : '', live ? '' : lvTime(v.at), live && x.w ? `${lvNum(x.w)} watching` : '', !live && !soon && x?.n ? `${lvNum(x.n)} ${x.n === 1 ? 'view' : 'views'}` : ''].filter(Boolean).join(' · ');
+    return `<div class="lv-item${v.seen && !live && !soon ? ' seen' : ''}"><button class="lv-pic" ${play} tabindex="-1" aria-hidden="true"><img src="https://i.ytimg.com/vi/${esc(v.id)}/mqdefault.jpg" alt="" loading="lazy" referrerpolicy="no-referrer">${v.d ? `<i>${lvLen(v.d)}</i>` : ''}</button>
+      <div class="lv-body"><b>${live || soon || v.seen ? '' : '<span class="lv-dot" role="img" aria-label="Not watched"></span>'}${esc(v.t)}</b><span>${esc(v.f.title)}</span><span>${live || soon ? lvTag(x) : ''}${esc(bits)}</span>${live || soon ? '' : `<button class="linkish lv-mark" type="button" data-lvseen="${esc(v.id)}" aria-label="Mark ${v.seen ? 'unwatched' : 'watched'}: ${esc(v.t)}">Mark ${v.seen ? 'unwatched' : 'watched'}</button>`}</div>
+      ${soon ? (v.at > Date.now() ? lvBell(v.id, x) : '<span class="lv-soon">Any minute</span>') : `<button class="btn${v.seen && !live ? '' : ' primary'} lv-watch" ${play} aria-label="Watch ${esc(v.t)}">▶<span>${v.seen && !live ? 'Again' : 'Watch'}</span></button>`}</div>`;
+  }
+  function lvCalendarHtml() {
+    const every = lvAll(), some = every.some(v => v.x), plain = every.some(v => !v.x);
+    if (!every.length) return '';
+    const all = LV.all || !some, vids = all ? every : every.filter(v => v.x), R = lvRange(), today = lvPlus(Date.now(), 0);
+    const by = new Map(); for (const v of vids) { const k = lvPlus(v.at, 0); by.set(k, [...(by.get(k) || []), v]); }
+    // the open day: the one you picked, or today, or the last day before it with something on
+    const keys = [...by.keys()].filter(k => k >= R.from && k <= R.to).sort((a, b) => a - b);
+    const sel = LV.sel >= R.from && LV.sel <= R.to && LV.sel ? LV.sel : by.has(today) && keys.includes(today) ? today : keys.filter(k => k < today).pop() ?? keys[0] ?? null;
+    const oldest = lvPlus(today, -LV_BACK), back = R.from > oldest, ahead = R.to < Math.max(today, ...by.keys());
+    const seg = (name, a) => `<div class="lv-seg" role="group" aria-label="${name}">${a.map(([k, v, on, t]) => `<button type="button" data-lv${k}="${v}" aria-pressed="${on}">${t}</button>`).join('')}</div>`;
+    const cell = k => {
+      const on = by.get(k) || [], d = new Date(k), out = k < R.from || k > R.to, left = on.filter(v => !v.seen && (!v.x || v.x.s === 'ended')).length;
+      const show = LV.month ? [...on].sort((a, b) => a.seen - b.seen).slice(0, 1) : on.slice(0, 3), more = on.length - show.length;
+      const label = `${lvLong(k)}: ${on.length ? `${on.length} ${on.length === 1 ? 'video' : 'videos'}${left ? `, ${left} not watched` : ''}` : 'nothing'}`;
+      return `<button type="button" class="lv-day${k === today ? ' now' : ''}${out ? ' out' : ''}" data-lvday="${k}" aria-pressed="${k === sel && !LV.left}" aria-label="${esc(label)}"${out || !on.length ? ' disabled' : ''}>${LV.month ? '' : `<span>${k === today ? 'Today' : esc(d.toLocaleDateString(undefined, { weekday: 'short' }))}</span>`}<b>${d.getDate()}</b>${out ? '' : show.map(lvThumb).join('')}${more && !out ? `<em>+${more}</em>` : ''}</button>`;
+    };
+    const from = R.grid ?? R.from, days = Array.from({ length: R.days }, (_, n) => lvPlus(from, n));
+    const title = LV.month ? `${esc(new Date(R.from).toLocaleDateString(undefined, { month: 'long' }))}<span>${new Date(R.from).getFullYear()}</span>`
+      : `${['Last week', 'This week', 'Next week'][LV.off + 1] || `${esc(lvShort(R.from))} – ${esc(lvShort(R.to))}`}${Math.abs(LV.off) < 2 ? `<span>${esc(lvShort(R.from))} – ${esc(lvShort(R.to))}</span>` : ''}`;
+    const missed = vids.filter(v => !v.seen && (!v.x || v.x.s === 'ended')), what = LV.month ? 'month' : 'week';
+    const open = LV.left ? missed.slice(0, LV.leftN) : by.get(sel) || [];
+    const near = sel != null && Math.abs(lvDays(sel)) < 2;
+    return `<div class="lv-sec"><div class="lv-head"><h4>${title}</h4>${seg('Show a week or a month', [['span', 'week', !LV.month, 'Week'], ['span', 'month', LV.month, 'Month']])}<span class="lv-arrows"><button type="button" class="icon" data-lvgo="-1" aria-label="Earlier ${what}"${back ? '' : ' disabled'}>‹</button><button type="button" class="icon" data-lvgo="1" aria-label="Later ${what}"${ahead ? '' : ' disabled'}>›</button></span></div>
+      ${LV.month ? `<div class="lv-dows" aria-hidden="true">${days.slice(0, 7).map(k => `<span>${esc(new Date(k).toLocaleDateString(undefined, { weekday: 'short' }))}</span>`).join('')}</div>` : ''}<div class="${LV.month ? 'lv-month' : 'lv-week'}">${days.map(cell).join('')}</div></div>
+      <div class="lv-sec"><div class="lv-head"><h4>${LV.left ? 'Not watched yet' : sel == null ? 'Nothing on these days' : near ? `${lvDay(sel)}<span>${esc(lvLong(sel))}</span>` : esc(lvLong(sel))}</h4>${some && plain ? seg('Which videos', [['kind', 'live', !all, 'Live and premieres'], ['kind', 'all', all, 'All videos']]) : ''}</div>
+      ${open.map(lvItemHtml).join('') || (LV.left ? '<p class="note">You’ve watched everything from the last 30 days.</p>' : sel == null ? '' : '<p class="note">Nothing live or premiering this day.</p>')}
+      ${LV.left && missed.length > LV.leftN ? '<button class="linkish lv-more" type="button" data-lvleft="more">Show more</button>' : ''}</div>
+      <div class="lv-foot"><span>From YouTube, for the channels you follow. A stream that wasn’t scheduled shows up once it has started.</span>${LV.left ? '<button class="linkish" type="button" data-lvleft="off">Back to the calendar</button>' : missed.length ? '<button class="linkish" type="button" data-lvleft="on">Everything you haven’t watched</button>' : ''}</div>`;
+  }
   function liveTodayHtml() {
     if (!lvOn() || !S.feeds.some(isYouTubeFeed)) return '';
     setTimeout(lvCheck, 0);
@@ -5144,25 +5203,36 @@
     // one that's an hour late isn't coming, as far as anyone waiting can tell
     const next = known.filter(([, x]) => x.s === 'live' || (x.s === 'upcoming' && x.at > now - 3600e3))
       .sort(([, a], [, b]) => (b.s === 'live') - (a.s === 'live') || (a.s === 'live' ? b.at - a.at : a.at - b.at));
-    const over = known.filter(([, x]) => x.s === 'ended').sort(([, a], [, b]) => b.at - a.at);
-    if (!next.length && !over.length) return '';
+    const cal = lvCalendarHtml(); if (!next.length && !cal) return '';
     const rest = next.slice(1), show = LV.more ? rest : rest.slice(0, 3);
     return `<section class="lvtoday" aria-label="Live and premieres">${next.length ? lvHeroHtml(next[0]) : '<div class="lv-sec"><h3>Live and premieres</h3><p class="note">Nothing on or scheduled right now.</p></div>'}
       ${rest.length ? `<div class="lv-sec"><h4>${rest.some(([, x]) => x.s === 'live') ? 'Also on, and up next' : 'Up next'}</h4>${show.map(lvRowHtml).join('')}${rest.length > 3 ? `<button class="linkish lv-more" type="button" data-lvmore aria-expanded="${LV.more}">${LV.more ? 'Show fewer' : `Show ${rest.length - 3} more`}</button>` : ''}</div>` : ''}
-      ${lvWeekHtml([...next, ...over])}
-      ${over.length ? `<div class="lv-sec"><h4>Catch up</h4><div class="lv-cards">${over.slice(0, 12).map(lvCardHtml).join('')}</div></div>` : ''}
-      <p class="note lv-from">From YouTube, for the channels you follow. A stream that wasn’t scheduled shows up once it has started.</p></section>`;
+      ${cal}</section>`;
   }
   document.addEventListener('click', e => {
-    const b = e.target.closest?.('[data-lvplay], [data-lvrem], [data-lvmore]'); if (!b) return;
+    const b = e.target.closest?.('[data-lvplay], [data-lvrem], [data-lvmore], [data-lvday], [data-lvgo], [data-lvspan], [data-lvkind], [data-lvleft], [data-lvseen]'); if (!b) return;
     e.preventDefault();
-    if (b.dataset.lvplay) { playShared(b.dataset.lvplay, LV.v[b.dataset.lvplay]?.t); return; }
+    const D = b.dataset;
+    if (D.lvplay) { // played counts as watched, once it has started
+      const id = D.lvplay, x = LV.v[id]; playShared(id, x?.t || headline(S.items.find(i => ytId(i.link) === id) || {}));
+      if (x?.s !== 'upcoming') lvSetSeen(id, true);
+      return;
+    }
+    if (D.lvseen) { const it = lvAll().find(v => v.id === D.lvseen); if (it) lvSetSeen(it.id, !it.seen); return; }
     if (b.dataset.lvrem) {
       const id = b.dataset.lvrem, x = LV.v[id]; if (!x) return;
       if (LV.rem[id]) { lvRemind(id, false); status('Reminder canceled.'); } else { const at = lvRemind(id, true); status(`You’ll get an alert at ${lvTime(at)}${lvDays(at) ? ` on ${new Date(at).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}` : ''}.`); }
       lvSave();
-    } else LV.more = !LV.more;
+    } else if (D.lvday) { LV.sel = Number(D.lvday); LV.left = false; }
+    else if (D.lvgo) { LV.off += Number(D.lvgo); LV.sel = null; LV.left = false; }
+    else if (D.lvspan) { LV.month = D.lvspan === 'month'; LV.off = 0; LV.sel = null; LV.left = false; lvSave(); }
+    else if (D.lvkind) { LV.all = D.lvkind === 'all'; lvSave(); }
+    else if (D.lvleft) { if (D.lvleft === 'more') LV.leftN += 20; else { LV.left = D.lvleft === 'on'; LV.leftN = 20; } }
+    else LV.more = !LV.more;
     renderList();
+    // the list is drawn again: keep the keyboard where it was
+    const [k, v] = Object.entries(D).find(([k]) => k.startsWith('lv')) || [];
+    if (k) document.querySelector(`.lvtoday [data-${k}="${CSS.escape(v)}"]:not(:disabled)`)?.focus({ preventScroll: true });
   });
 
   function discoverHtml() {
