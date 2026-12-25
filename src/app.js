@@ -5205,7 +5205,7 @@
       .sort(([, a], [, b]) => (b.s === 'live') - (a.s === 'live') || (a.s === 'live' ? b.at - a.at : a.at - b.at));
     const cal = lvCalendarHtml(); if (!next.length && !cal) return '';
     const rest = next.slice(1), show = LV.more ? rest : rest.slice(0, 3);
-    return `<section class="lvtoday" aria-label="Live and premieres">${next.length ? lvHeroHtml(next[0]) : '<div class="lv-sec"><h3>Live and premieres</h3><p class="note">Nothing on or scheduled right now.</p></div>'}
+    return `<section class="lvtoday" aria-label="Live and premieres">${next.length ? lvHeroHtml(next[0]) : `<div class="lv-sec"><h3>Live and premieres</h3><p class="note">${LV.wait > now ? 'Couldn’t ask YouTube what’s on. The app tries again in a while.' : 'Nothing on or scheduled right now.'}</p></div>`}
       ${rest.length ? `<div class="lv-sec"><h4>${rest.some(([, x]) => x.s === 'live') ? 'Also on, and up next' : 'Up next'}</h4>${show.map(lvRowHtml).join('')}${rest.length > 3 ? `<button class="linkish lv-more" type="button" data-lvmore aria-expanded="${LV.more}">${LV.more ? 'Show fewer' : `Show ${rest.length - 3} more`}</button>` : ''}</div>` : ''}
       ${cal}</section>`;
   }
