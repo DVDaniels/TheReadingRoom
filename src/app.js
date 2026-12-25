@@ -1023,9 +1023,9 @@
     if (S.view === 'readers') { RDR.err = ''; return loadFellows(true); }
     return refresh();
   }
-  // Rows that scroll sideways instead of wrapping (tabs, the Conversations filters): a soft fade on the side
+  // Rows that scroll sideways instead of wrapping (tabs): a soft fade on the side
   // that has more, so it's clear there's something to scroll to.
-  const SCROLL_ROWS = '.ttabs, .nb-seg';
+  const SCROLL_ROWS = '.ttabs';
   function paintScrollFades() {
     for (const r of document.querySelectorAll(SCROLL_ROWS)) {
       const more = r.scrollWidth - r.clientWidth;
@@ -2108,7 +2108,7 @@
     if (was === 'talk' && S.view !== 'talk') SOC.nbLeft = Date.now();
     if (S.view !== 'videos') S.vchan = null;
     if (S.view !== 'myday') { MD.mode = null; MD.step = 0; } // the channel picked in Videos is just for that visit
-    // Back within half an hour is the same visit: "Since you were here" and the faces stay as they were
+    // Back within half an hour is the same visit: what's new and the faces stay as they were
     if (S.view === 'talk' && was !== 'talk') { if (!SOC.nbLeft || Date.now() - SOC.nbLeft > 30 * 60e3) SOC.nbVisit = undefined; if (!SOC.keepPerson) SOC.person = null; SOC.keepPerson = false; }
     S.keep.clear(); S.selId = null; S.shown = 60; hideBanner(); render(); $('main').scrollTo({ top: 0 }); $('listView').scrollTo({ top: 0 });
     if (isPhone()) setScreen('list');
@@ -2341,7 +2341,7 @@
         <dl class="g-defs">
           <dt>Search</dt><dd>One box for everything: what you follow, blogs and personal sites, the news and what people are saying. And <b>I’m feeling lucky</b>.</dd>
           <dt>Discover</dt><dd>Blogs recommended by the people you already read.</dd>
-          <dt>Café</dt><dd>The blogs you read as a social feed. The faces at the top are the people who posted in the last three days; a <b>green ring</b> means something new from them you haven’t read yet, and it goes away once you’ve read it. Tap a face to see just their posts, and their name for their page. The small labels on a post explain themselves when you tap them: <b>You</b> (your own site), a <b>star</b> (a close friend: pinned to the top, with an alert when they post), <b>Reads you</b> (you’re on their blogroll), <b>Links to you</b>, and <b>Back after</b> a few months of quiet. The row of hearts and speech bubbles under a post counts the likes, replies and mentions other sites sent it; tap it to see who. <b>You</b> collects replies, comments and mentions coming your way. <b>Search</b> shows what people are saying right now about anything (an outage, the news): recent posts on Bluesky and Mastodon through your accounts, and posts from the blogs you read.</dd>
+          <dt>Café</dt><dd>The blogs you read as a social feed. The faces at the top are the people who posted in the last three days; a <b>ring</b> around a face means something new from them you haven’t read yet, and it goes away once you’ve read it. Tap a face to see just their posts, and their name for their page. The small labels on a post explain themselves when you tap them: <b>You</b> (your own site), a <b>star</b> (a close friend: pinned to the top, with an alert when they post), <b>Reads you</b> (you’re on their blogroll), <b>Links to you</b>, and <b>Back after</b> a few months of quiet. The row of hearts and speech bubbles under a post counts the likes, replies and mentions other sites sent it; tap it to see who. <b>You</b> collects replies, comments and mentions coming your way. <b>Search</b> shows what people are saying right now about anything (an outage, the news): recent posts on Bluesky and Mastodon through your accounts, and posts from the blogs you read.</dd>
           <dt>Trending</dt><dd>Topics several of your feeds are writing about.</dd>
           <dt>Help Wanted</dt><dd>Job posts from the sites you follow.</dd>
         </dl>
@@ -9631,12 +9631,16 @@
   }
 
   // ---- /now pages (David, Dec 5): about once a day the app looks at the /now page (nownownow.com) of each person
-  // you read; when one changes, "Sarah updated her /now page" shows under Since you were here, with what's new.
+  // you read; when one changes, "Sarah updated her /now page" shows at the top of the Neighborhood, with what's new.
   // Kept on this device by the site's host: { url, text, at (checked), none, changed, added: [lines] }.
   const NOW = (() => { try { return JSON.parse(localStorage.getItem('nowPages') || '{}'); } catch { return {}; } })();
   const saveNow = () => { try { localStorage.setItem('nowPages', JSON.stringify(NOW)); } catch {} };
   const nowOn = () => S.prefs.nowPages !== false;
-  const nowKey = f => { const s = isWeb(f?.site) ? f.site : isWeb(f?.url) ? f.url : ''; return s ? bareHost(hostOfU(s)) : ''; };
+  // YouTube, Medium and other shared sites have no /now page per writer: youtube.com/now is YouTube's own page, and its
+  // footer ("Terms Privacy…") used to show up as a channel's /now update (David, Dec 24). '' = don't look.
+  const nowShared = h => NB_BIG.includes(h.replace(/^m\./, ''));
+  const nowKey = f => { const s = isWeb(f?.site) ? f.site : isWeb(f?.url) ? f.url : '', h = s ? bareHost(hostOfU(s)) : ''; return h && !nowShared(h) ? h : ''; };
+  { const old = Object.keys(NOW).filter(nowShared); if (old.length) { for (const h of old) delete NOW[h]; saveNow(); } }
   let nowBusy = false;
   async function checkNowPages() {
     if (nowBusy || !nowOn()) return;
@@ -9666,7 +9670,7 @@
     } finally { nowBusy = false; }
     if (news && S.view === 'talk') renderList();
   }
-  // People whose /now page changed since a moment (for Since you were here)
+  // People whose /now page changed since a moment (for the top of the Neighborhood)
   function nowChanges(since) {
     if (!nowOn()) return [];
     const out = [], had = new Set();
@@ -10451,13 +10455,15 @@
     const faceList = [...faces.values()].sort( // close friends first
       (a, b) => fids.has(b.f.id) - fids.has(a.f.id));
     const facesHtml = faces.size > 1 ? `<nav class="nb-faces" aria-label="Who posted in the last three days (a ring means something unread)">${faceList.slice(0, 16).map(({ f, unread }) =>
-      `<button class="nb-face${unread ? ' new' : ''}" data-talk="nbwho" data-feed="${esc(f.id)}" aria-pressed="${who?.id === f.id}" title="${esc(f.title)}${unread ? ' · something new you haven’t read' : ' · all read'}">${nbFace(f, 'nb-fav')}<b>${esc(f.title)}</b></button>`).join('')}</nav>
-      <p class="nb-faces-key"><i aria-hidden="true"></i>Posted in the last three days · a green ring means something new you haven’t read</p>` : '';
+      `<button class="nb-face${unread ? ' new' : ''}" data-talk="nbwho" data-feed="${esc(f.id)}" aria-pressed="${who?.id === f.id}" title="${esc(f.title)}${unread ? ' · something new you haven’t read' : ' · all read'}">${nbFace(f, 'nb-fav')}<b>${esc(f.title)}</b></button>`).join('')}</nav>` : '';
     const talks = all.filter(talky).filter(e => itemsOf(e).some(i => !i.read && !isOwn(i.feed_id))).length; // unread ones only
     const asks = all.filter(e => entryAskOpen(e) && Date.now() - Date.parse(e.date) < 7 * DAY).length; // asked this week, not answered yet
     checkNowPages();
-    const chips = `<div class="nb-seg" role="group" aria-label="Show">${[['', 'Everything'], ['talk', `Conversations${talks ? ` · ${talks}` : ''}`], ['asks', `Questions${asks ? ` · ${asks}` : ''}`], ['short', 'Notes'], ['photos', 'Photos'], ['long', 'Long reads'], ['each', 'One from each'], ['topics', 'Topics']].map(([k, l]) => `<button data-talk="nbonly" data-k="${k}" aria-pressed="${(SOC.nbOnly || '') === k}">${l}</button>`).join('')}</div>`
-      + (groupsOf().length ? `<span class="nb-break"></span><div class="nb-seg nb-groups" role="group" aria-label="Groups"><button data-talk="nbgroup" data-g="" aria-pressed="${!grp}">All people</button>${groupsOf().map(g => `<button data-talk="nbgroup" data-g="${esc(g.id)}" aria-pressed="${grp?.id === g.id}">${esc(g.name)}</button>`).join('')}</div>` : '');
+    // What the Filter menu offers (openNbMenu)
+    SOC.nbFilters = {
+      show: [['', 'Everything'], ['talk', 'Conversations', talks], ['asks', 'Questions', asks], ['short', 'Notes'], ['photos', 'Photos'], ['long', 'Long reads'], ['each', 'One from each'], ['topics', 'Topics']],
+      groups: groupsOf().map(g => [g.id, g.name]), group: grp?.id || '',
+    };
     // Everything unread in this view (close friends at the top included), for Mark all as read up top and at the end
     let unreadHere = [...pinned, ...list].flatMap(itemsOf).filter(i => !i.read && !isOwn(i.feed_id));
     // On Everything (no chip, person, group or topic), also take in the rest of what the sidebar's Conversations
@@ -10468,8 +10474,7 @@
       unreadHere = unreadHere.concat(extra);
     }
     SOC.nbUnreadIds = unreadHere.map(i => i.id);
-    const readTop = unreadHere.length > 1 ? `<button class="btn nb-readtop" data-talk="nbreadall">Mark all ${unreadHere.length} as read</button>` : '';
-    const opener = cafePulseHtml(posts, soc) + nbOpener(posts, soc, x, facesHtml, chips, readTop);
+    const opener = nbOpener(posts, soc, x, facesHtml, unreadHere.length > 1 ? unreadHere.length : 0);
     const tlabel = topic && (topicCloud(posts).find(c => c.k === topic)?.label || topic);
     const bars = (grp ? `<div class="nb-bar"><span><b>${esc(grp.name)}</b> · ${groupIds(grp).size} ${groupIds(grp).size === 1 ? 'person' : 'people'}</span><button class="linkish" data-talk="grpedit" data-g="${esc(grp.id)}">Rename or delete</button><button class="nb-x sm" data-talk="nbgroup" data-g="" aria-label="Show everyone" title="Show everyone">×</button></div>` : '')
       + (topic ? `<div class="nb-bar"><span>Posts about <b>#${esc(tlabel)}</b></span><button class="linkish" data-talk="topicmute" data-t="${esc(topic)}">Mute this topic</button><button class="nb-x sm" data-talk="topic" data-t="" aria-label="All topics" title="All topics">×</button></div>` : '');
@@ -10807,7 +10812,6 @@
     return `<p class="nb-hint"><span>${what} <button class="linkish" id="talkConnect">Connect</button></span><button class="nb-x sm" data-talk="nbhinted" aria-label="Don’t show this again" title="Don’t show this again">×</button></p>`;
   }
 
-  // "Since you were here": what's new, in a sentence, before you scroll
   // ---- How busy is the Café? (David, Dec 18: "How many people are in the café? And is it busy today?")
   // The app has no server and doesn't watch anyone, so "in the Café" means your own people: who has posted today
   // and in the last hour, next to how many posts a usual day of the same weekday has had by this time. The usual
@@ -10876,15 +10880,13 @@
     const people = S.feeds.filter(f => kindOf(f) === 'person' && !isEmailFeed(f) && !isSocialFeed(f) && !isOwn(f.id)).length;
     return { today, recent, todayN, todayBars, usual, usualBars, peak, level, word, people, nowH };
   }
+  // One line on the top card ("Quieter than usual for a Thursday · 5 regulars today"); click it for the chart
   function cafePulseHtml(posts, soc) {
-    const small = store.get('pulseMin') === '1';
-    const p = cafePulse(posts, soc);
+    const p = cafePulse(posts, soc), open = store.get('pulseOpen') === '1';
     const dropped = p.today.size, here = [...p.recent.values()];
-    const head = p.word || (PULSE.times === null ? 'Looking in…' : dropped ? 'Today in the Café' : 'Quiet so far today');
     // David, Dec 18: the people you read are the Café's regulars
-    const who = !dropped ? 'None of your regulars have stopped by the Café yet today'
-      : `${dropped} ${dropped === 1 ? 'regular' : 'regulars'} stopped by the Café today`;
-    const line = [who, here.length ? `${here.length} in the last hour` : ''].filter(Boolean).join(' · ');
+    const who = `${dropped || 'no'} ${dropped === 1 ? 'regular' : 'regulars'} ${dropped ? 'today' : 'yet today'}`;
+    const line = p.word ? `${p.word} · ${who}` : PULSE.times === null ? 'Looking in…' : who[0].toUpperCase() + who.slice(1);
     const max = Math.max(1, ...p.todayBars, ...(p.usualBars || []));
     const bars = p.usualBars || p.todayN ? `<div class="pl-bars" role="img" aria-label="Posts by hour today${p.usualBars ? ', next to a usual day' : ''}">${p.todayBars.map((n, h) => {
       const u = p.usualBars ? p.usualBars[h] : 0;
@@ -10893,14 +10895,14 @@
     const key = p.usualBars ? `<p class="pl-key"><i class="t"></i>Today <i class="u"></i>A usual ${PULSE.sameDay ? new Date().toLocaleDateString([], { weekday: 'long' }) : 'day'}${p.peak >= 0 && p.usualBars[p.peak] > 0 ? ` · busiest around ${esc(hourLabel(p.peak))}` : ''}</p>`
       : PULSE.times ? '<p class="pl-key">Give it a week, and this shows how today compares with a usual day.</p>' : '';
     const faces = here.length ? `<div class="pl-here"><span>Here now</span>${here.slice(0, 6).map(f => `<button class="pl-face" data-talk="nbwho" data-feed="${esc(f.id)}" title="${esc(f.title)} posted in the last hour">${nbFace(f, 'nb-av sm')}</button>`).join('')}${here.length > 6 ? `<b>+${here.length - 6}</b>` : ''}</div>` : '';
-    if (small) return `<section class="pl small ${p.level || 'none'}" aria-label="How busy the Café is today"><div class="pl-text"><div class="pl-top"><span class="pl-dot" aria-hidden="true"></span><span class="pl-h1">${esc(head)}</span><span class="pl-line">${esc(line)}</span><button class="nb-min" data-talk="pulsemin" title="Show more" aria-label="Show more">+</button></div></div></section>`;
-    return `<section class="pl ${p.level || 'none'}" aria-label="How busy the Café is today">
-      <div class="pl-text"><div class="pl-top"><span class="pl-dot" aria-hidden="true"></span><span class="nb-open-k">How busy</span><button class="nb-min" data-talk="pulsemin" title="${small ? 'Show more' : 'Fold away'}" aria-label="${small ? 'Show more' : 'Fold away'}">${small ? '+' : '–'}</button></div>
-        <p class="pl-h1">${esc(head)}</p><p class="pl-line">${esc(line)}</p>${faces}</div>
-      <div class="pl-chart">${bars}${key}</div></section>`;
+    return `<div class="pl ${p.level || 'none'}"><button class="pl-line" data-talk="pulse" aria-expanded="${open}" title="${open ? 'Hide the chart' : 'See how busy the Café is, hour by hour'}"><span class="pl-dot" aria-hidden="true"></span><span>${esc(line)}</span>${NB_CHEV}</button>
+      ${open ? `<div class="pl-chart">${bars}${key}${faces}</div>` : ''}</div>`;
   }
 
-  function nbOpener(posts, soc, x, facesHtml = '', chips = '', readTop = '') {
+  // The card at the top of the Neighborhood (David, Dec 24: "a lot going on here", so one card, people first):
+  // what's new in a sentence, how busy it is, who posted, and one quiet line of news. The filters are one menu.
+  const NB_CHEV = '<svg class="nb-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+  function nbOpener(posts, soc, x, facesHtml = '', unread = 0) {
     const first = !SOC.nbVisit, cut = first ? Date.now() - 7 * DAY : SOC.nbVisit, mine = myFeed();
     const fresh = posts.filter(i => Date.parse(i.date) > cut && !isOwn(i.feed_id));
     const notes = soc.notes.filter(s => Date.parse(s.n.created_at) > cut);
@@ -10909,30 +10911,66 @@
     for (const s of notes) ppl.set(s.f.id, s.f);
     const n = fresh.length + notes.length;
     const events = [], answered = new Set();
-    for (const r of myReplies()) for (const i of answersTo(r)) if (Date.parse(i.date) > cut && !answered.has(i.id)) { answered.add(i.id); events.push(`<button class="nb-ev mine" data-open="${esc(i.id)}"><b>${nbName(i)}</b> answered your reply</button>`); }
+    let replies = 0;
+    for (const r of myReplies()) for (const i of answersTo(r)) if (Date.parse(i.date) > cut && !answered.has(i.id)) { answered.add(i.id); replies++; events.push(`<button class="nb-ev mine" data-open="${esc(i.id)}"><b>${nbName(i)}</b> answered your reply</button>`); }
     for (const i of fresh) {
       const to = x.replyTo.get(i.id), m = x.mentions.get(i.id);
       if (answered.has(i.id)) continue;
       if (x.toMe.has(i.id)) events.push(`<button class="nb-ev" data-open="${esc(i.id)}"><b>${nbName(i)}</b> linked to you</button>`);
-      else if (to) events.push(`<button class="nb-ev" data-open="${esc(i.id)}"><b>${nbName(i)}</b> replied to <b>${isOwn(to.feed_id) ? 'you' : nbName(to)}</b></button>`);
+      else if (to) { replies++; events.push(`<button class="nb-ev" data-open="${esc(i.id)}"><b>${nbName(i)}</b> replied to <b>${isOwn(to.feed_id) ? 'you' : nbName(to)}</b></button>`); }
       else if (m) events.push(`<button class="nb-ev" data-open="${esc(i.id)}"><b>${nbName(i)}</b> mentioned <b>${nbFeedName(m.f)}</b></button>`);
     }
     const yours = (SOC.conv?.posts || []).reduce((s, p) => s + (p.replies || 0), 0);
     const nows = nowChanges(cut).slice(0, 3).map(({ f, k, n: c }) => `<button class="nb-ev now" data-talk="nowpage" data-k="${esc(k)}">${nbFace(f, 'nb-av sm')}<span><b>${esc(f.title)}</b> updated their /now page${c.added?.[0] ? `: <i>${esc(clipT(c.added[0], 70))}</i>` : ''}</span></button>`);
-    const head = n ? `${n} new ${n === 1 ? 'post' : 'posts'} from ${ppl.size} ${ppl.size === 1 ? 'person' : 'people'}` : 'Nothing new yet';
-    // One line when there's nothing new, or when you've folded it away
-    const small = (!n && !events.length && !nows.length) || store.get('nbMin') === '1';
-    const k = `<div class="nb-open-top"><span class="nb-open-k">${first ? 'This week' : 'Since you were here'}</span>${chips}
-      ${n || events.length || nows.length ? `<button class="nb-min" data-talk="nbmin" title="${small ? 'Show more' : 'Fold away'}" aria-label="${small ? 'Show more' : 'Fold away'}">${small ? '+' : '–'}</button>` : ''}</div>`;
-    if (small) return `<section class="nb-open small">${k}<div class="nb-open-h sm"><span>${head}${events.length ? ` · ${events.length} conversation${events.length === 1 ? '' : 's'}` : ''}</span>${readTop}</div>${store.get('nbMin') === '1' ? '' : facesHtml}</section>`;
-    return `<section class="nb-open">${k}
-      <div class="nb-open-h"><span>${head}${!n && !first ? '. Here’s the last two weeks.' : ''}</span>${readTop}</div>
+    const head = n ? `${n} new ${n === 1 ? 'post' : 'posts'} from ${ppl.size} ${ppl.size === 1 ? 'person' : 'people'}${first ? ' this week' : ''}` : `Nothing new yet${first ? '' : '. Here’s the last two weeks.'}`;
+    // The news, as counts; click one to see who
+    const count = (c, one, many) => `${c} ${c === 1 ? one : many}`;
+    const links = events.length - replies, open = SOC.nbNews;
+    const talkLabel = [replies ? count(replies, 'blog reply', 'blog replies') : '', links ? count(links, 'mention', 'mentions') : ''].filter(Boolean).join(', ');
+    const news = [
+      events.length ? `<button data-talk="nbnews" data-k="talk" aria-expanded="${open === 'talk'}">${talkLabel}</button>` : '',
+      yours ? `<button data-talk="tab" data-tab="posts" title="Replies to your posts on Mastodon and Bluesky">${count(yours, 'reply', 'replies')} to you</button>` : '',
+      nows.length ? `<button data-talk="nbnews" data-k="now" aria-expanded="${open === 'now'}">${count(nows.length, '/now update', '/now updates')}</button>` : '',
+    ].filter(Boolean);
+    const detail = open === 'talk' && events.length ? `<div class="nb-evs">${events.slice(0, 6).join('')}${events.length > 6 ? `<button class="nb-ev more" data-talk="nbonly" data-k="talk">${events.length - 6} more conversations</button>` : ''}</div>`
+      : open === 'now' && nows.length ? `<div class="nb-evs">${nows.join('')}</div>` : '';
+    const F = SOC.nbFilters, on = [SOC.nbOnly ? F.show.find(([k]) => k === SOC.nbOnly)?.[1] : '', F.groups.find(([g]) => g === F.group)?.[1]].filter(Boolean).join(' · ');
+    return `<section class="nb-open" aria-label="What’s new in the Café">
+      <div class="nb-open-h"><h2>${head}</h2><span class="nb-tools">
+        <button class="nb-tool${on ? ' on' : ''}" id="nbFilter" type="button" data-talk="nbfilter" aria-haspopup="menu" aria-expanded="false" title="Choose what to show" aria-label="Filter${on ? `: ${esc(on)}` : ''}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M7 12h10M10 17h4"/></svg><span>${esc(on || 'Filter')}</span></button>
+        ${unread ? `<button class="nb-tool ic" type="button" data-talk="nbreadask" title="Mark all ${unread} as read" aria-label="Mark all ${unread} as read"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg></button>` : ''}</span></div>
+      ${cafePulseHtml(posts, soc)}
       ${facesHtml}
-      ${events.length ? `<div class="nb-evs">${events.slice(0, 3).join('')}${events.length > 3 ? `<button class="nb-ev more" data-talk="nbonly" data-k="talk">${events.length - 3} more conversations</button>` : ''}</div>` : ''}
-      ${nows.length ? `<div class="nb-evs nb-nows">${nows.join('')}</div>` : ''}
-      ${yours ? `<button class="nb-ev mine" data-talk="tab" data-tab="posts">Your posts have ${yours} ${yours === 1 ? 'reply' : 'replies'} on Mastodon and Bluesky</button>` : ''}
+      ${news.length ? `<div class="nb-news">${news.join('<span aria-hidden="true">·</span>')}</div>${detail}` : ''}
     </section>`;
   }
+  // The Filter menu: what to show, and your groups. It lives on the page itself, like the All / Unread menu.
+  function closeNbMenu() { const m = $('nbMenu'); if (m) m.hidden = true; $('nbFilter')?.setAttribute('aria-expanded', 'false'); }
+  function openNbMenu() {
+    let m = $('nbMenu');
+    if (!m) { m = document.createElement('div'); m.id = 'nbMenu'; m.className = 'seg-menu'; m.setAttribute('role', 'menu'); m.setAttribute('aria-label', 'Filter'); document.body.append(m); }
+    const F = SOC.nbFilters, b = $('nbFilter');
+    const row = (attrs, label, on, c) => `<button type="button" role="menuitemradio" ${attrs} aria-checked="${on}">${esc(label)}${c ? `<small>${c}</small>` : ''}</button>`;
+    m.innerHTML = F.show.map(([k, l, c]) => row(`data-talk="nbonly" data-k="${k}"`, l, (SOC.nbOnly || '') === k, c)).join('')
+      + (F.groups.length ? `<p class="seg-sub">Groups</p>${row('data-talk="nbgroup" data-g=""', 'All people', !F.group)}${F.groups.map(([g, l]) => row(`data-talk="nbgroup" data-g="${esc(g)}"`, l, F.group === g)).join('')}` : '');
+    m.hidden = false;
+    const r = b.getBoundingClientRect();
+    m.style.left = Math.max(8, Math.min(r.right - m.offsetWidth, innerWidth - m.offsetWidth - 8)) + 'px'; m.style.top = (r.bottom + 6) + 'px';
+    m.style.maxHeight = Math.max(160, innerHeight - r.bottom - 18) + 'px';
+    b.setAttribute('aria-expanded', 'true');
+    m.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
+  }
+  document.addEventListener('click', e => { if ($('nbMenu') && !$('nbMenu').hidden && !e.target.closest?.('#nbFilter')) closeNbMenu(); });
+  document.addEventListener('keydown', e => {
+    const m = $('nbMenu'); if (!m || m.hidden) return;
+    if (e.key === 'Escape') { e.stopPropagation(); closeNbMenu(); $('nbFilter')?.focus(); return; }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault(); e.stopPropagation();
+    const all = [...m.querySelectorAll('button')], at = all.indexOf(document.activeElement);
+    all[(at + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length].focus();
+  }, true);
+  window.addEventListener('resize', closeNbMenu);
+  $('main').addEventListener('scroll', closeNbMenu, { passive: true });
 
 
   // ---- You: everything coming your way, in one place. Replies on Mastodon and Bluesky, comments and Webmentions
@@ -13186,8 +13224,9 @@
     if (k === 'nbwelcomed') { store.set('nbWelcomed', '1'); renderList(); return; }
     if (k === 'nbhinted') { store.set('nbHinted', '1'); renderList(); return; }
     if (k === 'nbdots') { SOC.moreOpen = b.dataset.id; renderList(); return; }
-    if (k === 'pulsemin') { store.set('pulseMin', store.get('pulseMin') === '1' ? '0' : '1'); renderList(); return; }
-    if (k === 'nbmin') { store.set('nbMin', store.get('nbMin') === '1' ? '0' : '1'); renderList(); return; }
+    if (k === 'nbfilter') { if ($('nbMenu') && !$('nbMenu').hidden) closeNbMenu(); else openNbMenu(); return; }
+    if (k === 'pulse') { store.set('pulseOpen', store.get('pulseOpen') === '1' ? '0' : '1'); renderList(); return; }
+    if (k === 'nbnews') { SOC.nbNews = SOC.nbNews === b.dataset.k ? '' : b.dataset.k; renderList(); return; }
     if (k === 'nbmore') { SOC.nbShown = (SOC.nbShown || 30) + 30; renderList(); return; }
     if (k === 'nbsave') { const it = item(b.dataset.id); if (it) { mark(it.id, { saved: !it.saved }); status(it.saved ? 'Removed from Read later.' : 'Saved to Read later.'); } return; }
     if (k === 'nbshare') { const it = item(b.dataset.id); if (it) openShareMenu(b, it); return; }
@@ -13200,6 +13239,12 @@
       if (S.prefs[key]) invoke('notify', { title: 'Alerts are on', body: key === 'youAlerts' ? 'Replies, comments and mentions show up like this.' : 'New posts from close friends show up like this.', id: 'alerts-' + key }).catch(() => {});
       return; }
     if (k === 'nblike') { const it = item(b.dataset.id); if (it) likePost(b, it); return; }
+    if (k === 'nbreadask') { // the check has no words on it, so it asks first, like the one in the header
+      const ids = SOC.nbUnreadIds || []; if (!ids.length) return;
+      showBanner(`<span>Mark ${ids.length} posts in the Café as read?</span><button class="btn primary" id="yesAll">Mark read</button><button class="btn" id="noAll">Cancel</button>`, false, 'confirm');
+      $('noAll').onclick = hideBanner;
+      $('yesAll').onclick = () => { hideBanner(); mark(ids, { read: true }); status(`Marked ${ids.length} as read.`); };
+      return; }
     if (k === 'nbreadall') { const ids = SOC.nbUnreadIds || []; if (ids.length) { mark(ids, { read: true }); status(`Marked ${ids.length} as read.`); } return; }
     if (k === 'myrepmore') { SOC.myRepShown = (SOC.myRepShown || 20) + 20; renderList(); return; }
     if (k === 'mcadd') { mcAddSheet(''); return; }
