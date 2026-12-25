@@ -5285,7 +5285,7 @@
       const mine = ytPosted();
       body = mine.length ? mine.map(p => row({ id: p.id, name: SOC.accounts.youtube?.name || 'You', avatar: '', video: p.video, videoTitle: p.title, date: p.at, text: p.text },
         `<button class="linkish" type="button" data-ytx="cmedit" data-id="${esc(p.id)}">Edit</button><button class="linkish" type="button" data-ytx="cmdel" data-id="${esc(p.id)}">Delete</button>`)).join('')
-        : '<p class="day-note">Comments you write on YouTube from the app (in the last 60 days) show here to edit or delete.</p>';
+        : '<p class="day-note">Comments you write on YouTube from the app (in the last 30 days) show here to edit or delete.</p>';
     } else {
       const list = C[tab];
       body = !list ? `<p class="day-note">${C.err ? `${esc(C.err)} <button class="b-link" type="button" data-ytx="cmreload">Try again</button>` : 'Getting comments from YouTube…'}</p>`
@@ -11240,7 +11240,15 @@
   // replies to it show in Conversations › You (David, Nov 26: "can I see any replies to comments I have made").
   const ytCanPost = it => !!(ytId(it?.link || '') && SOC.accounts?.youtube && plusOk());
   const ytChans = () => { const y = SOC.accounts?.youtube; return y ? (y.channels?.length ? y.channels : [y]) : []; };
-  const ytPosted = () => (S.prefs.ytPosted || []).filter(p => Date.now() - Date.parse(p.at) < 60 * DAY);
+  // The comments you write on YouTube from the app (id, video, your words), kept on this device so Conversations can
+  // show replies to them. YouTube's API policies allow 30 days: older ones are deleted, here and on every check.
+  const YT_KEEP = 30 * DAY;
+  const ytPosted = () => {
+    const all = S.prefs?.ytPosted || [], keep = all.filter(p => Date.now() - Date.parse(p.at) < YT_KEEP);
+    if (keep.length !== all.length) { S.prefs.ytPosted = keep; savePrefs(); }
+    return keep;
+  };
+  setTimeout(ytPosted, 15e3); setInterval(ytPosted, 3600e3);
   async function ytPostComment(it, text, channel, btn) {
     if (!text) { status('Write a few words first.'); return false; }
     const name = ytChans().find(c => c.channel === channel)?.name || SOC.accounts.youtube?.name || 'your channel';
