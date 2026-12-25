@@ -924,7 +924,7 @@
     document.body.classList.toggle('talk-view', S.view === 'talk');
     // Wide windows (David, Dec 1): the list can take the whole window, like a smaller window shows it;
     // opening a story still puts it beside the list, and closing it brings the full list back
-    document.body.classList.toggle('list-full', store.get('listFull') === '1' && !S.readerId);
+    syncListFull();
     document.body.classList.toggle('list-full-pref', store.get('listFull') === '1');
     // Reading across the whole window (David, Dec 1): the list column steps aside while a story is open; remembered
     const rf = store.get('readFull') === '1';
@@ -935,10 +935,22 @@
         : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>'; }
   }
   document.addEventListener('click', e => { if (e.target.closest('#rWide')) { store.set('readFull', store.get('readFull') === '1' ? '' : '1'); syncWide(); } });
-  function setListFull(on) { store.set('listFull', on ? '1' : ''); syncWide(); renderList(); }
+  // One button, always in the same place, shows and hides the right side (David, Dec 25: "That button disappears and
+  // there is no way to close the sidebar again"). A day of videos opens beside the full list, like a story does.
+  function syncListFull() {
+    const full = store.get('listFull') === '1' && !S.readerId && !lvBeside(), b = $('listFullOff');
+    document.body.classList.toggle('list-full', full);
+    const t = full ? 'Show the right side' : 'Hide the right side: the list takes the whole window';
+    if (b && b.title !== t) { b.title = t; b.setAttribute('aria-label', t); b.setAttribute('aria-pressed', String(!full)); }
+  }
+  function setListFull(on) {
+    store.set('listFull', on ? '1' : '');
+    if (on) { LV.side = false; closeReader(true); }
+    syncWide(); renderList();
+  }
   document.addEventListener('click', e => {
     if (e.target.closest('#listFullOn')) setListFull(true);
-    else if (e.target.closest('#listFullOff')) setListFull(false);
+    else if (e.target.closest('#listFullOff')) setListFull(!document.body.classList.contains('list-full'));
   });
   // Conversations' title row: the tabs, New note and a refresh icon, pinned as you scroll
   function talkTabsInfo() {
@@ -1613,7 +1625,7 @@
   function renderListNow() {
     document.body.classList.toggle('sa-plain', S.view === 'search' && !SR.q);
     syncHome(); paintUpNext();
-    if (S.view !== 'talk' && !(S.view === 'videos' && $('list').querySelector('.lvtoday .np-on'))) leaveNoteVideo();
+    if (S.view !== 'talk' && !(S.view === 'videos' && lvPlaying())) leaveNoteVideo();
     if (S.view === 'discover') { $('list').innerHTML = discoverHtml(); return; }
     if (S.view === 'readers') { $('list').innerHTML = fellowHtml(); return; }
     if (S.view === 'trending') { $('list').innerHTML = trendingHtml(); return; }
@@ -5035,7 +5047,7 @@
     // streams that were over as 'none', so those are asked about once more
     const now = Date.now(), v = Object.fromEntries(Object.entries(d?.v || {}).filter(([, x]) => x.c && now - x.c <= 30 * DAY && (d.k === 2 || x.s !== 'none')));
     return { v, rem: d?.rem || {}, busy: false, wait: 0, more: false,
-      month: !!d?.month, all: !!d?.all, off: 0, sel: null, left: false, leftN: 20 }; })(); // the calendar: a month or a week, every video or only live ones, how many weeks or months from now, the open day, the not-watched list
+      month: !!d?.month, all: !!d?.all, off: 0, sel: null, left: false, leftN: 20, side: false }; })(); // the calendar: a month or a week, every video or only live ones, how many weeks or months from now, the open day, the not-watched list, open on the right side
   const LV_LATELY = 30 * DAY, LV_KEEP = 30 * DAY, LV_BELL = '<path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7"/><path d="M10 20a2 2 0 0 0 4 0"/>';
   const lvOn = () => !!APP?.yt_live && videosOn();
   const lvSave = () => store.set('lvSeen', JSON.stringify({ k: 2, v: LV.v, rem: LV.rem, month: LV.month, all: LV.all }));
@@ -5121,7 +5133,7 @@
   }
   // where a video can play in place: its picture is swapped for the player (playNote)
   const lvSpot = (at, id, t) => `data-np="${at}:${esc(id)}" data-yt="${esc(id)}" data-src="" data-page="https://www.youtube.com/watch?v=${esc(id)}" data-vtitle="${esc(t || 'Video')}"`;
-  const lvPlaying = () => $('list').querySelector('.lvtoday .np-on')?.dataset.np || '';
+  const lvPlaying = () => npOn()?.closest('.lvtoday') ? npOn().dataset.np : '';
   const LV_SMALL = new Set(); // videos with no large still
   const lvPlay = (id, x) => `type="button" data-lvplay="${esc(id)}" aria-label="${x.s === 'upcoming' ? 'Open' : 'Watch'} ${esc(x.t)}"`;
   const LV_STOP = '<button class="btn lv-stop" type="button" data-lvstop>Close</button>';
@@ -5173,46 +5185,78 @@
       <div class="lv-body"><b>${live || soon || v.seen ? '' : '<span class="lv-dot" role="img" aria-label="Not watched"></span>'}${esc(v.t)}</b><span>${esc(v.f.title)}</span><span>${live || soon ? lvTag(x) : ''}${esc(bits)}</span>${live || soon ? '' : `<button class="linkish lv-mark" type="button" data-lvseen="${esc(v.id)}" aria-label="Mark ${v.seen ? 'unwatched' : 'watched'}: ${esc(v.t)}">Mark ${v.seen ? 'unwatched' : 'watched'}</button>`}</div>
       ${lvPlaying() === 'day:' + v.id ? LV_STOP : soon ? (v.at > Date.now() ? lvBell(v.id, x) : '<span class="lv-soon">Any minute</span>') : `<button class="btn${v.seen && !live ? '' : ' primary'} lv-watch" ${play} aria-label="Watch ${esc(v.t)}">▶<span>${v.seen && !live ? 'Again' : 'Watch'}</span></button>`}</div>`;
   }
-  function lvCalendarHtml() {
-    const every = lvAll(), some = every.some(v => v.x), plain = every.some(v => !v.x);
-    if (!every.length) return '';
-    const all = LV.all || !some, vids = all ? every : every.filter(v => v.x), R = lvRange(), today = lvPlus(Date.now(), 0);
-    const by = new Map(); for (const v of vids) { const k = lvPlus(v.at, 0); by.set(k, [...(by.get(k) || []), v]); }
-    // the open day: the one you picked, or today, or the last day before it with something on
+  // On a wide window the day you pick opens on the right, where Up next is (David, Dec 25: "it would make more sense to
+  // have the videos from the date I choose to come up in the sidebar"); on a smaller one, under the calendar.
+  // Not when the app's text is so big (⌘+) that the right side would be a sliver.
+  const lvWide = () => isSplit() && innerWidth / (typePrefs.ui || 1) >= 1080;
+  const lvBeside = () => LV.side && lvWide() && S.view === 'videos' && !S.q && !S.vchan && !musicOn() && lvOn();
+  const lvSeg = (name, a) => `<div class="lv-seg" role="group" aria-label="${name}">${a.map(([k, v, on, t]) => `<button type="button" data-lv${k}="${v}" aria-pressed="${on}">${t}</button>`).join('')}</div>`;
+  // What's in the calendar: every video on show, by day, and which day is open
+  function lvCal() {
+    const every = lvAll(), some = every.some(v => v.x), plain = every.some(v => !v.x), all = LV.all || !some;
+    const vids = all ? every : every.filter(v => v.x), R = lvRange(), today = lvPlus(Date.now(), 0), by = new Map();
+    for (const v of vids) { const k = lvPlus(v.at, 0); if (by.has(k)) by.get(k).push(v); else by.set(k, [v]); }
     const keys = [...by.keys()].filter(k => k >= R.from && k <= R.to).sort((a, b) => a - b);
-    const sel = LV.sel >= R.from && LV.sel <= R.to && LV.sel ? LV.sel : by.has(today) && keys.includes(today) ? today : keys.filter(k => k < today).pop() ?? keys[0] ?? null;
-    const oldest = lvPlus(today, -LV_BACK), back = R.from > oldest, ahead = R.to < Math.max(today, ...by.keys());
-    const seg = (name, a) => `<div class="lv-seg" role="group" aria-label="${name}">${a.map(([k, v, on, t]) => `<button type="button" data-lv${k}="${v}" aria-pressed="${on}">${t}</button>`).join('')}</div>`;
+    // the open day: the one you picked; under the calendar also today, or the last day before it with something on
+    const sel = lvWide() ? (lvBeside() ? LV.sel : null) : LV.sel >= R.from && LV.sel <= R.to && LV.sel ? LV.sel : by.has(today) && keys.includes(today) ? today : keys.filter(k => k < today).pop() ?? keys[0] ?? null;
+    const missed = vids.filter(v => (!v.seen || (LV.left && lvPlaying() === 'day:' + v.id)) && (!v.x || v.x.s === 'ended'));
+    return { every, all, both: some && plain, R, today, by, sel, missed };
+  }
+  // The open day's videos (or everything not watched yet), ready to play. On the right side it has its own ×.
+  function lvOpenHtml({ all, both, by, sel, missed }, side) {
+    const open = LV.left ? missed.slice(0, LV.leftN) : by.get(sel) || [], near = sel != null && Math.abs(lvDays(sel)) < 2;
+    return `<div class="lv-sec lv-open"><div class="lv-head"><h4>${LV.left ? 'Not watched yet' : sel == null ? 'Nothing on these days' : near ? `${lvDay(sel)}<span>${esc(lvLong(sel))}</span>` : esc(lvLong(sel))}</h4>${side ? '<button class="icon lv-x" type="button" data-lvclose aria-label="Close" title="Close (Esc)">×</button>' : both ? lvKinds(all) : ''}</div>
+      ${open.map(lvItemHtml).join('') || (LV.left ? '<p class="note">You’ve watched everything from the last 30 days.</p>' : sel == null ? '' : `<p class="note">${all ? 'No videos' : 'Nothing live or premiering'} this day.</p>`)}
+      ${LV.left && missed.length > LV.leftN ? '<button class="linkish lv-more" type="button" data-lvleft="more">Show more</button>' : ''}</div>`;
+  }
+  const lvKinds = all => lvSeg('Which videos', [['kind', 'live', !all, 'Live and premieres'], ['kind', 'all', all, 'All videos']]);
+  function lvCalendarHtml() {
+    const c = lvCal(), { every, all, both, R, today, by, sel, missed } = c, split = lvWide();
+    if (!every.length) return '';
+    const oldest = lvPlus(today, -LV_BACK), back = R.from > oldest, ahead = R.to < Math.max(today, ...by.keys()), left = LV.left && (!split || lvBeside());
     const cell = k => {
-      const on = by.get(k) || [], d = new Date(k), out = k < R.from || k > R.to, left = on.filter(v => !v.seen && (!v.x || v.x.s === 'ended')).length;
+      const on = by.get(k) || [], d = new Date(k), out = k < R.from || k > R.to, todo = on.filter(v => !v.seen && (!v.x || v.x.s === 'ended')).length;
       const show = LV.month ? [...on].sort((a, b) => a.seen - b.seen).slice(0, 1) : on.slice(0, 3), more = on.length - show.length;
-      const label = `${lvLong(k)}: ${on.length ? `${on.length} ${on.length === 1 ? 'video' : 'videos'}${left ? `, ${left} not watched` : ''}` : 'nothing'}`;
-      return `<button type="button" class="lv-day${k === today ? ' now' : ''}${out ? ' out' : ''}" data-lvday="${k}" aria-pressed="${k === sel && !LV.left}" aria-label="${esc(label)}"${out || !on.length ? ' disabled' : ''}>${LV.month ? '' : `<span>${k === today ? 'Today' : esc(d.toLocaleDateString(undefined, { weekday: 'short' }))}</span>`}<b>${d.getDate()}</b>${out ? '' : show.map(lvThumb).join('')}${more && !out ? `<em>+${more}</em>` : ''}</button>`;
+      const label = `${lvLong(k)}: ${on.length ? `${on.length} ${on.length === 1 ? 'video' : 'videos'}${todo ? `, ${todo} not watched` : ''}` : 'nothing'}`;
+      return `<button type="button" class="lv-day${k === today ? ' now' : ''}${out ? ' out' : ''}" data-lvday="${k}" aria-pressed="${k === sel && !left}" aria-label="${esc(label)}"${out || !on.length ? ' disabled' : ''}>${LV.month ? '' : `<span>${k === today ? 'Today' : esc(d.toLocaleDateString(undefined, { weekday: 'short' }))}</span>`}<b>${d.getDate()}</b>${out ? '' : show.map(lvThumb).join('')}${more && !out ? `<em>+${more}</em>` : ''}</button>`;
     };
     const from = R.grid ?? R.from, days = Array.from({ length: R.days }, (_, n) => lvPlus(from, n));
     const title = LV.month ? `${esc(new Date(R.from).toLocaleDateString(undefined, { month: 'long' }))}<span>${new Date(R.from).getFullYear()}</span>`
       : `${['Last week', 'This week', 'Next week'][LV.off + 1] || `${esc(lvShort(R.from))} – ${esc(lvShort(R.to))}`}${Math.abs(LV.off) < 2 ? `<span>${esc(lvShort(R.from))} – ${esc(lvShort(R.to))}</span>` : ''}`;
-    const missed = vids.filter(v => (!v.seen || (LV.left && lvPlaying() === 'day:' + v.id)) && (!v.x || v.x.s === 'ended')), what = LV.month ? 'month' : 'week';
-    const open = LV.left ? missed.slice(0, LV.leftN) : by.get(sel) || [];
-    const near = sel != null && Math.abs(lvDays(sel)) < 2;
-    return `<div class="lv-sec"><div class="lv-head"><h4>${title}</h4>${seg('Show a week or a month', [['span', 'week', !LV.month, 'Week'], ['span', 'month', LV.month, 'Month']])}<span class="lv-arrows"><button type="button" class="icon" data-lvgo="-1" aria-label="Earlier ${what}"${back ? '' : ' disabled'}>‹</button><button type="button" class="icon" data-lvgo="1" aria-label="Later ${what}"${ahead ? '' : ' disabled'}>›</button></span></div>
-      ${LV.month ? `<div class="lv-dows" aria-hidden="true">${days.slice(0, 7).map(k => `<span>${esc(new Date(k).toLocaleDateString(undefined, { weekday: 'short' }))}</span>`).join('')}</div>` : ''}<div class="${LV.month ? 'lv-month' : 'lv-week'}">${days.map(cell).join('')}</div></div>
-      <div class="lv-sec lv-open"><div class="lv-head"><h4>${LV.left ? 'Not watched yet' : sel == null ? 'Nothing on these days' : near ? `${lvDay(sel)}<span>${esc(lvLong(sel))}</span>` : esc(lvLong(sel))}</h4>${some && plain ? seg('Which videos', [['kind', 'live', !all, 'Live and premieres'], ['kind', 'all', all, 'All videos']]) : ''}</div>
-      ${open.map(lvItemHtml).join('') || (LV.left ? '<p class="note">You’ve watched everything from the last 30 days.</p>' : sel == null ? '' : '<p class="note">Nothing live or premiering this day.</p>')}
-      ${LV.left && missed.length > LV.leftN ? '<button class="linkish lv-more" type="button" data-lvleft="more">Show more</button>' : ''}</div>
-      <div class="lv-foot"><span>From YouTube, for the channels you follow. A stream that wasn’t scheduled shows up once it has started.</span>${LV.left ? '<button class="linkish" type="button" data-lvleft="off">Back to the calendar</button>' : missed.length ? '<button class="linkish" type="button" data-lvleft="on">Everything you haven’t watched</button>' : ''}</div>`;
+    const what = LV.month ? 'month' : 'week';
+    return `<div class="lv-sec"><div class="lv-head"><h4>${title}</h4>${lvSeg('Show a week or a month', [['span', 'week', !LV.month, 'Week'], ['span', 'month', LV.month, 'Month']])}<span class="lv-arrows"><button type="button" class="icon" data-lvgo="-1" aria-label="Earlier ${what}"${back ? '' : ' disabled'}>‹</button><button type="button" class="icon" data-lvgo="1" aria-label="Later ${what}"${ahead ? '' : ' disabled'}>›</button></span></div>
+      ${split && both ? `<div class="lv-kinds">${lvKinds(all)}</div>` : ''}${LV.month ? `<div class="lv-dows" aria-hidden="true">${days.slice(0, 7).map(k => `<span>${esc(new Date(k).toLocaleDateString(undefined, { weekday: 'short' }))}</span>`).join('')}</div>` : ''}<div class="${LV.month ? 'lv-month' : 'lv-week'}">${days.map(cell).join('')}</div></div>
+      ${split ? '' : lvOpenHtml(c)}
+      <div class="lv-foot"><span>From YouTube, for the channels you follow. A stream that wasn’t scheduled shows up once it has started.</span>${left && !split ? '<button class="linkish" type="button" data-lvleft="off">Back to the calendar</button>' : missed.length && !left ? '<button class="linkish" type="button" data-lvleft="on">Everything you haven’t watched</button>' : ''}</div>`;
   }
   // Videos is redrawn in place (David, Dec 25: "very jumpy"): only what changed is touched, so the pictures don't load
   // again, the page stays where it is, and a video playing in it plays on. False when it isn't on the page yet.
   function lvRedraw(html) {
-    const list = $('list'); if (S.view !== 'videos' || !list.querySelector('.lvtoday') || !html.includes('class="lvtoday"')) return false;
+    const list = $('list');
+    if (S.view !== 'videos' || !list.querySelector('.lvtoday') || !html.includes('class="lvtoday"')) { if (list.contains(npOn())) leaveNoteVideo(); return false; }
     const next = document.createElement('div'); next.innerHTML = html;
-    const on = lvPlaying(); if (on && ![...next.querySelectorAll('[data-np]')].some(x => x.dataset.np === on)) leaveNoteVideo(); // its day was closed: it carries on in the corner
+    lvKeepPlaying(list, next);
     const main = $('main'), week = list.querySelector('.lv-week, .lv-month'), top = week?.getBoundingClientRect().top;
     lvMorph(list, next);
     // near the end of the page, a shorter day would pull the calendar down: leave the room it had
     const now = week?.isConnected ? week.getBoundingClientRect().top : top, open = list.querySelector('.lv-open');
-    if (open && now - top > 1) { open.style.minHeight = `${Math.ceil(open.offsetHeight + now - top)}px`; main.scrollTop += now - top; }
+    const z = open?.offsetHeight ? open.getBoundingClientRect().height / open.offsetHeight || 1 : 1, gap = (now - top) / z; // the app's own text size (⌘+) scales what's measured
+    if (open && gap > 1) { open.style.minHeight = `${Math.ceil(open.offsetHeight + gap)}px`; main.scrollTop += gap; }
+    return true;
+  }
+  // The video playing in a part that's redrawn: when its day was closed, it carries on in the corner
+  function lvKeepPlaying(was, now) {
+    const on = npOn(); if (on && was.contains(on) && ![...now.querySelectorAll('[data-np]')].some(x => x.dataset.np === on.dataset.np)) leaveNoteVideo();
+  }
+  // The right side with the open day; false when it's not open
+  function lvPaintSide(box) {
+    let up = box.querySelector('.upnext');
+    if (!lvBeside()) { if (up?.classList.contains('lv-side')) { if (up.contains(npOn())) leaveNoteVideo(); up.remove(); } return false; }
+    const next = document.createElement('div'); next.innerHTML = lvOpenHtml(lvCal(), true);
+    if (!up?.classList.contains('lv-side')) { up?.remove(); up = document.createElement('div'); up.className = 'upnext lvtoday lv-side'; box.appendChild(up); }
+    lvKeepPlaying(up, next); lvMorph(up, next);
+    box.classList.add('has-upnext');
+    const at = LV.left ? 'left' : String(LV.sel); if (up.dataset.at !== at) { up.dataset.at = at; box.scrollTop = 0; } // another day starts at its top
     return true;
   }
   function lvMorph(was, now) {
@@ -5247,10 +5291,11 @@
       ${cal}</section>`;
   }
   document.addEventListener('click', e => {
-    const b = e.target.closest?.('[data-lvplay], [data-lvrem], [data-lvmore], [data-lvday], [data-lvgo], [data-lvspan], [data-lvkind], [data-lvleft], [data-lvseen], [data-lvstop]'); if (!b) return;
+    const b = e.target.closest?.('[data-lvplay], [data-lvrem], [data-lvmore], [data-lvday], [data-lvgo], [data-lvspan], [data-lvkind], [data-lvleft], [data-lvseen], [data-lvstop], [data-lvclose]'); if (!b) return;
     e.preventDefault();
     const D = b.dataset;
-    if (D.lvstop !== undefined) { const el = $('list').querySelector('.lvtoday .np-on'); if (el) el.replaceWith(el._btn); renderList(); return; }
+    if (D.lvstop !== undefined) { const el = npOn(); if (el) el.replaceWith(el._btn); renderList(); return; }
+    if (D.lvclose !== undefined) { lvSide(false); return; }
     if (D.lvplay) { // plays right where it is; played counts as watched, once it has started
       const id = D.lvplay, spot = b.dataset.np ? b : b.closest('.lv-item, .lv-row')?.querySelector('[data-np]') || document.querySelector('.lvtoday .lv-hero');
       if (!spot || spot.classList.contains('np-on')) return;
@@ -5263,14 +5308,21 @@
       const id = b.dataset.lvrem, x = LV.v[id]; if (!x) return;
       if (LV.rem[id]) { lvRemind(id, false); status('Reminder canceled.'); } else { const at = lvRemind(id, true); status(`You’ll get an alert at ${lvTime(at)}${lvDays(at) ? ` on ${new Date(at).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}` : ''}.`); }
       lvSave();
-    } else if (D.lvday) { LV.sel = Number(D.lvday); LV.left = false; }
-    else if (D.lvgo) { LV.off += Number(D.lvgo); LV.sel = null; LV.left = false; }
-    else if (D.lvspan) { LV.month = D.lvspan === 'month'; LV.off = 0; LV.sel = null; LV.left = false; lvSave(); }
+    } else if (D.lvday) { LV.sel = Number(D.lvday); LV.left = false; if (lvWide()) { lvSide(true); return; } }
+    // a day open on the right side stays open while you look through the calendar
+    else if (D.lvgo) { LV.off += Number(D.lvgo); if (!lvBeside()) { LV.sel = null; LV.left = false; } }
+    else if (D.lvspan) { LV.month = D.lvspan === 'month'; LV.off = 0; if (!lvBeside()) { LV.sel = null; LV.left = false; } lvSave(); }
     else if (D.lvkind) { LV.all = D.lvkind === 'all'; lvSave(); }
-    else if (D.lvleft) { if (D.lvleft === 'more') LV.leftN += 20; else { LV.left = D.lvleft === 'on'; LV.leftN = 20; } }
+    else if (D.lvleft) { if (D.lvleft === 'more') LV.leftN += 20; else { LV.left = D.lvleft === 'on'; LV.leftN = 20; if (LV.left && lvWide()) { lvSide(true); return; } } }
     else LV.more = !LV.more;
     renderList();
   });
+  // Open the picked day on the right side, in place of Up next or the video that was open there, or close it again
+  function lvSide(on) {
+    LV.side = on; if (!on) { LV.sel = null; LV.left = false; }
+    if (on) closeReader(true);
+    syncWide(); renderList();
+  }
 
   function discoverHtml() {
     return discSearchDoorHtml() + sharedChannelsHtml() + smallWebHtml() + blogrollHtml();
@@ -9531,8 +9583,9 @@
   const playAttrs = v => `data-talk="nplay" data-np="${esc(v.key)}" data-yt="${esc(v.yt || '')}" data-src="${esc(v.src)}" data-page="${esc(v.page)}" data-vtitle="${esc(v.title)}" aria-label="Play “${esc(v.title)}”" title="Play the video"`;
   const PLAY_BADGE = '<span class="np-badge" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg></span>';
   const videoStill = v => v?.yt ? `https://i.ytimg.com/vi/${v.yt}/hqdefault.jpg` : '';
+  const npOn = () => document.querySelector('#list .np-on, #readerEmpty .np-on'); // in a post, or in a day of videos beside the list
   function playNote(b) {
-    const on = $('list').querySelector('.np-on'); if (on) on.replaceWith(on._btn); // one thing plays at a time
+    const on = npOn(); if (on) on.replaceWith(on._btn); // one thing plays at a time
     closeMini();
     const d = b.dataset, el = document.createElement('div');
     el.className = 'np-on r-video'; el.dataset.np = d.np; el._btn = b; el._v = { v: d.yt, src: d.src, page: d.page, title: d.vtitle };
@@ -9541,7 +9594,7 @@
   }
   // Going somewhere the post isn't: a video still playing carries on in the corner, like one in a story
   function leaveNoteVideo() {
-    const el = $('list').querySelector('.np-on'); if (!el) return;
+    const el = npOn(); if (!el) return;
     const o = el._v, f = el.querySelector('iframe'), v = el.querySelector('video');
     if (f?._on) openMini({ kind: 'yt', v: o.v, t: f._t, title: o.title, page: o.page });
     else if (v && !v.paused && !v.ended) openMini({ kind: 'vfile', url: o.src, el: v, title: o.title, page: o.page });
@@ -13892,6 +13945,8 @@
   // with this opening screen?"): the newest video you haven't watched, big and ready to play, and the next few.
   function paintUpNext() {
     const box = $('readerEmpty'); if (!box) return;
+    syncListFull();
+    if (lvPaintSide(box)) return;
     let up = box.querySelector('.upnext');
     const pic = i => isWeb(i.image) ? i.image : ytId(i.link) ? `https://i.ytimg.com/vi/${ytId(i.link)}/hqdefault.jpg` : '';
     const chan = i => feedById(i.feed_id)?.title || '';
@@ -13914,7 +13969,7 @@
     if (!list.length) { up?.remove(); return; }
     if (!up) { up = document.createElement('div'); up.className = 'upnext'; box.appendChild(up); }
     const [first, ...rest] = list;
-    up.innerHTML = `<p class="un-k">Up next · ${list.length} you haven’t watched</p>
+    up.innerHTML = `<p class="un-k">Up next</p>
       <button class="un-big" type="button" data-upnext="${esc(first.id)}" title="Watch “${esc(headline(first))}”">${pic(first) ? `<img src="${esc(pic(first))}" alt="" referrerpolicy="no-referrer">` : ''}<span class="un-play" aria-hidden="true">▶</span></button>
       <h3 class="un-t"><button class="linkish" type="button" data-upnext="${esc(first.id)}">${esc(headline(first))}</button></h3>
       <p class="un-m">${esc(chan(first))} · ${esc(ago(first.date))}</p>
@@ -13925,7 +13980,7 @@
   function openReader(id) {
     const it = item(id); if (!it) return;
     if (S.readerId && S.readerId !== id) toMini(); // what's playing keeps going in the corner
-    if (!isSplit()) leaveNoteVideo(); // the story covers the list
+    if (!isSplit() || $('readerEmpty').contains(npOn())) leaveNoteVideo(); // the story covers the list, or the day that was open beside it
     if (!S.readerId && !isSplit()) listScroll = $('main').scrollTop;
     if (!S.readerId && (S.view === 'talk' || S.view === 'trending')) talkScroll = [$('main').scrollTop, $('listView').scrollTop];
     S.readerId = S.selId = id; S.keep.add(id);
@@ -14657,7 +14712,8 @@
     if (typePrefs.theme === 'auto') root.removeAttribute('data-theme'); else root.dataset.theme = typePrefs.theme === 'midnight' ? 'dark' : typePrefs.theme;
     if (typePrefs.theme === 'midnight') root.dataset.skin = 'midnight'; else root.removeAttribute('data-skin'); // Midnight = Dark + the Ledger-style skin
     root.dataset.readFont = typePrefs.font;
-    root.style.zoom = typePrefs.ui === 1 ? '' : String(typePrefs.ui); // text size for the whole app
+    const zoomed = root.style.zoom; root.style.zoom = typePrefs.ui === 1 ? '' : String(typePrefs.ui); // text size for the whole app
+    if (root.style.zoom !== zoomed && S.view === 'videos') setTimeout(renderList, 0); // a picked day moves beside the calendar, or under it
     document.querySelectorAll('.overlay.floating:not([hidden])').forEach(el => el._refloat?.()); // an open note still fits
     document.querySelectorAll('#fontSeg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.font === typePrefs.font)));
     document.querySelectorAll('#uiSeg button').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.ui) === typePrefs.ui)));
@@ -15277,7 +15333,7 @@
 
   // keyboard (⌘R, ⌘N, ⇧⌘N, ⌘[ come from the app menu)
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape') { if ($('ytsPanel') && !$('ytsPanel').hidden) { YTS.run++; $('ytsPanel').hidden = true; return; } if (!$('settingsPanel').hidden) { closeSettings(); return; } if (!$('wxPanel').hidden) { $('wxPanel').hidden = true; return; } if (!$('voicePanel').hidden) { $('voicePanel').hidden = true; return; } if (!$('mutePanel').hidden) { $('mutePanel').hidden = true; return; } if (!$('syncPanel').hidden) { closeSync(); return; } if (hidePops()) return; if (S.readerId) { closeReader(); return; } }
+    if (e.key === 'Escape') { if ($('ytsPanel') && !$('ytsPanel').hidden) { YTS.run++; $('ytsPanel').hidden = true; return; } if (!$('settingsPanel').hidden) { closeSettings(); return; } if (!$('wxPanel').hidden) { $('wxPanel').hidden = true; return; } if (!$('voicePanel').hidden) { $('voicePanel').hidden = true; return; } if (!$('mutePanel').hidden) { $('mutePanel').hidden = true; return; } if (!$('syncPanel').hidden) { closeSync(); return; } if (hidePops()) return; if (S.readerId) { closeReader(); return; } if (lvBeside()) { lvSide(false); return; } }
     if (!$('syncPanel').hidden) return;
     if (e.target.closest('input, textarea, select') || e.metaKey || e.ctrlKey || e.altKey) return;
     const list = visible().slice(0, S.shown);
