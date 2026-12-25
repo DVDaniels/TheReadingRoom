@@ -1,0 +1,56 @@
+Version 1.4.6, YouTube test build. Everything in the regular beta, plus YouTube for The Reading Room Plus.
+
+CONNECT YOUR CHANNEL
+1. Turn on Plus. In TestFlight, buying is a free test purchase: nothing is charged.
+2. Settings › Connections › Connect YouTube. Sign in on Google's page and approve.
+3. Google is still reviewing the app, so "Google hasn't verified this app" is expected for now: tap Advanced, then continue.
+4. Paste the code the next page shows back into the app.
+Have more than one channel? Add another from the YouTube tab or Settings. Each keeps its own sign-in.
+
+NEW IN THE YOUTUBE TAB
+- Café, You: your YouTube channel now has its own row in your numbers tile.
+- Comments you post on YouTube from the app are kept for 30 days (it was 60), so replies to them show for 30 days.
+
+FROM THE REGULAR 1.4.6 BETA
+NEW
+- Café, Neighborhood: one card at the top instead of several. It shows new posts, how busy today is and who stopped by. Tap the How busy line to open the chart.
+- The filters and your groups are now in one Filter menu.
+- Tap a count, like "2 blog replies", to see who it was, right on the card.
+- The check button marks everything as read, and asks first.
+- Café, You: your numbers are in one tile, with a row for each network you've connected. Tumblr has a row now too.
+- Videos, Live today: what the YouTube channels you follow have live now or scheduled today. Tap the bell for an alert 10 minutes before.
+- The line at the bottom of Live today shows which of your channels have gone live lately.
+
+FIXED
+- YouTube channels no longer show up as having updated their /now page.
+
+CHANGED
+- YouTube channels are read only through their feeds now. If YouTube's feed for a channel is down, that channel waits for the next check.
+- Following a channel by its @name looks it up through YouTube's own service.
+- Live today remembers who went live for 30 days instead of two months.
+- Members-only videos on the Mac show YouTube's whole page in the video window.
+
+NEW: A YOUTUBE TAB (PLUS)
+Under Write in the sidebar, once your channel is connected. It opens on Home: your channel, then Your numbers as pictures (views, watch time and subscribers for the last 28 days, a chart of views each day, your most-watched videos, how people found you), then your videos as picture cards with Edit and Numbers. Pages: Home, Playlists, Comments, Channel. New comments on your videos show at the top, with Reply, and the YouTube row in the sidebar counts them.
+
+NEW: YOUTUBE COMMENTS
+- Comment on a YouTube video from the reply box: Comment as (your channel) posts it under the video.
+- Conversations › You has a YouTube chip: comments on your videos, replies under them, and replies to comments you posted from the app. Reply from there.
+- Each chip in Conversations › You shows how many are new since you last opened it.
+
+GOOD TO KNOW
+- Uploads go out as Public, Unlisted or Private, whichever you pick.
+- Every tester shares one daily allowance from YouTube. Uploads use the most, so upload short test videos.
+- The app checks your channels when it opens and every 15 minutes.
+
+PLEASE TRY
+- Connect your channel. Do your numbers and video cards show on Home?
+- Open Café, then You. Is your YouTube row right?
+- Comment on a video from the app, then reply to it from another account. Does the reply show under the YouTube chip?
+- Upload a short video as Private, edit it, then delete it.
+- Open the Café and try the Filter menu, the How busy line and the counts at the bottom of the card.
+- If you've connected Bluesky, Mastodon, Tumblr or Flickr, open Café, then You. Do the numbers match what those sites show?
+- If you follow YouTube channels, open Videos. Is Live today right about what's on?
+- Add a YouTube channel by its @name (like youtube.com/@name). Does it show its videos?
+
+Tell us what you find: readingroomapp.com/support
