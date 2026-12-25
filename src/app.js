@@ -736,7 +736,7 @@
         + (opt ? '<hr>' + b(hidden ? 'show' : 'hide', hidden ? 'Show in sidebar' : 'Hide from sidebar') : '');
     }
     m.innerHTML = html; m.hidden = false;
-    if (at) { m.style.left = Math.min(at.x, innerWidth - m.offsetWidth - 8) + 'px'; m.style.top = Math.max(8, Math.min(at.y, innerHeight - m.offsetHeight - 8)) + 'px'; }
+    if (at) { menuAt(m, at.x, at.y); }
     else placeMenu(m, el);
     m.querySelector('button:not([disabled])')?.focus({ preventScroll: true });
   }
@@ -820,7 +820,7 @@
     const m = arrMenuEl(); m._for = null;
     m.innerHTML = '<button type="button" role="menuitem" id="arrGo">Arrange sidebar…</button>';
     m.hidden = false;
-    m.style.left = Math.min(e.clientX, innerWidth - m.offsetWidth - 8) + 'px'; m.style.top = Math.min(e.clientY, innerHeight - m.offsetHeight - 8) + 'px';
+    menuAt(m, e.clientX, e.clientY);
     m.querySelector('#arrGo').onclick = ev => { ev.stopPropagation(); closeArrMenu(); arrangeSidebar(true); };
   });
   $('views').addEventListener('pointerdown', e => {
@@ -990,7 +990,7 @@
     menu.innerHTML = items.map((b, i) => `<button type="button" role="menuitem" data-more-i="${i}">${b.dataset.moreLabel || b.textContent.trim() || b.getAttribute('aria-label')}</button>`).join('');
     menu._items = items; menu.hidden = false; anchor.setAttribute('aria-expanded', 'true');
     placeMenu(menu, anchor);
-    menu.style.left = Math.max(8, Math.min(anchor.getBoundingClientRect().right - menu.offsetWidth, window.innerWidth - menu.offsetWidth - 8)) + 'px';
+    { const m = menu.getBoundingClientRect(); menuAt(menu, anchor.getBoundingClientRect().right - m.width, m.top); }
   }
   function closeMoreMenu() { $('moreMenu').hidden = true; $('toolsMore')?.setAttribute('aria-expanded', 'false'); }
   $('toolsMore').addEventListener('click', e => { e.stopPropagation(); $('moreMenu').hidden ? openMoreMenu(e.currentTarget) : closeMoreMenu(); });
@@ -5047,7 +5047,7 @@
     // streams that were over as 'none', so those are asked about once more
     const now = Date.now(), v = Object.fromEntries(Object.entries(d?.v || {}).filter(([, x]) => x.c && now - x.c <= 30 * DAY && (d.k === 2 || x.s !== 'none')));
     return { v, rem: d?.rem || {}, busy: false, wait: 0, more: false,
-      month: !!d?.month, all: !!d?.all, off: 0, sel: null, left: false, leftN: 20, side: false }; })(); // the calendar: a month or a week, every video or only live ones, how many weeks or months from now, the open day, the not-watched list, open on the right side
+      month: !!d?.month, all: !!d?.all, off: 0, sel: null, left: false, leftN: 20, side: false, top: null, topAt: 0 }; })(); // the calendar: a month or a week, every video or only live ones, how many weeks or months from now, the open day, the not-watched list, open on the right side, the video at the top and since when
   const LV_LATELY = 30 * DAY, LV_KEEP = 30 * DAY, LV_BELL = '<path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7"/><path d="M10 20a2 2 0 0 0 4 0"/>';
   const lvOn = () => !!APP?.yt_live && videosOn();
   const lvSave = () => store.set('lvSeen', JSON.stringify({ k: 2, v: LV.v, rem: LV.rem, month: LV.month, all: LV.all }));
@@ -5139,7 +5139,7 @@
   const LV_STOP = '<button class="btn lv-stop" type="button" data-lvstop>Close</button>';
   function lvHeroHtml([id, x]) {
     const live = x.s === 'live', on = [lvChan(x), live && x.w ? `${lvNum(x.w)} watching` : '', live ? `started ${lvAgo(x.at)} ago` : `${lvDay(x.at)} at ${lvTime(x.at)}`].filter(Boolean).join(' · ');
-    return `<button class="lv-hero" ${lvPlay(id, x)} ${lvSpot('top', id, x.t)}><img ${LV_SMALL.has(id) ? `src="https://i.ytimg.com/vi/${esc(id)}/hqdefault.jpg"` : `src="https://i.ytimg.com/vi/${esc(id)}/hq720.jpg" data-lvbig="${esc(id)}"`} alt="""" referrerpolicy="no-referrer"><span class="lv-top">${lvTag(x)}<span>YouTube</span></span><span class="lv-cap"><b>${esc(x.t)}</b><span>${esc(on)}</span></span></button>
+    return `<button class="lv-hero" data-lvkey="${esc(id)}" ${lvPlay(id, x)} ${lvSpot('top', id, x.t)}><img ${LV_SMALL.has(id) ? `src="https://i.ytimg.com/vi/${esc(id)}/hqdefault.jpg"` : `src="https://i.ytimg.com/vi/${esc(id)}/hq720.jpg" data-lvbig="${esc(id)}"`} alt="""" referrerpolicy="no-referrer"><span class="lv-top">${lvTag(x)}<span>YouTube</span></span><span class="lv-cap"><b>${esc(x.t)}</b><span>${esc(on)}</span></span></button>
       <div class="lv-act">${lvPlaying() === 'top:' + id ? `<b>${esc(x.t)}</b>${LV_STOP}` : live ? `<span class="lv-soon">On now</span><button class="btn primary" ${lvPlay(id, x)}>▶ Watch</button>` : `<div class="lv-count" data-lvcount="${x.at}" role="timer">${lvCountHtml(x.at)}</div>${x.at > Date.now() ? lvBell(id, x, true) : ''}`}</div>`;
   }
   const lvRowHtml = ([id, x]) => `<div class="lv-row" data-lvkey="${esc(id)}"><button class="lv-pic" ${lvPlay(id, x)} ${lvSpot('next', id, x.t)}><img src="https://i.ytimg.com/vi/${esc(id)}/mqdefault.jpg" alt="" loading="lazy" referrerpolicy="no-referrer"></button>
@@ -5182,7 +5182,7 @@
     const x = v.x, soon = x?.s === 'upcoming', live = x?.s === 'live', play = `type="button" data-lvplay="${esc(v.id)}"`;
     const bits = [LV.left ? lvDay(v.at) : '', live ? '' : lvTime(v.at), live && x.w ? `${lvNum(x.w)} watching` : '', !live && !soon && x?.n ? `${lvNum(x.n)} ${x.n === 1 ? 'view' : 'views'}` : ''].filter(Boolean).join(' · ');
     return `<div class="lv-item${v.seen && !live && !soon ? ' seen' : ''}" data-lvkey="${esc(v.id)}"><button class="lv-pic" ${play} ${lvSpot('day', v.id, v.t)} tabindex="-1" aria-hidden="true"><img src="https://i.ytimg.com/vi/${esc(v.id)}/mqdefault.jpg" alt="" loading="lazy" referrerpolicy="no-referrer">${v.d ? `<i>${lvLen(v.d)}</i>` : ''}</button>
-      <div class="lv-body"><b>${live || soon || v.seen ? '' : '<span class="lv-dot" role="img" aria-label="Not watched"></span>'}${esc(v.t)}</b><span>${esc(v.f.title)}</span><span>${live || soon ? lvTag(x) : ''}${esc(bits)}</span>${live || soon ? '' : `<button class="linkish lv-mark" type="button" data-lvseen="${esc(v.id)}" aria-label="Mark ${v.seen ? 'unwatched' : 'watched'}: ${esc(v.t)}">Mark ${v.seen ? 'unwatched' : 'watched'}</button>`}</div>
+      <div class="lv-body"><b>${live || soon || v.seen ? '' : '<span class="lv-dot" role="img" aria-label="Not watched"></span>'}${esc(v.t)}</b><span>${esc(v.f.title)}</span><span>${live || soon ? lvTag(x) : ''}${esc(bits)}</span><div class="lv-links">${live || soon ? '' : `<button class="linkish lv-mark" type="button" data-lvseen="${esc(v.id)}" aria-label="Mark ${v.seen ? 'unwatched' : 'watched'}: ${esc(v.t)}">Mark ${v.seen ? 'unwatched' : 'watched'}</button>`}<button class="linkish lv-share" type="button" data-lvshare="${esc(v.id)}" aria-haspopup="menu" aria-label="Share ${esc(v.t)}">Share</button></div></div>
       ${lvPlaying() === 'day:' + v.id ? LV_STOP : soon ? (v.at > Date.now() ? lvBell(v.id, x) : '<span class="lv-soon">Any minute</span>') : `<button class="btn${v.seen && !live ? '' : ' primary'} lv-watch" ${play} aria-label="Watch ${esc(v.t)}">▶<span>${v.seen && !live ? 'Again' : 'Watch'}</span></button>`}</div>`;
   }
   // On a wide window the day you pick opens on the right, where Up next is (David, Dec 25: "it would make more sense to
@@ -5277,28 +5277,75 @@
     }
     while (at) { const x = at.nextSibling; at.remove(); at = x; }
   }
+  // The top takes turns (David, Dec 25: "The white house feed started 20 hours ago and has been on top all day"): what
+  // went live lately first, then what's next (all of the coming day, or the nearest one), and streams that have been on
+  // for more than 6 hours last. It changes every 30 seconds while you look at it, and ‹ › go through them by hand.
+  const LV_TURN = 30e3, LV_LONG = 6 * 3600e3;
+  // What's live, the latest to start first, then what's scheduled, the soonest first. One that's an hour late isn't
+  // coming, as far as anyone waiting can tell.
+  const lvNext = () => Object.entries(LV.v).filter(([, x]) => lvFeed(x) && (x.s === 'live' || (x.s === 'upcoming' && x.at > Date.now() - 3600e3)))
+    .sort(([, a], [, b]) => (b.s === 'live') - (a.s === 'live') || (a.s === 'live' ? b.at - a.at : a.at - b.at));
+  function lvTurns(next) {
+    const now = Date.now(), live = next.filter(([, x]) => x.s === 'live'), soon = next.filter(([, x]) => x.s !== 'live');
+    return [...live.filter(([, x]) => now - x.at < LV_LONG), ...soon.filter(([, x], n) => !n || x.at - now < DAY).slice(0, 5), ...live.filter(([, x]) => now - x.at >= LV_LONG)];
+  }
+  const lvTop = turns => {
+    const on = lvPlaying(), id = on.startsWith('top:') ? on.slice(4) : LV.top;
+    return turns.find(([k]) => k === id) || turns[0];
+  };
+  let lvTurning = false;
+  function lvTurn(step, byHand) {
+    const turns = lvTurns(lvNext());
+    if (turns.length < 2 || lvTurning) return;
+    const id = turns[(turns.indexOf(lvTop(turns)) + step + turns.length) % turns.length][0];
+    // the picture is fetched first, so the top never goes black in between
+    const pic = new Image(); lvTurning = true;
+    const go = () => {
+      if (!lvTurning) return; lvTurning = false;
+      if (S.view !== 'videos' || (!byHand && !lvMayTurn())) return;
+      LV.top = id; LV.topAt = Date.now() + (byHand ? 90e3 : 0); renderList();
+    };
+    pic.onload = pic.onerror = () => { if (pic.naturalWidth <= 120) LV_SMALL.add(id); go(); }; setTimeout(go, 3000); pic.referrerPolicy = 'no-referrer';
+    pic.src = `https://i.ytimg.com/vi/${id}/${LV_SMALL.has(id) ? 'hqdefault' : 'hq720'}.jpg`;
+  }
+  // Not while something plays, while you point at it or use its buttons, or while it's out of sight
+  function lvMayTurn() {
+    const el = document.hidden || S.view !== 'videos' ? null : $('list').querySelector('.lvtoday .lv-hero');
+    if (!el || npOn() || !el.getClientRects().length || el.matches(':hover') || el.parentElement.querySelector('.lv-turn:hover, .lv-act:hover, .lv-hero:focus-visible, .lv-turn :focus-visible, .lv-act :focus-visible')) return false;
+    return el.getBoundingClientRect().bottom > 120 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
+  setInterval(() => {
+    if (!lvMayTurn()) { LV.topAt = Math.max(LV.topAt, Date.now() - (S.view === 'videos' ? LV_TURN - 10e3 : 0)); return; } // 10 seconds after you're done with it, at the earliest
+    if (LV.topAt > Date.now() + 90e3) LV.topAt = Date.now(); // the clock was set back
+    if (Date.now() - LV.topAt >= LV_TURN) lvTurn(1);
+  }, 1000);
   function liveTodayHtml() {
     if (!lvOn() || !S.feeds.some(isYouTubeFeed)) return '';
     setTimeout(lvCheck, 0);
-    const now = Date.now(), known = Object.entries(LV.v).filter(([, x]) => x.s !== 'none' && lvFeed(x));
-    // one that's an hour late isn't coming, as far as anyone waiting can tell
-    const next = known.filter(([, x]) => x.s === 'live' || (x.s === 'upcoming' && x.at > now - 3600e3))
-      .sort(([, a], [, b]) => (b.s === 'live') - (a.s === 'live') || (a.s === 'live' ? b.at - a.at : a.at - b.at));
+    const now = Date.now(), next = lvNext(), turns = lvTurns(next), top = lvTop(turns);
     const cal = lvCalendarHtml(); if (!next.length && !cal) return '';
-    const rest = next.slice(1), show = LV.more ? rest : rest.slice(0, 3);
-    return `<section class="lvtoday" aria-label="Live and premieres">${next.length ? lvHeroHtml(next[0]) : `<div class="lv-sec"><h3>Live and premieres</h3><p class="note">${LV.wait > now ? 'Couldn’t ask YouTube what’s on. The app tries again in a while.' : 'Nothing on or scheduled right now.'}</p></div>`}
-      ${rest.length ? `<div class="lv-sec"><h4>${rest.some(([, x]) => x.s === 'live') ? 'Also on, and up next' : 'Up next'}</h4>${show.map(lvRowHtml).join('')}${rest.length > 3 ? `<button class="linkish lv-more" type="button" data-lvmore aria-expanded="${LV.more}">${LV.more ? 'Show fewer' : `Show ${rest.length - 3} more`}</button>` : ''}</div>` : ''}
+    // with turns to take, the list under it has them all and stays as it is while the top changes
+    const rest = turns.length > 1 ? next : next.slice(1), show = LV.more ? rest : rest.slice(0, 3);
+    return `<section class="lvtoday" aria-label="Live and premieres">${top ? lvHeroHtml(top) + (turns.length > 1 && lvPlaying() !== 'top:' + top[0] ? `<div class="lv-turn" role="group" aria-label="More at the top"><button type="button" data-lvturn="-1" aria-label="Previous">‹</button><span>${turns.indexOf(top) + 1} of ${turns.length}</span><button type="button" data-lvturn="1" aria-label="Next">›</button></div>` : '') : `<div class="lv-sec"><h3>Live and premieres</h3><p class="note">${LV.wait > now ? 'Couldn’t ask YouTube what’s on. The app tries again in a while.' : 'Nothing on or scheduled right now.'}</p></div>`}
+      ${rest.length ? `<div class="lv-sec"><h4>${rest.some(([, x]) => x.s === 'live') ? (turns.length > 1 ? 'On now, and up next' : 'Also on, and up next') : 'Up next'}</h4>${show.map(lvRowHtml).join('')}${rest.length > 3 ? `<button class="linkish lv-more" type="button" data-lvmore aria-expanded="${LV.more}">${LV.more ? 'Show fewer' : `Show ${rest.length - 3} more`}</button>` : ''}</div>` : ''}
       ${cal}</section>`;
   }
   document.addEventListener('click', e => {
-    const b = e.target.closest?.('[data-lvplay], [data-lvrem], [data-lvmore], [data-lvday], [data-lvgo], [data-lvspan], [data-lvkind], [data-lvleft], [data-lvseen], [data-lvstop], [data-lvclose]'); if (!b) return;
+    const b = e.target.closest?.('[data-lvplay], [data-lvrem], [data-lvmore], [data-lvday], [data-lvgo], [data-lvspan], [data-lvkind], [data-lvleft], [data-lvseen], [data-lvstop], [data-lvclose], [data-lvturn], [data-lvshare]'); if (!b) return;
     e.preventDefault();
     const D = b.dataset;
     if (D.lvstop !== undefined) { const el = npOn(); if (el) el.replaceWith(el._btn); renderList(); return; }
     if (D.lvclose !== undefined) { lvSide(false); return; }
+    if (D.lvshare) { // the same menu a story has (David, Dec 25: "I would want to share videos from here")
+      const v = lvAll().find(x => x.id === D.lvshare); if (!v) return;
+      openShareMenu(b, v.item || { id: 'yt-' + v.id, feed_id: v.f.id, title: v.t, link: `https://www.youtube.com/watch?v=${v.id}`, image: `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`, byline: v.f.title });
+      return;
+    }
+    if (D.lvturn) { lvTurn(Number(D.lvturn), true); return; }
     if (D.lvplay) { // plays right where it is; played counts as watched, once it has started
       const id = D.lvplay, spot = b.dataset.np ? b : b.closest('.lv-item, .lv-row')?.querySelector('[data-np]') || document.querySelector('.lvtoday .lv-hero');
       if (!spot || spot.classList.contains('np-on')) return;
+      if (spot.classList.contains('lv-hero')) LV.top = id; // it stays at the top while it plays, and after
       playNote(spot);
       if (LV.v[id]?.s !== 'upcoming') lvSetSeen(id, true); else renderList();
       return;
@@ -8489,7 +8536,7 @@
     anchor.getBoundingClientRect ? placeMenu(menu, anchor) : placeAt(menu, anchor);
     menu.onclick = e => { const b = e.target.closest('[data-mmove]'); if (!b) return; menu.hidden = true; menu.onclick = null; mailMoveTo(items, b.dataset.mmove); MAIL.sel.clear(); };
   }
-  function placeAt(menu, p) { placeNear(menu, { left: p.x, right: p.x, top: p.y, bottom: p.y, width: 0, height: 0 }); menu.style.left = Math.min(p.x, innerWidth - menu.offsetWidth - 8) + 'px'; menu.style.top = Math.min(p.y, innerHeight - menu.offsetHeight - 8) + 'px'; }
+  function placeAt(menu, p) { menu.hidden = false; menuAt(menu, p.x, p.y); }
 
   // ---- 6. Remind Me: the email leaves the inbox and comes back to the top, unread, when you asked (with an alert)
   function mailRemindChoices() {
@@ -11493,8 +11540,8 @@
       + (F.groups.length ? `<p class="seg-sub">Groups</p>${row('data-talk="nbgroup" data-g=""', 'All people', !F.group)}${F.groups.map(([g, l]) => row(`data-talk="nbgroup" data-g="${esc(g)}"`, l, F.group === g)).join('')}` : '');
     m.hidden = false;
     const r = b.getBoundingClientRect();
-    m.style.left = Math.max(8, Math.min(r.right - m.offsetWidth, innerWidth - m.offsetWidth - 8)) + 'px'; m.style.top = (r.bottom + 6) + 'px';
     m.style.maxHeight = Math.max(160, innerHeight - r.bottom - 18) + 'px';
+    menuAt(m, r.right - m.getBoundingClientRect().width, r.bottom + 6);
     b.setAttribute('aria-expanded', 'true');
     m.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
   }
@@ -13898,8 +13945,8 @@
   function placeMenu(menu, anchor) {
     menu.classList.toggle('over-sheet', !!anchor.closest?.('.overlay'));
     placeNear(menu, anchor.getBoundingClientRect());
-    const r = anchor.getBoundingClientRect();
-    menu.style.top = (anchor.closest?.('.mail-tb-phone') ? Math.max(8, r.top - menu.offsetHeight - 6) : Math.min(r.bottom + 6, window.innerHeight - menu.offsetHeight - 8)) + 'px';
+    const r = anchor.getBoundingClientRect(), m = menu.getBoundingClientRect();
+    menuAt(menu, m.left, anchor.closest?.('.mail-tb-phone') ? r.top - m.height - 6 : r.bottom + 6);
   }
   const ICON_MAIL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>';
   const ICON_TALK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg>';
@@ -14350,12 +14397,24 @@
   }
   function placeNear(el, rect) {
     el.hidden = false;
-    const w = el.offsetWidth, h = el.offsetHeight;
+    const { width: w, height: h } = el.getBoundingClientRect();
     let x = rect.left + rect.width / 2 - w / 2, y = rect.top - h - 8;
     if (y < 44) y = rect.bottom + 8;
     x = Math.max(8, Math.min(x, window.innerWidth - w - 8));
     y = Math.max(8, Math.min(y, window.innerHeight - h - 8));
-    el.style.left = x + 'px'; el.style.top = y + 'px';
+    putAt(el, x, y);
+  }
+  // …and all of it inside the window
+  function menuAt(el, x, y) {
+    const m = el.getBoundingClientRect();
+    putAt(el, Math.max(8, Math.min(x, innerWidth - m.width - 8)), Math.max(8, Math.min(y, innerHeight - m.height - 8)));
+  }
+  // Put a menu at a place on the screen. With the app's text turned up (⌘+), a CSS pixel isn't a pixel on the screen
+  // anymore, and a menu opened toward the right would land outside the window: so measure what one is.
+  function putAt(el, x, y) {
+    el.style.left = el.style.top = '0px'; const a = el.getBoundingClientRect();
+    el.style.left = '100px'; const z = (el.getBoundingClientRect().left - a.left) / 100 || 1;
+    el.style.left = (x - a.left) / z + 'px'; el.style.top = (y - a.top) / z + 'px';
   }
 
   let pending = null; // the selection waiting for "Highlight" / "Add note"
@@ -14802,7 +14861,7 @@
     if (!menu.hidden) { menu.hidden = true; return; }
     hidePops(); placeNear(menu, e.currentTarget.getBoundingClientRect());
     const r = e.currentTarget.getBoundingClientRect();
-    menu.style.top = Math.min(r.bottom + 6, window.innerHeight - menu.offsetHeight - 8) + 'px';
+    const m = menu.getBoundingClientRect(); menuAt(menu, m.left, r.bottom + 6);
   };
   // App icon: Green or Midnight (Rust: app_icon_set). iPhone/iPad keep it themselves; the Mac's Dock icon is set at
   // every start (Finder and Launchpad keep the green one). Each device keeps its own choice.
@@ -14899,7 +14958,7 @@
     const tr = menu.querySelector('[data-share="translate"]'); if (tr) tr.hidden = String(it.id).startsWith('flickr-'); // a photo has nothing to translate
     placeNear(menu, anchor.getBoundingClientRect());
     const r = anchor.getBoundingClientRect(); // menus drop down, not up
-    menu.style.top = Math.min(r.bottom + 6, window.innerHeight - menu.offsetHeight - 8) + 'px';
+    const m = menu.getBoundingClientRect(); menuAt(menu, m.left, r.bottom + 6);
     menu.querySelector('button')?.focus();
   }
   async function share(kind) {
@@ -21974,7 +22033,7 @@
     m.innerHTML = opts.map(b => `<button type="button" role="menuitemcheckbox" data-segf="${b.id}" aria-checked="${b.getAttribute('aria-pressed') === 'true'}"${b.id === 'fFree' ? ' class="seg-free"' : ''}>${esc(b.textContent)}</button>`).join('');
     m.hidden = false;
     const r = $('segPill').getBoundingClientRect();
-    m.style.left = Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8)) + 'px'; m.style.top = (r.bottom + 6) + 'px';
+    menuAt(m, r.left, r.bottom + 6);
     $('segPill').setAttribute('aria-expanded', 'true');
     m.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
   }

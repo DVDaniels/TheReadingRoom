@@ -2398,7 +2398,7 @@ button.nb-count:hover { color: var(--accent); text-decoration: underline; }
 
 /* Videos: channels your people share, and "Follow this channel" under a video */
 /* Videos › what's live or premiering from the YouTube channels you follow: the big one, the days around today, Catch up */
-.lvtoday { container: lvt / inline-size; margin: 4px 0 20px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); overflow: hidden; }
+.lvtoday { position: relative; container: lvt / inline-size; margin: 4px 0 20px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); overflow: hidden; }
 .lv-sec { padding: 14px 16px; border-top: 1px solid var(--line); }
 .lv-sec:first-child { border-top: 0; }
 .lvtoday h3 { margin: 0; font-size: 1rem; }
@@ -2413,7 +2413,14 @@ button.nb-count:hover { color: var(--accent); text-decoration: underline; }
 .lv-cap { bottom: 14px; font-size: 13.5px; line-height: 1.35; text-shadow: 0 1px 6px rgba(0,0,0,.7); }
 .lv-cap b { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin-bottom: 4px; font-size: 20px; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
 .lv-cap > span { display: block; }
-.lv-act { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 12px 16px; }
+.lv-hero { animation: lv-in .35s; }
+@keyframes lv-in { from { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .lv-hero { animation: none; } }
+/* the top takes turns: ‹ 2 of 5 › in its corner */
+.lv-turn { position: absolute; z-index: 2; top: 8px; right: 8px; display: inline-flex; align-items: center; border-radius: 999px; background: rgba(0,0,0,.62); color: #fff; font-size: 12px; font-variant-numeric: tabular-nums; }
+.lv-turn button { width: 32px; height: 32px; padding: 0 0 2px; border: 0; background: none; color: #fff; font-size: 20px; line-height: 1; cursor: pointer; }
+.lv-hero:has(~ .lv-turn) .lv-top { right: 136px; justify-content: flex-start; gap: 10px; }
+.lv-act { min-height: 64px; box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 12px 16px; }
 .lv-count { display: flex; gap: 14px; }
 .lv-count span { min-width: 34px; text-align: center; font-size: 11px; color: var(--muted); }
 .lv-count span b { display: block; font-size: 22px; font-weight: 600; line-height: 1.1; color: var(--ink); font-variant-numeric: tabular-nums; }
@@ -2490,6 +2497,8 @@ html[data-skin="midnight"] .lv-seg button[aria-pressed="true"] { background: #ff
 @container lvt (min-width: 560px) { .lv-side .lv-item { grid-template-columns: 200px minmax(0, 1fr) auto; } .lv-side .lv-body b { font-size: 16px; } }
 .lv-side .lv-item:has(> .np-on) { grid-template-columns: minmax(0, 1fr) auto; }
 .lv-mark { margin-top: 4px; font-size: 12.5px; }
+.lv-links { display: flex; flex-wrap: wrap; gap: 0 16px; }
+.lv-share { margin-top: 4px; font-size: 12.5px; }
 .lv-watch { white-space: nowrap; }
 .lv-watch span { margin-left: 6px; }
 .lv-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 16px; padding: 12px 16px 14px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--muted); }
