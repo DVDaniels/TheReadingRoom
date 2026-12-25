@@ -1,11 +1,15 @@
-Version 1.4.5 (test build). Free photos for your notes, and leaving chats.
+Version 1.4.5 (test build). Free photos for your notes, leaving chats, how busy the Café is, and Fellow readers.
 
 NEW
+- Café: a How busy card when you walk in. It says whether today is busier or quieter than a usual day of the week, how many regulars (the people you read) stopped by, who posted in the last hour, and shows a small chart by hour.
 - Notes: + From Unsplash finds a free photo for your note. It becomes the note's featured image (or also shows in the note), with the photographer credited.
 - Chat: Leave chat in an open chat. Chats with people you've blocked on Bluesky, or who blocked you, no longer show.
+- Fellow readers, a new tab under Café: a blogroll of people who read with The Reading Room. Browse by topic, see who's new this week, follow them one by one or everyone at once, and add your own blog with Join.
 
 PLEASE TRY
+- Open the Café. Does How busy look right for today? Tap a face under Here now, and fold the card with the – button.
 - Write a new note, tap + From Unsplash, search for something and pick a photo. Post it, or save it as a draft, and check the featured image and the credit on your site.
 - Open a chat and use Leave chat.
 
 Tell us what you find: readingroomapp.com/support
+- Open the Fellow readers tab, tap Join and add your blog. It waits for approval, then shows on the list.

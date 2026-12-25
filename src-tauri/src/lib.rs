@@ -4419,6 +4419,7 @@ pub fn run() {
             tumblr::tumblr_disconnect,
             tumblr::tumblr_write,
             tumblr::tumblr_stats,
+            tumblr::tumblr_profile,
             tumblr::tumblr_activity,
             tumblr::tumblr_post,
             tumblr::tumblr_list,
