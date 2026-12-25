@@ -303,6 +303,23 @@ fn yt_fail(e: (u16, String)) -> String {
 
 // ------------------------------------------------------------------ your channel
 
+/// The numbers for your YouTube row in Café › You: subscribers (null when you hide them), views and videos of the
+/// channel in use. One small call, without the list of uploads.
+#[tauri::command]
+pub async fn youtube_profile() -> Result<Value, String> {
+    let id = pick(None)?;
+    let ch = api(&id, reqwest::Method::GET, "/channels?part=statistics&mine=true", None).await?;
+    let mut n = channel_numbers(&ch["items"][0]);
+    n["channel"] = json!(id);
+    Ok(n)
+}
+
+fn channel_numbers(c: &Value) -> Value {
+    let s = &c["statistics"];
+    let hidden = s["hiddenSubscriberCount"].as_bool().unwrap_or(false);
+    json!({ "subscribers": if hidden { Value::Null } else { num(&s["subscriberCount"]) }, "views": num(&s["viewCount"]), "count": num(&s["videoCount"]) })
+}
+
 /// A channel (the one in use if none is named) and its latest uploads (newest first, 50 at a time, YouTube's most; `page` continues
 /// a list). `channel` in the answer says which channel it is, so a list that arrives after you switched is ignored.
 #[tauri::command]
@@ -1309,6 +1326,13 @@ pub async fn youtube_video_stats(id: String, channel: Option<String>) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hidden_subscribers_stay_hidden() {
+        let c = |h: bool| json!({ "statistics": { "hiddenSubscriberCount": h, "subscriberCount": "120", "viewCount": "4500", "videoCount": "31" } });
+        assert_eq!(channel_numbers(&c(false)), json!({ "subscribers": 120, "views": 4500, "count": 31 }));
+        assert_eq!(channel_numbers(&c(true))["subscribers"], Value::Null);
+    }
 
     #[test]
     fn report_rows_and_sources() {
