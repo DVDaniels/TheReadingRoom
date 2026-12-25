@@ -9,7 +9,7 @@ NEW
 - Café, You: photos show beside your posts, in replies and mentions, and with comments on your site. Pictures marked sensitive stay hidden.
 - Café, You: press a picture with a play mark to watch the video right there. Go to another tab and it carries on in the corner.
 - Videos: what the YouTube channels you follow have live or premiering, now or next, with a countdown. Tap Remind me for an alert 10 minutes before.
-- Videos has a calendar of the last 30 days. Pick a day to see what was on, and play it right there. A blue dot means you haven't watched it yet, and a check mark means you have. Switch between Week and Month, and between live streams and All videos.
+- Videos has a calendar of the last 30 days. Pick a day to see what was on, and play it right there (on a wide window it opens on the right side). A blue dot means not watched yet, a check mark means watched. Switch between Week and Month, and between live streams and All videos.
 - Everything you haven't watched, under the calendar, puts what you missed in one list.
 - On the Mac, Add my YouTube subscriptions (in Add a feed) reads the file Google gives you, and you pick which channels to follow.
 - Sort my feeds (in Settings, or above your feeds when many aren't in a folder) puts loose feeds into folders by topic or by kind. You see the folders first and can change anything. Undo is there for a minute.
@@ -22,7 +22,8 @@ NEW
 - Trending: a topic's stories are in one easy list now, with a close button that stays in place.
 
 FIXED
-- The buttons on a note (Close, Save as draft, Post) always stay on screen.
+- The buttons on a note (Close, Save as draft, Post) always stay on screen, at any text size (⌘+).
+- The button that shows the right side beside a list stays, and hides it again.
 - Café shows a post once when someone sends it from two Mastodon accounts.
 - Feed checkup no longer lists your own Saved pages as a quiet feed.
 - YouTube channels no longer show up as having updated their /now page.
@@ -33,11 +34,10 @@ CHANGED
 - Members-only videos on the Mac show YouTube's whole page in the video window.
 
 PLEASE TRY
-- Open the Café and try the Filter menu and the How busy line.
+- Turn the text up with ⌘+ and write a note.
 - If you've connected Bluesky, Mastodon, Tumblr or Flickr, open Café, then You. Are the numbers and pictures right?
 - If you follow YouTube channels, open Videos. Is it right about what's on, and which are premieres?
 - In the Videos calendar, go back a week or two. Is anything missing, or marked watched that you haven't seen?
-- Add a YouTube channel by its @name (like youtube.com/@name). Does it show its videos?
 - Open Settings, Sort my feeds. Are the topics right? Which feeds landed in the wrong place or under Not sure?
 - Open Settings, Tidy my folders. Do the ideas make sense for your feeds?
 - Open Settings, Feed checkup. Unfollow a quiet feed, then press Undo. Did it come back in its folder, with anything you saved?
