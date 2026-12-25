@@ -12,12 +12,12 @@ NEW
 - Videos has a calendar of the last 30 days. Pick a day to see what was on, then play it right there or share it. A blue dot means not watched yet, a check mark means watched.
 - When several videos are live or coming up, the big one at the top takes turns.
 - Everything you haven't watched, under the calendar, puts what you missed in one list.
+- Type in the Videos search, then tap Search YouTube to look through all of YouTube. On the Mac, Follow channel in the web window adds a channel you find.
 - On the Mac, Add my YouTube subscriptions (in Add a feed) reads the file Google gives you, and you pick which channels to follow.
-- Sort my feeds (in Settings, or above your feeds when many aren't in a folder) puts loose feeds into folders by topic or by kind. You see the folders first and can change anything. Undo is there for a minute.
-- Tidy my folders (in Settings) has ideas for folders you already have: split a big one, join two alike, or move a feed that looks out of place. Take the ones you like, or choose Start fresh. Undo is there for a minute.
+- Sort my feeds (in Settings, or above your feeds when many aren't in a folder) puts loose feeds into folders by topic or by kind. You see the folders first and can change anything.
+- Tidy my folders (in Settings) has ideas for folders you already have: split a big one, join two alike, or move a feed that looks out of place. Take the ones you like, or choose Start fresh.
 - Feed checkup (in Settings) helps you clean up feeds. Choose 3 months, 6 months or 1 year of quiet, then unfollow feeds one at a time, or tick several and unfollow them together. Undo brings them back.
 - A feed you unfollow stays gone. Before, another of your devices could bring it back.
-- The broom beside New folder, above your feeds, opens Feed checkup.
 - Rest takes a quiet feed out of your sidebar until it posts again.
 - When a feed can't be reached, the checkup can look for its new address.
 - Trending: a topic's stories are in one easy list now, with a close button that stays in place.
@@ -35,10 +35,10 @@ CHANGED
 - Following a channel by its @name looks it up through YouTube's own service.
 
 PLEASE TRY
-- Do you still see the same post twice in Café?
+- On the Mac, search YouTube from Videos, open a channel and press Follow channel. Is it the right one?
 - If you've connected Bluesky, Mastodon, Tumblr or Flickr, open Café, then You. Are the numbers and pictures right?
 - If you follow YouTube channels, open Videos. Is it right about what's on, and which are premieres?
-- In the Videos calendar, go back a week or two. Is anything missing, or marked watched that you haven't seen?
+- In the Videos calendar, go back a week or two. Is anything missing?
 - Open Settings, Sort my feeds. Are the topics right? Which feeds landed in the wrong place or under Not sure?
 - Open Settings, Tidy my folders. Do the ideas make sense for your feeds?
 - Open Settings, Feed checkup. Unfollow a quiet feed, then press Undo. Did it come back in its folder, with anything you saved?
