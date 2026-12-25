@@ -226,9 +226,127 @@ pub async fn youtube_live(app: tauri::AppHandle, ids: Vec<String>) -> Result<Vec
     Ok(out)
 }
 
+/// A channel's page (David, Dec 25: "click on the channel and … the page laid out in the app"): who they are, and
+/// their videos, newest first, a page at a time.
+#[derive(serde::Serialize, Debug, Default)]
+pub struct ChannelPage {
+    /// None when only more videos were asked for
+    pub about: Option<ChannelAbout>,
+    pub videos: Vec<ChannelVideo>,
+    /// what to ask for to get the next videos; empty at the end
+    pub next: String,
+}
+
+#[derive(serde::Serialize, Debug, PartialEq)]
+pub struct ChannelAbout {
+    pub title: String,
+    pub handle: String,
+    pub text: String,
+    pub avatar: String,
+    pub banner: String,
+    /// None when the channel hides it
+    pub subscribers: Option<u64>,
+    pub videos: u64,
+}
+
+#[derive(serde::Serialize, Debug, PartialEq)]
+pub struct ChannelVideo {
+    pub published: String,
+    #[serde(flatten)]
+    pub info: LiveInfo,
+}
+
+fn parse_about(v: &Value) -> Option<ChannelAbout> {
+    let c = v["items"].get(0)?;
+    let s = |x: &Value| x.as_str().unwrap_or_default().trim().to_string();
+    let n = |x: &Value| x.as_str().and_then(|n| n.parse::<u64>().ok());
+    let t = &c["snippet"]["thumbnails"];
+    Some(ChannelAbout {
+        title: s(&c["snippet"]["title"]), handle: s(&c["snippet"]["customUrl"]), text: s(&c["snippet"]["description"]),
+        avatar: s(if t["medium"]["url"].is_string() { &t["medium"]["url"] } else { &t["default"]["url"] }),
+        banner: s(&c["brandingSettings"]["image"]["bannerExternalUrl"]),
+        subscribers: if c["statistics"]["hiddenSubscriberCount"].as_bool() == Some(true) { None } else { n(&c["statistics"]["subscriberCount"]) },
+        videos: n(&c["statistics"]["videoCount"]).unwrap_or(0),
+    })
+}
+
+/// The playlist's order, with what YouTube says about each; ones it no longer shows (private, deleted) are left out.
+fn join_videos(list: &Value, infos: Vec<LiveInfo>) -> Vec<ChannelVideo> {
+    let mut by: std::collections::HashMap<String, LiveInfo> = infos.into_iter().map(|i| (i.id.clone(), i)).collect();
+    list["items"].as_array().into_iter().flatten().filter_map(|i| {
+        let d = &i["contentDetails"];
+        let info = by.remove(d["videoId"].as_str()?)?;
+        Some(ChannelVideo { published: d["videoPublishedAt"].as_str().unwrap_or_default().to_string(), info })
+    }).collect()
+}
+
+/// One question to YouTube's Data API; None when it has nothing by that name.
+async fn yt_ask(app: &tauri::AppHandle, what: &str, query: &[(&str, &str)]) -> Result<Option<Value>, String> {
+    let r = crate::feeds::client().get(format!("https://www.googleapis.com/youtube/v3/{what}"))
+        .query(query)
+        .header("X-Goog-Api-Key", yt_key())
+        .header("X-Ios-Bundle-Identifier", app.config().identifier.as_str())
+        .timeout(Duration::from_secs(20)).send().await
+        .map_err(|_| "Couldn't reach YouTube. Check your connection.".to_string())?;
+    if r.status().as_u16() == 404 {
+        return Ok(None);
+    }
+    if !r.status().is_success() {
+        return Err(format!("YouTube couldn't show this channel right now ({}).", r.status().as_u16()));
+    }
+    r.json().await.map(Some).map_err(|_| "Couldn't read YouTube's answer.".to_string())
+}
+
+/// The channel behind a feed you follow. Opening one costs 3 of the app's shared daily lookups, more videos 2; nothing
+/// is kept once the app closes.
+#[tauri::command]
+pub async fn youtube_channel(app: tauri::AppHandle, feed: String, page: Option<String>) -> Result<ChannelPage, String> {
+    if yt_key().is_empty() {
+        return Err("This version of the app can't look up channels yet.".into());
+    }
+    let id = channel_from_url(&feed).ok_or("That feed isn't a YouTube channel.")?;
+    let uploads = format!("UU{}", &id[2..]); // every channel's own list of its videos
+    let more = page.unwrap_or_default();
+    let who = [("part", "snippet,statistics,brandingSettings"), ("id", id.as_str()),
+        ("fields", "items(snippet(title,description,customUrl,thumbnails(default(url),medium(url))),statistics(subscriberCount,hiddenSubscriberCount,videoCount),brandingSettings(image(bannerExternalUrl)))")];
+    let mut list = vec![("part", "contentDetails"), ("playlistId", uploads.as_str()), ("maxResults", "24"),
+        ("fields", "nextPageToken,items(contentDetails(videoId,videoPublishedAt))")];
+    if !more.is_empty() {
+        list.push(("pageToken", more.as_str()));
+    }
+    let (about, list) = tokio::join!(
+        async { if more.is_empty() { yt_ask(&app, "channels", &who).await } else { Ok(None) } },
+        yt_ask(&app, "playlistItems", &list));
+    let about = about?.as_ref().and_then(parse_about);
+    if more.is_empty() && about.is_none() {
+        return Err("YouTube no longer has this channel.".into());
+    }
+    let list = list?.unwrap_or(Value::Null); // no list: a channel without videos
+    let ids: Vec<String> = list["items"].as_array().into_iter().flatten().filter_map(|i| i["contentDetails"]["videoId"].as_str().map(String::from)).collect();
+    let infos = if ids.is_empty() { vec![] } else { youtube_live(app, ids).await? };
+    Ok(ChannelPage { about, videos: join_videos(&list, infos), next: list["nextPageToken"].as_str().unwrap_or_default().to_string() })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_a_channel_page() {
+        let v = serde_json::json!({ "items": [{ "snippet": { "title": "Harbor", "customUrl": "@harbor", "description": " Boats. ", "thumbnails": { "default": { "url": "https://a/1" } } },
+            "statistics": { "subscriberCount": "190000", "hiddenSubscriberCount": false, "videoCount": "626" }, "brandingSettings": {} }] });
+        let a = parse_about(&v).unwrap();
+        assert_eq!((a.title.as_str(), a.text.as_str(), a.avatar.as_str(), a.banner.as_str(), a.subscribers, a.videos), ("Harbor", "Boats.", "https://a/1", "", Some(190000), 626));
+        assert_eq!(parse_about(&serde_json::json!({ "items": [{ "statistics": { "hiddenSubscriberCount": true, "subscriberCount": "0" } }] })).unwrap().subscribers, None);
+        assert!(parse_about(&serde_json::json!({ "pageInfo": {} })).is_none());
+        let list = serde_json::json!({ "items": [{ "contentDetails": { "videoId": "b", "videoPublishedAt": "2026-12-25T10:00:00Z" } }, { "contentDetails": { "videoId": "gone" } }, { "contentDetails": { "videoId": "a" } }] });
+        let infos = parse_live(&serde_json::json!({ "items": [{ "id": "a" }, { "id": "b", "snippet": { "title": "Tide" } }] }));
+        let got = join_videos(&list, infos);
+        assert_eq!(got.iter().map(|v| v.info.id.as_str()).collect::<Vec<_>>(), ["b", "a"]);
+        assert_eq!(got[0].published, "2026-12-25T10:00:00Z");
+        assert!(serde_json::to_string(&got[0]).unwrap().contains(r#""title":"Tide""#));
+        assert!(join_videos(&Value::Null, vec![]).is_empty());
+    }
 
     #[test]
     fn reads_whats_live() {
