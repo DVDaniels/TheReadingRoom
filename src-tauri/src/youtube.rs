@@ -238,6 +238,72 @@ pub async fn from_page(client: &reqwest::Client, url: &str) -> Result<Fetched, S
     Err("No videos on the channel's page.".into())
 }
 
+/// A live stream (or premiere): on now, coming up, or over. Ordinary videos come back as "none".
+#[derive(serde::Serialize, Debug, PartialEq)]
+pub struct LiveInfo {
+    pub id: String,
+    /// "live", "upcoming", "ended" or "none"
+    pub state: String,
+    pub title: String,
+    /// when it started, or when it's due to (ISO 8601; empty when YouTube doesn't say)
+    pub start: String,
+}
+
+fn yt_key() -> &'static str {
+    option_env!("YOUTUBE_KEY").unwrap_or("").trim()
+}
+
+/// Whether this build can ask YouTube what's live (it needs the app's own YouTube key).
+pub fn can_look_up_live() -> bool {
+    !yt_key().is_empty()
+}
+
+fn parse_live(v: &Value) -> Vec<LiveInfo> {
+    let s = |x: &Value| x.as_str().unwrap_or_default().to_string();
+    v["items"].as_array().map(|a| a.iter().map(|i| {
+        let d = &i["liveStreamingDetails"];
+        let (began, over) = (s(&d["actualStartTime"]), s(&d["actualEndTime"]));
+        let state = match i["snippet"]["liveBroadcastContent"].as_str() {
+            Some("live") => "live",
+            Some("upcoming") => "upcoming",
+            _ if !over.is_empty() || !began.is_empty() => "ended",
+            _ => "none",
+        };
+        LiveInfo { id: s(&i["id"]), state: state.into(), title: s(&i["snippet"]["title"]), start: if began.is_empty() { s(&d["scheduledStartTime"]) } else { began } }
+    }).collect()).unwrap_or_default()
+}
+
+/// Which of these videos are live, coming up, or were live once (David, Dec 24: "track my subscriptions that may go
+/// live"). YouTube's feeds don't say, so this asks its Data API with the app's own key; nobody signs in, and only
+/// video ids are sent. Fifty ids cost one of the app's 10,000 daily lookups, which everyone using the app shares.
+/// A video that YouTube no longer has is missing from the answer.
+#[tauri::command]
+pub async fn youtube_live(app: tauri::AppHandle, ids: Vec<String>) -> Result<Vec<LiveInfo>, String> {
+    let key = yt_key();
+    if key.is_empty() {
+        return Err("This version of the app can't look up live streams yet.".into());
+    }
+    let client = crate::feeds::client();
+    let ok = |i: &String| i.len() == 11 && i.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    let ids: Vec<String> = ids.into_iter().filter(ok).take(200).collect();
+    let mut out = Vec::new();
+    for batch in ids.chunks(50) {
+        let r = client.get("https://www.googleapis.com/youtube/v3/videos")
+            .query(&[("part", "snippet,liveStreamingDetails"), ("id", &batch.join(",")),
+                ("fields", "items(id,snippet(title,liveBroadcastContent),liveStreamingDetails(actualStartTime,actualEndTime,scheduledStartTime))")])
+            .header("X-Goog-Api-Key", key)
+            // lets the key be limited to this app in Google's settings
+            .header("X-Ios-Bundle-Identifier", app.config().identifier.as_str())
+            .timeout(Duration::from_secs(20)).send().await
+            .map_err(|_| "Couldn't reach YouTube. Check your connection.".to_string())?;
+        if !r.status().is_success() {
+            return Err(format!("YouTube couldn't say what's live right now ({}).", r.status().as_u16()));
+        }
+        out.extend(parse_live(&r.json::<Value>().await.map_err(|_| "Couldn't read YouTube's answer.".to_string())?));
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -265,6 +331,19 @@ mod tests {
         assert_eq!(f.items[2].date, "2026-11-02T06:00:00Z");
         assert_eq!(f.items[2].image, "https://i.ytimg.com/vi/JVaJqZRzQGQ/hqdefault.jpg");
         assert!(parse_page("<html>no data</html>", now).is_none());
+    }
+
+    #[test]
+    fn reads_whats_live() {
+        let v = serde_json::json!({ "items": [
+            { "id": "aaaaaaaaaaa", "snippet": { "title": "On now", "liveBroadcastContent": "live" }, "liveStreamingDetails": { "scheduledStartTime": "2026-12-25T00:30:00Z", "actualStartTime": "2026-12-25T00:32:10Z" } },
+            { "id": "bbbbbbbbbbb", "snippet": { "title": "Later", "liveBroadcastContent": "upcoming" }, "liveStreamingDetails": { "scheduledStartTime": "2026-12-26T01:00:00Z" } },
+            { "id": "ccccccccccc", "snippet": { "title": "Was live", "liveBroadcastContent": "none" }, "liveStreamingDetails": { "actualStartTime": "2026-12-05T01:00:00Z", "actualEndTime": "2026-12-05T02:00:00Z" } },
+            { "id": "ddddddddddd", "snippet": { "title": "A video", "liveBroadcastContent": "none" } } ] });
+        let l = parse_live(&v);
+        let got: Vec<_> = l.iter().map(|x| (x.state.as_str(), x.start.as_str())).collect();
+        assert_eq!(got, [("live", "2026-12-25T00:32:10Z"), ("upcoming", "2026-12-26T01:00:00Z"), ("ended", "2026-12-05T01:00:00Z"), ("none", "")]);
+        assert!(parse_live(&serde_json::json!({ "error": {} })).is_empty());
     }
 
     #[test]
