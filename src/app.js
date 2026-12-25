@@ -19439,10 +19439,11 @@
   const ytsLast = () => { try { const x = JSON.parse(store.get('ytSubs') || 'null'); return x && Array.isArray(x.ids) ? x : null; } catch { return null; } };
   const ytsChannel = f => { const m = /(?:channel_id=|\/channel\/)UC([\w-]{22})/.exec(f.url) || /playlist_id=UU(?:LF|SH)?([\w-]{22})(?![\w-])/.exec(f.url); return m ? 'UC' + m[1] : ''; };
   const ytsFollowed = () => new Map(S.feeds.filter(f => /youtube\.com\//.test(f.url)).map(f => [ytsChannel(f), f]).filter(x => x[0]));
-  const ytsQuiet = id => YTS.latest.has(id) && YTS.latest.get(id) !== null && !(Date.now() - Date.parse(YTS.latest.get(id)) <= 180 * DAY); // none in six months, or none ever
+  const ytsNone = id => YTS.latest.get(id) === '404'; // YouTube has no feed for it, most likely because it has no public videos
+  const ytsQuiet = id => YTS.latest.has(id) && YTS.latest.get(id) !== null && !ytsNone(id) && !(Date.now() - Date.parse(YTS.latest.get(id)) <= 180 * DAY); // none in six months, or none ever
   function ytsWhen(id) {
     if (!YTS.latest.has(id)) return YTS.checking ? '…' : '';
-    const at = YTS.latest.get(id); if (at === null) return 'Couldn’t check'; if (!at) return 'No videos';
+    const at = YTS.latest.get(id); if (at === null) return 'Couldn’t check'; if (at === '404') return 'No feed'; if (!at) return 'No videos';
     const day = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()), n = Math.max(0, Math.round((day(new Date()) - day(new Date(at))) / DAY));
     const ago = (k, w) => `${k} ${w}${k === 1 ? '' : 's'} ago`;
     return n === 0 ? 'Today' : n === 1 ? 'Yesterday' : n < 7 ? ago(n, 'day') : n < 30 ? ago(Math.floor(n / 7), 'week') : n < 365 ? ago(Math.floor(n / 30.5) || 1, 'month') : ago(Math.floor(n / 365), 'year');
@@ -19453,9 +19454,10 @@
     if (YTS.stopped && !out.some(f => f.id === YTS.stopped.id)) out.push(YTS.stopped);
     return out.sort((a, b) => a.title.localeCompare(b.title));
   }
+  const ytsFree = (c, have) => !have.has(c.id) && !ytsNone(c.id); // what Tick all ticks; one with no feed can still be ticked by hand
   function ytsShown() {
-    const q = YTS.q.trim().toLowerCase(), t = id => YTS.latest.get(id) || '';
-    const l = YTS.list.filter(c => (YTS.show === 'all' || (YTS.show === 'quiet') === ytsQuiet(c.id)) && (!q || c.title.toLowerCase().includes(q)));
+    const q = YTS.q.trim().toLowerCase(), t = id => ytsNone(id) ? '' : YTS.latest.get(id) || '', kind = id => ytsNone(id) ? 'none' : ytsQuiet(id) ? 'quiet' : 'active';
+    const l = YTS.list.filter(c => (YTS.show === 'all' || YTS.show === kind(c.id)) && (!q || c.title.toLowerCase().includes(q)));
     return l.sort((a, b) => (YTS.sort === 'new' && t(b.id).localeCompare(t(a.id))) || a.title.localeCompare(b.title));
   }
   const ytsHead = (t, b) => `<div class="ck-head"><h2>${t}</h2><button class="btn" type="button" data-yts="close">${b}</button></div>`;
@@ -19481,17 +19483,18 @@
       <div class="ck-barwrap"><div class="ck-bar"><span class="sf-still">Your YouTube account isn’t changed. The file stays on this computer.</span></div></div>`;
   }
   function ytsListHtml() {
-    const have = ytsFollowed(), l = ytsShown(), free = l.filter(c => !have.has(c.id)), all = free.length && free.every(c => YTS.ticks.has(c.id));
-    return `<div class="yts-top"><span>${YTS.checking ? `Looking up each channel’s latest video: <span id="ytsDone">${YTS.latest.size}</span> of ${YTS.list.length}` : `<button class="linkish" type="button" data-yts="sort">${YTS.sort === 'new' ? 'Newest video first' : 'A to Z'}</button>`}</span>
+    const have = ytsFollowed(), l = ytsShown(), free = l.filter(c => ytsFree(c, have)), all = free.length && free.every(c => YTS.ticks.has(c.id));
+    return `<div class="yts-top"><span>${YTS.checking ? `Looking up each channel’s latest video: <span id="ytsDone">${YTS.latest.size}</span> of ${YTS.list.length}` : YTS.show === 'none' ? '' : `<button class="linkish" type="button" data-yts="sort">${YTS.sort === 'new' ? 'Newest video first' : 'A to Z'}</button>`}</span>
       ${free.length ? `<button class="linkish" type="button" data-yts="all">${all ? 'Untick all' : `Tick all ${free.length}`}</button>` : ''}</div>
+      ${YTS.show === 'none' && !YTS.checking ? '<p class="note">YouTube has no feed for these right now, most likely because they have no public videos. You can still tick one, and the app will keep looking.</p>' : ''}
       ${l.map(c => ytsRow(c, have)).join('') || `<p class="note">${YTS.q.trim() ? 'No channel by that name.' : 'None here.'}</p>`}`;
   }
   function ytsPickHtml() {
-    const have = ytsFollowed(), n = YTS.list.length, k = YTS.list.filter(c => have.has(c.id)).length, quiet = YTS.list.filter(c => ytsQuiet(c.id)).length;
+    const have = ytsFollowed(), n = YTS.list.length, k = YTS.list.filter(c => have.has(c.id)).length, quiet = YTS.list.filter(c => ytsQuiet(c.id)).length, none = YTS.list.filter(c => ytsNone(c.id)).length;
     return `${ytsHead('Add my YouTube subscriptions', 'Cancel')}
       <p class="ck-lead">${ckPlural(n, 'channel', 'channels')} in your file.${k ? k === n ? ' You already follow all of them.' : ` You already follow ${k} of them.` : ''}</p>
       <div class="yts-tools"><input id="ytsFind" type="search" placeholder="Find a channel" aria-label="Find a channel" value="${esc(YTS.q)}" autocomplete="off" spellcheck="false">
-        ${YTS.checking ? '' : `<div class="seg" role="group" aria-label="Show">${[['active', 'Active', n - quiet, 'New videos in the last six months'], ['quiet', 'Quiet', quiet, 'Nothing new in six months'], ['all', 'All', n, 'Every channel in the file']].map(([v, t, c, why]) => `<button type="button" data-yts="show" data-k="${v}" aria-pressed="${YTS.show === v}" title="${why}">${t} ${c}</button>`).join('')}</div>`}</div>
+        ${YTS.checking ? '' : `<div class="seg" role="group" aria-label="Show">${[['active', 'Active', n - quiet - none, 'New videos in the last six months'], ['quiet', 'Quiet', quiet, 'Nothing new in six months'], ...(none ? [['none', 'No feed', none, 'YouTube has no feed for these']] : []), ['all', 'All', n, 'Every channel in the file']].map(([v, t, c, why]) => `<button type="button" data-yts="show" data-k="${v}" aria-pressed="${YTS.show === v}" title="${why}">${t} ${c}</button>`).join('')}</div>`}</div>
       <div id="ytsList">${ytsListHtml()}</div>${ytsBar()}`;
   }
   function ytsNewerHtml() {
@@ -19524,7 +19527,7 @@
     return el;
   }
   function ytsPaintBar() { const b = $('ytsPanel').querySelector('.ck-barwrap'); if (b) b.outerHTML = ytsBar(); }
-  function ytsPaintAll(b) { const have = ytsFollowed(), free = ytsShown().filter(c => !have.has(c.id)); b.textContent = free.every(c => YTS.ticks.has(c.id)) ? 'Untick all' : `Tick all ${free.length}`; }
+  function ytsPaintAll(b) { const have = ytsFollowed(), free = ytsShown().filter(c => ytsFree(c, have)); b.textContent = free.every(c => YTS.ticks.has(c.id)) ? 'Untick all' : `Tick all ${free.length}`; }
   // Safari opens zips by itself, so what's dropped may be the folder that was inside
   async function ytsDropped(dt) {
     const out = [], tops = [...dt.items].filter(i => i.kind === 'file').map(i => i.webkitGetAsEntry?.() || i.getAsFile()).filter(Boolean);
@@ -19560,19 +19563,30 @@
     const run = ++YTS.run, want = (YTS.step === 'newer' ? ytsNew() : YTS.list).filter(c => !YTS.latest.has(c.id)).map(c => c.id);
     const on = () => run === YTS.run && !$('ytsPanel').hidden;
     YTS.checking = want.length > 0; ytsDraw(true);
-    for (let i = 0; i < want.length && on(); i += 12) {
-      const ids = want.slice(i, i + 12); let got = [];
-      try { got = await invoke('youtube_subs_latest', { ids }); } catch {}
-      if (run !== YTS.run) return;
-      const by = new Map(Array.isArray(got) ? got : []);
-      for (const id of ids) { YTS.latest.set(id, by.get(id) ?? null); const s = $('ytsPanel').querySelector(`[data-ytswhen="${id}"]`); if (s) s.textContent = ytsWhen(id); }
-      if ($('ytsDone')) $('ytsDone').textContent = YTS.latest.size;
+    // One quick look at each, then a second one, a little later, at those that gave no date: YouTube's feeds fail now and then
+    let left = want;
+    for (const last of [false, true]) {
+      const again = [];
+      if (last && left.length) await new Promise(r => setTimeout(r, 2000));
+      for (let i = 0; i < left.length && on(); i += 12) {
+        const ids = left.slice(i, i + 12); let got = [];
+        try { got = await invoke('youtube_subs_latest', { ids }); } catch {}
+        if (run !== YTS.run) return;
+        const by = new Map(Array.isArray(got) ? got : []);
+        for (const id of ids) {
+          const at = by.get(id) ?? null;
+          if (!last && (!at || at === '404')) { again.push(id); continue; }
+          YTS.latest.set(id, at); const s = $('ytsPanel').querySelector(`[data-ytswhen="${id}"]`); if (s) s.textContent = ytsWhen(id);
+        }
+        if ($('ytsDone')) $('ytsDone').textContent = YTS.latest.size;
+      }
+      left = again;
     }
     if (!on()) return;
     YTS.checking = false;
     if (YTS.step !== 'pick') return;
     const still = !YTS.touched && $('ytsPanel').querySelector('.sheet').scrollTop < 40;
-    if (still) { YTS.sort = 'new'; YTS.show = YTS.list.some(c => !ytsQuiet(c.id)) ? 'active' : 'all'; }
+    if (still) { YTS.sort = 'new'; YTS.show = YTS.list.some(c => !ytsQuiet(c.id) && !ytsNone(c.id)) ? 'active' : 'all'; }
     const find = document.activeElement?.id === 'ytsFind', at = find ? $('ytsFind').selectionStart : 0;
     ytsDraw(); if (find) { $('ytsFind').focus({ preventScroll: true }); $('ytsFind').setSelectionRange(at, at); }
   }
@@ -19592,7 +19606,7 @@
     if (act === 'show') { YTS.touched = true; YTS.show = b.dataset.k; ytsDraw(true); $('ytsPanel').querySelector(`[data-k="${YTS.show}"]`)?.focus(); return; }
     if (act === 'sort') { YTS.touched = true; YTS.sort = YTS.sort === 'new' ? 'az' : 'new'; $('ytsList').innerHTML = ytsListHtml(); $('ytsPanel').querySelector('[data-yts="sort"]')?.focus(); return; }
     if (act === 'all') {
-      const have = ytsFollowed(), free = ytsShown().filter(c => !have.has(c.id)), off = free.every(c => YTS.ticks.has(c.id)); YTS.touched = true;
+      const have = ytsFollowed(), free = ytsShown().filter(c => ytsFree(c, have)), off = free.every(c => YTS.ticks.has(c.id)); YTS.touched = true;
       for (const c of free) if (off) YTS.ticks.delete(c.id); else YTS.ticks.add(c.id);
       $('ytsPanel').querySelectorAll('[data-ytstick]').forEach(t => { t.checked = YTS.ticks.has(t.dataset.ytstick); });
       ytsPaintBar(); ytsPaintAll(b); return;

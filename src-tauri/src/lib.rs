@@ -4173,8 +4173,9 @@ async fn youtube_subs_read(request: tauri::ipc::Request<'_>) -> Result<Vec<ytsub
     tauri::async_runtime::spawn_blocking(move || ytsubs::read(&bytes)).await.map_err(err)?
 }
 
-/// When each channel's newest video came out, from its feed: empty for a channel with no videos, null when its feed
-/// didn't answer. The page asks for a few at a time.
+/// When each channel's newest video came out, from its feed: "404" when YouTube has no feed for it (about a quarter
+/// of a real list, the same ones every time), empty when the feed has no videos, null when it didn't answer. One quick
+/// try each; the page asks for a few at a time and tries the ones without a date again at the end.
 #[tauri::command]
 async fn youtube_subs_latest(state: State<'_, Shared>, ids: Vec<String>) -> Result<Vec<(String, Option<String>)>, String> {
     let ids: Vec<String> = ids.into_iter().filter(|id| ytsubs::is_channel_id(id)).take(24).collect();
@@ -4182,8 +4183,12 @@ async fn youtube_subs_latest(state: State<'_, Shared>, ids: Vec<String>) -> Resu
         .map(|id| {
             let client = state.client.clone();
             async move {
-                let r = feeds::fetch_patient(&client, &ytsubs::feed_url(&id)).await;
-                (id, r.ok().map(|f| f.items.iter().map(|i| i.date.clone()).max().unwrap_or_default()))
+                let r = match feeds::fetch(&client, &ytsubs::feed_url(&id)).await {
+                    Ok(f) => Some(f.items.iter().map(|i| i.date.clone()).max().unwrap_or_default()),
+                    Err(e) if e.contains("404") => Some("404".to_string()),
+                    Err(_) => None,
+                };
+                (id, r)
             }
         })
         .buffer_unordered(6)
