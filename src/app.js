@@ -543,7 +543,7 @@
     let html = navButton('all', 'All', unreadIn('all'), { icon: ICONS.all });
     const folderBlock = (folder, sub) => {
       const open = !collapsed.has(folder.id);
-      const inside = S.feeds.filter(f => f.folder_id === folder.id && !isJobFeed(f) && !isEmailFeed(f));
+      const all = S.feeds.filter(f => f.folder_id === folder.id && !isJobFeed(f) && !isEmailFeed(f)), inside = all.filter(f => !isResting(f));
       const subs = sub ? [] : subfoldersOf(folder);
       const fl = listOfFolder(folder.id);
       let h = `<div class="folder${fl ? ' is-list' : ''}${sub ? ' subfolder' : ''}" data-folder="${folder.id}">
@@ -559,11 +559,11 @@
         else if (hs) h += `<div class="infolder${sub ? ' insub' : ''}" data-folder="${folder.id}">${navButton('folder:' + hs.id, hs.name, unreadIn('folder:' + hs.id), { ini: hs.name })}</div>`;
       }
       if (open) h += `<div class="infolder${sub ? ' insub' : ''}" data-folder="${folder.id}">${subs.map(x => folderBlock(x, true)).join('')}${inside.map(feedButton).join('')}`
-        + (!inside.length && !subs.length ? `<span class="note" style="padding:2px 0 6px ${sub ? 60 : 34}px;display:block">Drag feeds here</span>` : '') + '</div>';
+        + (!inside.length && !subs.length ? `<span class="note" style="padding:2px 0 6px ${sub ? 60 : 34}px;display:block">${all.length ? 'Its feeds are resting' : 'Drag feeds here'}</span>` : '') + '</div>';
       return h;
     };
     for (const folder of S.folders.filter(isTopFolder)) html += folderBlock(folder, false);
-    const loose = S.feeds.filter(f => (!f.folder_id || !folderById(f.folder_id)) && !isJobFeed(f) && !isEmailFeed(f));
+    const loose = S.feeds.filter(f => (!f.folder_id || !folderById(f.folder_id)) && !isJobFeed(f) && !isEmailFeed(f) && !isResting(f));
     if (loose.length && S.folders.length) html += '<hr>';
     html += loose.map(feedButton).join('');
     if (!S.feeds.length) html += '<span class="note" style="padding:0 10px">No feeds yet. Add one below.</span>';
@@ -1308,7 +1308,7 @@
   function homeHtml(list) {
     const brief = todayTopHtml();
     const rest = list.filter(i => !briefShown.has(i.id));
-    if (!rest.length && !brief && !waitingHtml()) { const [t, d] = emptyText(); return stopHtml() || `<div class="empty"><strong>${t}</strong><span>${d}</span></div>`; }
+    if (!rest.length && !brief && !waitingHtml()) { const [t, d] = emptyText(); return quietNoteHtml() + (stopHtml() || `<div class="empty"><strong>${t}</strong><span>${d}</span></div>`); }
     const groups = new Map();
     for (const it of rest) {
       const fid = feedById(it.feed_id)?.folder_id;
@@ -1329,7 +1329,7 @@
         <div class="h-grid">${shown.map(cardHtml).join('')}</div>
       </section>`;
     }).join('');
-    return brief + waitingHtml() + sections + stopHtml();
+    return quietNoteHtml() + brief + waitingHtml() + sections + stopHtml();
   }
 
   // ---- Photo of the day from Flickr Explore (David, Dec 2), when your Flickr account is connected. Explore's top
@@ -1645,7 +1645,7 @@
     if (isHome()) { $('list').innerHTML = homeHtml(visible()); return; }
     if (isPeopleHome()) { $('list').innerHTML = peopleHomeHtml(visible()); return; }
     const all = visible(), list = all.slice(0, S.shown);
-    const brief = S.view === 'email' ? mailBarHtml() : S.view === 'videos' ? (musicOn() && musicList().length ? `<div class="mu-bar"><button class="btn primary" type="button" data-music="all">▶ Play all</button><button class="btn" type="button" data-music="shuffle">⤮ Shuffle</button></div>` : '') + (S.q || S.vchan || musicOn() ? '' : liveTodayHtml()) + myChannelsHtml() + (S.q || S.vchan || musicOn() ? '' : findChannelsHtml() + starterChannelsHtml() + sharedChannelsHtml()) : todayTopHtml() + waitingHtml();
+    const brief = S.view === 'email' ? mailBarHtml() : S.view === 'videos' ? (musicOn() && musicList().length ? `<div class="mu-bar"><button class="btn primary" type="button" data-music="all">▶ Play all</button><button class="btn" type="button" data-music="shuffle">⤮ Shuffle</button></div>` : '') + (S.q || S.vchan || musicOn() ? '' : liveTodayHtml()) + myChannelsHtml() + (S.q || S.vchan || musicOn() ? '' : findChannelsHtml() + starterChannelsHtml() + sharedChannelsHtml()) : quietNoteHtml() + todayTopHtml() + waitingHtml();
     const older = S.view === 'email' ? '' : olderHtml(new Set(all.map(i => i.id)));
     if (!list.length) {
       const [t, d] = emptyText();
@@ -2041,7 +2041,7 @@
       S.mutes = s.mutes || []; S.lists = s.lists || []; S.prefs = s.prefs && typeof s.prefs === 'object' ? s.prefs : {};
       PLUS.prefsReady = true; plusGraceCheck();
       buildKinds(); buildPersons(); buildMutes(); renderMutes();
-      if (!MYDAY_APP) setTimeout(scanSites, 4000);
+      if (!MYDAY_APP) { setTimeout(scanSites, 4000); wakeRested(); ckFactsSoon(); }
       const oldMine = store.get('myFeed'); // earlier builds kept this on one device only
       if (oldMine && !('mine' in S.prefs)) { const f = feedById(oldMine); S.prefs.mine = oldMine === 'none' ? 'none' : f ? f.url : undefined; if (S.prefs.mine) savePrefs(); store.set('myFeed', ''); }
       const valid = ['today', 'readers', 'trending', 'chat', 'journal', 'myday', 'write', 'site', 'tumblr', 'flickr', 'edition', 'email', 'all', 'saved', 'annotated', 'recent', 'discover', 'search', 'people', 'guide', 'talk', 'jobs', 'books', 'videos'].includes(S.view) || folderOf(S.view) || feedById(S.view);
@@ -2359,7 +2359,7 @@
           <dt>Folders</dt><dd>Drag feeds onto a folder in the sidebar to group them, like Tech or Friends.</dd>
           <dt>Write back</dt><dd>In any story, press Write back to reply to the writer: by email, in their comments, or on Mastodon or Bluesky, whichever they offer.</dd>
           <dt>Listen</dt><dd>In any story, press Listen to have it read aloud. Choose a voice you like.</dd>
-          <dt>Settings</dt><dd>At the bottom of the sidebar: your accounts (Connections), importing and exporting feeds, Feed checkup, Muted words, Rules &amp; alerts, Your year, appearance and app icon, and sync.</dd>
+          <dt>Settings</dt><dd>At the bottom of the sidebar: your accounts (Connections), importing and exporting feeds, Feed checkup (rest or unfollow feeds that went quiet, and find ones that moved), Muted words, Rules &amp; alerts, Your year, appearance and app icon, and sync.</dd>
           <dt>Aa</dt><dd>Change the text size, width and colors of the reading view.</dd>
         </dl></section>
 
@@ -18872,50 +18872,209 @@
     else status(`${f.title} accepts tips through podcast apps that support them${tipsWho(t) ? ` (shared by ${tipsWho(t)})` : ''}. The Reading Room only shows this.`);
   });
   // ------------------------------------------------------------ Feed checkup
-  function checkupHtml() {
-    const now = Date.now(), st = S.prefs.stats || {}, since = st.since ? Date.parse(st.since) : now;
-    const tracked = now - since > 30 * DAY;
-    const feeds = S.feeds.filter(f => !isJobFeed(f));
-    const broken = feeds.filter(f => f.status === 'error');
-    const quiet = feeds.filter(f => f.status !== 'error' && f.status !== 'pending' && (!f.latest || now - Date.parse(f.latest) > 90 * DAY))
+  // A feed cleaner (David, Dec 25: "feeds that have not posted in 6 months, recommend to delete?"). You say how long
+  // counts as quiet, tick feeds, and rest or unfollow them together, with Undo. A writer who has always posted twice a
+  // year isn't quiet: that goes by their own pace. Feeds that can't be reached are kept apart, since a site may only have
+  // moved its feed. Resting feeds leave the sidebar but are still checked, and come back with their next post.
+  const CK = { ticks: new Set(), open: new Set(), found: {}, said: {}, busy: new Set(), undo: null, working: false, facts: null, asked: false };
+  const QUIET = [[90, '3 months', 'three months'], [180, '6 months', 'six months'], [365, '1 year', 'a year']];
+  const quietDays = () => QUIET.some(q => q[0] === S.prefs.quietDays) ? S.prefs.quietDays : 180;
+  // The app's own shelves (Saved pages, Email) and job boards aren't feeds to clean up
+  const ckFeeds = () => S.feeds.filter(f => !isJobFeed(f) && !/^saved:/.test(f.url));
+  const ckAge = f => f.latest ? (Date.now() - Date.parse(f.latest)) / DAY : Infinity;
+  const ckFact = f => CK.facts?.get(f.id) || { pace: null, saved: 0, highlights: 0 };
+  const isResting = f => !!f && !!S.prefs.resting && Object.hasOwn(S.prefs.resting, f.url) && !((f.latest || '') > S.prefs.resting[f.url]);
+  const ckSlow = f => { const p = ckFact(f).pace; return p >= 60 && ckAge(f) <= p * 2; };
+  function quietFeeds() {
+    return ckFeeds().filter(f => f.status !== 'error' && f.status !== 'pending' && !isResting(f) && ckAge(f) > quietDays())
       .sort((a, b) => (a.latest || '').localeCompare(b.latest || ''));
-    const opens = u => Object.values(st.years || {}).reduce((n, per) => n + Object.values(per).reduce((m, d) => m + ((d.feeds || {})[u] || 0), 0), 0);
-    const unopened = tracked ? feeds.filter(f => f.status !== 'error' && f.recent >= 4 && !opens(f.url) && !quiet.includes(f)).sort((a, b) => b.recent - a.recent) : [];
-    const row = (f, why) => `<li class="ck-row"><span class="fav" style="background:hsl(${hueFor(f.url)} 45% 42%)">${esc((f.title || '?').trim()[0] || '?')}</span>
-      <span class="ck-body"><b>${esc(f.title)}</b><span>${esc(why)}</span></span>
-      <span class="ck-acts"><button class="btn" type="button" data-ck="go" data-id="${f.id}">Open</button><button class="btn danger" type="button" data-ck="drop" data-id="${f.id}">Unfollow</button></span></li>`;
-    const when = iso => { const d = Math.floor((now - Date.parse(iso)) / DAY); return d > 730 ? `${Math.round(d / 365)} years` : d > 60 ? `${Math.round(d / 30)} months` : `${d} days`; };
-    const sec = (title, sub, list, why) => list.length ? `<h3 class="yr-h">${title} <span class="count">${list.length}</span></h3><p class="note">${sub}</p><ul class="ck-list">${list.map(f => row(f, why(f))).join('')}</ul>` : '';
-    const body = sec('Not working', 'These couldn’t be read on the last refresh. A site may have moved its feed, or closed.', broken, f => f.error || 'Couldn’t be read')
-      + sec('Gone quiet', 'Nothing new in three months or more. Some writers come back; some have moved on.', quiet, f => f.latest ? `Last story ${when(f.latest)} ago` : 'No stories yet')
-      + sec('Never opened', 'Busy feeds you haven’t opened a story from since counting began. Fine if you skim the headlines; if not, they’re only noise.', unopened, f => `${f.recent} stories in the last 30 days, none opened`);
-    const tipping = feeds.filter(f => feedTips(f)).sort((a, b) => a.title.localeCompare(b.title));
-    const tipRow = f => { const t = feedTips(f); return `<li class="ck-row"><span class="fav" style="background:hsl(${hueFor(f.url)} 45% 42%)">${esc((f.title || '?').trim()[0] || '?')}</span>
-      <span class="ck-body"><b>${esc(f.title)}</b><span>${esc([tipsWho(t) && `Shared by ${tipsWho(t)}`, t.address].filter(Boolean).join(' · ') || 'Tips through podcast apps that support them')}</span></span>
-      <span class="ck-acts"><button class="btn" type="button" data-ck="go" data-id="${f.id}">Open</button>${t.address ? `<button class="btn" type="button" data-tips="${f.id}">Copy address</button>` : ''}</span></li>`; };
-    const tipsSec = `<h3 class="yr-h">⚡ Accept tips <span class="count">${tipping.length}</span></h3><p class="note">${tipping.length
-      ? 'These feeds say who to tip, usually in Bitcoin over the Lightning network (Podcasting 2.0’s “value” tag). The app only shows it: Copy address puts their Lightning address on the clipboard for your own wallet app.'
-      : 'None of your feeds say they accept tips yet. Podcasts with Podcasting 2.0’s “value” tag show up here (and some blogs). Each feed is checked when it refreshes.'}</p>${tipping.length ? `<ul class="ck-list">${tipping.map(tipRow).join('')}</ul>` : ''}`;
-    return `<h2>Feed checkup</h2>
-      <p>${feeds.length} feeds${tipping.length ? `, ${tipping.length} of them accept tips (below)` : ''}. ${broken.length + quiet.length + unopened.length ? 'A few worth a look:' : 'Everything is working and everyone is still writing.'}</p>
-      ${body}${tracked ? '' : '<p class="note">“Never opened” appears after a month of counting which stories you open.</p>'}
-      ${tipsSec}
-      <div class="row sheet-foot"><button class="btn primary" type="button" data-ck="done">Done</button></div>`;
   }
-  function openCheckup() {
-    const el = sheet('checkupPanel', checkupHtml(), 'Feed checkup');
-    el.onclick = async e => {
-      const b = e.target.closest('[data-ck]'); if (!b) return;
-      if (b.dataset.ck === 'done') { el.hidden = true; return; }
-      const f = feedById(Number(b.dataset.id)); if (!f) return;
-      if (b.dataset.ck === 'go') { el.hidden = true; selectView(String(f.id)); return; }
-      if (b.dataset.ck === 'drop') {
-        b.disabled = true;
-        try { await invoke('remove_feed', { id: f.id }); status(`Unfollowed ${f.title}.`); await load(); openCheckup(); }
-        catch (err) { status(msg(err), true); b.disabled = false; }
-      }
+  async function ckLoadFacts() {
+    try { const l = await invoke('feed_facts'); if (Array.isArray(l)) CK.facts = new Map(l.map(x => [x.id, x])); } catch {}
+  }
+  let ckTimer = 0;
+  function ckFactsSoon() {
+    if (CK.facts || ckTimer) return;
+    ckTimer = setTimeout(async () => { await ckLoadFacts(); if (CK.facts && quietNoteHtml()) wfyRefresh(); }, 5000);
+  }
+  // A resting feed with a new post takes its place in the sidebar again
+  function wakeRested() {
+    const r = S.prefs.resting; if (!r) return;
+    const back = S.feeds.filter(f => Object.hasOwn(r, f.url) && (f.latest || '') > r[f.url]); if (!back.length) return;
+    S.prefs.resting = Object.fromEntries(Object.entries(r).filter(([u]) => !back.some(f => f.url === u)));
+    savePrefs();
+    status(back.length === 1 ? `${back[0].title} posted again, so it’s back in your sidebar.` : `${back.length} resting feeds posted again, so they’re back in your sidebar.`);
+  }
+  // One line on Today, at most every three months, once you've used the app for a while
+  function quietNoteHtml() {
+    if (S.view !== 'today' || S.q || !CK.facts) return '';
+    const since = Date.parse(S.prefs.stats?.since || ''), asked = Date.parse(S.prefs.quietAsked || '');
+    if (!(Date.now() - since > 14 * DAY) || Date.now() - asked < 90 * DAY) return '';
+    const n = quietFeeds().filter(f => !ckSlow(f)).length; if (n < 3) return '';
+    return `<section class="ck-note" aria-label="Quiet feeds"><b>${n} feeds have been quiet for ${QUIET.find(q => q[0] === quietDays())[2]}</b>
+      <button class="linkish" type="button" data-cknote="open">Look them over</button><button class="ck-x" type="button" data-cknote="no" aria-label="Not now">×</button></section>`;
+  }
+  const ckAsked = () => { S.prefs.quietAsked = new Date().toISOString(); savePrefs(); };
+  document.addEventListener('click', e => {
+    const b = e.target.closest?.('[data-cknote]'); if (!b) return;
+    if (b.dataset.cknote === 'open') openCheckup(); else { ckAsked(); renderList(); }
+  });
+
+  const ckWhen = d => d > 700 ? `${Math.round(d / 365)} years` : d > 60 ? `${Math.round(d / 30.4)} months` : `${Math.max(1, Math.round(d))} days`;
+  const ckPace = p => p <= 2 ? 'most days' : p <= 10 ? 'each week' : p <= 20 ? 'every two weeks' : p <= 45 ? 'each month' : p >= 330 && p <= 400 ? 'once a year' : `every ${Math.max(2, Math.round(p / 30.4))} months`;
+  const ckPlural = (n, w, ws) => `${n} ${n === 1 ? w : ws}`;
+  const ckKept = f => { const x = ckFact(f); return [x.highlights && ckPlural(x.highlights, 'highlight', 'highlights'), x.saved && ckPlural(x.saved, 'saved story', 'saved stories')].filter(Boolean).join(' and '); };
+  const ckOpens = u => Object.values(S.prefs.stats?.years || {}).reduce((n, per) => n + Object.values(per).reduce((m, d) => m + ((d.feeds || {})[u] || 0), 0), 0);
+  // How long since you opened a story from it, in days. Only counted since the app began counting; opened, but from
+  // before it kept the day, counts as not known (0).
+  function ckUnopened(f) {
+    const st = S.prefs.stats || {}, last = (st.last || {})[f.url];
+    if (!last && ckOpens(f.url)) return { days: 0, ever: true };
+    const from = Date.parse(last || st.since || '');
+    return { days: from ? (Date.now() - from) / DAY : 0, ever: !!last };
+  }
+  // Worth letting go: silent for over a year, nothing kept from it, not opened in six months, and not a close friend's or your own
+  const ckSuggest = f => !!CK.facts && f.latest && ckAge(f) > 365 && !ckSlow(f) && !ckKept(f) && !isFriend(f) && !isOwn(f.id) && !/^watch:/.test(f.url) && ckUnopened(f).days > 180;
+  function ckGroups() {
+    const feeds = ckFeeds(), st = S.prefs.stats || {}, tracked = Date.now() - Date.parse(st.since || '') > 30 * DAY;
+    const quiet = quietFeeds(), rest = feeds.filter(isResting);
+    return {
+      feeds, tracked, rest,
+      quiet: quiet.filter(f => !ckSlow(f)), slow: quiet.filter(ckSlow),
+      broken: feeds.filter(f => f.status === 'error' && !isResting(f)),
+      unopened: tracked ? feeds.filter(f => f.status !== 'error' && f.recent >= 4 && !isResting(f) && !ckOpens(f.url)).sort((a, b) => b.recent - a.recent) : [],
+      tipping: feeds.filter(f => feedTips(f)).sort((a, b) => a.title.localeCompare(b.title))
     };
   }
+  function ckQuietWhy(f) {
+    if (!f.latest) return 'No stories yet.';
+    const kept = ckKept(f), un = ckUnopened(f), p = ckFact(f).pace;
+    return `Last story ${ckWhen(ckAge(f))} ago. ` + (kept ? `You kept ${kept}.` : p ? `Used to post ${ckPace(p)}.` : un.days > 60 ? `Not opened in ${un.ever ? '' : 'at least '}${ckWhen(un.days)}.` : '');
+  }
+  const ckMoved = f => /40[34]|410|doesn't list|isn't a feed|not a feed/i.test(f.error || '');
+  function ckRow(f, why, { tick = true, tag = '', acts = '', good = false } = {}) {
+    return `<li class="ck-row">${tick ? `<label class="ck-tick"><input type="checkbox" data-cktick="${f.id}"${CK.ticks.has(f.id) ? ' checked' : ''} aria-label="Choose ${esc(f.title)}"></label>` : ''}
+      <span class="fav" style="background:hsl(${hueFor(f.url)} 45% 42%)" aria-hidden="true">${esc((f.title || '?').trim()[0] || '?')}</span>
+      <span class="ck-body"><span class="ck-t"><button class="ck-name" type="button" data-ck="go" data-id="${f.id}" title="Open this feed">${esc(f.title)}</button>${tag ? `<em>${tag}</em>` : ''}</span><span class="ck-why${good ? ' good' : ''}">${esc(why)}</span></span>
+      ${acts ? `<span class="ck-acts">${acts}</span>` : ''}</li>`;
+  }
+  function ckBrokenRow(f) {
+    const hit = CK.found[f.id], since = f.err_since && Date.parse(f.err_since);
+    if (hit) return ckRow(f, `Found its feed at a new address: ${hit.replace(/^https?:\/\//, '')}`, { good: true, acts: `<button class="btn primary" type="button" data-ck="use" data-id="${f.id}">Use it</button>` });
+    const day = since && (dayKey(new Date(since)) === dayKey(new Date()) ? ' Since today.' : ` Since ${new Date(since).toLocaleDateString([], { month: 'long', day: 'numeric', ...(new Date(since).getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) })}.`);
+    const busy = CK.busy.has(f.id);
+    return ckRow(f, CK.said[f.id] || `${(f.error || 'Couldn’t be read').replace(/\.$/, '')}.${day || ''}`, { acts: `<button class="btn" type="button" data-ck="check" data-id="${f.id}"${busy ? ' disabled' : ''}>${busy ? 'Looking…' : ckMoved(f) ? 'Find new address' : 'Try again'}</button>` });
+  }
+  function ckBarHtml() {
+    const u = CK.undo, on = [...CK.ticks].map(feedById).filter(Boolean);
+    if (on.length) {
+      const h = on.reduce((n, f) => n + ckFact(f).highlights, 0), s = on.reduce((n, f) => n + ckFact(f).saved, 0);
+      const kept = [h && ckPlural(h, 'highlight', 'highlights'), s && ckPlural(s, 'saved story', 'saved stories')].filter(Boolean).join(' and ');
+      return `<div class="ck-bar"><span>${on.length} chosen${kept ? `<small>Unfollowing also removes ${kept}</small>` : ''}</span><button class="btn" type="button" data-ck="rest" title="Out of your sidebar until they post again"${CK.working ? ' disabled' : ''}>Rest</button><button class="btn ck-drop" type="button" data-ck="drop"${CK.working ? ' disabled' : ''}>Unfollow ${on.length}</button></div>`;
+    }
+    return u ? `<div class="ck-bar done" role="status"><span>${u.kind === 'drop' ? `Unfollowed ${ckPlural(u.n, 'feed', 'feeds')}.` : `Resting ${ckPlural(u.n, 'feed', 'feeds')} until ${u.n === 1 ? 'it posts' : 'they post'} again.`}</span><button class="btn" type="button" data-ck="undo"${CK.working ? ' disabled' : ''}>Undo</button></div>` : '';
+  }
+  function checkupHtml() {
+    const g = ckGroups(), look = g.quiet.length + g.broken.length, days = quietDays();
+    const sugg = g.quiet.filter(ckSuggest), left = sugg.some(f => !CK.ticks.has(f.id));
+    const fold = (k, title, note, rows, n) => n ? `<div class="ck-fold"><button type="button" data-ck="fold" data-k="${k}" aria-expanded="${CK.open.has(k)}"><span>${title}</span><small>${n}</small>${ICONS.chev}</button>
+      ${CK.open.has(k) ? `<p class="note">${note}</p><ul class="ck-list">${rows()}</ul>` : ''}</div>` : '';
+    const tipRow = f => { const t = feedTips(f); return ckRow(f, [tipsWho(t) && `Shared by ${tipsWho(t)}`, t.address].filter(Boolean).join(' · ') || 'Tips through podcast apps that support them', { tick: false, acts: t.address ? `<button class="btn" type="button" data-tips="${f.id}">Copy address</button>` : '' }); };
+    return `<div class="ck-head"><h2>Feed checkup</h2><button class="btn" type="button" data-ck="done">Done</button></div>
+      <p class="ck-lead">${ckPlural(g.feeds.length, 'feed', 'feeds')}. ${look ? `${look} ${look === 1 ? 'is' : 'are'} worth a look.` : 'Everything is working and everyone is still writing.'}</p>
+      <h3 class="ck-h">Gone quiet <i>${g.quiet.length}</i>${left ? '<button class="linkish" type="button" data-ck="suggest">Tick the suggested ones</button>' : ''}</h3>
+      <div class="seg ck-seg" role="group" aria-label="Quiet for">${QUIET.map(([d, t]) => `<button type="button" data-ck="days" data-d="${d}" aria-pressed="${d === days}">${t}</button>`).join('')}</div>
+      ${g.quiet.length ? `<ul class="ck-list">${g.quiet.map(f => ckRow(f, ckQuietWhy(f), { tag: ckSuggest(f) ? 'Suggested' : '' })).join('')}</ul>` : `<p class="note">Nobody has been quiet that long.</p>`}
+      ${g.broken.length ? `<h3 class="ck-h">Can’t be reached <i>${g.broken.length}</i></h3><ul class="ck-list">${g.broken.map(ckBrokenRow).join('')}</ul>` : ''}
+      <div class="ck-folds">
+      ${fold('slow', 'Slow writers, still on pace', 'They’ve always taken their time, so they aren’t counted as quiet.', () => g.slow.map(f => ckRow(f, `Last story ${ckWhen(ckAge(f))} ago. Usually posts ${ckPace(ckFact(f).pace)}.`)).join(''), g.slow.length)}
+      ${fold('busy', 'Busy feeds you never open', 'You haven’t opened a story from these since counting began. Fine if you skim the headlines.', () => g.unopened.map(f => ckRow(f, `${f.recent} stories in the last 30 days, none opened.`)).join(''), g.unopened.length)}
+      ${fold('rest', 'Resting', 'Out of your sidebar, but still checked. Each one comes back by itself when it posts again.', () => g.rest.map(f => ckRow(f, f.latest ? `Last story ${ckWhen(ckAge(f))} ago.` : 'No stories yet.', { acts: `<button class="btn" type="button" data-ck="wake" data-id="${f.id}">Bring back</button>` })).join(''), g.rest.length)}
+      ${fold('tips', 'Accept tips', 'These feeds say who to tip, usually in Bitcoin over the Lightning network. The app only shows it: Copy address is for your own wallet app.', () => g.tipping.map(tipRow).join(''), g.tipping.length)}
+      </div>
+      ${g.tracked ? '' : '<p class="note ck-foot">“Busy feeds you never open” appears after a month of counting which stories you open.</p>'}
+      <div class="ck-barwrap">${ckBarHtml()}</div>`;
+  }
+  // Redraws keep your place in the list, and the button you were on
+  function paintCheckup() {
+    const old = $('checkupPanel'); if (!old || old.hidden) return;
+    const top = old.querySelector('.sheet')?.scrollTop || 0, a = document.activeElement, was = old.contains(a) ? { ...a.dataset } : null;
+    for (const id of [...CK.ticks]) if (!feedById(id)) CK.ticks.delete(id);
+    drawCheckup().querySelector('.sheet').scrollTop = top;
+    if (was) [...old.querySelectorAll('button, input')].find(b => Object.keys(was).length && Object.entries(was).every(([k, v]) => b.dataset[k] === v))?.focus({ preventScroll: true });
+  }
+  function drawCheckup() {
+    const el = sheet('checkupPanel', checkupHtml(), 'Feed checkup');
+    el.querySelector('.sheet').classList.add('ck');
+    el.onclick = ckClick;
+    el.onchange = e => {
+      const t = e.target.closest('[data-cktick]'); if (!t) return;
+      const id = Number(t.dataset.cktick); if (t.checked) CK.ticks.add(id); else CK.ticks.delete(id);
+      paintCheckup();
+    };
+    return el;
+  }
+  async function openCheckup() {
+    Object.assign(CK, { ticks: new Set(), open: new Set(), found: {}, said: {}, undo: null });
+    drawCheckup();
+    if (quietNoteHtml()) { ckAsked(); renderList(); } // you've had the reminder's look
+    await ckLoadFacts(); paintCheckup();
+  }
+  async function ckDo(fn) {
+    if (CK.working) return; CK.working = true; paintCheckup();
+    try { await fn(); } catch (err) { status(msg(err), true); await load(); }
+    CK.working = false; paintCheckup();
+  }
+  async function ckClick(e) {
+    const b = e.target.closest('[data-ck]'); if (!b) return;
+    const act = b.dataset.ck, f = b.dataset.id ? feedById(Number(b.dataset.id)) : null;
+    if (act === 'done') { $('checkupPanel').hidden = true; return; }
+    if (act === 'days') { S.prefs.quietDays = Number(b.dataset.d); savePrefs(); CK.ticks.clear(); paintCheckup(); return; }
+    if (act === 'fold') { const k = b.dataset.k; if (CK.open.has(k)) CK.open.delete(k); else CK.open.add(k); paintCheckup(); return; }
+    if (act === 'suggest') { ckGroups().quiet.filter(ckSuggest).forEach(x => CK.ticks.add(x.id)); paintCheckup(); return; }
+    if (act === 'drop') return ckDo(async () => {
+      const ids = [...CK.ticks].filter(id => feedById(id)); if (!ids.length) return;
+      const n = await invoke('remove_feeds', { ids });
+      CK.ticks.clear(); CK.undo = { kind: 'drop', n }; await load();
+    });
+    if (act === 'rest') return ckDo(async () => {
+      const on = [...CK.ticks].map(feedById).filter(Boolean); if (!on.length) return;
+      S.prefs.resting = { ...(S.prefs.resting || {}), ...Object.fromEntries(on.map(x => [x.url, x.latest || ''])) };
+      CK.ticks.clear(); CK.undo = { kind: 'rest', n: on.length, urls: on.map(x => x.url) }; await savePrefs(); render();
+    });
+    if (act === 'undo') return ckDo(async () => {
+      const u = CK.undo; if (!u) return;
+      if (u.kind === 'drop') { await invoke('undo_remove_feeds'); CK.undo = null; await load(); await ckLoadFacts(); }
+      else { ckWake(u.urls); CK.undo = null; await savePrefs(); render(); }
+    });
+    if (!f) return;
+    if (act === 'go') { $('checkupPanel').hidden = true; selectView(String(f.id)); return; }
+    if (act === 'wake') { ckWake([f.url]); CK.undo = null; savePrefs(); render(); paintCheckup(); return; }
+    if (act === 'check') {
+      if (CK.busy.has(f.id)) return;
+      CK.busy.add(f.id); paintCheckup();
+      try {
+        const r = await invoke('check_feed', { id: f.id });
+        if (r.state === 'ok') { status(`${f.title} is working again.`); await load(); }
+        else if (r.state === 'moved') CK.found[f.id] = r.url;
+        else CK.said[f.id] = 'Still can’t be reached, and its site doesn’t list another feed. You can wait, rest it or unfollow it.';
+      } catch (err) { CK.said[f.id] = msg(err); }
+      CK.busy.delete(f.id); paintCheckup(); return;
+    }
+    if (act === 'use') {
+      b.disabled = true;
+      try {
+        await invoke('move_feed', { id: f.id, url: CK.found[f.id] });
+        const was = f.url; delete CK.found[f.id]; await load();
+        const now = feedById(f.id)?.url;
+        // Close friends, rules, kinds and the rest go by a feed's address, so they move along with it
+        if (now && now !== was) { S.prefs = JSON.parse(JSON.stringify(S.prefs).split(JSON.stringify(was)).join(JSON.stringify(now))); await savePrefs(); buildKinds(); render(); }
+        status(`${f.title} is back, at its new address.`);
+      } catch (err) { delete CK.found[f.id]; CK.said[f.id] = msg(err); }
+      paintCheckup();
+    }
+  }
+  const ckWake = urls => { S.prefs.resting = Object.fromEntries(Object.entries(S.prefs.resting || {}).filter(([u]) => !urls.includes(u))); };
 
   // ------------------------------------------------------------ Rules and keyword alerts
   // A rule: words (any of them, in the title or the summary), optionally one feed, and what to do.

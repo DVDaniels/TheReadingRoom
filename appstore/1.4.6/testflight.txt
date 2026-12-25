@@ -9,8 +9,12 @@ NEW
 - Café, You: photos show beside your posts, in replies and mentions, and with comments on your site. Pictures marked sensitive stay hidden.
 - Videos: what the YouTube channels you follow have live or premiering, now or next, with a countdown. Tap Remind me for an alert 10 minutes before.
 - This week shows which channel was on each day. Catch up has their recent streams and premieres, ready to play.
+- Feed checkup (in Settings) helps you clean up feeds. Choose 3 months, 6 months or 1 year of quiet, tick feeds, then unfollow them together, with Undo.
+- Rest takes a quiet feed out of your sidebar until it posts again.
+- When a feed can't be reached, the checkup can look for its new address.
 
 FIXED
+- Feed checkup no longer lists your own Saved pages as a quiet feed.
 - YouTube channels no longer show up as having updated their /now page.
 
 CHANGED
@@ -23,5 +27,6 @@ PLEASE TRY
 - If you've connected Bluesky, Mastodon, Tumblr or Flickr, open Café, then You. Do the numbers match what those sites show? Do the right pictures show?
 - If you follow YouTube channels, open Videos. Is it right about what's on, and which are premieres?
 - Add a YouTube channel by its @name (like youtube.com/@name). Does it show its videos?
+- Open Settings, Feed checkup. Unfollow a quiet feed, then press Undo. Did it come back in its folder, with anything you saved?
 
 Tell us what you find: readingroomapp.com/support
