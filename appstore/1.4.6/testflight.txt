@@ -12,9 +12,16 @@ NEW
 FIXED
 - YouTube channels no longer show up as having updated their /now page.
 
+CHANGED
+- YouTube channels are read only through their feeds now. If YouTube's feed for a channel is down, that channel waits for the next check.
+- Following a channel by its @name looks it up through YouTube's own service.
+- Live today remembers who went live for 30 days instead of two months.
+- Members-only videos on the Mac show YouTube's whole page in the video window.
+
 PLEASE TRY
 - Open the Café and try the Filter menu, the How busy line and the counts at the bottom of the card.
 - If you've connected Bluesky, Mastodon, Tumblr or Flickr, open Café, then You. Do the numbers match what those sites show?
 - If you follow YouTube channels, open Videos. Is Live today right about what's on?
+- Add a YouTube channel by its @name (like youtube.com/@name). Does it show its videos?
 
 Tell us what you find: readingroomapp.com/support
