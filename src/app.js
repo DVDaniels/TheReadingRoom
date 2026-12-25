@@ -9962,7 +9962,7 @@
       const from = key.startsWith('i:') && k.i && shares.get(key.slice(2));
       if (from) shares.set(k.i.id, [...(shares.get(k.i.id) || []), ...from]);
     }
-    return { shares, notes: notes.filter(s => !cross.hidden.has(noteKey(s.n))), allNotes: notes, hidden: cross.hidden, twins: cross.twins, twinOf: cross.twinOf, keptFor: cross.keptFor };
+    return { shares, notes: notes.filter(s => !cross.hidden.has(noteKey(s.n))), allNotes: notes, hidden: cross.hidden, twins: cross.twins, twinOf: cross.twinOf, keptFor: cross.keptFor, look: cross.look };
   }
   // ---- Copies: one person posting the same thing in more than one place (Mastodon, Bluesky, a second account, their
   // blog, a second blog) shows once (David, Dec 25). The card kept is a blog's if there is one, then the Mastodon or
@@ -10047,7 +10047,46 @@
     if (a.text.length < 12 || b.text.length < 12) return a.text === b.text && gap < (a.bare ? 0.5 : 6) * 3600e3;
     return sameWords(a.text, b.text) || (a.net !== b.net && sameLink(a.out, b.out));
   }
-  let CROSS = {}, ALSO = new Map(), COPIES = new Map();
+  // The same photo with other words: Mike's coffee was "A little relaxation is in order today" on Bluesky and "The
+  // home brew today" on Threads (David, Dec 25). Each network keeps its own copy of a picture, so the pictures
+  // themselves are compared, small (64 by 64). Only for one person's posts, from two places, within a day.
+  const PRINT = 64, PRINTS = new Map(); // picture address → { shape, px } (null: couldn't be read, or too plain to tell apart)
+  let printing = false;
+  function picPrint(img) {
+    const N = 256, k = N / PRINT, cv = Object.assign(document.createElement('canvas'), { width: N, height: N }), g = cv.getContext('2d', { willReadFrequently: true });
+    g.imageSmoothingQuality = 'high'; g.fillStyle = '#fff'; g.fillRect(0, 0, N, N); g.drawImage(img, 0, 0, N, N);
+    const d = g.getImageData(0, 0, N, N).data, px = new Float32Array(PRINT * PRINT * 3);
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) for (let c = 0; c < 3; c++) px[(((y / k) | 0) * PRINT + ((x / k) | 0)) * 3 + c] += d[(y * N + x) * 4 + c] / (k * k);
+    // Words on a plain card ("Day 8", "Day 9") look alike this small: only pictures with detail all over are compared
+    let busy = 0;
+    for (let i = 0; i < PRINT * PRINT - 1; i++) if (Math.abs(px[i * 3] - px[i * 3 + 3]) + Math.abs(px[i * 3 + 1] - px[i * 3 + 4]) + Math.abs(px[i * 3 + 2] - px[i * 3 + 5]) > 4) busy++;
+    return busy > PRINT * PRINT * 0.25 ? { shape: img.naturalWidth / img.naturalHeight, px } : null;
+  }
+  function samePrint(a, b) {
+    if (!a || !b || Math.abs(a.shape / b.shape - 1) > 0.03) return false;
+    let sum = 0, far = 0; const n = a.px.length;
+    for (let i = 0; i < n; i++) { const d = Math.abs(a.px[i] - b.px[i]); if (d > 40) return false; sum += d; if (d > 14) far++; }
+    return sum / n < 4 && far < n * 0.01;
+  }
+  const mayBePhoto = (a, b) => !!a.img && !!b.img && !a.long && !b.long && (!a.count || !b.count || a.count === b.count) && Math.abs(a.at - b.at) < 24 * 3600e3;
+  const samePhoto = (a, b) => mayBePhoto(a, b) && (a.img === b.img || samePrint(PRINTS.get(a.img), PRINTS.get(b.img)));
+  // Look at the pictures that could be the same (their bytes come through the app: a page can't read another site's)
+  async function lookAtPics(urls) {
+    const want = (urls || []).filter(u => !PRINTS.has(u)).slice(0, 24);
+    if (printing || !want.length) return;
+    printing = true;
+    try {
+      const got = new Map(await invoke('picture_data', { urls: want }) || []);
+      for (const u of want) {
+        let p = null;
+        try { if (got.get(u)) { const img = new Image(); img.src = got.get(u); await img.decode(); p = picPrint(img); } } catch {}
+        PRINTS.set(u, p);
+      }
+    } catch { for (const u of want) PRINTS.set(u, null); }
+    printing = false; PV++;
+    if (S.view === 'talk') renderList();
+  }
+  let CROSS = {}, ALSO = new Map(), COPIES = new Map(), SAID = new Map();
   function crossPosts(notes, since) {
     if (CROSS.items === S.items && CROSS.feeds === S.feeds && CROSS.shared === SOC.shared && CROSS.readers === SOC.readers && CROSS.pv === PV && CROSS.mute === muteRe) return CROSS;
     const root = peopleRoots(), all = [];
@@ -10061,12 +10100,12 @@
       const f = feedById(i.feed_id), mine = isOwn(i.feed_id); if (!f || !(mine || inScope(i, 'people'))) continue;
       const net = socialNet(f), acct = net ? acctOf(profileOf(f)) : null, long = !net && !isShort(i), w = nbWho(i), raw = i.summary || i.title;
       add({ key: 'i:' + i.id, i, who: w?.id, name: w?.title || '', acct, net: net || 'blog', src: net ? net + ':' + acct?.id : 'blog:' + i.feed_id, long, title: long ? crossText(i.title) : '',
-        off: isMuted(i) || isFolded(i, 'people') || topicMuted(i), rank: mine ? -1 : net ? 2 : 0, at: Date.parse(i.date), url: i.link, own: crossLink(i.link), out: (i.links || '').split(' ').filter(Boolean).map(crossLink), raw, text: crossText(raw) });
+        off: isMuted(i) || isFolded(i, 'people') || topicMuted(i), rank: mine ? -1 : net ? 2 : 0, at: Date.parse(i.date), url: i.link, own: crossLink(i.link), out: (i.links || '').split(' ').filter(Boolean).map(crossLink), raw, text: crossText(raw), img: !long && isWeb(i.image) ? i.image : '' });
     }
     for (const { n, f } of notes) {
       const acct = noteAcct(n);
       add({ key: noteKey(n), n, who: f.id, name: f.title, acct, net: n.network, src: n.network + ':' + acct?.id, rank: 1, at: Date.parse(n.created_at), url: n.url, own: crossLink(n.url),
-        out: [n.link, ...((n.text || '').match(/https?:\/\/\S+/g) || [])].filter(Boolean).map(crossLink), heading: crossText(n.heading), raw: n.text, text: crossText(n.text), pics: n.photos ? `${n.photos} ${n.image_alt || ''}` : '' });
+        out: [n.link, ...((n.text || '').match(/https?:\/\/\S+/g) || [])].filter(Boolean).map(crossLink), heading: crossText(n.heading), raw: n.text, text: crossText(n.text), pics: n.photos ? `${n.photos} ${n.image_alt || ''}` : '', img: n.photos && isWeb(n.image) ? n.image : '', count: n.photos });
     }
     // The same words from two feeds nothing ties together, but a whole blog post of them, and the same first name on both
     const sameName = (a, b) => a.long && b.long && a.title && a.title === b.title && leadName(a.name) && leadName(a.name) === leadName(b.name) && a.text.split(' ').length > 19 && sameWords(a.text, b.text);
@@ -10079,11 +10118,15 @@
       let best = null, gap = Infinity;
       for (const g of groups) {
         const d = Math.abs(g[0].at - e.at);
-        if (d < gap && d <= 72 * 3600e3 && g.every(x => canJoin(x, e)) && g.some(x => samePerson(x, e) && samePost(x, e))) { best = g; gap = d; }
+        if (d < gap && d <= 72 * 3600e3 && g.every(x => canJoin(x, e)) && g.some(x => samePerson(x, e) && (samePost(x, e) || samePhoto(x, e)))) { best = g; gap = d; }
       }
       if (best) best.push(e); else groups.push([e]);
     }
+    // Pictures worth comparing, that haven't been: one person's, from two places
+    const look = new Set(), pics = all.filter(e => e.img), inGroup = new Map(groups.flatMap(g => g.map(e => [e, g])));
+    pics.forEach((a, n) => { for (const b of pics.slice(n + 1)) if (mayBePhoto(a, b) && inGroup.get(a) !== inGroup.get(b) && canJoin(a, b) && samePerson(a, b)) for (const e of [a, b]) if (!PRINTS.has(e.img)) look.add(e.img); });
     // twins: kept card → whose copies it stands for; twinOf: hidden copy → whose card shows it; keptFor: hidden copy → that card
+    const said = new Map(), netName = e => /@threads\.(net|com)$/.test(e.acct?.id || '') ? 'Threads' : NET[e.net] || e.net;
     const hidden = new Set(), also = new Map(), copies = new Map(), twins = new Map(), twinOf = new Map(), keptFor = new Map();
     for (const g of groups) {
       if (g.length < 2) continue;
@@ -10094,19 +10137,24 @@
         hidden.add(e.key); keptFor.set(e.key, k);
         if (e.who !== k.who) { twinOf.set(e.key, k.who); twins.set(k.key, [...(twins.get(k.key) || []), e.who]); }
         const label = e.who !== k.who && e.name && e.name !== k.name ? `from ${e.name}`
-          : e.net !== k.net ? `on ${e.net === 'blog' ? 'their blog' : NET[e.net] || e.net}`
+          : e.net !== k.net ? `on ${e.net === 'blog' ? 'their blog' : netName(e)}`
           : e.net === 'blog' ? `on ${hostOfU(e.url)}` : `from @${e.acct?.id || e.name}`;
         if (e.own !== k.own && !links.has(label)) links.set(label, e.url);
       }
+      // Folded by its photo: what they wrote there is different, so it's kept on the card
+      const told = [k], others = rest.filter(e => e.raw && samePhoto(k, e) && !told.some(t => samePost(t, e)) && told.push(e));
+      if (others.length) said.set(k.key, others.map(e => ({ label: e.who !== k.who && e.name !== k.name ? e.name : e.net === 'blog' ? hostOfU(e.url) : netName(e), url: e.url, n: e.n, text: e.raw })));
       also.set(k.key, [...links].map(([label, url]) => ({ label, url })));
       copies.set(k.key, rest);
     }
-    ALSO = also; COPIES = copies;
-    CROSS = { items: S.items, feeds: S.feeds, shared: SOC.shared, readers: SOC.readers, pv: PV, mute: muteRe, hidden, twins, twinOf, keptFor };
+    ALSO = also; COPIES = copies; SAID = said;
+    CROSS = { items: S.items, feeds: S.feeds, shared: SOC.shared, readers: SOC.readers, pv: PV, mute: muteRe, hidden, twins, twinOf, keptFor, look: [...look] };
     return CROSS;
   }
   // "Also on Bluesky" under a card that was posted in more than one place, "Also from Michael’s Journal" for a second account
   const alsoHtml = key => (ALSO.get(key) || []).map(a => `<button class="linkish" data-talk="open" data-url="${esc(a.url)}">Also ${esc(a.label)}</button>`).join('');
+  // The other words they gave the same photo
+  const saidHtml = key => (SAID.get(key) || []).map(a => `<p class="nb-said"><b>On ${esc(a.label)}:</b> ${a.n ? noteWords(a.n) : esc(a.text)}</p>`).join('');
   // The heart on a card that stands for several copies: filled if you liked any of them, and that's the like it takes back
   function copyLike(key, liked, btn) {
     const c = !liked && (COPIES.get(key) || []).find(c => c.n ? noteLiked(c.n) : likedAt(c.i));
@@ -10181,6 +10229,7 @@
         ${reply}
         ${short ? '' : `<button class="nb-title" data-open="${esc(i.id)}">${esc(headline(i))}</button>`}
         ${text ? `<p class="nb-text">${esc(text)}</p>` : ''}
+        ${saidHtml('i:' + i.id)}
         ${askHtml(i, '', text)}
         ${topicsHtml(i)}
         ${sharesHtml(i, soc)}
@@ -10218,6 +10267,7 @@
         <div class="nb-by"><button class="nb-name" data-talk="nbwho" data-feed="${esc(f.id)}">${nbFeedName(f)}</button><span class="nb-net">${ICON_NET[n.network] || ''} ${esc(n.author.handle)}</span><time>${esc(fmtWhen(n.created_at))}</time>${n.via ? `<span>boosted by ${esc(n.via)}</span>` : ''}${busy}</div>
         ${pic ? `<div class="nb-split">${pic}<div class="nb-words">` : ''}
         <p class="nb-text">${noteWords(n)}</p>
+        ${saidHtml(noteKey(n))}
         ${card}
         ${quoteHtml(n.quote)}
         <div class="nb-acts">
@@ -11076,7 +11126,7 @@
     const more = people.length && people.length < 5 ? nbStartersHtml(people.length) : '';
     if (!people.length) return intro || `<div class="empty"><strong>No one here yet</strong><span>Follow a few people who write, and their posts gather here with the conversations between them.</span><button class="btn primary" data-view="discover">Find writers in Discover</button></div>`;
     const x = nbIndex(), soc = nbSocial(), since = Date.now() - NB_DAYS * DAY, mine = myFeed();
-    loadTheirLikes(); needReport();
+    loadTheirLikes(); needReport(); lookAtPics(soc.look);
     // Blog posts (yours too) and their short posts on Mastodon and Bluesky
     const posts = S.items.filter(i => inScope(i, 'people') && !isMuted(i) && !isFolded(i, 'people') && !topicMuted(i) && Date.parse(i.date) > since && !soc.hidden.has('i:' + i.id));
     if (mine && !isPerson(mine.id)) posts.push(...S.items.filter(i => i.feed_id === mine.id && Date.parse(i.date) > since));

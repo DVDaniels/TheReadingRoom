@@ -1205,6 +1205,8 @@ html[data-skin="midnight"] { --cafe-row: #0C0C0C; --cafe-alt: #171717; }
 .nb-net { display: inline-flex; align-items: center; gap: 4px; }
 .nb-net svg { width: 12px; height: 12px; color: var(--accent); }
 .nb-post.social .nb-text { font-size: 15px; }
+.nb-said { margin: 6px 0 0; font-size: 14px; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; white-space: pre-line; }
+.nb-said b { font-weight: 600; }
 .nb-post .n-url { font-size: inherit; }
 .nb-link { all: unset; cursor: pointer; display: block; margin-top: 8px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .nb-link b { display: block; font-family: var(--font-read); font-size: 15.5px; font-weight: 560; line-height: 1.3; }
