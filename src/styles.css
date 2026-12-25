@@ -2701,13 +2701,34 @@ body.home .myday .b-mk, body.home .myday .b-day, .myday .b-panel { grid-area: au
 .tr-faces .nb-av + .nb-av { margin-left: -8px; }
 .tr-t { font-weight: 600; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tr-n { font-size: 12px; color: var(--b-soft, var(--muted)); }
-.tr-posts { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin: 10px 0; }
-.tr-post { display: flex; flex-direction: column; gap: 6px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card, transparent); text-align: left; font: inherit; color: inherit; cursor: pointer; }
-.tr-post:hover { border-color: var(--accent); }
-.tr-who { display: flex; align-items: center; gap: 6px; font-size: 13px; }
-.tr-who time { margin-left: auto; font-size: 12px; color: var(--muted); }
-.tr-title { font-family: var(--font-read); font-size: 16px; font-weight: 600; line-height: 1.3; }
-.tr-sum { font-size: 13px; color: var(--muted); line-height: 1.4; }
+/* A topic's stories: the title and × stay put, the list scrolls under them */
+.trend-sheet .sheet { width: min(640px, 100%); max-height: min(820px, calc(100vh - 32px)); padding: 0; gap: 0; overflow: hidden; }
+.tr-head { display: flex; align-items: flex-start; gap: 16px; padding: 20px 16px 14px 24px; border-bottom: 1px solid var(--line); }
+.tr-head > div { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.tr-head h2 { overflow-wrap: anywhere; }
+.sheet .tr-head p { font-size: 13px; }
+.tr-x { flex: none; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; color: var(--ink); background: color-mix(in srgb, var(--ink) 9%, transparent); cursor: pointer; }
+.tr-x:hover { background: color-mix(in srgb, var(--ink) 17%, transparent); }
+.sheet > .tr-posts { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 12px 12px; }
+.tr-group { padding: 6px 0; }
+.tr-group + .tr-group { border-top: 1px solid var(--line); }
+.tr-post { display: flex; align-items: flex-start; gap: 16px; width: 100%; padding: 10px 12px; border: 0; border-radius: 10px; background: none; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.tr-post:hover, .tr-mini:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.tr-main { flex: 1; min-width: 0; display: grid; gap: 5px; }
+.tr-who { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 13px; }
+.tr-who b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.tr-who time, .tr-mini time { flex: none; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.tr-title { font-family: var(--font-read); font-size: 17px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.tr-sum { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 13.5px; color: var(--muted); line-height: 1.45; overflow-wrap: anywhere; }
+.tr-post.read .tr-title, .tr-mini.read span { color: var(--muted); }
+.tr-pic { flex: none; width: 92px; height: 68px; margin-top: 2px; border-radius: 8px; object-fit: cover; object-position: 50% 38%; }
+.tr-more { padding: 0 12px 4px; }
+.tr-more summary { display: inline-block; padding: 4px 0; font-size: 13px; color: var(--accent); cursor: pointer; list-style: none; }
+.tr-more summary::-webkit-details-marker { display: none; }
+.tr-more summary::before { content: "▸ "; } .tr-more[open] summary::before { content: "▾ "; }
+.tr-mini { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; width: 100%; padding: 7px 10px; border: 0; border-radius: 8px; background: none; text-align: left; font: inherit; font-size: 14.5px; line-height: 1.35; color: inherit; cursor: pointer; }
+.tr-mini span { min-width: 0; overflow-wrap: anywhere; }
+.tr-foot { padding: 12px 24px 16px; border-top: 1px solid var(--line); }
 /* ---- Email, read like email */
 .mail-head { display: flex; align-items: center; gap: 10px; margin: 0 0 18px; padding-bottom: 12px; border-bottom: 1px solid var(--line); font-family: var(--font-ui); }
 .mail-head .mr-av { flex: none; }
