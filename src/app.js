@@ -12468,7 +12468,7 @@
     const missing = anySocial() && !ps.length && SOC.profilesErr ? `<p class="note ys-note">${esc(SOC.profilesErr)} <button class="linkish" type="button" data-talkagain>Try again</button> · <button class="linkish" type="button" data-talkdiag>What’s stuck?</button></p>` : '';
     return `<div class="ys">${myPageRow()}${missing}${ps.map(p => {
       const fresh = (SOC.followers || []).filter(f => f.network === p.network && Date.now() - Date.parse(f.followed_at) < WEEK_MS).length;
-      return ysRow(p.network, NET[p.network], p.handle, p.url, ysNums([[p.followers, 'Followers'], [p.following, 'Following'], [p.posts, 'Posts']]), fresh ? `+${fresh} ${fresh === 1 ? 'follower' : 'followers'} this week` : '');
+      return ysRow(p.network, NET[p.network], p.handle, p.url, ysNums([[p.followers, 'Followers'], [p.following, 'Following'], [p.posts, 'Posts']]), fresh ? `+${fresh} <i>${fresh === 1 ? 'follower' : 'followers'} </i>this week` : '');
     }).join('')}${tumblrRow()}${flickrRow()}</div>`;
   }
   const ysRow = (net, name, handle, url, nums, fresh) => `<button class="ys-row" type="button" data-talk="open" data-url="${esc(url)}" title="Open your ${name} profile">
