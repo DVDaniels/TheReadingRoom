@@ -12,6 +12,7 @@ NEW
 - This week shows which channel was on each day. Catch up has their recent streams and premieres, ready to play.
 - Sort my feeds (in Settings, or above your feeds when many aren't in a folder) puts loose feeds into folders by topic or by kind. You see the folders first and can change anything. Undo is there for a minute.
 - Feed checkup (in Settings) helps you clean up feeds. Choose 3 months, 6 months or 1 year of quiet, tick feeds, then unfollow them together, with Undo.
+- The broom beside New folder, above your feeds, opens Feed checkup.
 - Rest takes a quiet feed out of your sidebar until it posts again.
 - When a feed can't be reached, the checkup can look for its new address.
 
