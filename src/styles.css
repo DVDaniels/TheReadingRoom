@@ -1873,6 +1873,7 @@ html.ios .rail .nav button.grp { padding: 12px 10px 4px 4px; font-size: 15px; }
 .ck-fold > button[aria-expanded="true"] svg { transform: rotate(90deg); }
 .ck-barwrap { position: sticky; bottom: 0; z-index: 2; margin: 0 calc(var(--ck-pad, 24px) * -1); }
 .ck-barwrap:empty { height: 14px; }
+@media (max-width: 600px) { .ck .ck-acts { flex-direction: column; } .ck .ck-t { flex-wrap: wrap; row-gap: 2px; } .ck-bar { flex-wrap: wrap; justify-content: flex-end; } }
 .ck-bar { display: flex; align-items: center; gap: 8px; padding: 12px var(--ck-pad, 24px); background: var(--surface); border-top: 1px solid var(--line); }
 .ck-bar > span { margin-right: auto; font-size: 14px; font-weight: 500; color: var(--ink); }
 .ck-bar small { display: block; font-size: 12.5px; font-weight: 400; color: var(--muted); }

@@ -267,6 +267,12 @@ pub fn open(path: &Path, seed_defaults: bool) -> rusqlite::Result<Connection> {
             conn.execute(&format!("ALTER TABLE feeds ADD COLUMN {col} TEXT"), [])?;
         }
     }
+    // When you followed it: unlike updated_at, putting it in a folder or renaming it doesn't change this, so an unfollow
+    // on another device isn't undone by tidying folders here (David, Dec 25: "I unfollowed and it came back")
+    if !has_column(&conn, "feeds", "followed_at")? {
+        conn.execute("ALTER TABLE feeds ADD COLUMN followed_at TEXT", [])?;
+        conn.execute("UPDATE feeds SET followed_at = updated_at", [])?;
+    }
     conn.execute_batch(TRACKING)?;
     // Search everything: a light copy (title, link, a bit of the summary) of stories as they're trimmed away
     conn.execute_batch("CREATE TABLE IF NOT EXISTS archive (id TEXT PRIMARY KEY, feed_id INTEGER, title TEXT NOT NULL, link TEXT DEFAULT '',
@@ -303,9 +309,10 @@ const TRACKING: &str = "
       WHEN OLD.uid IS NOT NULL AND NOT EXISTS (SELECT 1 FROM meta WHERE key = 'sync_applying')
       BEGIN INSERT OR REPLACE INTO tombstones VALUES ('folder', OLD.uid, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')); END;
 
-    CREATE TRIGGER IF NOT EXISTS t_feeds_ins AFTER INSERT ON feeds
+    DROP TRIGGER IF EXISTS t_feeds_ins;
+    CREATE TRIGGER t_feeds_ins AFTER INSERT ON feeds
       WHEN NOT EXISTS (SELECT 1 FROM meta WHERE key = 'sync_applying')
-      BEGIN UPDATE feeds SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = NEW.id;
+      BEGIN UPDATE feeds SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), followed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = NEW.id;
             DELETE FROM tombstones WHERE kind = 'feed' AND key = NEW.url; END;
     CREATE TRIGGER IF NOT EXISTS t_feeds_upd AFTER UPDATE OF title, folder_id ON feeds
       WHEN NOT EXISTS (SELECT 1 FROM meta WHERE key = 'sync_applying')
@@ -713,7 +720,7 @@ pub fn move_feed(conn: &mut Connection, id: i64, url: &str) -> rusqlite::Result<
     let tx = conn.transaction()?;
     let old: String = tx.query_row("SELECT url FROM feeds WHERE id=?1", [id], |r| r.get(0))?;
     tx.execute(
-        "UPDATE feeds SET url=?1, was=?2, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id=?3",
+        "UPDATE feeds SET url=?1, was=?2, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), followed_at=strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id=?3",
         params![url, old, id],
     )?;
     tx.execute("INSERT OR REPLACE INTO tombstones VALUES ('feed', ?1, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))", [&old])?;

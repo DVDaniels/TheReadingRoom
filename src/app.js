@@ -19044,19 +19044,21 @@
       <span class="ck-body"><span class="ck-t"><button class="ck-name" type="button" data-ck="go" data-id="${f.id}" title="Open this feed">${esc(f.title)}</button>${tag ? `<em>${tag}</em>` : ''}</span><span class="ck-why${good ? ' good' : ''}">${esc(why)}</span></span>
       ${acts ? `<span class="ck-acts">${acts}</span>` : ''}</li>`;
   }
+  // Each feed has its own Unfollow, so nobody has to know that the boxes come first (David, Dec 25: "impossible to unfollow")
+  const ckDrop = f => `<button class="btn danger" type="button" data-ck="drop1" data-id="${f.id}" aria-label="Unfollow ${esc(f.title)}"${CK.working ? ' disabled' : ''}>Unfollow</button>`;
   function ckBrokenRow(f) {
     const hit = CK.found[f.id], since = f.err_since && Date.parse(f.err_since);
     if (hit) return ckRow(f, `Found its feed at a new address: ${hit.replace(/^https?:\/\//, '')}`, { good: true, acts: `<button class="btn primary" type="button" data-ck="use" data-id="${f.id}">Use it</button>` });
     const day = since && (dayKey(new Date(since)) === dayKey(new Date()) ? ' Since today.' : ` Since ${new Date(since).toLocaleDateString([], { month: 'long', day: 'numeric', ...(new Date(since).getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) })}.`);
     const busy = CK.busy.has(f.id);
-    return ckRow(f, CK.said[f.id] || `${(f.error || 'Couldn’t be read').replace(/\.$/, '')}.${day || ''}`, { acts: `<button class="btn" type="button" data-ck="check" data-id="${f.id}"${busy ? ' disabled' : ''}>${busy ? 'Looking…' : ckMoved(f) ? 'Find new address' : 'Try again'}</button>` });
+    return ckRow(f, CK.said[f.id] || `${(f.error || 'Couldn’t be read').replace(/\.$/, '')}.${day || ''}`, { acts: `<button class="btn" type="button" data-ck="check" data-id="${f.id}"${busy ? ' disabled' : ''}>${busy ? 'Looking…' : ckMoved(f) ? 'Find new address' : 'Try again'}</button>${CK.said[f.id] ? ckDrop(f) : ''}` });
   }
   function ckBarHtml() {
     const u = CK.undo, on = [...CK.ticks].map(feedById).filter(Boolean);
     if (on.length) {
       const h = on.reduce((n, f) => n + ckFact(f).highlights, 0), s = on.reduce((n, f) => n + ckFact(f).saved, 0);
       const kept = [h && ckPlural(h, 'highlight', 'highlights'), s && ckPlural(s, 'saved story', 'saved stories')].filter(Boolean).join(' and ');
-      return `<div class="ck-bar"><span>${on.length} chosen${kept ? `<small>Unfollowing also removes ${kept}</small>` : ''}</span><button class="btn" type="button" data-ck="rest" title="Out of your sidebar until they post again"${CK.working ? ' disabled' : ''}>Rest</button><button class="btn ck-drop" type="button" data-ck="drop"${CK.working ? ' disabled' : ''}>Unfollow ${on.length}</button></div>`;
+      return `<div class="ck-bar"><span>${on.length} chosen${kept ? `<small>Unfollowing also removes ${kept}</small>` : ''}</span><button class="btn" type="button" data-ck="rest" title="Out of your sidebar until they post again"${CK.working ? ' disabled' : ''}>Rest</button>${u ? `<button class="btn" type="button" data-ck="undo"${CK.working ? ' disabled' : ''}>Undo last</button>` : ''}<button class="btn ck-drop" type="button" data-ck="drop"${CK.working ? ' disabled' : ''}>Unfollow ${on.length}</button></div>`;
     }
     return u ? `<div class="ck-bar done" role="status"><span>${u.kind === 'drop' ? `Unfollowed ${ckPlural(u.n, 'feed', 'feeds')}.` : `Resting ${ckPlural(u.n, 'feed', 'feeds')} until ${u.n === 1 ? 'it posts' : 'they post'} again.`}</span><button class="btn" type="button" data-ck="undo"${CK.working ? ' disabled' : ''}>Undo</button></div>` : '';
   }
@@ -19070,11 +19072,11 @@
       <p class="ck-lead">${ckPlural(g.feeds.length, 'feed', 'feeds')}. ${look ? `${look} ${look === 1 ? 'is' : 'are'} worth a look.` : 'Everything is working and everyone is still writing.'}</p>
       <h3 class="ck-h">Gone quiet <i>${g.quiet.length}</i>${left ? '<button class="linkish" type="button" data-ck="suggest">Tick the suggested ones</button>' : ''}</h3>
       <div class="seg ck-seg" role="group" aria-label="Quiet for">${QUIET.map(([d, t]) => `<button type="button" data-ck="days" data-d="${d}" aria-pressed="${d === days}">${t}</button>`).join('')}</div>
-      ${g.quiet.length ? `<ul class="ck-list">${g.quiet.map(f => ckRow(f, ckQuietWhy(f), { tag: ckSuggest(f) ? 'Suggested' : '' })).join('')}</ul>` : `<p class="note">Nobody has been quiet that long.</p>`}
+      ${g.quiet.length ? `<ul class="ck-list">${g.quiet.map(f => ckRow(f, ckQuietWhy(f), { tag: ckSuggest(f) ? 'Suggested' : '', acts: ckDrop(f) })).join('')}</ul>` : `<p class="note">Nobody has been quiet that long.</p>`}
       ${g.broken.length ? `<h3 class="ck-h">Can’t be reached <i>${g.broken.length}</i></h3><ul class="ck-list">${g.broken.map(ckBrokenRow).join('')}</ul>` : ''}
       <div class="ck-folds">
-      ${fold('slow', 'Slow writers, still on pace', 'They’ve always taken their time, so they aren’t counted as quiet.', () => g.slow.map(f => ckRow(f, `Last story ${ckWhen(ckAge(f))} ago. Usually posts ${ckPace(ckFact(f).pace)}.`)).join(''), g.slow.length)}
-      ${fold('busy', 'Busy feeds you never open', 'You haven’t opened a story from these since counting began. Fine if you skim the headlines.', () => g.unopened.map(f => ckRow(f, `${f.recent} stories in the last 30 days, none opened.`)).join(''), g.unopened.length)}
+      ${fold('slow', 'Slow writers, still on pace', 'They’ve always taken their time, so they aren’t counted as quiet.', () => g.slow.map(f => ckRow(f, `Last story ${ckWhen(ckAge(f))} ago. Usually posts ${ckPace(ckFact(f).pace)}.`, { acts: ckDrop(f) })).join(''), g.slow.length)}
+      ${fold('busy', 'Busy feeds you never open', 'You haven’t opened a story from these since counting began. Fine if you skim the headlines.', () => g.unopened.map(f => ckRow(f, `${f.recent} stories in the last 30 days, none opened.`, { acts: ckDrop(f) })).join(''), g.unopened.length)}
       ${fold('rest', 'Resting', 'Out of your sidebar, but still checked. Each one comes back by itself when it posts again.', () => g.rest.map(f => ckRow(f, f.latest ? `Last story ${ckWhen(ckAge(f))} ago.` : 'No stories yet.', { acts: `<button class="btn" type="button" data-ck="wake" data-id="${f.id}">Bring back</button>` })).join(''), g.rest.length)}
       ${fold('tips', 'Accept tips', 'These feeds say who to tip, usually in Bitcoin over the Lightning network. The app only shows it: Copy address is for your own wallet app.', () => g.tipping.map(tipRow).join(''), g.tipping.length)}
       </div>
@@ -19118,10 +19120,10 @@
     if (act === 'days') { S.prefs.quietDays = Number(b.dataset.d); savePrefs(); CK.ticks.clear(); paintCheckup(); return; }
     if (act === 'fold') { const k = b.dataset.k; if (CK.open.has(k)) CK.open.delete(k); else CK.open.add(k); paintCheckup(); return; }
     if (act === 'suggest') { ckGroups().quiet.filter(ckSuggest).forEach(x => CK.ticks.add(x.id)); paintCheckup(); return; }
-    if (act === 'drop') return ckDo(async () => {
-      const ids = [...CK.ticks].filter(id => feedById(id)); if (!ids.length) return;
+    if (act === 'drop' || act === 'drop1') return ckDo(async () => {
+      const ids = act === 'drop1' ? (f ? [f.id] : []) : [...CK.ticks].filter(id => feedById(id)); if (!ids.length) return;
       const n = await invoke('remove_feeds', { ids });
-      CK.ticks.clear(); CK.undo = { kind: 'drop', n }; await load();
+      ids.forEach(id => CK.ticks.delete(id)); CK.undo = { kind: 'drop', n }; await load();
     });
     if (act === 'rest') return ckDo(async () => {
       const on = [...CK.ticks].map(feedById).filter(Boolean); if (!on.length) return;
