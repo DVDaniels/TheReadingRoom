@@ -10288,7 +10288,7 @@
   const readsYou = f => !!f && !isOwn(f.id) && rollsYou().has(f.title);
   // The little labels on a card say what they mean when tapped (iPhone has no hover) or hovered (Mac)
   const CUES = {
-    trend: 'Trending in your neighborhood: names, topics and links that several of the people you read wrote about this week, more than they usually do. Worked out on this device from the posts you already have. Tap one to see their posts side by side.',
+    trend: 'Trending in your neighborhood: names, topics and links that several of the people you read wrote about this week, more than they usually do. Worked out on this device from the posts you already have. Tap one to see their posts together.',
     mypage: 'Your page: your posts and notes, who talks with you and who links to you, the same page each person you read has.',
     ytc: site => `Comment on ${site}: copies what you wrote and opens the video on ${site}. Paste it into the comments there. ${site} doesn’t take replies from other sites, so this is how your words get under the video.`,
     favchan: 'Your channels: every channel you follow that has videos here. The number is how many you haven’t watched. Tap a channel to see only its videos; tap it again for all. Tap ☆ to make it a favorite, and favorites stay first.',
@@ -18251,17 +18251,38 @@
       <div class="tr-row">${list.map((t, n) => `<button class="tr-chip" type="button" data-trend="${n}"><span class="tr-faces" aria-hidden="true">${t.items.slice(0, 3).map(i => nbFace(nbWho(i), 'nb-av sm')).join('')}</span>
         <span class="tr-t">${t.kind === 'link' ? '🔗 ' : ''}${esc(t.label)}</span><span class="tr-n">${t.writers.size} people</span></button>`).join('')}</div></div>`;
   }
+  // One topic's stories (David, Dec 25: it was two columns of cards, with Done at the very bottom). One column you can
+  // skim; the title and × stay put while the list scrolls. A feed that wrote several times gets one row, its newest,
+  // with the rest folded under it, so one busy news site can't push everyone else off the screen.
   function openTrend(n, from) {
     const t = (from || TRX?.list)?.[n]; if (!t) return;
-    const el = sheet('trendPanel', `<h2>${esc(t.label)}</h2>
-      <p>${from ? `${t.feeds.size} of your feeds wrote about this ${from === TRT || trDays() !== 1 ? 'this week' : 'today'}` : `${t.writers.size} people you read wrote about this in the last week`}${t.kind === 'link' ? ', all linking to the same page' : ''}. ${from ? 'The stories' : 'Their posts'}, side by side:</p>
-      <div class="tr-posts">${t.items.map(i => `<button class="tr-post" type="button" data-open="${esc(i.id)}">
-        <span class="tr-who">${nbFace(nbWho(i), 'nb-av sm')}<b>${nbName(i)}</b><time>${esc(fmtWhen(i.date))}</time></span>
-        <span class="tr-title">${esc(headline(i))}</span>${i.summary ? `<span class="tr-sum">${esc(i.summary.slice(0, 220))}${i.summary.length > 220 ? '…' : ''}</span>` : ''}</button>`).join('')}</div>
-      ${t.url ? `<p><button class="btn" type="button" data-talk="open" data-url="${esc('https://' + t.url)}">Open the page they link to</button></p>` : ''}
-      <div class="row sheet-foot"><button class="btn primary" type="button" id="trDone">Done</button></div>`, t.label);
-    el.onclick = e => { if (e.target.id === 'trDone' || e.target.closest('[data-open], [data-talk]')) el.hidden = true; };
+    const groups = new Map();
+    for (const i of t.items) { const k = from ? i.feed_id : i.id; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(i); }
+    const count = (k, one, many) => `${k} ${k === 1 ? one : many}`;
+    const when = from && trDays() === 1 ? 'today' : 'this week';
+    const row = i => `<button class="tr-post${i.read ? ' read' : ''}" type="button" data-open="${esc(i.id)}">
+        <span class="tr-main"><span class="tr-who">${nbFace(nbWho(i), 'nb-av sm')}<b>${nbName(i)}</b><time>${esc(fmtWhen(i.date))}</time></span>
+        <span class="tr-title">${esc(headline(i))}</span>${i.summary ? `<span class="tr-sum">${esc(i.summary.slice(0, 220))}</span>` : ''}</span>
+        ${isWeb(i.image) ? `<img class="tr-pic" src="${esc(i.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}</button>`;
+    const label = trNice(t), back = document.activeElement;
+    const el = sheet('trendPanel', `<header class="tr-head"><div><h2>${esc(label)}</h2>
+        <p>${from ? count(t.feeds.size, 'feed', 'feeds') : count(t.writers.size, 'person', 'people') + ' you read'} · ${count(t.items.length, 'story', 'stories')} ${when}${t.kind === 'link' ? ' · all linking to the same page' : ''}</p></div>
+        <button class="tr-x" type="button" data-trx aria-label="Close" title="Close (Esc)"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+      <div class="tr-posts">${[...groups.values()].map(([i, ...more]) => `<div class="tr-group">${row(i)}${more.length ? `<details class="tr-more"><summary>${more.length} more from ${nbName(i)}</summary>${more.map(m => `<button class="tr-mini${m.read ? ' read' : ''}" type="button" data-open="${esc(m.id)}"><span>${esc(headline(m))}</span><time>${esc(fmtWhen(m.date))}</time></button>`).join('')}</details>` : ''}</div>`).join('')}</div>
+      ${t.url ? `<div class="tr-foot"><button class="btn" type="button" data-talk="open" data-url="${esc('https://' + t.url)}">Open the page they link to</button></div>` : ''}`, label);
+    el.classList.add('trend-sheet');
+    el.querySelectorAll('.tr-pic').forEach(p => { p.onerror = () => p.remove(); });
+    el.onclick = e => {
+      if (!e.target.closest('[data-trx], [data-open], [data-talk]')) return;
+      el.hidden = true; if (e.target.closest('[data-trx]') && back?.isConnected) back.focus({ preventScroll: true });
+    };
+    el.querySelector('.tr-x').focus({ preventScroll: true, focusVisible: false });
   }
+  // Esc closes it wherever the focus is, and only it (not the story behind)
+  document.addEventListener('keydown', e => {
+    const el = $('trendPanel'); if (e.key !== 'Escape' || !el || el.hidden) return;
+    e.preventDefault(); e.stopPropagation(); el.querySelector('[data-trx]').click();
+  }, true);
   document.addEventListener('click', e => { const t = e.target.closest('[data-trend]'); if (t) openTrend(Number(t.dataset.trend)); });
 
   // ------------------------------------------------------------ Trending (Explore): topics across all your feeds
@@ -18411,7 +18432,7 @@
           <div class="trp-meta">${trSpark(x.spread || [])}<span>${x.feeds.size} feeds · ${x.items.length} ${x.items.length === 1 ? 'story' : 'stories'}</span></div>
           <details class="trp-more" data-trkey="${esc(x.label)}"${TRA.open?.has(x.label) ? ' open' : ''}><summary>Headlines</summary>
             <ul class="trp-heads">${x.firsts.slice(0, 3).map(i => `<li><button class="b-link" type="button" data-open="${esc(i.id)}">${esc(headline(i))}</button></li>`).join('')}</ul>
-            <button class="b-link trp-all" type="button" data-trendall="${n}">All ${x.items.length} side by side</button></details>
+            <button class="b-link trp-all" type="button" data-trendall="${n}">See all ${x.items.length} ${x.items.length === 1 ? 'story' : 'stories'}</button></details>
         </div></li>`;
     };
     return `<section class="trending-page">${head}${chart}<ol class="trp-grid">${t.list.map(card).join('')}</ol></section>`;
