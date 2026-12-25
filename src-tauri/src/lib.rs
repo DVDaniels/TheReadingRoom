@@ -2273,6 +2273,25 @@ fn web_tell(app: &AppHandle, url: Option<String>, title: Option<String>, loading
     });
 }
 
+/// Ask the page for its own address. Sites like YouTube go from page to page without loading a new one, so no page
+/// load says where you are; "Follow channel" then sent the search page. The question goes in as a script, because
+/// Tauri's own url() crashes the app when WebKit has no address yet. Never asked while a page is loading (above).
+#[cfg(desktop)]
+async fn web_ask(app: &AppHandle) {
+    if web_now().loading { return; }
+    let Some(p) = web_page(app) else { return };
+    let (tx, rx) = tokio::sync::oneshot::channel::<String>();
+    let tx = std::sync::Mutex::new(Some(tx));
+    let asked = p.eval_with_callback("location.href", move |r| {
+        if let Some(tx) = tx.lock().ok().and_then(|mut g| g.take()) { let _ = tx.send(r); }
+    });
+    if asked.is_err() { return; }
+    let Ok(Ok(json)) = tokio::time::timeout(Duration::from_secs(1), rx).await else { return };
+    let Some(u) = serde_json::from_str::<String>(&json).ok().filter(|u| web_url(u).is_ok()) else { return };
+    let now = web_now();
+    if !now.loading && now.url != u { web_tell(app, Some(u), None, None); }
+}
+
 #[cfg(desktop)]
 fn web_layout(w: &tauri::Window) {
     let app = w.app_handle();
@@ -2350,6 +2369,9 @@ async fn open_web(app: AppHandle, url: String) -> Result<(), String> {
         })
         .on_document_title_changed(|wv, title| {
             web_tell(wv.app_handle(), None, Some(title), None);
+            // a new title can mean a new page that never "loaded" (YouTube)
+            let app = wv.app_handle().clone();
+            tauri::async_runtime::spawn(async move { web_ask(&app).await });
         });
     w.add_child(bar, tauri::LogicalPosition::new(0.0, 0.0), tauri::LogicalSize::new(s.width, WEB_BAR))
         .map_err(|e| e.to_string())?;
@@ -2369,6 +2391,7 @@ async fn open_web(app: AppHandle, url: String) -> Result<(), String> {
 #[tauri::command]
 async fn web_nav(app: AppHandle, action: String, url: Option<String>) -> Result<(), String> {
     let p = web_page(&app).ok_or("The web window is closed.")?;
+    if matches!(action.as_str(), "browser" | "reblog" | "follow") { web_ask(&app).await; }
     match action.as_str() {
         "back" => p.eval("history.back()").map_err(|e| e.to_string())?,
         "forward" => p.eval("history.forward()").map_err(|e| e.to_string())?,
