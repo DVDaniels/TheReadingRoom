@@ -1043,6 +1043,10 @@ body.home .b-hl { padding: 11px 0; gap: 3px; }
   .ys-me .ys-nums { grid-template-columns: repeat(2, auto); justify-content: start; gap: 18px; }
   .ys-wait { grid-column: 2 / -1; }
   .ys-num { text-align: left; }
+  /* name and handle share a line, so five or six networks stay a short list */
+  .ys-row:not(.ys-me) .ys-who { display: flex; align-items: baseline; gap: 8px; }
+  .ys-row:not(.ys-me) .ys-who b { flex: none; flex-wrap: nowrap; }
+  .ys-row:not(.ys-me) .ys-who > span { min-width: 0; }
   .ys-num strong { font-size: 18px; }
 }
 .pm-field { display: grid; gap: 6px; margin: 14px 0 6px; font-weight: 600; }
