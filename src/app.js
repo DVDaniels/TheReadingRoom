@@ -7464,24 +7464,29 @@
     const natural = () => { sh.style.transform = sh.style.maxHeight = ''; };
     const place = (x, y, fit = whole) => {
       const at = body?.scrollTop;
+      // The app's text size (⌘+ / ⌘−) zooms the page, so a px in a style isn't a px on screen: measure how big one is, and
+      // take the window's size from the overlay that fills it (David, Dec 25: zoomed in, the buttons were off the bottom)
+      sh.style.transform = 'translate(0, 1000px)'; const far = sh.getBoundingClientRect().top;
+      sh.style.transform = 'none'; const k = (far - sh.getBoundingClientRect().top) / 1000 || 1;
       natural(); const r = sh.getBoundingClientRect(); // where it sits in the middle
-      const keep = 72, vw = innerWidth, vh = innerHeight;
+      const keep = 72, { width: vw, height: vh } = el.getBoundingClientRect();
       x = Math.min(Math.max(x, keep - r.right), vw - keep - r.left);
-      if (fit) x = Math.min(Math.max(x, 8 - r.left), vw - 8 - r.right), y = Math.min(y, vh - 8 - r.bottom); // all of it on screen
-      y = Math.min(Math.max(y, -r.top), vh - 8 - Math.min(r.height, 260) - r.top);
+      if (fit || !sh.classList.contains('folded')) x = Math.max(Math.min(x, vw - 8 - r.right), 8 - r.left); // open, its buttons stay on screen; tucked away, it can go partly off the side
+      if (fit) y = Math.min(y, vh - 8 - r.bottom); // all of it on screen
+      y = Math.min(Math.max(y, -r.top), vh - 8 - Math.min(r.height, 320 * k) - r.top);
       pos = { x: Math.round(x), y: Math.round(y) };
       let dy = pos.y;
       if (r.bottom + dy > vh - 8) { // too low for its full height: shorten it, and keep its top where it is
-        sh.style.maxHeight = `${Math.floor(vh - 8 - r.top - dy)}px`;
+        sh.style.maxHeight = `${Math.floor((vh - 8 - r.top - dy) / k)}px`;
         dy = Math.round(r.top + dy - sh.getBoundingClientRect().top);
       }
-      sh.style.transform = pos.x || dy ? `translate(${pos.x}px, ${dy}px)` : '';
+      sh.style.transform = pos.x || dy ? `translate(${pos.x / k}px, ${dy / k}px)` : '';
       if (body && body.scrollTop !== at) body.scrollTop = at;
     };
     const save = () => store.set(key, pos.x || pos.y ? JSON.stringify(pos) : '');
     requestAnimationFrame(() => place(pos.x, pos.y));
     // a photo, a longer note or another row makes it taller: check it still fits
-    if (window.ResizeObserver) { el._floatRO?.disconnect(); el._floatRO = new ResizeObserver(() => { if (!el.hidden) el._refloat?.(); }); el._floatRO.observe(sh); }
+    if (window.ResizeObserver) { el._floatRO?.disconnect(); el._floatRO = new ResizeObserver(() => { if (!el.hidden) el._refloat?.(); }); el._floatRO.observe(sh); el._floatRO.observe(el); }
     if (!grip) return;
     grip.onpointerdown = e => {
       if (e.button || e.target.closest('button, a, input')) return;
@@ -14653,6 +14658,7 @@
     if (typePrefs.theme === 'midnight') root.dataset.skin = 'midnight'; else root.removeAttribute('data-skin'); // Midnight = Dark + the Ledger-style skin
     root.dataset.readFont = typePrefs.font;
     root.style.zoom = typePrefs.ui === 1 ? '' : String(typePrefs.ui); // text size for the whole app
+    document.querySelectorAll('.overlay.floating:not([hidden])').forEach(el => el._refloat?.()); // an open note still fits
     document.querySelectorAll('#fontSeg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.font === typePrefs.font)));
     document.querySelectorAll('#uiSeg button').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.ui) === typePrefs.ui)));
     $('sizeNow').textContent = typePrefs.size;

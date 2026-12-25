@@ -364,8 +364,9 @@ html[data-theme="sepia"] #viewTitle .sun { color: #D99A00; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line); flex: none; }
 .dot.on { background: var(--accent); }
 .dot.err { background: var(--danger); }
-.overlay { position: fixed; inset: 0; z-index: 60; background: rgba(10, 14, 20, .45); display: grid; place-items: center; padding: 16px; }
-.sheet { width: min(520px, 100%); max-height: calc(100vh - 32px); overflow: auto; background: var(--surface); border: 1px solid var(--line);
+.overlay { position: fixed; inset: 0; z-index: 60; background: rgba(10, 14, 20, .45); display: grid; grid-template-rows: minmax(0, 1fr); place-items: center; padding: 16px; }
+/* 100% of the overlay, not 100vh: with the app's text size turned up (html zoom), 100vh is taller than the window */
+.sheet { width: min(520px, 100%); max-height: 100%; overflow: auto; background: var(--surface); border: 1px solid var(--line);
   border-radius: 14px; box-shadow: 0 20px 60px rgba(0, 0, 0, .3); padding: 22px 24px; display: flex; flex-direction: column; gap: 14px; }
 .sheet h2 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: var(--tight-sm); }
 .sheet p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.55; }
@@ -2812,7 +2813,7 @@ body.home .myday .b-mk, body.home .myday .b-day, .myday .b-panel { grid-area: au
 .tr-t { font-weight: 600; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tr-n { font-size: 12px; color: var(--b-soft, var(--muted)); }
 /* A topic's stories: the title and × stay put, the list scrolls under them */
-.trend-sheet .sheet { width: min(640px, 100%); max-height: min(820px, calc(100vh - 32px)); padding: 0; gap: 0; overflow: hidden; }
+.trend-sheet .sheet { width: min(640px, 100%); max-height: min(820px, 100%); padding: 0; gap: 0; overflow: hidden; }
 .tr-head { display: flex; align-items: flex-start; gap: 16px; padding: 20px 16px 14px 24px; border-bottom: 1px solid var(--line); }
 .tr-head > div { flex: 1; min-width: 0; display: grid; gap: 3px; }
 .tr-head h2 { overflow-wrap: anywhere; }
@@ -6305,7 +6306,7 @@ body.ab-on .bk-tabbar { bottom: calc(env(safe-area-inset-bottom, 0px) + 92px); }
 .bk-phone .hm-cont { width: 148px; } .bk-phone .hm-small { width: 96px; } .bk-phone .hm-row { gap: 16px; }
 /* A book's page */
 .bk-page-dim { z-index: 60; }
-.bk-pagesheet { position: relative; width: min(740px, 100%); max-height: calc(100vh - 40px); overflow-y: auto; box-sizing: border-box; background: var(--surface); border-radius: 18px; padding: 28px 30px 24px; box-shadow: 0 30px 80px -20px rgba(0,0,0,.5); }
+.bk-pagesheet { position: relative; width: min(740px, 100%); max-height: 100%; overflow-y: auto; box-sizing: border-box; background: var(--surface); border-radius: 18px; padding: 28px 30px 24px; box-shadow: 0 30px 80px -20px rgba(0,0,0,.5); }
 .bk-x { all: unset; cursor: pointer; position: absolute; top: 14px; right: 14px; width: 30px; height: 30px; border-radius: 50%; background: var(--bg); color: var(--muted); display: grid; place-items: center; z-index: 2; }
 .bk-x svg { width: 16px; height: 16px; }
 .bpg-top { display: flex; gap: 28px; }
@@ -6488,7 +6489,7 @@ html.ios .bk-notes { top: calc(52px + env(safe-area-inset-top, 0px)); }
 }
 /* You finished it */
 .bk-fin-ov { z-index: 65; }
-.bkf-sheet { position: relative; width: min(520px, 100%); max-height: calc(100vh - 32px); overflow-y: auto; border-radius: 20px; background: var(--bg); box-shadow: 0 30px 80px -20px rgba(0,0,0,.55); }
+.bkf-sheet { position: relative; width: min(520px, 100%); max-height: 100%; overflow-y: auto; border-radius: 20px; background: var(--bg); box-shadow: 0 30px 80px -20px rgba(0,0,0,.55); }
 .bkf-sheet .bk-x { background: rgba(255,255,255,.14); color: #fff; }
 .bf-hero { padding: 42px 22px 26px; text-align: center; background: linear-gradient(180deg, #0F2A3F, #17394F); color: #fff; }
 .bf-cv { display: block; width: 130px; margin: 0 auto 16px; transform: rotate(-2deg); }
@@ -6578,7 +6579,6 @@ html.ios body.has-tabbar .miniplayer { bottom: calc(env(safe-area-inset-bottom) 
    The More sheet is the one that belongs with the bar. Sheets also keep clear of the notch and the home indicator. */
 body.has-tabbar:has(.overlay:not([hidden]):not(.more-sheet)) .tabbar { display: none; }
 html.ios .overlay:not(.more-sheet) { padding-top: max(16px, env(safe-area-inset-top)); padding-bottom: max(16px, env(safe-area-inset-bottom)); }
-html.ios .overlay:not(.more-sheet) > .sheet { max-height: calc(100dvh - max(16px, env(safe-area-inset-top)) - max(16px, env(safe-area-inset-bottom))); }
 /* Bars that float at the bottom of a page (Read aloud, the audiobook player, Flickr's selection bar) sit above the tab bar */
 html.ios body.has-tabbar:not([data-screen="reader"]) .player { bottom: calc(env(safe-area-inset-bottom) + 64px); }
 html.ios body.has-tabbar:not([data-screen="reader"]) .abp { bottom: calc(env(safe-area-inset-bottom) + 62px); }
