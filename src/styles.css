@@ -3068,6 +3068,13 @@ html.ios .nav .wr-navhead { padding-left: 46px; }
 .sheet textarea { width: 100%; box-sizing: border-box; min-height: 88px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px;
   background: var(--bg); color: var(--ink); font: inherit; font-size: 15px; line-height: 1.5; resize: vertical; }
 .sheet textarea:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }
+/* The note: only its middle scrolls. The top bar and Close / Save as draft / Post always show. */
+.sheet:has(> .sheet-body) { overflow: hidden; }
+.sheet > .sheet-body { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 14px;
+  margin: 0 -24px; padding: 2px 24px 4px; }
+.sheet-body > * { flex-shrink: 0; }
+#notePanel .acct-note { margin-top: 0 !important; }
+#notePanel .acct-note:empty { display: none; }
 .sheet select.n-field { min-height: 40px; font-size: 15px; }
 /* My Day settings */
 .mh-until { display: flex; align-items: center; gap: 8px; margin-left: 28px; font-size: 14px; color: var(--muted); }

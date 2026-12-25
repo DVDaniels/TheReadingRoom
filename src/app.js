@@ -7416,28 +7416,41 @@
     return el;
   }
   /** Let a sheet float over the page instead of blocking it: drag it by its .sheet-grip, double-click the grip to
-   *  put it back in the middle. Where it was left is remembered under `key`. Part of the grip always stays on screen. */
+   *  put it back in the middle. Where it was left is remembered under `key`. Its bottom edge never leaves the window:
+   *  dragged low, the sheet gets shorter and its .sheet-body scrolls, so the buttons under it are always there (David, Dec 25). */
   function floatSheet(el, key) {
     el.classList.add('floating');
     const sh = el.querySelector('.sheet'), grip = el.querySelector('.sheet-grip');
     let pos = { x: 0, y: 0 }; try { pos = { x: 0, y: 0, ...JSON.parse(store.get(key) || '{}') }; } catch {}
-    const place = (x, y, fit) => {
-      sh.style.transform = ''; const r = sh.getBoundingClientRect(); // where it sits in the middle
+    const body = sh.querySelector('.sheet-body');
+    let whole = true; // as it opens, all of it is on screen; once you drag it, it stays where you put it
+    const natural = () => { sh.style.transform = sh.style.maxHeight = ''; };
+    const place = (x, y, fit = whole) => {
+      const at = body?.scrollTop;
+      natural(); const r = sh.getBoundingClientRect(); // where it sits in the middle
       const keep = 72, vw = innerWidth, vh = innerHeight;
       x = Math.min(Math.max(x, keep - r.right), vw - keep - r.left);
       if (fit) x = Math.min(Math.max(x, 8 - r.left), vw - 8 - r.right), y = Math.min(y, vh - 8 - r.bottom); // all of it on screen
-      y = Math.min(Math.max(y, -r.top), vh - 56 - r.top);
+      y = Math.min(Math.max(y, -r.top), vh - 8 - Math.min(r.height, 260) - r.top);
       pos = { x: Math.round(x), y: Math.round(y) };
-      sh.style.transform = pos.x || pos.y ? `translate(${pos.x}px, ${pos.y}px)` : '';
+      let dy = pos.y;
+      if (r.bottom + dy > vh - 8) { // too low for its full height: shorten it, and keep its top where it is
+        sh.style.maxHeight = `${Math.floor(vh - 8 - r.top - dy)}px`;
+        dy = Math.round(r.top + dy - sh.getBoundingClientRect().top);
+      }
+      sh.style.transform = pos.x || dy ? `translate(${pos.x}px, ${dy}px)` : '';
+      if (body && body.scrollTop !== at) body.scrollTop = at;
     };
     const save = () => store.set(key, pos.x || pos.y ? JSON.stringify(pos) : '');
     requestAnimationFrame(() => place(pos.x, pos.y));
+    // a photo, a longer note or another row makes it taller: check it still fits
+    if (window.ResizeObserver) { el._floatRO?.disconnect(); el._floatRO = new ResizeObserver(() => { if (!el.hidden) el._refloat?.(); }); el._floatRO.observe(sh); }
     if (!grip) return;
     grip.onpointerdown = e => {
       if (e.button || e.target.closest('button, a, input')) return;
       e.preventDefault();
       const sx = e.clientX - pos.x, sy = e.clientY - pos.y;
-      grip.setPointerCapture(e.pointerId); sh.classList.add('dragging');
+      grip.setPointerCapture(e.pointerId); sh.classList.add('dragging'); whole = false;
       grip.onpointermove = m => place(m.clientX - sx, m.clientY - sy);
       grip.onpointerup = grip.onpointercancel = () => { grip.onpointermove = grip.onpointerup = grip.onpointercancel = null; sh.classList.remove('dragging'); save(); };
     };
@@ -7445,7 +7458,7 @@
     el._refloat = () => place(pos.x, pos.y);
     // change the sheet's size (tuck it away, open it again) without its top bar jumping: it stays where it was put
     el._resize = (change, fit) => {
-      const a = sh.getBoundingClientRect(); change(); sh.style.transform = '';
+      const a = sh.getBoundingClientRect(); change(); natural();
       const b = sh.getBoundingClientRect(); place(a.left - b.left, a.top - b.top, fit); save();
     };
     if (!el.dataset.floatResize) { el.dataset.floatResize = '1'; addEventListener('resize', () => { if (!el.hidden) el._refloat?.(); }); }
@@ -9156,6 +9169,7 @@
         <span class="grip-dots" aria-hidden="true"></span><div class="grip-t"><h2>${it ? 'Note about this' : 'New note'}</h2>
         <small>Drag here to move it out of the way. The page behind still works.</small></div>
         <button class="b-link n-fold" id="nFold" type="button">Tuck away</button></div>
+      <div class="sheet-body">
       ${it ? `<div class="c-card">${isWeb(it.image) ? `<img src="${esc(it.image)}" alt="" referrerpolicy="no-referrer">` : ''}<div><b>${esc(headline(it))}</b><span>${esc(srcLabel(it) || f?.title || it.byline || '')}</span></div></div>` : ''}
       <input class="n-field n-title" id="nTitle" type="text" placeholder="Title (optional)" maxlength="200" autocomplete="off">
       <textarea id="nText" rows="5" placeholder="${it ? 'What did you think? Mention the writer to let them know.' : 'What’s on your mind?'}"></textarea>
@@ -9174,6 +9188,7 @@
       ${nets.length ? `<p class="n-also" id="nAlso">Also share a copy that links back to it</p>
       <div class="c-nets">${nets.map(n => `<label class="c-net"><input type="checkbox" value="${n}"${n === 'tumblr' ? '' : ' checked'}>${ICON_NET[n]}${NET[n]} <small>${esc(SOC.accounts[n].handle)}</small></label>`).join('')}</div>` : ''}
       <label class="c-net n-x"><input type="checkbox" id="nX"${store.get('noteX') === '1' ? ' checked' : ''}><span class="x-mark" aria-hidden="true">X</span>Then open X with a copy <small>you press Post there</small></label>
+      </div>
       <p class="acct-note" id="nNote" aria-live="polite"></p>
       <div class="row sheet-foot"><button class="btn" type="button" id="nCancel">Close</button><button class="btn" type="button" id="nDraft">Save as draft</button><button class="btn primary" type="button" id="nPost">Post</button></div>`, it ? 'Note about this' : 'New note');
     const text = $('nText'), boxes = () => [...el.querySelectorAll('.c-net input:checked:not(#nX)')].map(x => x.value);
