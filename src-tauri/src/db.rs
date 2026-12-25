@@ -676,6 +676,68 @@ pub fn remove_feed(conn: &Connection, id: i64) -> rusqlite::Result<()> {
     Ok(())
 }
 
+/// What "Add my YouTube subscriptions" did, so Undo can take exactly that back.
+#[derive(Serialize, serde::Deserialize, Default, Debug)]
+pub struct Followed {
+    /// the feeds it added
+    pub feeds: Vec<i64>,
+    pub folder: Option<i64>,
+    /// the folder is new
+    pub made: bool,
+}
+
+/// Follow YouTube channels (id, name), all together or not at all, in one folder: `folder_id`, or the folder called
+/// `name`, made if needed; with neither, in no folder. Channels you already follow stay as and where they are.
+pub fn follow_channels(conn: &mut Connection, channels: &[(String, String)], folder_id: Option<i64>, name: &str) -> rusqlite::Result<Followed> {
+    let tx = conn.transaction()?;
+    let mut have: std::collections::HashSet<String> = {
+        let mut st = tx.prepare("SELECT url FROM feeds WHERE url LIKE '%youtube.com/%'")?;
+        let l = st.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        l.iter().filter_map(|u| crate::youtube::channel_from_url(u)).collect()
+    };
+    let new: Vec<_> = channels.iter().filter(|(id, _)| crate::ytsubs::is_channel_id(id) && have.insert(id.clone())).collect();
+    let mut out = Followed::default();
+    if new.is_empty() {
+        return Ok(out);
+    }
+    let name: String = name.trim().chars().take(60).collect();
+    let known: Option<i64> = match folder_id {
+        Some(id) => tx.query_row("SELECT id FROM folders WHERE id=?1", [id], |r| r.get(0)).optional()?,
+        None => tx.query_row("SELECT id FROM folders WHERE name=?1 COLLATE NOCASE", [&name], |r| r.get(0)).optional()?,
+    };
+    out.folder = known;
+    if known.is_none() && !name.is_empty() {
+        out.folder = Some(folder_named(&tx, &name)?);
+        out.made = true;
+    }
+    for (id, title) in new {
+        let title: String = title.trim().chars().take(200).collect();
+        let title = if title.is_empty() { "YouTube channel" } else { &title };
+        if let Some(feed) = add_feed_if_new(&tx, &crate::ytsubs::feed_url(id), title, out.folder)? {
+            out.feeds.push(feed);
+        }
+    }
+    tx.commit()?;
+    Ok(out)
+}
+
+/// Undo `follow_channels`: the feeds it added go, and the folder it made too if nothing else is in it.
+pub fn unfollow_channels(conn: &mut Connection, done: &Followed) -> rusqlite::Result<usize> {
+    let tx = conn.transaction()?;
+    let mut n = 0;
+    for id in &done.feeds {
+        if tx.query_row("SELECT EXISTS(SELECT 1 FROM feeds WHERE id=?1)", [id], |r| r.get(0))? {
+            remove_feed(&tx, *id)?;
+            n += 1;
+        }
+    }
+    if let (true, Some(id)) = (done.made, done.folder) {
+        if !folder_in_use(&tx, id)? { delete_folder(&tx, id)?; }
+    }
+    tx.commit()?;
+    Ok(n)
+}
+
 /// Unfollow several feeds at once (the feed checkup), keeping a copy so it can be undone until the next time or
 /// until the app closes.
 pub fn remove_feeds(conn: &mut Connection, ids: &[i64]) -> rusqlite::Result<usize> {
@@ -886,6 +948,10 @@ pub fn store_fetch(
     now: &str,
 ) -> rusqlite::Result<usize> {
     let tx = conn.transaction()?;
+    // unfollowed while it was being checked: its stories would belong to no feed
+    if !tx.query_row("SELECT EXISTS(SELECT 1 FROM feeds WHERE id=?1)", [feed.id], |r| r.get(0))? {
+        return Ok(0);
+    }
     let mut added = 0;
     for it in items {
         // Already have it (by id, or by link for stories carried over from older versions)?
@@ -1236,6 +1302,41 @@ mod tests {
         let got = items(&c, 10).unwrap();
         assert_eq!(got.iter().filter(|i| i.feed_id == quiet).count(), PER_FEED_SHOWN as usize);
         assert_eq!(got.iter().filter(|i| i.feed_id == busy).count(), PER_FEED_SHOWN as usize);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn youtube_subscriptions_come_and_go() {
+        let dir = std::env::temp_dir().join(format!("rr-ytsubs-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("y.db");
+        let _ = std::fs::remove_file(&path);
+        let mut c = open(&path, false).unwrap();
+        let id = |x: &str| format!("UC{}", x.repeat(22));
+        // one you follow already, through its uploads list, stays as it is
+        let mine = add_feed(&c, &format!("https://www.youtube.com/feeds/videos.xml?playlist_id=UULF{}", "a".repeat(22)), "Mine", "", None).unwrap();
+        let list = vec![(id("a"), "A".to_string()), (id("b"), "B".into()), (id("b"), "B again".into()), (id("c"), " ".into()), ("nope".into(), "X".into())];
+        let done = follow_channels(&mut c, &list, None, "YouTube").unwrap();
+        assert_eq!((done.feeds.len(), done.made), (2, true));
+        let l = feeds(&c).unwrap();
+        assert_eq!(l.iter().find(|f| f.id == mine).unwrap().folder_id, None);
+        assert_eq!(l.iter().find(|f| f.id == done.feeds[0]).unwrap().folder_id, done.folder);
+        // again: nothing to add, no second folder; a folder of yours is used and kept
+        assert!(follow_channels(&mut c, &list, None, "youtube").unwrap().feeds.is_empty());
+        let more = follow_channels(&mut c, &[(id("d"), "D".into())], done.folder, "").unwrap();
+        assert_eq!((more.folder, more.made), (done.folder, false));
+        let loose = follow_channels(&mut c, &[(id("e"), "E".into())], None, "").unwrap();
+        assert_eq!(loose.folder, None);
+        // a check that finishes after Undo leaves no stories behind
+        let gone = feed(&c, more.feeds[0]).unwrap().unwrap();
+        assert_eq!(unfollow_channels(&mut c, &more).unwrap(), 1);
+        let item = NewItem { id: "v1".into(), title: "V".into(), date: "2026-12-01T00:00:00Z".into(), comments: -1, ..Default::default() };
+        assert_eq!(store_fetch(&mut c, &gone, "D", "", &[item], "2026-12-02T00:00:00Z").unwrap(), 0);
+        assert!(items(&c, 10).unwrap().is_empty());
+        assert_eq!(folders(&c).unwrap().len(), 1);
+        assert_eq!(unfollow_channels(&mut c, &done).unwrap(), 2);
+        assert!(folders(&c).unwrap().is_empty());
+        assert_eq!(unfollow_channels(&mut c, &done).unwrap(), 0);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -33,6 +33,7 @@
       <select id="feedFolder" aria-label="Folder"></select>
       <div class="row"><button class="btn primary" type="submit" id="addBtn">Add feed</button><button class="btn" type="button" id="cancelAdd">Cancel</button></div>
       <span class="note" id="addNote">Paste a site, a Mastodon or Bluesky handle, a YouTube channel or an Apple Podcasts link and it finds the feed. Or type words to follow them on Google News.</span>
+      <button class="linkish" type="button" id="ytSubsAdd">Add my YouTube subscriptions</button>
       <button class="linkish" type="button" id="listMode">Follow a list of feeds (OPML) instead</button>
       <button class="linkish" type="button" id="watchMode">Watch a page that has no feed</button>
       <button class="linkish" type="button" id="nlMode">Read newsletters here</button>
@@ -234,6 +235,7 @@
     <section class="set-group"><h3>Your feeds</h3>
       <ul class="set-list">
         <li><button class="set-item" id="importBtn" type="button">Import OPML</button><span>Bring your feeds over from another reader</span></li>
+        <li id="ytSubsRow"><button class="set-item" id="ytSubsBtn" type="button">Add my YouTube subscriptions</button><span>Pick channels from your YouTube account to follow here</span></li>
         <li id="exportRow"><button class="set-item" id="exportBtn" type="button">Export OPML</button><span>Save a copy of all your feeds</span></li>
         <li><button class="set-item" id="checkupBtn" type="button">Feed checkup</button><span>Clean up feeds that went quiet, stopped working, or you never open</span></li>
         <li><button class="set-item" id="sortFeedsBtn" type="button">Sort my feeds</button><span>Put feeds that aren’t in a folder into folders, by topic or by kind</span></li>
