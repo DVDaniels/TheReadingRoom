@@ -2469,6 +2469,13 @@ html[data-skin="midnight"] .lv-seg button[aria-pressed="true"] { background: #ff
 .lv-item.seen .lv-pic img { opacity: .55; }
 .lv-item.seen .lv-body b { font-weight: 500; color: var(--muted); }
 .lv-body .lv-dot { display: inline-block; width: 8px; height: 8px; margin: 0 7px 1px 0; border-radius: 50%; background: #2F7FE0; }
+/* a video playing where its picture was: the whole width, with its words under it */
+.lvtoday .np-on { max-width: none; min-height: 200px; margin: 0; }
+.lvtoday > .np-on { border-radius: 0; max-height: 72vh; }
+.lv-item > .np-on, .lv-row > .np-on { grid-column: 1 / -1; }
+.lv-item:has(> .np-on), .lv-row:has(> .np-on) { grid-template-columns: minmax(0, 1fr) auto; }
+.lvtoday .lv-item:has(> .np-on) .lv-body b { color: var(--ink); font-weight: 600; }
+.lv-act > b { flex: 1; min-width: 0; font-size: 14px; }
 .lv-mark { margin-top: 4px; font-size: 12.5px; }
 .lv-watch { white-space: nowrap; }
 .lv-watch span { margin-left: 6px; }

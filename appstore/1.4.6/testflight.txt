@@ -9,7 +9,7 @@ NEW
 - Café, You: photos show beside your posts, in replies and mentions, and with comments on your site. Pictures marked sensitive stay hidden.
 - Café, You: press a picture with a play mark to watch the video right there. Go to another tab and it carries on in the corner.
 - Videos: what the YouTube channels you follow have live or premiering, now or next, with a countdown. Tap Remind me for an alert 10 minutes before.
-- Videos has a calendar of the last 30 days. Pick a day to see what was on and play it. A blue dot means you haven't watched it yet, and a check mark means you have. Switch between Week and Month, and between live streams and All videos.
+- Videos has a calendar of the last 30 days. Pick a day to see what was on, and play it right there. A blue dot means you haven't watched it yet, and a check mark means you have. Switch between Week and Month, and between live streams and All videos.
 - Everything you haven't watched, under the calendar, puts what you missed in one list.
 - On the Mac, Add my YouTube subscriptions (in Add a feed) reads the file Google gives you, and you pick which channels to follow.
 - Sort my feeds (in Settings, or above your feeds when many aren't in a folder) puts loose feeds into folders by topic or by kind. You see the folders first and can change anything. Undo is there for a minute.
