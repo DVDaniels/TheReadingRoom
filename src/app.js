@@ -540,7 +540,7 @@
         : feedById(S.view) && !isJobFeed(feedById(S.view)) ? feedButton(feedById(S.view)) : '';
       return;
     }
-    let html = navButton('all', 'All', unreadIn('all'), { icon: ICONS.all });
+    let html = sortOfferHtml() + navButton('all', 'All', unreadIn('all'), { icon: ICONS.all });
     const folderBlock = (folder, sub) => {
       const open = !collapsed.has(folder.id);
       const all = S.feeds.filter(f => f.folder_id === folder.id && !isJobFeed(f) && !isEmailFeed(f)), inside = all.filter(f => !isResting(f));
@@ -19076,6 +19076,184 @@
   }
   const ckWake = urls => { S.prefs.resting = Object.fromEntries(Object.entries(S.prefs.resting || {}).filter(([u]) => !urls.includes(u))); };
 
+  // ------------------------------------------------------------ Sort my feeds
+  // For people who don't know how to organize their feeds (David, Dec 25). The app suggests folders for the feeds that
+  // aren't in one, by topic (feedsort.js: the writers' own tags, then the words in their posts) or by kind. Nothing moves
+  // until Sort is pressed, folders you made keep what's in them, and Undo puts it all back. It's worked out on this
+  // device: no AI, and the list of feeds isn't sent anywhere.
+  const SF = { by: 'topic', plans: {}, pick: 0, at: 0, naming: false, rename: '', timer: 0, working: false };
+  const looseFeeds = () => ckFeeds().filter(f => (!f.folder_id || !folderById(f.folder_id)) && !isEmailFeed(f) && !isResting(f));
+  const SF_OFFER = 8; // fewer loose feeds than this are easy enough to look through
+  function sortOfferHtml() {
+    if (MYDAY_APP || !S.items.length) return '';
+    const n = looseFeeds().length, no = S.prefs.sortNo;
+    if (n < SF_OFFER || (no != null && n < no + SF_OFFER)) return ''; // dismissed: asks again once as many new ones have piled up
+    return `<div class="sf-offer"><span>${n} feeds aren’t in a folder.</span><button class="linkish" type="button" data-sfoffer="open">Sort them for me</button><button class="ck-x" type="button" data-sfoffer="no" aria-label="Not now">×</button></div>`;
+  }
+  const sfAsked = () => { S.prefs.sortNo = looseFeeds().length; savePrefs(); renderRail(); };
+  document.addEventListener('click', e => {
+    const b = e.target.closest?.('[data-sfoffer]'); if (!b) return;
+    e.stopPropagation();
+    if (b.dataset.sfoffer === 'open') openSort(); else sfAsked();
+  }, true);
+
+  const sfList = a => a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`;
+  const sfOwnFolders = () => S.folders.filter(f => !listOfFolder(f.id)); // a followed list looks after its own folder
+  // Where a suggested group goes: a folder of yours with that name or about that topic, or a new one
+  function sfFolderFor(name, topic) {
+    const own = sfOwnFolders(), same = own.find(f => f.name.toLowerCase() === name.toLowerCase());
+    if (same || !topic) return same || null;
+    return own.map(f => ({ f, t: FeedSort.topicsOfFolder(f.name) })).filter(x => x.t.includes(topic)).sort((a, b) => a.t.length - b.t.length)[0]?.f || null;
+  }
+  const sfFreeName = name => S.folders.some(f => f.name.toLowerCase() === name.toLowerCase()) ? `My ${name}` : name; // taken by a followed list
+  function sfPlan(by) {
+    const posts = new Map(), groups = new Map(), out = [], why = {};
+    for (const i of S.items) { const l = posts.get(i.feed_id); if (!l) posts.set(i.feed_id, [i]); else if (l.length < 20) l.push(i); }
+    const put = (key, name, topic, f, because) => {
+      const own = sfFolderFor(name, topic)?.id || null; if (own) key = 'own:' + own; // two topics can share a folder of yours
+      const g = groups.get(key) || { key, name, folder: own, feeds: [] };
+      if (!g.folder) g.name = sfFreeName(name);
+      groups.set(key, g); g.feeds.push(f.id); why[f.id] = because;
+    };
+    for (const f of looseFeeds()) {
+      const l = posts.get(f.id) || [], pub = kindOf(f) === 'pub';
+      if (by === 'kind') {
+        const video = l.filter(isVideoItem).length, audio = l.filter(i => i.audio && !isVideoItem(i)).length;
+        if (/youtube\.com\/feeds\//.test(f.url) || (l.length && video * 2 >= l.length)) put('v', 'Videos', '', f, 'it posts videos');
+        else if (l.length && audio * 2 >= l.length) put('a', 'Podcasts', '', f, 'its posts are episodes to listen to');
+        else if (pub) put('n', 'News & magazines', '', f, (S.prefs.kinds || {})[f.url] ? 'you set it as a publication' : 'it posts often, or its name sounds like a publication');
+        else put('p', 'People', '', f, 'it looks like one person’s site');
+      } else {
+        const r = FeedSort.topicOf({ title: f.title, news: pub }, l);
+        if (r.topic) put(r.topic, r.topic, r.topic, f, r.outlet ? 'its name sounds like a news site' : r.tags.length ? `its posts are tagged ${sfList(r.tags)}` : r.words.length ? `its posts mention ${sfList(r.words)}` : 'of its name');
+        else { out.push(f.id); why[f.id] = r.why === 'few' ? 'It hasn’t posted enough here to tell.' : 'It writes about a mix of things.'; }
+      }
+    }
+    // One feed doesn't need a new folder of its own
+    for (const [k, g] of groups) if (by === 'topic' && !g.folder && g.feeds.length === 1) { groups.delete(k); out.push(g.feeds[0]); why[g.feeds[0]] = `It looks like ${g.name}, but it’s the only one.`; }
+    for (const g of groups.values()) { for (const id of g.feeds) why[id] = `In ${sfName(g)} because ${why[id]}.`; g.feeds = sfByName(g.feeds); }
+    const l = [...groups.values()];
+    return { by, groups: [...l.filter(g => !g.folder).sort((a, b) => a.name.localeCompare(b.name)), ...l.filter(g => g.folder).sort((a, b) => sfName(a).localeCompare(sfName(b)))], out: sfByName(out), why };
+  }
+  const sfByName = ids => ids.sort((a, b) => (feedById(a)?.title || '').localeCompare(feedById(b)?.title || ''));
+  const sfName = g => g.folder && folderById(g.folder) ? folderLabel(folderById(g.folder)) : g.name;
+  const sfNow = () => (SF.plans[SF.by] ||= sfPlan(SF.by));
+
+  const sfChip = id => { const f = feedById(id); return f ? `<button class="sf-feed" type="button" data-sf="pick" data-id="${id}" aria-haspopup="menu" aria-expanded="${SF.pick === id}"><span class="fav" style="background:hsl(${hueFor(f.url)} 45% 42%)" aria-hidden="true">${esc((f.title || '?').trim()[0] || '?')}</span><span>${esc(f.title)}</span></button>` : ''; };
+  function sortHtml() {
+    const loose = looseFeeds().length, head = b => `<div class="ck-head"><h2>Sort my feeds</h2><button class="btn" type="button" data-sf="close">${b}</button></div>`;
+    if (!loose) return `${head('Done')}<p class="ck-lead">Every feed is already in a folder.</p><div class="ck-barwrap"></div>`;
+    const p = sfNow(), shown = p.groups.filter(g => g.feeds.length), n = shown.reduce((m, g) => m + g.feeds.length, 0);
+    return `${head('Not now')}
+      <p class="ck-lead">${shown.length ? `Here’s one way to sort the ${loose === 1 ? 'feed that isn’t' : `${loose} feeds that aren’t`} in a folder.` : 'No clear groups this way.'} ${IOS ? 'Tap' : 'Click'} a feed to move it.</p>
+      <div class="seg ck-seg" role="group" aria-label="Sort">${[['topic', 'By topic'], ['kind', 'By kind']].map(([k, t]) => `<button type="button" data-sf="by" data-k="${k}" aria-pressed="${SF.by === k}">${t}</button>`).join('')}</div>
+      ${shown.map(g => `<section class="sf-group"><h3>${SF.rename === g.key ? `<input type="text" class="sf-name" data-key="${esc(g.key)}" value="${esc(g.name)}" maxlength="60" aria-label="Folder name" autocomplete="off">`
+        : `<span>${esc(sfName(g))}</span><i>${g.feeds.length}</i>${g.folder ? '<em>Your folder</em>' : `<button class="sf-pen" type="button" data-sf="rename" data-key="${esc(g.key)}" aria-label="Rename ${esc(g.name)}" title="Rename"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></button>`}`}</h3>
+        <div class="sf-feeds">${g.feeds.map(sfChip).join('')}</div></section>`).join('')}
+      ${p.out.length ? `<section class="sf-group"><h3><span>Not sure</span><i>${p.out.length}</i><small>Stay where they are</small></h3><div class="sf-feeds">${p.out.map(sfChip).join('')}</div></section>` : ''}
+      <div class="ck-barwrap"><div class="ck-bar"><span class="sf-still">Nothing has moved yet.${isPhone() ? '' : ' Your own folders stay as they are.'}</span><button class="btn primary" type="button" data-sf="go"${n && !SF.working ? '' : ' disabled'}>${SF.working ? 'Sorting…' : `Sort ${ckPlural(n, 'feed', 'feeds')}`}</button></div></div>`;
+  }
+  function openSort() {
+    Object.assign(SF, { by: 'topic', plans: {}, pick: 0, rename: '', naming: false, working: false });
+    drawSort();
+  }
+  function drawSort() {
+    const old = $('sortPanel'), top = old && !old.hidden ? old.querySelector('.sheet')?.scrollTop || 0 : 0;
+    const el = sheet('sortPanel', sortHtml(), 'Sort my feeds'), sh = el.querySelector('.sheet');
+    sh.classList.add('ck', 'sf'); sh.scrollTop = top;
+    el.onclick = sfClick;
+    sh.onscroll = () => { if (SF.pick && Math.abs(sh.scrollTop - SF.at) > 6) sfCloseMenu(); };
+    el.onkeydown = e => {
+      if (e.key === 'Escape' && (SF.pick || SF.rename)) { e.preventDefault(); e.stopPropagation(); SF.rename = ''; const id = SF.pick; sfCloseMenu(); drawSort(); if (id) el.querySelector(`.sf-feed[data-id="${id}"]`)?.focus(); }
+      if (e.key === 'Enter' && e.target.matches('.sf-name')) { e.preventDefault(); e.target.blur(); }
+    };
+    const box = el.querySelector('.sf-name');
+    if (box) { box.focus({ preventScroll: true }); box.select(); box.onblur = () => { if (SF.rename) sfRename(box.dataset.key, box.value); }; }
+    return el;
+  }
+  function sfRename(key, name) {
+    const p = sfNow(), g = p.groups.find(x => x.key === key); SF.rename = '';
+    name = name.trim().slice(0, 60);
+    if (g && name && name !== g.name) sfInto(p, name, g.feeds.splice(0), g);
+    drawSort();
+  }
+  // Put feeds in the group with this name: one of yours, one already suggested, or a new one (`g` renames in place)
+  function sfInto(p, name, ids, g) {
+    const low = name.toLowerCase(), own = sfOwnFolders().find(f => f.name.toLowerCase() === low);
+    let to = p.groups.find(x => x !== g && (own ? x.folder === own.id : !x.folder && x.name.toLowerCase() === low));
+    if (!to && g) { to = g; g.folder = own?.id || null; g.name = own ? own.name : sfFreeName(name); }
+    if (!to) { to = { key: 'new:' + low, name: own ? own.name : sfFreeName(name), folder: own?.id || null, feeds: [] }; p.groups.push(to); }
+    to.feeds = sfByName([...to.feeds, ...ids]);
+  }
+  const sfTake = (p, id) => { for (const g of p.groups) g.feeds = g.feeds.filter(x => x !== id); p.out = p.out.filter(x => x !== id); };
+
+  function sfCloseMenu() { const m = $('sfMenu'); if (m) m.remove(); if (SF.pick) $('sortPanel')?.querySelector(`.sf-feed[data-id="${SF.pick}"]`)?.setAttribute('aria-expanded', 'false'); SF.pick = 0; SF.naming = false; }
+  function sfMenu(id) {
+    const p = sfNow(), f = feedById(id), chip = $('sortPanel').querySelector(`.sf-feed[data-id="${id}"]`); if (!f || !chip) return;
+    $('sfMenu')?.remove(); SF.pick = id; SF.at = $('sortPanel').querySelector('.sheet').scrollTop; chip.setAttribute('aria-expanded', 'true');
+    const at = p.groups.find(g => g.feeds.includes(id)), used = new Set(p.groups.map(g => g.folder).filter(Boolean));
+    const opt = (on, to, t) => `<button type="button" role="menuitemradio" aria-checked="${on}" data-sf="to" data-to="${esc(to)}">${esc(t)}</button>`;
+    const m = document.createElement('div'); m.id = 'sfMenu'; m.className = 'sf-menu'; m.setAttribute('role', 'menu'); m.setAttribute('aria-label', `Move ${f.title}`);
+    m.innerHTML = `<p><b>${esc(f.title)}</b>${esc(p.why[id] || '')}</p><div class="sf-opts">
+      ${p.groups.filter(g => g.feeds.length || g.folder).map(g => opt(g === at, 'g:' + g.key, sfName(g))).join('')}
+      ${sfOwnFolders().filter(x => !used.has(x.id)).map(x => opt(false, 'f:' + x.id, folderLabel(x))).join('')}</div>
+      <div class="sf-more">${SF.naming ? '<form class="sf-new"><input type="text" maxlength="60" placeholder="Folder name" aria-label="New folder name" autocomplete="off"><button class="btn primary" type="submit">Add</button></form>' : '<button type="button" role="menuitem" data-sf="naming">New folder…</button>'}
+      ${opt(!at, 'out', 'Leave it out of folders')}</div>`;
+    $('sortPanel').appendChild(m);
+    if (!isPhone()) {
+      const r = chip.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight;
+      m.style.left = Math.max(12, r.right + 8 + w < innerWidth - 12 ? r.right + 8 : r.left - 8 - w > 12 ? r.left - 8 - w : innerWidth - w - 12) + 'px';
+      m.style.top = Math.max(12, Math.min(r.top - 40, innerHeight - h - 12)) + 'px';
+    }
+    const form = m.querySelector('.sf-new');
+    if (form) { form.onsubmit = e => { e.preventDefault(); const name = form.querySelector('input').value.trim(); if (!name) return; sfTake(p, id); sfInto(p, name, [id]); p.why[id] = 'You put it here.'; sfCloseMenu(); drawSort(); }; form.querySelector('input').focus(); }
+    else (m.querySelector('[aria-checked="true"]') || m.querySelector('button')).focus({ preventScroll: true });
+  }
+  async function sfClick(e) {
+    const b = e.target.closest('[data-sf]');
+    if (!b) { if (SF.pick && !e.target.closest('#sfMenu')) sfCloseMenu(); return; }
+    const act = b.dataset.sf, p = looseFeeds().length ? sfNow() : null;
+    if (act === 'close') { sfCloseMenu(); $('sortPanel').hidden = true; if (p) sfAsked(); return; }
+    if (act === 'by') { sfCloseMenu(); SF.by = b.dataset.k; SF.rename = ''; drawSort(); return; }
+    if (act === 'rename') { sfCloseMenu(); SF.rename = b.dataset.key; drawSort(); return; }
+    if (act === 'pick') { const id = Number(b.dataset.id), same = SF.pick === id; sfCloseMenu(); if (!same) sfMenu(id); return; }
+    if (act === 'naming') { SF.naming = true; sfMenu(SF.pick); return; }
+    if (act === 'to') {
+      const id = SF.pick, to = b.dataset.to; if (!id) return;
+      if (b.getAttribute('aria-checked') !== 'true') {
+        sfTake(p, id); p.why[id] = 'You put it here.';
+        if (to === 'out') { p.out = sfByName([...p.out, id]); p.why[id] = 'You left it out.'; }
+        else if (to.startsWith('g:')) { const g = p.groups.find(x => x.key === to.slice(2)); g.feeds = sfByName([...g.feeds, id]); }
+        else sfInto(p, folderById(to.slice(2)).name, [id]);
+      }
+      sfCloseMenu(); drawSort(); $('sortPanel').querySelector(`.sf-feed[data-id="${id}"]`)?.focus({ preventScroll: true }); return;
+    }
+    if (act === 'go' && !SF.working) {
+      sfCloseMenu(); SF.working = true; drawSort();
+      try {
+        const done = await invoke('sort_feeds', { groups: p.groups.filter(g => g.feeds.length).map(g => ({ folderId: g.folder && folderById(g.folder) ? g.folder : null, name: g.name, feeds: g.feeds })) });
+        await load(); $('sortPanel').hidden = true; S.prefs.sortNo = looseFeeds().length; savePrefs(); renderRail();
+        sfDone(done);
+      } catch (err) { SF.working = false; drawSort(); status(msg(err), true); }
+      SF.working = false;
+    }
+  }
+  // What it did, with Undo, for a minute
+  function sfDone(done) {
+    clearTimeout(SF.timer); $('sfUndo')?.remove();
+    const n = done.moved.length, k = new Set(done.moved.map(m => m[1])).size;
+    const el = document.createElement('div'); el.id = 'sfUndo'; el.className = 'sf-undo'; el.setAttribute('role', 'status');
+    el.innerHTML = `<span>${n ? `Sorted ${ckPlural(n, 'feed', 'feeds')} into ${ckPlural(k, 'folder', 'folders')}.` : 'Nothing needed to move.'}</span>${n ? '<button type="button" data-u="undo">Undo</button>' : ''}<button type="button" class="x" data-u="no" aria-label="Close">×</button>`;
+    document.body.appendChild(el); SF.timer = setTimeout(() => el.remove(), 60000);
+    el.onclick = async e => {
+      const b = e.target.closest('[data-u]'); if (!b) return;
+      if (b.dataset.u === 'no') { el.remove(); return; }
+      b.disabled = true;
+      try { const back = await invoke('unsort_feeds', { done }); el.remove(); await load(); S.prefs.sortNo = looseFeeds().length; savePrefs(); renderRail(); status(`Put ${ckPlural(back, 'feed', 'feeds')} back.`); }
+      catch (err) { b.disabled = false; status(msg(err), true); }
+    };
+  }
+
   // ------------------------------------------------------------ Rules and keyword alerts
   // A rule: words (any of them, in the title or the summary), optionally one feed, and what to do.
   // Rules act on stories as they arrive, never on ones already here.
@@ -20933,6 +21111,7 @@
 
   $('rulesBtn').onclick = openRules;
   $('checkupBtn').onclick = openCheckup;
+  $('sortFeedsBtn').onclick = openSort;
   $('yearBtn').onclick = () => openYear();
 
   // ------------------------------------------------------------ Easier and more modern (David, Dec 11)
