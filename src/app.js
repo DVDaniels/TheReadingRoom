@@ -9820,11 +9820,17 @@
       if (f && Date.parse(n.created_at) > since && !byLink.has(normU(n.url))) notes.push({ n, f });
     }
     const cross = crossPosts(notes, since);
-    return { shares, notes: notes.filter(s => !cross.hidden.has(noteKey(s.n))), allNotes: notes, hidden: cross.hidden, twins: cross.twins, twinOf: cross.twinOf };
+    // who shared a copy counts on the card that's kept
+    for (const [key, k] of cross.keptFor) {
+      const from = key.startsWith('i:') && k.i && shares.get(key.slice(2));
+      if (from) shares.set(k.i.id, [...(shares.get(k.i.id) || []), ...from]);
+    }
+    return { shares, notes: notes.filter(s => !cross.hidden.has(noteKey(s.n))), allNotes: notes, hidden: cross.hidden, twins: cross.twins, twinOf: cross.twinOf, keptFor: cross.keptFor };
   }
-  // ---- Cross-posts: the same words posted to Mastodon and Bluesky (or a short note on the blog copied to both) show
-  // once. The copy kept is the blog's own if there is one, then the Mastodon/Bluesky post (Like and Reply work there),
-  // then a copy from a Mastodon/Bluesky feed; ties go to the first posted. The kept card says where else it went.
+  // ---- Copies: one person posting the same thing in more than one place (Mastodon, Bluesky, a second account, their
+  // blog, a second blog) shows once (David, Dec 25). The card kept is a blog's if there is one, then the Mastodon or
+  // Bluesky post (Like and Reply work there), then a copy from a Mastodon/Bluesky feed; ties go to the account with
+  // more of the copies, then the first posted. The kept card says where else it went, and keeps a like given to any copy.
   const noteKey = n => 'n:' + n.network + ':' + n.id;
   const crossText = t => (t || '').replace(/https?:\/\/\S+/g, ' ').replace(/(^|\s)[@#][\w.@-]+/g, ' ').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   // Mostly the same words, in any order: each network has its own @handles ("@unbreaking.org" on Bluesky is
@@ -9840,72 +9846,139 @@
   // The same outside page linked from both copies (its address, cut short or not)
   const crossLink = u => normU(u).replace(/(…|\.\.\.)$/, '');
   const sameLink = (a, b) => a.some(x => x.length > 12 && b.some(y => y.length > 12 && (x === y || x.startsWith(y) || y.startsWith(x))));
-  // One person with two Mastodon accounts, say their own and their blog's (David, Dec 25): the same name on two
-  // addresses of theirs (@michael@mitchelltribe.rodeo and @michael@mitchelltribe.social), a site's own account beside
-  // its writer's (@example.com@example.com), or the same username and full name on two servers. Anyone else is
-  // someone else, however alike their posts: two people can both say "Merry Christmas!".
+  // ---- Who is the same person. Two feeds are when they share something only one person would: an account, a site, a
+  // full name, or the same username on their own domain's name (@michael@mitchelltribe.rodeo and
+  // @michael@mitchelltribe.social). Anyone else is someone else, however alike their posts: two people can both say
+  // "Merry Christmas!", and so can two of a family on one server.
   const SHARED_SERVERS = /^(mastodon|mstdn|masto|social|fosstodon|hachyderm|infosec|mas|pixelfed|threads|misskey|pleroma|toot|tech|art|indieweb|gab)$/;
-  const mastoAcct = (handle, url, name = '') => {
-    const [user, host] = (handle || '').toLowerCase().replace(/^@/, '').split('@'), at = host || hostOfU(url);
-    return user && at ? { id: user + '@' + at, user, host: at, name: name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim() } : null;
-  };
-  const feedAcct = f => { const m = (f?.url || '').match(/\/@([\w.]+)\.rss$/); return m ? mastoAcct('@' + m[1], f.url, f.title) : null; };
-  function sameOwner(a, b) {
-    if (a.host === b.host) return a.user === a.host || b.user === b.host;
-    if (a.user !== b.user) return false;
-    const own = h => { const p = h.split('.'); return p.length === 2 && p[0].length > 3 && !SHARED_SERVERS.test(p[0]) ? p[0] : ''; };
-    return (!!own(a.host) && own(a.host) === own(b.host)) || (a.name === b.name && a.name.includes(' '));
+  const plainName = t => (t || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const COMMON_NAME = /^(a|an|the|my|our|your|blog|weblog|notes?|journal|diary|daily|home|page|site|website|posts?|links?|feed|rss|news|updates?|articles?|photos?|on|of|and|s|mastodon|bluesky|all|recent|latest|new)$/;
+  const fullName = t => { const w = plainName(t).split(' '); return w.length > 1 && w.some(x => x.length > 1 && !COMMON_NAME.test(x)) ? w.join(' ') : ''; };
+  const leadName = t => { const w = plainName(t).split(' ')[0]; return w.length > 2 && !COMMON_NAME.test(w) ? w : ''; };
+  // follow.ethanmarcotte.com and blog.ethanmarcotte.com are ethanmarcotte.com; ann.example.com may be someone else's
+  const homeHost = h => (h || '').toLowerCase().replace(/^((www|blog|en|notes|micro|social|follow|journal|links|photos|status|toot|mastodon|fedi|read|now|write)\.)+(?=[^.]+\.)/, '');
+  function acctOf(url, handle) {
+    const b = (url || '').match(/bsky\.app\/profile\/([^/]+)/);
+    if (b) { const h = (handle || b[1]).toLowerCase().replace(/^@/, ''); return { net: 'bluesky', id: h, user: h, host: h }; }
+    const m = (url || '').match(/^https?:\/\/([^/]+)\/@([\w.-]+)/), [u, at] = (handle || (m ? m[2] : '')).toLowerCase().replace(/^@/, '').split('@');
+    const host = (at || (m ? m[1] : hostOfU(url))).toLowerCase();
+    return u && host ? { net: 'mastodon', id: u + '@' + host, user: u, host } : null;
   }
-  let CROSS = {}, ALSO = new Map();
+  const noteAcct = n => n.network === 'bluesky' ? acctOf('https://bsky.app/profile/x', n.author.handle || n.author.id) : acctOf(n.author.url || n.url, n.author.handle);
+  // A site's own Mastodon account (@example.com@example.com) beside its writer's there
+  const siteAcct = (a, b) => !!a && !!b && a.net === 'mastodon' && b.net === 'mastodon' && a.host === b.host && (a.user === a.host || b.user === b.host);
+  function peopleRoots() {
+    const up = new Map(), root = id => { while (up.has(id)) id = up.get(id); return id; }, by = new Map();
+    const fact = (id, k) => { if (!by.has(k)) { by.set(k, id); return; } const a = root(by.get(k)), b = root(id); if (a !== b) up.set(b, a); };
+    const acct = (id, a, name) => {
+      if (!a) return;
+      fact(id, a.net + ':' + a.id);
+      if (fullName(name)) fact(id, 'name:' + fullName(name));
+      if (a.net === 'bluesky') { if (/\./.test(a.id) && !/\.bsky\.(social|team)$/.test(a.id)) fact(id, 'site:' + homeHost(a.id)); return; }
+      if (a.user === a.host) fact(id, 'site:' + homeHost(a.host));
+      const p = a.host.split('.');
+      if (p.length === 2 && p[0].length > 3 && !SHARED_SERVERS.test(p[0])) fact(id, 'user:' + a.user + '@' + p[0]);
+    };
+    for (const f of S.feeds) {
+      if (kindOf(f) !== 'person' || isNewsSearch(f)) continue;
+      const id = personId(f.id);
+      if (fullName(f.title)) fact(id, 'name:' + fullName(f.title));
+      if (isSocialFeed(f)) { acct(id, acctOf(profileOf(f)), f.title); continue; }
+      for (const l of PL[siteOf(f)]?.links || []) if (/^(mastodon|bluesky)$/i.test(l.label || '')) acct(id, acctOf(l.url));
+      let u = null; try { u = isWeb(f.site) ? new URL(f.site) : null; } catch {}
+      const h = u && u.pathname === '/' ? hostOfU(f.site) : '';
+      if (h && !NB_BIG.includes(h)) fact(id, 'site:' + homeHost(h));
+    }
+    for (const r of SOC.readers || []) if (r.network === 'mastodon' || r.network === 'bluesky') acct(r.feedId, acctOf(r.network === 'bluesky' ? 'https://bsky.app/profile/x' : r.person.url || r.url, r.person.handle), r.person.name);
+    return root;
+  }
+  // Are these two the same post? (Only asked about one person's posts, from two different places.)
+  function samePost(a, b) {
+    const gap = Math.abs(a.at - b.at);
+    if (gap > 36 * 3600e3) return false;
+    if (a.long && b.long) {
+      if (a.title && a.title === b.title) return a.title.split(' ').length > 3 || a.text === b.text || sameWords(a.text, b.text);
+      return a.text.split(' ').length > 11 && a.text === b.text;
+    }
+    if (a.long || b.long) {
+      const [post, note] = a.long ? [a, b] : [b, a];
+      if (sameLink([post.own], note.out)) return true; // it links to the blog post
+      if (post.title.split(' ').length > 2 && (note.text === post.title || note.heading === post.title)) return true;
+      return post.text.split(' ').length > 11 && note.text.split(' ').length > 11 && sameWords(post.text, note.text);
+    }
+    // Very short ones ("LOGGING OFF") have to match exactly and be close in time; so do pictures with no words, closer still
+    if (a.text.length < 12 || b.text.length < 12) return a.text === b.text && gap < (a.bare ? 0.5 : 6) * 3600e3;
+    return sameWords(a.text, b.text) || (a.net !== b.net && sameLink(a.out, b.out));
+  }
+  let CROSS = {}, ALSO = new Map(), COPIES = new Map();
   function crossPosts(notes, since) {
     if (CROSS.items === S.items && CROSS.feeds === S.feeds && CROSS.shared === SOC.shared && CROSS.readers === SOC.readers && CROSS.pv === PV && CROSS.mute === muteRe) return CROSS;
-    const byWho = new Map(), add = e => { if (!e.who || e.text.length < 12) return; if (!byWho.has(e.who)) byWho.set(e.who, []); byWho.get(e.who).push(e); };
+    const root = peopleRoots(), all = [];
+    const add = e => {
+      if (!e.who) return;
+      if (!e.text) { e.text = (e.raw || '').toLowerCase().replace(/\s+/g, ' ').trim(); if (!e.text) { if (!e.pics) return; e.text = e.pics; e.bare = true; } } // only emoji or #tags, or only a picture
+      e.root = root(e.who); all.push(e);
+    };
     for (const i of S.items) {
-      if (Date.parse(i.date) <= since || !isShort(i)) continue;
-      const f = feedById(i.feed_id); if (!f || isEmailItem(i)) continue;
-      const net = socialNet(f);
-      add({ key: 'i:' + i.id, who: nbWho(i)?.id, name: nbWho(i)?.title, acct: net === 'mastodon' ? feedAcct(f) : null, off: !inScope(i, 'people') || isMuted(i) || isFolded(i, 'people') || topicMuted(i), src: net || 'blog', rank: net ? 2 : 0, at: Date.parse(i.date), url: i.link, out: (i.links || '').split(' ').filter(Boolean).map(crossLink), text: crossText(i.summary || i.title) });
+      if (Date.parse(i.date) <= since || isEmailItem(i)) continue;
+      const f = feedById(i.feed_id), mine = isOwn(i.feed_id); if (!f || !(mine || inScope(i, 'people'))) continue;
+      const net = socialNet(f), acct = net ? acctOf(profileOf(f)) : null, long = !net && !isShort(i), w = nbWho(i), raw = i.summary || i.title;
+      add({ key: 'i:' + i.id, i, who: w?.id, name: w?.title || '', acct, net: net || 'blog', src: net ? net + ':' + acct?.id : 'blog:' + i.feed_id, long, title: long ? crossText(i.title) : '',
+        off: isMuted(i) || isFolded(i, 'people') || topicMuted(i), rank: mine ? -1 : net ? 2 : 0, at: Date.parse(i.date), url: i.link, own: crossLink(i.link), out: (i.links || '').split(' ').filter(Boolean).map(crossLink), raw, text: crossText(raw) });
     }
-    for (const { n, f } of notes) add({ key: noteKey(n), who: f.id, name: f.title, acct: n.network === 'mastodon' ? mastoAcct(n.author.handle, n.author.url || n.url, n.author.name) : null, src: n.network, rank: 1, at: Date.parse(n.created_at), url: n.url, out: [n.link, ...((n.text || '').match(/https?:\/\/\S+/g) || [])].filter(Boolean).map(crossLink), text: crossText(n.text) });
-    const hidden = new Set(), also = new Map(), left = [];
-    for (const list of byWho.values()) {
-      list.sort((a, b) => a.rank - b.rank || a.at - b.at);
-      const kept = [];
-      for (const e of list) {
-        const k = kept.find(x => x.src !== e.src && !x.srcs.has(e.src) && Math.abs(x.at - e.at) < 36 * 3600e3 && (sameWords(x.text, e.text) || sameLink(x.out, e.out)));
-        if (!k) { kept.push({ ...e, srcs: new Set([e.src]), accts: e.acct ? [e.acct] : [] }); continue; }
-        hidden.add(e.key); k.srcs.add(e.src); if (e.acct) k.accts.push(e.acct);
-        if (!also.has(k.key)) also.set(k.key, []);
-        also.get(k.key).push({ net: e.src, url: e.url });
+    for (const { n, f } of notes) {
+      const acct = noteAcct(n);
+      add({ key: noteKey(n), n, who: f.id, name: f.title, acct, net: n.network, src: n.network + ':' + acct?.id, rank: 1, at: Date.parse(n.created_at), url: n.url, own: crossLink(n.url),
+        out: [n.link, ...((n.text || '').match(/https?:\/\/\S+/g) || [])].filter(Boolean).map(crossLink), heading: crossText(n.heading), raw: n.text, text: crossText(n.text), pics: n.photos ? `${n.photos} ${n.image_alt || ''}` : '' });
+    }
+    // The same words from two feeds nothing ties together, but a whole blog post of them, and the same first name on both
+    const sameName = (a, b) => a.long && b.long && a.title && a.title === b.title && leadName(a.name) && leadName(a.name) === leadName(b.name) && a.text.split(' ').length > 19 && sameWords(a.text, b.text);
+    const samePerson = (a, b) => a.root === b.root || siteAcct(a.acct, b.acct) || sameName(a, b);
+    // A muted copy only takes that same writer's others with it, never another account's
+    const canJoin = (a, b) => a.src !== b.src && (a.who === b.who || (!a.off && !b.off));
+    all.sort((a, b) => a.rank - b.rank || a.at - b.at);
+    const groups = [];
+    for (const e of all) {
+      let best = null, gap = Infinity;
+      for (const g of groups) {
+        const d = Math.abs(g[0].at - e.at);
+        if (d < gap && d <= 72 * 3600e3 && g.every(x => canJoin(x, e)) && g.some(x => samePerson(x, e) && samePost(x, e))) { best = g; gap = d; }
       }
-      left.push(...kept.filter(k => k.accts.length && !k.off));
+      if (best) best.push(e); else groups.push([e]);
     }
-    // Then the same post from a person's other Mastodon account. The card kept is the one that went to more places,
-    // then the first posted. twins: kept card → whose copies it stands for; twinOf: hidden copy → whose card shows it.
-    const twins = new Map(), twinOf = new Map(), stay = [];
-    left.sort((a, b) => a.rank - b.rank || b.srcs.size - a.srcs.size || a.at - b.at);
-    for (const e of left) {
-      const k = stay.find(x => Math.abs(x.at - e.at) < 36 * 3600e3 && !x.accts.some(a => e.accts.some(b => a.id === b.id))
-        && x.accts.some(a => e.accts.some(b => x.who === e.who || sameOwner(a, b))) && sameWords(x.text, e.text));
-      if (!k) { stay.push(e); continue; }
-      hidden.add(e.key); k.accts.push(...e.accts); twinOf.set(e.key, k.who);
-      if (!twins.has(k.key)) twins.set(k.key, []);
-      twins.get(k.key).push(e.who);
-      const had = also.get(k.key) || [];
-      had.push({ from: e.name && e.name !== k.name ? e.name : '@' + e.accts[0].id, url: e.url });
-      for (const a of also.get(e.key) || []) if (a.net !== 'mastodon' && !k.srcs.has(a.net)) { k.srcs.add(a.net); had.push(a); }
-      also.set(k.key, had);
+    // twins: kept card → whose copies it stands for; twinOf: hidden copy → whose card shows it; keptFor: hidden copy → that card
+    const hidden = new Set(), also = new Map(), copies = new Map(), twins = new Map(), twinOf = new Map(), keptFor = new Map();
+    for (const g of groups) {
+      if (g.length < 2) continue;
+      const more = e => g.filter(x => x.who === e.who).length;
+      g.sort((a, b) => a.rank - b.rank || more(b) - more(a) || a.at - b.at);
+      const [k, ...rest] = g, links = new Map();
+      for (const e of rest) {
+        hidden.add(e.key); keptFor.set(e.key, k);
+        if (e.who !== k.who) { twinOf.set(e.key, k.who); twins.set(k.key, [...(twins.get(k.key) || []), e.who]); }
+        const label = e.who !== k.who && e.name && e.name !== k.name ? `from ${e.name}`
+          : e.net !== k.net ? `on ${e.net === 'blog' ? 'their blog' : NET[e.net] || e.net}`
+          : e.net === 'blog' ? `on ${hostOfU(e.url)}` : `from @${e.acct?.id || e.name}`;
+        if (e.own !== k.own && !links.has(label)) links.set(label, e.url);
+      }
+      also.set(k.key, [...links].map(([label, url]) => ({ label, url })));
+      copies.set(k.key, rest);
     }
-    ALSO = also;
-    CROSS = { items: S.items, feeds: S.feeds, shared: SOC.shared, readers: SOC.readers, pv: PV, mute: muteRe, hidden, also, twins, twinOf };
+    ALSO = also; COPIES = copies;
+    CROSS = { items: S.items, feeds: S.feeds, shared: SOC.shared, readers: SOC.readers, pv: PV, mute: muteRe, hidden, twins, twinOf, keptFor };
     return CROSS;
   }
   // "Also on Bluesky" under a card that was posted in more than one place, "Also from Michael’s Journal" for a second account
-  const alsoHtml = key => (ALSO.get(key) || []).map(a => `<button class="linkish" data-talk="open" data-url="${esc(a.url)}">Also ${a.from ? `from ${esc(a.from)}` : `on ${a.net === 'blog' ? 'their blog' : NET[a.net] || a.net}`}</button>`).join('');
+  const alsoHtml = key => (ALSO.get(key) || []).map(a => `<button class="linkish" data-talk="open" data-url="${esc(a.url)}">Also ${esc(a.label)}</button>`).join('');
+  // The heart on a card that stands for several copies: filled if you liked any of them, and that's the like it takes back
+  function copyLike(key, liked, btn) {
+    const c = !liked && (COPIES.get(key) || []).find(c => c.n ? noteLiked(c.n) : likedAt(c.i));
+    return (c && (c.n ? noteLikeBtn(c.n) : likeBtn(c.i))) || btn;
+  }
   function sharesHtml(i, soc) {
     const people = new Map();
     for (const n of soc?.shares?.get(i.id) || []) if (!people.has(n.author.handle)) people.set(n.author.handle, { name: n.author.name, url: n.url, net: n.network });
-    for (const { item: c, feed: f } of folds().on?.get(i.id) || []) { if (f && !people.has(f.url)) people.set(f.url, { name: f.title, url: c.link, net: socialNet(f) }); }
+    for (const { item: c, feed: f } of [i, ...(COPIES.get('i:' + i.id) || []).map(c => c.i).filter(Boolean)].flatMap(p => folds().on?.get(p.id) || [])) { if (f && !people.has(f.url)) people.set(f.url, { name: f.title, url: c.link, net: socialNet(f) }); }
     if (!people.size) return '';
     const list = [...people.values()], first = list[0], nets = [...new Set(list.map(p => p.net).filter(Boolean))];
     return `<div class="nb-shared">${NB_SHARE}<span>Shared by <button class="linkish" data-talk="open" data-url="${esc(first.url)}">${esc(first.name)}</button>${list.length > 1 ? ` and ${list.length - 1} other${list.length > 2 ? 's' : ''}` : ''}${nets.length ? ` on ${nets.map(n => NET[n] || n).join(' and ')}` : ''}</span></div>`;
@@ -9957,7 +10030,7 @@
           ${askHtml(i, 'reply', t)}
           ${likedByHtml(i)}
           ${reactionsHtml(i)}
-          <div class="nb-acts"><button class="linkish" data-open="${esc(i.id)}">Read</button>${mine ? '' : `<button class="linkish" data-talk="nbrbox" data-id="${esc(i.id)}">${replyLbl(i.id)}</button>${likeBtn(i)}${repostBtn(i)}`}${commentsBtn(i)}</div>
+          <div class="nb-acts"><button class="linkish" data-open="${esc(i.id)}">Read</button>${mine ? '' : `<button class="linkish" data-talk="nbrbox" data-id="${esc(i.id)}">${replyLbl(i.id)}</button>${copyLike('i:' + i.id, likedAt(i), likeBtn(i))}${repostBtn(i)}`}${commentsBtn(i)}</div>
           ${cmtsHtml(i)}
           <div class="n-box" data-box="nb:${esc(i.id)}"></div>
         </div></article>`;
@@ -9981,7 +10054,7 @@
           ${mine ? (yours.length ? `<button class="linkish" data-talk="tab" data-tab="posts">${yourReplies ? `${yourReplies} ${yourReplies === 1 ? 'reply' : 'replies'}` : 'No replies yet'} on ${[...new Set(yours.map(p => NET[p.network]))].join(' and ')}</button>`
               : anySocial() ? `<button class="linkish" data-talk="sharemine" data-id="${esc(i.id)}">Share to ${SOC_NETS.filter(n => SOC.accounts[n]).map(n => NET[n]).join(' & ')}</button>` : '')
             : `<button class="linkish" data-talk="nbrbox" data-id="${esc(i.id)}">${replyLbl(i.id)}</button>
-          ${likeBtn(i)}
+          ${copyLike('i:' + i.id, likedAt(i), likeBtn(i))}
           ${repostBtn(i)}
           ${SOC.moreOpen === i.id ? `<button class="linkish" data-talk="nbshare" data-id="${esc(i.id)}" aria-haspopup="menu">Share</button>
           <button class="linkish" data-talk="nbsave" data-id="${esc(i.id)}">${i.saved ? 'Saved ✓' : 'Read later'}</button>
@@ -10012,7 +10085,7 @@
         ${quoteHtml(n.quote)}
         <div class="nb-acts">
           <button class="linkish" data-talk="reply" data-net="${n.network}" data-id="${esc(n.id)}" data-cid="${esc(n.cid)}" data-root="${esc(n.root_id || '')}" data-rootcid="${esc(n.root_cid || '')}" data-handle="${esc(n.author.handle)}">Reply</button>
-          ${noteLikeBtn(n)}
+          ${copyLike(noteKey(n), noteLiked(n), noteLikeBtn(n))}
           <button class="linkish" data-talk="open" data-url="${esc(n.url)}">Open on ${NET[n.network]}</button>${n.network === 'bluesky' && chatReady() ? `<button class="linkish" data-chatto="${esc(n.author.id)}" data-handle="${esc(n.author.handle)}" data-name="${esc(n.author.name || n.author.handle)}">Message</button>` : ''}${alsoHtml(noteKey(n))}
           ${n.replies ? `<button class="linkish nb-count" data-talk="thread" data-net="${n.network}" data-id="${esc(n.id)}" aria-expanded="${open}">${n.replies} ${n.replies === 1 ? 'reply' : 'replies'}${open ? ' ▴' : ' ▾'}</button>` : ''}${n.likes ? `<span class="nb-count">${n.likes} ${n.network === 'mastodon' ? 'favorites' : 'likes'}</span>` : ''}
         </div>
@@ -10874,13 +10947,13 @@
     const threads = new Map(), inThread = new Set();
     for (const i of posts) {
       if (!x.replyTo.has(i.id)) continue;
-      const root = nbRoot(i, x);
+      const r0 = nbRoot(i, x), root = soc.keptFor.get('i:' + r0.id)?.i || r0; // the copy that's shown
       if (!threads.has(root.id)) threads.set(root.id, { root, replies: [] });
       threads.get(root.id).replies.push(i); inThread.add(i.id); inThread.add(root.id);
     }
     let all = [
       ...posts.filter(i => !inThread.has(i.id)).map(i => ({ i, date: i.date, who: [nbWho(i)?.id, ...(soc.twins.get('i:' + i.id) || [])] })),
-      ...[...threads.values()].map(t => { t.replies.sort((a, b) => a.date.localeCompare(b.date)); return { t, date: t.replies[t.replies.length - 1].date, who: [t.root, ...t.replies].map(i => nbWho(i)?.id) }; }),
+      ...[...threads.values()].map(t => { t.replies.sort((a, b) => a.date.localeCompare(b.date)); return { t, date: t.replies[t.replies.length - 1].date, who: [t.root, ...t.replies].flatMap(i => [nbWho(i)?.id, ...(soc.twins.get('i:' + i.id) || [])]) }; }),
       ...soc.notes.map(s => ({ s, date: s.n.created_at, who: [s.f.id, ...(soc.twins.get(noteKey(s.n)) || [])] })),
     ].sort((a, b) => b.date.localeCompare(a.date));
     const talky = e => e.t || (e.i && (x.answers.has(e.i.id) || x.toMe.has(e.i.id) || x.mentions.has(e.i.id) || soc.shares.has(e.i.id)));
