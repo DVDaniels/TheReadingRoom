@@ -1015,26 +1015,45 @@ body.home .b-hl { padding: 11px 0; gap: 3px; }
 .b-pgrid, body.home .b-pgrid { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
 
 /* ---------------------------------------------------------------- Conversations: profiles, tabs, what people share */
-.pstrip { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; margin: 6px 0 4px; }
-.pcard { all: unset; cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
-.pcard:hover { border-color: var(--accent-soft); }
-.pav.mine-face { background: none; }
-.pav.mine-empty { background: var(--accent-soft, #e3f1ec); color: var(--accent); }
-.pwho span.plain { font-family: inherit; white-space: normal; }
+/* Your numbers (Café › You): one tile, your page on top, then a row for each network. The three number columns line up. */
+.ys { container: ys / inline-size; margin: 6px 0 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); overflow: hidden; }
+.ys-row { all: unset; box-sizing: border-box; width: 100%; cursor: pointer; display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 4px 14px; padding: 11px 18px; }
+.ys-row + .ys-row, .ys-note + .ys-row { border-top: 1px solid var(--line); }
+.ys-row:hover { background: color-mix(in srgb, var(--ink) 4%, transparent); }
+.ys-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 14px; }
+.ys-me { padding-block: 14px; }
+.ys-face, .ys-ic { display: grid; place-items: center; width: 40px; height: 40px; }
+.ys-ic svg { width: 20px; height: 20px; }
+.ys-empty { border-radius: 50%; background: var(--accent-soft, #e3f1ec); color: var(--accent); }
+.ys-who { min-width: 0; }
+.ys-who b { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; font-size: 15px; }
+.ys-who b em { font: 500 11.5px var(--font-mono); color: var(--accent); }
+.ys-who b em i { font-style: normal; }
+.ys-who > span { display: block; font-size: 12.5px; color: var(--muted); font-family: var(--font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ys-who > span.plain { font-family: inherit; white-space: normal; }
+.ys-nums { display: grid; grid-template-columns: repeat(3, 92px); }
+.ys-me .ys-nums { grid-template-columns: 124px 140px; }
+.ys-num { text-align: right; }
+.ys-num strong { display: block; font-family: var(--font-read); font-size: 20px; font-weight: 600; line-height: 1.15; font-variant-numeric: lining-nums tabular-nums; }
+.ys-num small { display: block; line-height: 1.5; font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
+.ys-wait { font-size: 12.5px; color: var(--muted); }
+.ys-note { margin: 0; padding: 10px 18px; border-top: 1px solid var(--line); }
+@container ys (max-width: 560px) {
+  .ys-row { padding-inline: 14px; }
+  .ys-nums, .ys-me .ys-nums { grid-column: 2 / -1; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .ys-me .ys-nums { grid-template-columns: repeat(2, auto); justify-content: start; gap: 18px; }
+  .ys-wait { grid-column: 2 / -1; }
+  .ys-num { text-align: left; }
+  /* name and handle share a line, so five or six networks stay a short list */
+  .ys-row:not(.ys-me) .ys-who { display: flex; align-items: baseline; gap: 8px; }
+  .ys-row:not(.ys-me) .ys-who b { flex: none; flex-wrap: nowrap; }
+  .ys-row:not(.ys-me) .ys-who > span { min-width: 0; }
+  .ys-row:not(.ys-me) .ys-ic { height: 24px; }
+  .ys-who b em i { display: none; }
+  .ys-num strong { font-size: 18px; }
+}
 .pm-field { display: grid; gap: 6px; margin: 14px 0 6px; font-weight: 600; }
 .pm-field select { font: inherit; font-weight: 400; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: inherit; }
-.pav { width: 48px; height: 48px; border-radius: 50%; background: linear-gradient(135deg, #6E56CF, #3CC39E); display: grid; place-items: center; color: #fff; font-weight: 700; font-family: var(--font-read); font-size: 20px; flex: none; position: relative; }
-.pav img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
-.pav .net { position: absolute; right: -3px; bottom: -3px; width: 20px; height: 20px; border-radius: 50%; background: var(--surface); display: grid; place-items: center; color: var(--accent); }
-.pav .net svg { width: 13px; height: 13px; }
-.pwho { flex: 1; min-width: 170px; }
-.pwho b { display: block; font-size: 15px; }
-.pwho span { display: block; font-size: 12.5px; color: var(--muted); font-family: var(--font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pnums { display: flex; gap: 18px; }
-.pnum { text-align: right; }
-.pnum strong { display: block; font-family: var(--font-read); font-size: 22px; font-weight: 600; line-height: 1.1; }
-.pnum small { font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
-.pnum em { font-style: normal; font-size: 11px; color: var(--accent); font-family: var(--font-mono); display: block; }
 .ttabs { display: flex; gap: 6px; margin: 18px 0 2px; flex-wrap: wrap; }
 .ttabs button { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 7px 14px; font-size: 14px; cursor: pointer; }
 .ttabs button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: transparent; font-weight: 600; }
@@ -1084,9 +1103,6 @@ body.home .b-hl { padding: 11px 0; gap: 3px; }
 @media (max-width: 760px) {
   .tcols { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .tside { position: static; margin-top: 8px; }
-  .pwho { flex-basis: calc(100% - 62px); }
-  .pnums { width: 100%; justify-content: space-around; padding-top: 8px; border-top: 1px solid var(--line); }
-  .pnum { text-align: center; } .pnum strong { font-size: 19px; }
   .tcols .shared { grid-template-columns: 76px minmax(0, 1fr); }
   .tcols .shared .thumb { width: 76px; height: 64px; }
 }
@@ -1256,7 +1272,6 @@ div.yu-ev { display: block; padding: 4px 0; }
 .yu-ev .nb-by b { color: var(--ink); font-size: 14px; }
 .yu-ev .nb-by span { color: var(--muted); }
 .nb-ev.wait { display: block; margin: 4px 0 10px; padding: 9px 14px; border-radius: 12px; background: color-mix(in srgb, var(--saved) 14%, transparent); color: var(--ink); font-weight: 600; }
-.nb-col .pstrip { margin-bottom: 12px; }
 /* Like and reply in the card */
 .nb-like { display: inline-flex; align-items: center; gap: 4px; }
 .nb-like svg { width: 14px; height: 14px; }
@@ -1298,7 +1313,6 @@ body.talk-view #feedBar { display: none; }
    the whole page sideways. Long words break inside the column, and a narrow screen never scrolls sideways. */
 .nb-col, .t-note, .t-link, .n-who span, .nb-by span, .sc-on .linkish { overflow-wrap: anywhere; }
 .n-who span { min-width: 0; }
-.pstrip { grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); }
 @media (max-width: 760px) { main { overflow-x: hidden; } }
 /* the opener: what's new, who posted, and what to show */
 .nb-open-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
