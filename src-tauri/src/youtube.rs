@@ -138,6 +138,29 @@ pub struct LiveInfo {
     pub title: String,
     /// when it started, or when it's due to (ISO 8601; empty when YouTube doesn't say)
     pub start: String,
+    /// a premiere (a finished video shown at a set time); only known while it's upcoming or on
+    pub premiere: bool,
+    /// length in seconds (0 when there isn't one yet)
+    pub secs: u64,
+    pub views: u64,
+    /// how many are watching right now (0 when it isn't on, or the channel hides it)
+    pub watching: u64,
+}
+
+/// YouTube's lengths ("PT1H12M40S", "P1DT2H") in seconds.
+fn secs(d: &str) -> u64 {
+    let (mut n, mut out) = (0u64, 0u64);
+    for c in d.chars() {
+        match c {
+            '0'..='9' => n = n.saturating_mul(10).saturating_add(c as u64 - '0' as u64),
+            'D' => { out += n * 86400; n = 0 }
+            'H' => { out += n * 3600; n = 0 }
+            'M' => { out += n * 60; n = 0 }
+            'S' => { out += n; n = 0 }
+            _ => n = 0,
+        }
+    }
+    out
 }
 
 fn yt_key() -> &'static str {
@@ -160,7 +183,15 @@ fn parse_live(v: &Value) -> Vec<LiveInfo> {
             _ if !over.is_empty() || !began.is_empty() => "ended",
             _ => "none",
         };
-        LiveInfo { id: s(&i["id"]), state: state.into(), title: s(&i["snippet"]["title"]), start: if began.is_empty() { s(&d["scheduledStartTime"]) } else { began } }
+        // YouTube's docs: a live stream's length is P0D until it's over, and an upcoming or running premiere has none
+        let length = i["contentDetails"]["duration"].as_str();
+        let num = |x: &Value| x.as_str().and_then(|n| n.parse().ok()).unwrap_or(0);
+        LiveInfo {
+            id: s(&i["id"]), state: state.into(), title: s(&i["snippet"]["title"]),
+            start: if began.is_empty() { s(&d["scheduledStartTime"]) } else { began },
+            premiere: matches!(state, "live" | "upcoming") && length.is_none(),
+            secs: secs(length.unwrap_or_default()), views: num(&i["statistics"]["viewCount"]), watching: num(&d["concurrentViewers"]),
+        }
     }).collect()).unwrap_or_default()
 }
 
@@ -180,8 +211,8 @@ pub async fn youtube_live(app: tauri::AppHandle, ids: Vec<String>) -> Result<Vec
     let mut out = Vec::new();
     for batch in ids.chunks(50) {
         let r = client.get("https://www.googleapis.com/youtube/v3/videos")
-            .query(&[("part", "snippet,liveStreamingDetails"), ("id", &batch.join(",")),
-                ("fields", "items(id,snippet(title,liveBroadcastContent),liveStreamingDetails(actualStartTime,actualEndTime,scheduledStartTime))")])
+            .query(&[("part", "snippet,liveStreamingDetails,contentDetails,statistics"), ("id", &batch.join(",")),
+                ("fields", "items(id,snippet(title,liveBroadcastContent),liveStreamingDetails(actualStartTime,actualEndTime,scheduledStartTime,concurrentViewers),contentDetails(duration),statistics(viewCount))")])
             .header("X-Goog-Api-Key", key)
             // lets the key be limited to this app in Google's settings
             .header("X-Ios-Bundle-Identifier", app.config().identifier.as_str())
@@ -202,13 +233,16 @@ mod tests {
     #[test]
     fn reads_whats_live() {
         let v = serde_json::json!({ "items": [
-            { "id": "aaaaaaaaaaa", "snippet": { "title": "On now", "liveBroadcastContent": "live" }, "liveStreamingDetails": { "scheduledStartTime": "2026-12-25T00:30:00Z", "actualStartTime": "2026-12-25T00:32:10Z" } },
+            { "id": "aaaaaaaaaaa", "snippet": { "title": "On now", "liveBroadcastContent": "live" }, "contentDetails": { "duration": "P0D" }, "liveStreamingDetails": { "scheduledStartTime": "2026-12-25T00:30:00Z", "actualStartTime": "2026-12-25T00:32:10Z", "concurrentViewers": "1240" } },
             { "id": "bbbbbbbbbbb", "snippet": { "title": "Later", "liveBroadcastContent": "upcoming" }, "liveStreamingDetails": { "scheduledStartTime": "2026-12-26T01:00:00Z" } },
-            { "id": "ccccccccccc", "snippet": { "title": "Was live", "liveBroadcastContent": "none" }, "liveStreamingDetails": { "actualStartTime": "2026-12-05T01:00:00Z", "actualEndTime": "2026-12-05T02:00:00Z" } },
+            { "id": "ccccccccccc", "snippet": { "title": "Was live", "liveBroadcastContent": "none" }, "liveStreamingDetails": { "actualStartTime": "2026-12-05T01:00:00Z", "actualEndTime": "2026-12-05T02:00:00Z" }, "contentDetails": { "duration": "PT1H12M40S" }, "statistics": { "viewCount": "8431" } },
             { "id": "ddddddddddd", "snippet": { "title": "A video", "liveBroadcastContent": "none" } } ] });
         let l = parse_live(&v);
         let got: Vec<_> = l.iter().map(|x| (x.state.as_str(), x.start.as_str())).collect();
         assert_eq!(got, [("live", "2026-12-25T00:32:10Z"), ("upcoming", "2026-12-26T01:00:00Z"), ("ended", "2026-12-05T01:00:00Z"), ("none", "")]);
+        assert_eq!(l.iter().map(|x| x.premiere).collect::<Vec<_>>(), [false, true, false, false]);
+        assert_eq!((l[0].watching, l[2].secs, l[2].views), (1240, 4360, 8431));
+        assert_eq!((secs("PT58S"), secs("P1DT2H"), secs("P0D"), secs("")), (58, 93600, 0, 0));
         assert!(parse_live(&serde_json::json!({ "error": {} })).is_empty());
     }
 
