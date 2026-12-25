@@ -1,0 +1,17 @@
+Version 1.4.6 (test build). A simpler Café.
+
+NEW
+- Café, Neighborhood: one card at the top instead of several. It shows new posts, how busy today is and who stopped by. Tap the How busy line to open the chart.
+- The filters and your groups are now in one Filter menu.
+- Tap a count, like "2 blog replies", to see who it was, right on the card.
+- The check button marks everything as read, and asks first.
+- Café, You: your numbers are in one tile, with a row for each network you've connected. Tumblr has a row now too.
+
+FIXED
+- YouTube channels no longer show up as having updated their /now page.
+
+PLEASE TRY
+- Open the Café and try the Filter menu, the How busy line and the counts at the bottom of the card.
+- If you've connected Bluesky, Mastodon, Tumblr or Flickr, open Café, then You. Do the numbers match what those sites show?
+
+Tell us what you find: readingroomapp.com/support
