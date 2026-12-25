@@ -4716,6 +4716,7 @@ pub fn run() {
             offline::offline_save,
             youtube::video_channels,
             youtube::youtube_live,
+            youtube::youtube_channel,
             offline::offline_path,
             offline::offline_remove,
             offline::offline_usage,
