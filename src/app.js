@@ -13086,7 +13086,9 @@
   };
   // Your site's comments: when Conversations opens, and every 15 minutes for alerts
   function loadYouTube() {
-    if (!SOC.accounts.youtube || !plusOk()) { SOC.yt = null; return; }
+    if (!SOC.accounts.youtube || !plusOk()) { SOC.yt = null; SOC.ytProfile = null; return; }
+    invoke('youtube_profile').then(p => { SOC.ytProfile = p; SOC.ytProfileErr = ''; if (S.view === 'talk' && SOC.tab === 'you') renderList(); })
+      .catch(e => { SOC.ytProfileErr = msg(e); if (S.view === 'talk' && SOC.tab === 'you') renderList(); });
     invoke('youtube_activity', { posted: ytPosted().map(p => ({ id: p.id, channel: p.channel })) })
       .then(t => { SOC.yt = t || []; SOC.ytErr = ''; youAlerts(); renderRail(); if (S.view === 'talk' || S.view === 'channel') renderList(); })
       .catch(e => { SOC.ytErr = msg(e); if (!SOC.yt && S.view === 'talk') renderList(); });
@@ -13175,7 +13177,7 @@
     return `<div class="ys">${myPageRow()}${missing}${ps.map(p => {
       const fresh = (SOC.followers || []).filter(f => f.network === p.network && Date.now() - Date.parse(f.followed_at) < WEEK_MS).length;
       return ysRow(p.network, NET[p.network], p.handle, p.url, ysNums([[p.followers, 'Followers'], [p.following, 'Following'], [p.posts, 'Posts']]), fresh ? `+${fresh} ${fresh === 1 ? 'follower' : 'followers'} this week` : '');
-    }).join('')}${tumblrRow()}${flickrRow()}</div>`;
+    }).join('')}${tumblrRow()}${youtubeRow()}${flickrRow()}</div>`;
   }
   const ysRow = (net, name, handle, url, nums, fresh) => `<button class="ys-row" type="button" data-talk="open" data-url="${esc(url)}" title="Open your ${name} profile">
         <span class="ys-ic">${ICON_NET[net]}</span>
@@ -13187,6 +13189,12 @@
     const a = SOC.accounts?.tumblr; if (!a) return '';
     const p = SOC.tbProfile;
     return ysRow('tumblr', 'Tumblr', `${a.blog}.tumblr.com`, a.site, p ? ysNums([[p.followers, 'Followers'], [p.following, 'Following'], [p.posts, 'Posts']]) : ysWait(SOC.tbProfileErr, 'Tumblr'));
+  }
+  // Your YouTube (David, Dec 24): the channel in use in Your channel
+  function youtubeRow() {
+    const a = SOC.accounts?.youtube; if (!a || !plusOk()) return '';
+    const p = SOC.ytProfile?.channel === a.channel ? SOC.ytProfile : null;
+    return ysRow('youtube', 'YouTube', a.handle || a.name, a.site, p ? ysNums([[p.subscribers, 'Subscribers'], [p.views, 'Views'], [p.count, 'Videos']]) : ysWait(SOC.ytProfileErr, 'YouTube'));
   }
   // Your Flickr, after Bluesky and Mastodon (David, Dec 6). Only when Flickr is connected.
   // Flickr's API has no follower count, so it's your photos' views, who you follow and your photos.
