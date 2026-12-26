@@ -5063,6 +5063,7 @@
   // A look at this one again? A live one every 10 minutes; one to come every 6 hours, every 10 minutes near its start
   // and right when it's due; one that's over once a day for its views, while it's in Catch up
   function lvStale(x, now) {
+    if (x.q) return true;
     if (x.s === 'none') return false;
     if (x.s === 'ended') return now - x.at < 14 * DAY && now - x.c > DAY;
     if (x.s === 'upcoming' && now >= x.at && x.c < x.at) return true;
@@ -5093,7 +5094,11 @@
         if (LV.rem[id]) { if (!on || x.state === 'live') { if (!on) lvRemind(id, false); else delete LV.rem[id]; } else if (was?.at !== at) lvRemind(id, true); }
       }
       LV.wait = 0;
-    } catch { LV.wait = now + 30 * 60e3; } // offline, or the day's lookups are used up: leave it for a while
+    } catch { // offline, or the day's lookups are used up: leave it for a while
+      LV.wait = now + 30 * 60e3;
+      // a stream YouTube last called live over 2 hours ago may well be over: don't keep saying LIVE, and ask first next time (q)
+      for (const x of Object.values(LV.v)) if (x.s === 'live' && now - x.c > 2 * 3600e3) { x.s = 'ended'; x.q = 1; }
+    }
     LV.busy = false; lvSave();
     if (S.view === 'videos') renderList();
     if (!LV.wait && ids.length === 200) setTimeout(lvCheck, 1500); // the first time, there can be more
