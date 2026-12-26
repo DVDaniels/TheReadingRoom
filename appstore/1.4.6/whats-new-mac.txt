@@ -1,0 +1,19 @@
+Your YouTube channels on one calendar, a simpler Café, and help keeping your feeds tidy.
+
+NEW
+• Videos: see what the YouTube channels you follow have live now and coming up, with a countdown and reminders.
+• A video calendar: pick a day to see what was on, and play it right there. Everything you haven't watched is in one list.
+• Channel pages: tap a channel's name to see who they are and their videos, without leaving the app.
+• Search YouTube from the Videos search, and open the chat of a live stream.
+• Add my YouTube subscriptions: pick which of your channels to follow, from the file Google gives you.
+• Sort my feeds puts loose feeds into folders by topic or by kind. Tidy my folders has ideas for the folders you already have.
+• Feed checkup finds feeds that went quiet. Unfollow several at once, with Undo, or let a feed rest until it posts again.
+• Café: one card at the top of the Neighborhood instead of several, and your numbers from every network in one tile.
+• Café: photos and videos show beside your posts, replies and mentions.
+
+BETTER
+• Someone who posts the same thing in two places shows up once in the Café.
+• A feed you unfollow stays gone on all your devices.
+• Trending: a topic's stories are in one list that's easier to read and close.
+• With the sidebar collapsed, counts no longer cover the icons.
+• The buttons on a note stay on screen at any text size.
