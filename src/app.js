@@ -2345,7 +2345,7 @@
         <dl class="g-defs">
           <dt>Today</dt><dd>A morning paper: a short briefing, then everything new from the last day. Under the briefing, <b>Waiting for you</b> lists only what’s for you: replies, comments and links to your posts, messages, emails from people and the post you were writing. Tap a line to go right to it. When nothing is waiting, it isn’t there.</dd>
           <dt>People</dt><dd>Only individuals writing on their own sites. Use “Choose who’s here” to say who counts.</dd>
-          <dt>Videos</dt><dd>YouTube, PeerTube and other channels you follow, and video podcasts, kept out of Today. At the top is what those YouTube channels have live or premiering, now or next, with a bell for a reminder. Under it is a calendar: pick a day to see what was on, with a dot on what you haven’t watched. Live streams and premieres go back 30 days, <b>All videos</b> as far as the channels’ feeds do. Videos play in the app, and a small player keeps playing while you move around; drag it to any corner. <b>Find channels</b> at the top finds new ones.</dd>
+          <dt>Videos</dt><dd>YouTube, PeerTube and other channels you follow, and video podcasts, kept out of Today. At the top is what those YouTube channels have live or premiering, now or next, with a bell for a reminder. Under it is a calendar: pick a day to see what was on, with a dot on what you haven’t watched. Live streams and premieres go back 30 days, <b>All videos</b> as far as the channels’ feeds do. Videos play in the app, and a small player keeps playing while you move around; drag it to any corner. Turn on <b>Play next</b> under a channel’s video to go on to its next one by itself. <b>Find channels</b> at the top finds new ones.</dd>
           <dt>Morning Edition</dt><dd>Yesterday’s reading laid out as a front page.</dd>
           <dt>Email</dt><dd>Read and answer one mailbox of your own, beside everything else. Newsletters, stores and services are kept apart from people.</dd>
         </dl>
@@ -5063,6 +5063,7 @@
   // A look at this one again? A live one every 10 minutes; one to come every 6 hours, every 10 minutes near its start
   // and right when it's due; one that's over once a day for its views, while it's in Catch up
   function lvStale(x, now) {
+    if (x.q) return true;
     if (x.s === 'none') return false;
     if (x.s === 'ended') return now - x.at < 14 * DAY && now - x.c > DAY;
     if (x.s === 'upcoming' && now >= x.at && x.c < x.at) return true;
@@ -5093,7 +5094,11 @@
         if (LV.rem[id]) { if (!on || x.state === 'live') { if (!on) lvRemind(id, false); else delete LV.rem[id]; } else if (was?.at !== at) lvRemind(id, true); }
       }
       LV.wait = 0;
-    } catch { LV.wait = now + 30 * 60e3; } // offline, or the day's lookups are used up: leave it for a while
+    } catch { // offline, or the day's lookups are used up: leave it for a while
+      LV.wait = now + 30 * 60e3;
+      // a stream YouTube last called live over 2 hours ago may well be over: don't keep saying LIVE, and ask first next time (q)
+      for (const x of Object.values(LV.v)) if (x.s === 'live' && now - x.c > 2 * 3600e3) { x.s = 'ended'; x.q = 1; }
+    }
     LV.busy = false; lvSave();
     if (S.view === 'videos') renderList();
     if (!LV.wait && ids.length === 200) setTimeout(lvCheck, 1500); // the first time, there can be more
@@ -5435,7 +5440,7 @@
     const day = new Date(v.at), when = !v.at ? '' : soon ? `${lvDay(v.at)} ${lvTime(v.at)}` : Math.abs(lvDays(v.at)) < 7 ? lvDay(v.at) : day.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: day.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
     const bits = [live ? (v.x.w ? `${lvNum(v.x.w)} watching` : 'On now') : when, !v.x && v.n ? `${lvNum(v.n)} ${v.n === 1 ? 'view' : 'views'}` : ''].filter(Boolean).join(' · ');
     return `<div class="cp-v${v.seen && !v.x ? ' seen' : ''}" data-lvkey="${esc(v.id)}"><button class="lv-pic" ${play} ${lvSpot('chan', v.id, v.t)} aria-label="${soon ? 'Open' : 'Watch'} ${esc(v.t)}"><img src="https://i.ytimg.com/vi/${esc(v.id)}/mqdefault.jpg" alt="" loading="lazy" referrerpolicy="no-referrer">${v.d ? `<i>${lvLen(v.d)}</i>` : ''}</button>
-      <div class="lv-body"><b>${know && !v.seen ? '<span class="lv-dot" role="img" aria-label="Not watched"></span>' : ''}${esc(v.t)}</b><span>${v.x ? lvTag(v.x) : ''}${esc(bits)}</span><div class="lv-links">${lvPlaying() === 'chan:' + v.id ? '<button class="linkish lv-share" type="button" data-lvstop>Close</button>' : ''}${know ? `<button class="linkish lv-mark" type="button" data-lvseen="${esc(v.id)}" aria-label="Mark ${v.seen ? 'unwatched' : 'watched'}: ${esc(v.t)}">Mark ${v.seen ? 'unwatched' : 'watched'}</button>` : ''}${live ? lvChatBtn(v.id, 'linkish lv-share') : ''}<button class="linkish lv-share" type="button" data-lvshare="${esc(v.id)}" aria-haspopup="menu" aria-label="Share ${esc(v.t)}">Share</button></div></div></div>`;
+      <div class="lv-body"><b>${know && !v.seen ? '<span class="lv-dot" role="img" aria-label="Not watched"></span>' : ''}${esc(v.t)}</b><span>${v.x ? lvTag(v.x) : ''}${esc(bits)}</span><div class="lv-links">${lvPlaying() === 'chan:' + v.id ? '<button class="linkish lv-share" type="button" data-lvstop>Close</button>' : ''}${know ? `<button class="linkish lv-mark" type="button" data-lvseen="${esc(v.id)}" aria-label="Mark ${v.seen ? 'unwatched' : 'watched'}: ${esc(v.t)}">Mark ${v.seen ? 'unwatched' : 'watched'}</button>` : ''}${live ? lvChatBtn(v.id, 'linkish lv-share') : ''}<button class="linkish lv-share" type="button" data-lvshare="${esc(v.id)}" aria-haspopup="menu" aria-label="Share ${esc(v.t)}">Share</button></div>${PN.key === 'chan:' + v.id ? `<div class="pn">${pnCount()}</div>` : ''}</div></div>`;
   }
   function chHtml(f) {
     const c = CH.get(f.url) || {}, a = c.about, vids = chVideos(f), fav = favChannels().includes(f.url), side = lvBeside();
@@ -5449,7 +5454,7 @@
       ${a?.text ? `<p class="cp-text${LV.chAbout ? ' all' : ''}">${esc(a.text)}</p>${a.text.length > 160 || a.text.includes('\n') ? `<button class="linkish cp-more" type="button" data-chabout aria-expanded="${!!LV.chAbout}">${LV.chAbout ? 'Less' : 'More about this channel'}</button>` : ''}` : ''}
       <div class="cp-acts"><span class="cp-on">✓ Following</span><button class="btn" type="button" data-vfav="${esc(f.url)}" aria-pressed="${fav}">${fav ? '★ Favorite' : '☆ Favorite'}</button>${isWeb(page) ? `<button class="btn" type="button" data-chyt="${esc(page)}">Open on YouTube ↗</button>` : ''}</div>
       ${c.err ? `<p class="note">${esc(c.err)} ${a ? '' : 'These are the videos its feed brought.'} <button class="linkish" type="button" data-ch${a ? 'more' : 'retry'}>Try again</button></p>` : ''}
-      <h4>Videos</h4>${vids.length ? `<div class="cp-grid">${vids.map(chVideoHtml).join('')}</div>` : c.busy ? '' : '<p class="note">No videos yet.</p>'}
+      <h4>Videos</h4>${vids.length > 1 ? `<div class="pn">${pnSwitch()}</div>` : ''}${vids.length ? `<div class="cp-grid">${vids.map(chVideoHtml).join('')}</div>` : c.busy ? '' : '<p class="note">No videos yet.</p>'}
       ${a && c.next && !c.err ? `<button class="btn cp-next" type="button" data-chmore${c.busy ? ' disabled' : ''}>${c.busy ? 'Getting more…' : 'Show more videos'}</button>` : ''}
       <p class="note cp-from">From YouTube.</p>${side ? '' : `<button class="btn" type="button" data-chback>‹ Back to ${LV.from != null ? esc(feedById(LV.from)?.title || 'your feeds') : 'Videos'}</button>`}</div>`;
   }
@@ -5826,8 +5831,9 @@
         <div class="r-members-acts"><button class="btn primary" type="button" data-mwatch="${esc(watch)}" data-title="${esc(it.title || '')}">${IOS ? 'Open in YouTube' : 'Watch in the app'}</button>${IOS ? '' : `<button class="btn" type="button" data-mext="${esc(watch)}">Open in your browser</button>`}</div>
         ${IOS ? '' : '<small>Plays in the video window. If YouTube asks you to sign in, use View original once to sign in to YouTube; the video window then knows you.</small>'}</div></div>`;
     } else if (yt) {
-      const back = miniTime(yt, it.id); // coming back from the mini player: carry on from there
-      box.innerHTML = `<div class="r-video">${ytPlayer(yt, it.title, back)}</div>${isYouTubeFeed(feedById(it.feed_id)) ? '' : followRow(yt)}`;
+      const back = PN.auto === it.id ? { auto: 1 } : miniTime(yt, it.id); // coming back from the mini player: carry on from there
+      PN.auto = null;
+      box.innerHTML = `<div class="r-video">${ytPlayer(yt, it.title, back)}</div>${isYouTubeFeed(feedById(it.feed_id)) ? `<div class="pn" data-pn>${pnHtml(yt, feedById(it.feed_id), 'reader')}</div>` : followRow(yt)}`;
       fillFollowRows(box);
     } else if (!it.audio && isPeerTubeVideo(it.link)) {
       // a PeerTube video whose feed has no file: ask its server for the stream and play it right here, in the
@@ -5884,7 +5890,8 @@
   window.addEventListener('message', e => {
     if (e.origin !== 'https://readingroomapp.com' || !e.data || e.data.rr !== 'yt') return;
     const f = [...document.querySelectorAll('iframe')].find(x => x.contentWindow === e.source); if (!f) return;
-    f._t = Number(e.data.t) || 0; f._on = e.data.state === 1; f._v = String(e.data.v || '');
+    if (e.data.state === 1) { f._nx = false; if (PN.f === f) pnStop(); } // playing again
+    f._t = Number(e.data.t) || 0; f._st = e.data.state; f._on = e.data.state === 1; f._v = String(e.data.v || '');
     if (f._on && MINI.kind && !$('mini').contains(f)) closeMini(); // one thing plays at a time
     if (MINI.queue && $('mini').contains(f) && f._v === MINI.v) {
       paintMiniPlay(f._on);
@@ -5892,7 +5899,80 @@
       else if (e.data.error && !MINI.done) { // its owner doesn't let it play outside YouTube (101, 150) or it's gone
         MINI.done = true; status(`Skipped “${MINI.title}”: it only plays on YouTube itself.`); musicStep(1, true);
       }
+    } else if (e.data.state === 0 && !f._nx) { f._nx = true; pnEnded(f); }
+  });
+
+  // ---- Play next (David, Dec 26: "automatically start playing the next video in the feed from the same channel"): when
+  // a followed channel's video ends, the next one of its that you haven't watched starts after a 5-second countdown, down
+  // the list (newest first). It works in the reader, on the channel's page and in the corner player. Off until you turn
+  // it on (prefs.playNext, synced). The countdown sits under the player: YouTube doesn't allow anything over it.
+  const PN = { f: null, key: '', next: null, left: 0, timer: 0, auto: null }; // the ended player, where it is, what's next, seconds left; the story to start playing when it opens
+  const pnOn = () => !!S.prefs.playNext;
+  const pnFeed = v => { const it = S.items.find(i => ytId(i.link) === v && isYouTubeFeed(feedById(i.feed_id))); return it ? feedById(it.feed_id) : S.feeds.find(f => CH.get(f.url)?.list.some(x => x.id === v)); };
+  // where: the reader opens stories, so there it's the ones the feed brought; elsewhere, what the channel's page has
+  function pnNext(v, f, where) {
+    if (!f) return null;
+    const mine = () => S.items.filter(i => i.feed_id === f.id && ytId(i.link)).sort((a, b) => (b.date || '').localeCompare(a.date || '')).map(i => ({ id: ytId(i.link), t: headline(i), item: i, seen: !!i.read }));
+    let list = where === 'reader' ? mine() : chVideos(f), i = list.findIndex(x => x.id === v);
+    if (i < 0 && where !== 'reader') { list = mine(); i = list.findIndex(x => x.id === v); }
+    return i < 0 ? null : list.slice(i + 1).find(x => !x.seen && !x.item?.paid && x.id !== v && x.x?.s !== 'upcoming' && LV.v[x.id]?.s !== 'upcoming') || null;
+  }
+  const pnSwitch = () => `<button type="button" class="gd-sw" data-pn-act="switch" role="switch" aria-checked="${pnOn()}" title="When a video ends, play the channel’s next one you haven’t watched"><span class="gd-tg" aria-hidden="true"></span>Play next</button>`;
+  const pnCount = () => `<span class="pn-t" role="status">Next in <b data-pnleft aria-hidden="true">${PN.left}</b>: ${esc(PN.next.t)}</span><button type="button" class="btn primary" data-pn-act="go">Play now</button><button type="button" class="btn" data-pn-act="stop">Cancel</button>`;
+  function pnHtml(v, f, where) {
+    if (PN.key === `${where}:${v}`) return pnSwitch() + pnCount();
+    const n = pnOn() && pnNext(v, f, where);
+    return `${pnSwitch()}${pnOn() ? `<span class="pn-t">${n ? `Next: ${esc(n.t)}` : 'Nothing left to watch after this one'}</span>` : ''}`;
+  }
+  function pnPaint() {
+    const it = item(S.readerId), box = $('rMedia').querySelector('[data-pn]'), m = $('mini');
+    if (it && box) box.innerHTML = pnHtml(ytId(it.link), feedById(it.feed_id), 'reader');
+    m.querySelector('.pn')?.remove();
+    if (PN.key.startsWith('mini:')) m.insertAdjacentHTML('beforeend', `<div class="pn">${pnCount()}</div>`);
+    if (document.querySelector('.cp')) renderList();
+  }
+  function pnEnded(f) {
+    if (!pnOn()) return;
+    const v = f._v, np = f.closest('.np-on')?.dataset.np || '', it = $('rMedia').contains(f) ? item(S.readerId) : null;
+    const where = it && ytId(it.link) === v ? 'reader' : np === 'chan:' + v ? 'chan' : $('mini').contains(f) && MINI.v === v && !MINI.queue ? 'mini' : '';
+    const feed = where === 'reader' ? feedById(it.feed_id) : where === 'chan' ? chOpen() : where ? pnFeed(v) : null;
+    if (!feed || !isYouTubeFeed(feed)) return;
+    const next = pnNext(v, feed, where);
+    pnStop(false);
+    if (!next) { status(`That’s everything you haven’t watched from ${feed.title}.`); pnPaint(); return; }
+    Object.assign(PN, { f, key: `${where}:${v}`, next, left: 5, timer: setInterval(() => {
+      if (!PN.f?.isConnected) { pnStop(); return; } // you went somewhere else
+      if (--PN.left <= 0) { pnGo(); return; }
+      document.querySelectorAll('[data-pnleft]').forEach(b => { b.textContent = PN.left; });
+    }, 1000) });
+    pnPaint();
+    if (where === 'chan') document.querySelector('.cp .cp-v .pn')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); // the player there can fill the window
+  }
+  function pnStop(paint = true) {
+    const was = PN.key; clearInterval(PN.timer);
+    Object.assign(PN, { f: null, key: '', next: null, left: 0, timer: 0 });
+    if (was && paint) pnPaint();
+  }
+  function pnGo() {
+    const { key, next } = PN; if (!next) return;
+    const where = key.split(':')[0]; pnStop(where === 'chan');
+    if (where === 'reader') { PN.auto = next.item.id; openReader(next.item.id); return; }
+    if (where === 'mini') {
+      openMini({ kind: 'yt', v: next.id, title: next.t, item: next.item?.id || null, page: `https://www.youtube.com/watch?v=${next.id}` });
+      lvSetSeen(next.id, true); return;
     }
+    const spot = [...document.querySelectorAll('.cp [data-np]')].find(x => x.dataset.np === 'chan:' + next.id); if (!spot) return;
+    playNote(spot); lvSetSeen(next.id, true); npOn()?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest?.('[data-pn-act]'); if (!b) return;
+    const k = b.dataset.pnAct;
+    if (k === 'go') { pnGo(); return; }
+    if (k === 'stop') { pnStop(); return; }
+    S.prefs.playNext = !pnOn(); savePrefs();
+    if (!pnOn()) pnStop(false);
+    pnPaint();
+    if (pnOn()) { const f = [...document.querySelectorAll('#rMedia iframe, .np-on iframe')].find(x => x._st === 0); if (f) pnEnded(f); } // turned on after the video ended
   });
   const pipOk = v => !!v && v.tagName === 'VIDEO' && (document.pictureInPictureEnabled
     || (typeof v.webkitSupportsPresentationMode === 'function' && v.webkitSupportsPresentationMode('picture-in-picture')));
@@ -6063,6 +6143,7 @@
   function closeMini() {
     if (!MINI.kind) return;
     if (MINI.el) { MINI.el.pause(); }
+    if (PN.key.startsWith('mini:')) pnStop(false);
     const box = $('mini'); box.innerHTML = ''; box.hidden = true;
     Object.assign(MINI, { kind: null, item: null, title: '', v: null, t: 0, url: null, el: null, page: null, queue: null, done: false });
     if (musicOn()) paintUpNext();

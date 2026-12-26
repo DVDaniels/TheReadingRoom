@@ -103,7 +103,7 @@ pub async fn channel_feed(client: &reqwest::Client, url: &str) -> Result<Option<
         .timeout(Duration::from_secs(15)).send().await
         .map_err(|_| "Couldn't reach YouTube. Check your connection.".to_string())?;
     if !r.status().is_success() {
-        return Err(format!("YouTube couldn't look up that channel right now ({}).", r.status().as_u16()));
+        return Err(refused(r, "look up that channel").await);
     }
     let v: Value = r.json().await.map_err(|_| "Couldn't read YouTube's answer.".to_string())?;
     match v["items"][0]["id"].as_str() {
@@ -219,7 +219,7 @@ pub async fn youtube_live(app: tauri::AppHandle, ids: Vec<String>) -> Result<Vec
             .timeout(Duration::from_secs(20)).send().await
             .map_err(|_| "Couldn't reach YouTube. Check your connection.".to_string())?;
         if !r.status().is_success() {
-            return Err(format!("YouTube couldn't say what's live right now ({}).", r.status().as_u16()));
+            return Err(refused(r, "say what's live").await);
         }
         out.extend(parse_live(&r.json::<Value>().await.map_err(|_| "Couldn't read YouTube's answer.".to_string())?));
     }
@@ -292,9 +292,22 @@ async fn yt_ask(app: &tauri::AppHandle, what: &str, query: &[(&str, &str)]) -> R
         return Ok(None);
     }
     if !r.status().is_success() {
-        return Err(format!("YouTube couldn't show this channel right now ({}).", r.status().as_u16()));
+        return Err(refused(r, "show this channel").await);
     }
     r.json().await.map(Some).map_err(|_| "Couldn't read YouTube's answer.".to_string())
+}
+
+/// Why YouTube said no. The app's daily lookups are shared by everyone and start over at midnight Pacific time.
+async fn refused(r: reqwest::Response, what: &str) -> String {
+    let code = r.status().as_u16();
+    refusal(code, &r.text().await.unwrap_or_default(), what)
+}
+
+fn refusal(code: u16, body: &str, what: &str) -> String {
+    if (code == 403 || code == 429) && ["quotaExceeded", "dailyLimitExceeded", "rateLimitExceeded"].iter().any(|w| body.contains(w)) {
+        return format!("YouTube can't {what} right now, because the app has reached its limit of lookups. Try again tomorrow.");
+    }
+    format!("YouTube couldn't {what} right now ({code}).")
 }
 
 /// The channel behind a feed you follow. Opening one costs 3 of the app's shared daily lookups, more videos 2; nothing
@@ -346,6 +359,14 @@ mod tests {
         assert_eq!(got[0].published, "2026-12-25T10:00:00Z");
         assert!(serde_json::to_string(&got[0]).unwrap().contains(r#""title":"Tide""#));
         assert!(join_videos(&Value::Null, vec![]).is_empty());
+    }
+
+    #[test]
+    fn says_when_the_lookups_are_used_up() {
+        let body = r#"{"error":{"code":403,"errors":[{"domain":"youtube.quota","reason":"quotaExceeded"}]}}"#;
+        assert!(refusal(403, body, "show this channel").contains("Try again tomorrow"));
+        assert_eq!(refusal(403, r#"{"error":{"errors":[{"reason":"forbidden"}]}}"#, "show this channel"), "YouTube couldn't show this channel right now (403).");
+        assert_eq!(refusal(500, "", "say what's live"), "YouTube couldn't say what's live right now (500).");
     }
 
     #[test]
