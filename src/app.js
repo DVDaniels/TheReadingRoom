@@ -1132,7 +1132,7 @@
       bar.hidden = false;
       bar.innerHTML = `<select id="moveFeed" aria-label="Folder for this feed">${folderOptions(f.folder_id)}</select>
         ${isWeb(f.site) ? `<a class="btn" href="${esc(f.site)}">Visit site</a>` : ''}${tipsBtnHtml(f)}
-        ${kindOf(f) === 'person' ? `<button class="btn" data-view="talk" data-person-page="${personId(f.id)}">Their page</button>` : ''}
+        ${chCan(f) && videosOn() ? `<button class="btn" type="button" data-chpage="${esc(f.id)}">Channel page</button>` : kindOf(f) === 'person' ? `<button class="btn" data-view="talk" data-person-page="${personId(f.id)}">Their page</button>` : ''}
         ${anySocial() ? followButtons(f) : ''}
         <label class="kindpick">This feed is <select id="kindFeed" aria-label="This feed is">
           <option value=""${(S.prefs.kinds || {})[f.url] ? '' : ' selected'}>${autoKind(f) === 'person' ? 'A person (automatic)' : 'A publication (automatic)'}</option>
@@ -5451,10 +5451,23 @@
       ${c.err ? `<p class="note">${esc(c.err)} ${a ? '' : 'These are the videos its feed brought.'} <button class="linkish" type="button" data-ch${a ? 'more' : 'retry'}>Try again</button></p>` : ''}
       <h4>Videos</h4>${vids.length ? `<div class="cp-grid">${vids.map(chVideoHtml).join('')}</div>` : c.busy ? '' : '<p class="note">No videos yet.</p>'}
       ${a && c.next && !c.err ? `<button class="btn cp-next" type="button" data-chmore${c.busy ? ' disabled' : ''}>${c.busy ? 'Getting more…' : 'Show more videos'}</button>` : ''}
-      <p class="note cp-from">From YouTube.</p>${side ? '' : '<button class="btn" type="button" data-chback>‹ Back to Videos</button>'}</div>`;
+      <p class="note cp-from">From YouTube.</p>${side ? '' : `<button class="btn" type="button" data-chback>‹ Back to ${LV.from != null ? esc(feedById(LV.from)?.title || 'your feeds') : 'Videos'}</button>`}</div>`;
   }
   const chScrolls = () => ['readerEmpty', 'listView', 'main'].map($).filter(Boolean);
-  function chShow(id) {
+  // From outside Videos: a favorite in the sidebar, or "Channel page" on the channel's feed (Back returns to that feed)
+  function chGo(id, from) {
+    if (S.view !== 'videos') selectView('videos');
+    S.vchan = null; S.music = false; if (S.q || $('q').value) { S.q = ''; $('q').value = ''; }
+    if (isPhone()) setScreen('list');
+    renderHead(); chShow(id, from);
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest?.('[data-chpage]'); if (!b) return;
+    const view = S.view; closeReader(true); chGo(b.dataset.chpage, view);
+  });
+  function chShow(id, from) {
+    if (!chOpen()) LV.from = null;
+    if (from !== undefined) LV.from = String(from);
     if (!chOpen()) LV.back = chScrolls().map(el => [el, el.scrollTop]); // from one channel to another, Back still goes to where you started
     LV.chan = String(id); LV.chAbout = false;
     const f = chOpen(); if (!f) { LV.chan = null; return; }
@@ -5462,7 +5475,8 @@
     chLoad(f);
   }
   function chBack() {
-    const was = LV.back || []; LV.chan = LV.back = null;
+    const was = LV.back || [], from = LV.from; LV.chan = LV.back = LV.from = null;
+    if (from != null) { LV.side = LV.sel != null || LV.left; selectView(from); return; }
     if (lvBeside() && LV.sel == null && !LV.left) lvSide(false); else renderList();
     for (const [el, top] of was) el.scrollTop = top;
   }
@@ -15188,11 +15202,7 @@
     if (vs) {
       closeReader(true); if (S.view !== 'videos') selectView('videos');
       // a YouTube favorite opens the channel's page (David, Dec 25); any other channel, its videos as a list
-      if (chCan(feedById(vs.dataset.vchanside))) {
-        S.vchan = null; S.music = false; if (S.q || $('q').value) { S.q = ''; $('q').value = ''; }
-        if (isPhone()) setScreen('list');
-        renderHead(); chShow(vs.dataset.vchanside); return;
-      }
+      if (chCan(feedById(vs.dataset.vchanside))) { chGo(vs.dataset.vchanside); return; }
       S.vchan = vs.dataset.vchanside; LV.chan = null; S.shown = 60; render(); $('listView').scrollTo({ top: 0 }); return; }
     const v = e.target.closest('[data-view]');
     if (v) { closeReader(true); selectView(v.dataset.view); return; }

@@ -10,7 +10,7 @@ NEW
 - Café, You: press a picture with a play mark to watch the video right there.
 - Videos: what the YouTube channels you follow have live or premiering, now or next, with a countdown. Tap Remind me for an alert 10 minutes before.
 - Videos has a calendar. Pick a day to see what was on, then play it right there or share it. All videos goes back as far as your channels' feeds do.
-- Videos: tap a channel's name, or a favorite in the sidebar, to open its page right in the app.
+- Videos: tap a channel's name, a favorite, or Channel page on its feed, to open its page in the app.
 - Live videos have a Chat button. On the Mac, YouTube's chat opens in a small window while you watch.
 - Everything you haven't watched, under the calendar, puts what you missed in one list.
 - Type in the Videos search, then tap Search YouTube to look through all of YouTube. On the Mac, Follow channel in the web window adds a channel you find.
@@ -21,7 +21,7 @@ NEW
 - A feed you unfollow stays gone. Before, another of your devices could bring it back.
 - Rest takes a quiet feed out of your sidebar until it posts again.
 - When a feed can't be reached, the checkup can look for its new address.
-- Trending: a topic's stories are in one easy list now, with a close button that stays in place.
+- Trending: a topic's stories are in one easy list now, with a close button that stays put.
 
 FIXED
 - On iPhone and iPad, saving a picture to Photos no longer closes the app.
