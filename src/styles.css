@@ -1771,9 +1771,9 @@ body.ab-on .bk-stage { padding-bottom: 86px; }
   body.rail-slim .navicon { width: 22px; height: 22px; }
   body.rail-slim .navicon svg { width: 20px; height: 20px; }
   body.rail-slim .nav .count:empty { display: none; }
-  body.rail-slim .nav .count { position: absolute; top: 1px; right: 0; min-width: 16px; padding: 0 4px; border-radius: 999px; font-size: 9.5px; line-height: 15px;
-    text-align: center; background: var(--surface); border: 1px solid var(--line); color: var(--muted); }
-  body.rail-slim .nav button[aria-current="true"] .count { border-color: var(--accent); }
+  /* The count sits under the icon, never on top of it (David, Dec 25: the Videos icon was hidden behind "810") */
+  body.rail-slim .nav button:has(> .count:not(:empty)) { flex-direction: column; gap: 2px; padding: 7px 0 5px; }
+  body.rail-slim .nav .count { font-size: 10px; line-height: 12px; text-align: center; }
   body.rail-slim .folder { justify-content: center; }
   body.rail-slim .folder > button[data-view] { padding: 6px 0 !important; }
   body.rail-slim #feeds { border-top: 1px solid var(--line); padding-top: 12px; }
