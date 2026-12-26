@@ -136,6 +136,9 @@ jobs:
           # Journal photos: the photo picker offers Take Photo, which needs these words or the app closes
           /usr/libexec/PlistBuddy -c "Delete :NSCameraUsageDescription" "$PLIST" 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string 'Take a photo for a journal entry or a note. It stays on your devices until you post it.'" "$PLIST"
+          # Saving a picture to Photos (touch and hold one in an article, or Save Image in the share sheet) needs these words or the app closes
+          /usr/libexec/PlistBuddy -c "Delete :NSPhotoLibraryAddUsageDescription" "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :NSPhotoLibraryAddUsageDescription string 'Save a picture you choose, like one from an article, to your photos. The app can only add pictures, not look at yours.'" "$PLIST"
           /usr/libexec/PlistBuddy -c "Delete :NSFaceIDUsageDescription" "$PLIST" 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Add :NSFaceIDUsageDescription string 'Open your Journal, or reset its passcode, with Face ID.'" "$PLIST"
           /usr/libexec/PlistBuddy -c "Delete :NSMicrophoneUsageDescription" "$PLIST" 2>/dev/null || true
