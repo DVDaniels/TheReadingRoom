@@ -16,14 +16,15 @@ NEW
 - Type in the Videos search, then tap Search YouTube to look through all of YouTube. On the Mac, Follow channel in the web window adds a channel you find.
 - On the Mac, Add my YouTube subscriptions (in Add a feed) reads the file Google gives you, and you pick which channels to follow.
 - Sort my feeds (in Settings, or above your feeds when many aren't in a folder) puts loose feeds into folders by topic or by kind.
-- Tidy my folders (in Settings) has ideas for folders you already have: split a big one, join two alike, or move a feed that looks out of place. Take the ones you like.
-- Feed checkup (in Settings) helps you clean up feeds. Choose 3 months, 6 months or 1 year of quiet, then unfollow feeds one at a time, or tick several and unfollow them together. Undo brings them back.
+- Tidy my folders (in Settings) has ideas for folders you already have: split a big one, join two alike, or move a feed that looks out of place.
+- Feed checkup (in Settings) helps you clean up feeds. Choose 3 months, 6 months or 1 year of quiet, then unfollow feeds one at a time or several together. Undo brings them back.
 - A feed you unfollow stays gone. Before, another of your devices could bring it back.
 - Rest takes a quiet feed out of your sidebar until it posts again.
 - When a feed can't be reached, the checkup can look for its new address.
 - Trending: a topic's stories are in one easy list now, with a close button that stays in place.
 
 FIXED
+- On iPhone and iPad, saving a picture to Photos no longer closes the app.
 - The buttons on a note (Close, Save as draft, Post) always stay on screen, at any text size (⌘+).
 - The button that shows the right side beside a list stays, and hides it again.
 - Café shows a post once when someone puts the same thing in two places, even with other words if the photo is the same.
@@ -41,7 +42,7 @@ PLEASE TRY
 - On the Mac, search YouTube from Videos, open a channel and press Follow channel. Is it the right one?
 - If you've connected Bluesky, Mastodon, Tumblr or Flickr, open Café, then You. Are the numbers and pictures right?
 - If you follow YouTube channels, open Videos. Is it right about what's on, and which are premieres?
-- Open Settings, Sort my feeds. Are the topics right? Which feeds landed in the wrong place or under Not sure?
+- Open Settings, Sort my feeds. Are the topics right? Which feeds landed in the wrong place?
 - Open Settings, Feed checkup. Unfollow a quiet feed, then press Undo. Did it come back in its folder, with anything you saved?
 
 Tell us what you find: readingroomapp.com/support
