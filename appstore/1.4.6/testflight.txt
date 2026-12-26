@@ -1,0 +1,49 @@
+Version 1.4.6 (test build). A simpler Café, and live streams and premieres in Videos.
+
+NEW
+- Café, Neighborhood: one card at the top instead of several. It shows new posts, how busy today is and who stopped by. Tap the How busy line to open the chart.
+- The filters and your groups are now in one Filter menu.
+- Tap a count, like "2 blog replies", to see who it was.
+- The check button marks everything as read, and asks first.
+- Café, You: your numbers are in one tile, with a row for each network you've connected. Tumblr has a row now too.
+- Café, You: photos show beside your posts, in replies and mentions, and with comments on your site. Pictures marked sensitive stay hidden.
+- Café, You: press a picture with a play mark to watch the video.
+- Videos: what the YouTube channels you follow have live or premiering, now or next, with a countdown. Tap Remind me for an alert 10 minutes before.
+- Videos has a calendar. Pick a day to see what was on, then play it right there or share it. All videos goes back as far as your channels' feeds do.
+- Videos: tap a channel's name, a favorite, or Channel page on its feed, to open its page in the app.
+- Live videos have a Chat button. On the Mac, YouTube's chat opens in a small window.
+- Everything you haven't watched, under the calendar, puts what you missed in one list.
+- Type in the Videos search, then tap Search YouTube to look through all of YouTube. On the Mac, Follow channel in the web window adds a channel you find.
+- On the Mac, Add my YouTube subscriptions (in Add a feed) reads the file Google gives you, and you pick which channels to follow.
+- Sort my feeds (in Settings, or above your feeds when many aren't in a folder) puts loose feeds into folders by topic or by kind.
+- Tidy my folders (in Settings) has ideas for folders you already have: split a big one, join two alike, or move a feed that looks out of place.
+- Feed checkup (in Settings) helps you clean up feeds. Choose 3 months, 6 months or 1 year of quiet, then unfollow feeds one at a time or several together. Undo brings them back.
+- A feed you unfollow stays gone. Before, another of your devices could bring it back.
+- Rest takes a quiet feed out of your sidebar until it posts again.
+- When a feed can't be reached, the checkup can look for its new address.
+- Trending: a topic's stories are in one easy list now, with a close button that stays put.
+
+FIXED
+- On iPhone and iPad, saving a picture to Photos no longer closes the app.
+- The buttons on a note (Close, Save as draft, Post) always stay on screen, at any text size (⌘+).
+- The button that shows the right side beside a list stays, and hides it again.
+- Café shows a post once when someone puts the same thing in two places, even with other words if the photo is the same.
+- With the sidebar collapsed, counts no longer cover the icons.
+- Menus open next to their button when the text is turned up.
+- Feed checkup no longer lists your own Saved pages as a quiet feed.
+- YouTube channels no longer show up as having updated their /now page.
+
+CHANGED
+- YouTube channels are read only through their feeds now. If YouTube's feed for a channel is down, that channel waits for the next check.
+- Following a channel by its @name looks it up through YouTube's own service.
+
+PLEASE TRY
+- In Videos, tap a channel's name. Does its page look right, and do its videos play?
+- Open Chat on a live stream. Can you sign in and send a message?
+- On the Mac, search YouTube from Videos, open a channel and press Follow channel.
+- If you've connected Bluesky, Mastodon, Tumblr or Flickr, open Café, then You. Are the numbers and pictures right?
+- If you follow YouTube channels, open Videos. Is it right about what's on, and which are premieres?
+- Open Settings, Sort my feeds. Are the topics right? Which feeds landed in the wrong place?
+- Open Settings, Feed checkup. Unfollow a quiet feed, then press Undo. Did it come back in its folder, with anything you saved?
+
+Tell us what you find: readingroomapp.com/support

@@ -782,6 +782,20 @@ pub async fn tumblr_stats() -> Result<Value, String> {
     stats().await
 }
 
+/// Your own numbers, for your Tumblr row in Café › You: followers and posts of the blog you post to, and how many
+/// blogs you follow. One call; a number Tumblr doesn't send comes back as null.
+#[tauri::command]
+pub async fn tumblr_profile() -> Result<Value, String> {
+    let s = secret_get(KEY).ok_or("Connect Tumblr first.")?;
+    let info = api(reqwest::Method::GET, "/user/info", None).await?;
+    Ok(profile_numbers(&info, &st(&s, "blog")))
+}
+
+fn profile_numbers(info: &Value, blog: &str) -> Value {
+    let b = info["user"]["blogs"].as_array().and_then(|a| a.iter().find(|b| st(b, "name") == blog)).cloned().unwrap_or(Value::Null);
+    json!({ "followers": b["followers"].as_i64(), "following": info["user"]["following"].as_i64(), "posts": b["posts"].as_i64() })
+}
+
 /// Your Tumblr, in Writing: followers and the notes (likes and reblogs) on your recent posts.
 /// Tumblr doesn't give apps visits or search numbers; the panel says so.
 pub async fn stats() -> Result<Value, String> {
@@ -830,6 +844,13 @@ mod tests {
         let t = tag_list("note", &["#blogging, indie web".into(), "Notes".into(), "  ".into()]);
         assert_eq!(t, vec!["notes".to_string(), "blogging".into(), "indie web".into()]);
         assert_eq!(tag_list("post", &[]), Vec::<String>::new());
+    }
+
+    #[test]
+    fn profile_is_the_blog_you_post_to() {
+        let r = json!({ "user": { "following": 21, "blogs": [{ "name": "other", "followers": 9, "posts": 1 }, { "name": "daviddaniels", "followers": 5, "posts": 40 }] } });
+        assert_eq!(profile_numbers(&r, "daviddaniels"), json!({ "followers": 5, "following": 21, "posts": 40 }));
+        assert_eq!(profile_numbers(&r, "gone"), json!({ "followers": null, "following": 21, "posts": null }));
     }
 
     #[test]

@@ -73,6 +73,7 @@ jobs:
           done
           # Parts of the shared code that My Day doesn't open still name these; the words say what they'd be for.
           set_key NSCameraUsageDescription string "'Take a photo for a note. It stays on your devices.'"
+          set_key NSPhotoLibraryAddUsageDescription string "'Save a picture you choose to your photos. The app can only add pictures, not look at yours.'"
           set_key NSMicrophoneUsageDescription string "'Record a voice note. It stays on your devices.'"
           set_key NSSpeechRecognitionUsageDescription string "'Turn a voice note into text, on this device. Nothing is sent anywhere.'"
           set_key NSFaceIDUsageDescription string "'Unlock with Face ID.'"

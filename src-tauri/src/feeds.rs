@@ -368,8 +368,9 @@ pub fn discover(html: &str, base: &str) -> Option<String> {
 }
 
 /// Like `fetch`, but patient with YouTube, whose feeds answer "not found" on and off for channels that
-/// exist (a known YouTube problem since late 2025), and for some channels every time: wait a moment and ask
-/// once more, then read the channel's Videos page.
+/// exist (a known YouTube problem since late 2025): wait a moment and ask once more. The app reads YouTube only
+/// through its feeds and API, never its web pages (YouTube's API policies don't allow reading the pages), so a
+/// channel whose feed stays down waits for the next check.
 pub async fn fetch_patient(client: &reqwest::Client, url: &str) -> Result<Fetched, String> {
     if crate::share::is_saved_feed(url) {
         return Ok(crate::share::empty_fetch(url));
@@ -385,22 +386,16 @@ pub async fn fetch_patient(client: &reqwest::Client, url: &str) -> Result<Fetche
                 if let Ok(f) = fetch(client, url).await {
                     return Ok(f);
                 }
+                return Err(YOUTUBE_HICCUP.to_string());
             }
-            // YouTube keeps refusing some channels' feeds: read the channel's Videos page instead
-            crate::youtube::from_page(client, url).await.map_err(|_| YOUTUBE_HICCUP.to_string())
+            Err(e)
         }
         // YouTube also answers some apps with a feed that has the channel's name but no videos, while the
-        // same feed lists them in a browser: ask once more, then read the channel's Videos page. A channel
-        // that really has no videos keeps its empty feed.
+        // same feed lists them in a browser: ask once more. A channel that really has no videos keeps its empty feed.
         Ok(f) if f.items.is_empty() && url.contains("youtube.com/") => {
             tokio::time::sleep(Duration::from_millis(1500)).await;
-            if let Ok(again) = fetch(client, url).await {
-                if !again.items.is_empty() {
-                    return Ok(again);
-                }
-            }
-            match crate::youtube::from_page(client, url).await {
-                Ok(page) if !page.items.is_empty() => Ok(page),
+            match fetch(client, url).await {
+                Ok(again) if !again.items.is_empty() => Ok(again),
                 _ => Ok(f),
             }
         }
@@ -408,10 +403,20 @@ pub async fn fetch_patient(client: &reqwest::Client, url: &str) -> Result<Fetche
     }
 }
 
-pub const YOUTUBE_HICCUP: &str = "YouTube isn't giving out a feed for this channel right now, and its Videos page couldn't be read either. Check that the address is a YouTube channel, or try again later.";
+pub const YOUTUBE_HICCUP: &str = "YouTube isn't giving out a feed for this channel right now. Check that the address is a YouTube channel, or try again later.";
 
 /// Fetch a feed, following a website address to the feed it advertises.
 pub async fn fetch(client: &reqwest::Client, url: &str) -> Result<Fetched, String> {
+    // a YouTube channel's page: go straight to its feed (the app doesn't read YouTube's pages)
+    if is_youtube_page(url) {
+        return match crate::youtube::channel_feed(client, url).await? {
+            Some(feed) => {
+                let (body, final_url, _) = get(client, &feed).await?;
+                parse(&body, &final_url)
+            }
+            None => Err("That YouTube address isn't a channel. Paste the channel's address (youtube.com/@name or /channel/…).".into()),
+        };
+    }
     let page = match get(client, url).await {
         Ok(p) => p,
         // Big sites (The Atlantic, many newspapers) turn away apps at their web pages but welcome
@@ -437,6 +442,29 @@ pub async fn fetch(client: &reqwest::Client, url: &str) -> Result<Fetched, Strin
         }
     }
     parse(&body, &final_url)
+}
+
+/// A page on youtube.com (a channel, a video, a /c/ address), as opposed to one of its feeds.
+fn is_youtube_page(url: &str) -> bool {
+    let host = url::Url::parse(url).ok().and_then(|u| u.host_str().map(|h| h.trim_start_matches("www.").trim_start_matches("m.").to_ascii_lowercase())).unwrap_or_default();
+    host == "youtube.com" && !url.contains("/feeds/videos.xml")
+}
+
+/// Where to ask for a feed that stopped answering: its site, then the front door of the site and of the feed's own
+/// address. Channels, watched pages and other addresses the app builds itself have nowhere else to look.
+pub fn places_to_look(feed_url: &str, site: &str) -> Vec<String> {
+    if crate::share::is_saved_feed(feed_url) || crate::watch::is_watch(feed_url) || feed_url.contains("youtube.com/") || feed_url.contains("news.google.com/") {
+        return vec![];
+    }
+    let mut out: Vec<String> = Vec::new();
+    let mut add = |u: String| if u != feed_url && !out.contains(&u) { out.push(u) };
+    for u in [site, feed_url] {
+        let Ok(p) = url::Url::parse(u) else { continue };
+        if !matches!(p.scheme(), "http" | "https") || p.host_str().is_none() { continue }
+        if u == site { add(p.to_string()); }
+        if let Ok(door) = p.join("/") { add(door.to_string()); }
+    }
+    out
 }
 
 /// Where sites usually keep their feed, tried in order from the site's front door.
@@ -876,6 +904,14 @@ mod tests {
     use super::reader_question;
 
     #[test]
+    fn where_a_lost_feed_may_be() {
+        assert_eq!(places_to_look("https://feeds.a.com/x", "https://a.com/blog/"), vec!["https://a.com/blog/", "https://a.com/", "https://feeds.a.com/"]);
+        assert_eq!(places_to_look("https://a.com/feed", ""), vec!["https://a.com/"]);
+        assert!(places_to_look("https://www.youtube.com/feeds/videos.xml?channel_id=UC1", "https://www.youtube.com/channel/UC1").is_empty());
+        assert!(places_to_look("saved:pages", "").is_empty());
+    }
+
+    #[test]
     fn questions_for_readers() {
         assert_eq!(reader_question("<p>I switched to paper notebooks this year.</p><p>What are you reading this winter?</p>"), "What are you reading this winter?");
         assert_eq!(reader_question("<p>Long post. Let me know if you found a better way to do this.</p>"), "Let me know if you found a better way to do this.");
@@ -1080,6 +1116,42 @@ Tools: https://example.com/tools?a=1&amp;b=2</media:description>
 
 // ------------------------------------------------------------------ pictures from the story's web page
 
+/// The first video a blog post shows in its own words: a YouTube player (as its watch address) or a video file.
+/// Never asks YouTube itself: its pages aren't read.
+pub async fn page_video(client: &reqwest::Client, link: &str) -> Option<String> {
+    let base = url::Url::parse(link).ok()?;
+    let host = base.host_str()?.trim_start_matches("www.").to_lowercase();
+    if ["youtube.com", "youtu.be", "youtube-nocookie.com"].iter().any(|h| host == *h || host.ends_with(&format!(".{h}"))) {
+        return None;
+    }
+    let mut resp = client.get(link).timeout(Duration::from_secs(12)).send().await.ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let final_url = resp.url().clone();
+    let mut buf: Vec<u8> = Vec::new();
+    while let Ok(Some(chunk)) = resp.chunk().await {
+        buf.extend_from_slice(&chunk);
+        if buf.len() > 1_500_000 {
+            break;
+        }
+    }
+    pick_page_video(&String::from_utf8_lossy(&buf), &final_url)
+}
+
+pub fn pick_page_video(html: &str, base: &url::Url) -> Option<String> {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| Regex::new(r#"(?is)<iframe\b[^>]*?\bsrc\s*=\s*["']?(?:https?:)?//(?:www\.)?youtube(?:-nocookie)?\.com/embed/([A-Za-z0-9_-]{11})|<video\b[^>]*?\ssrc\s*=\s*["']([^"']+)["']"#).unwrap());
+    // the post itself, past the page's header and menus
+    let from = ["class=\"entry-content", "entry-content", "<article", "<main"].iter().find_map(|m| html.find(m)).unwrap_or(0);
+    let c = re.captures(&html[from..])?;
+    if let Some(id) = c.get(1) {
+        return Some(format!("https://www.youtube.com/watch?v={}", id.as_str()));
+    }
+    let src = html_escape::decode_html_entities(c.get(2)?.as_str()).to_string();
+    base.join(&src).ok().filter(|u| u.scheme() == "https").map(|u| u.to_string())
+}
+
 /// The picture a web page offers for sharing (og:image, twitter:image or image_src), if any.
 /// Only reads the top of the page, where those tags live.
 pub async fn page_image(client: &reqwest::Client, link: &str) -> Option<String> {
@@ -1157,7 +1229,16 @@ pub fn pick_page_image(html: &str, base: &url::Url) -> Option<String> {
 
 #[cfg(test)]
 mod page_image_tests {
-    use super::pick_page_image;
+    use super::{pick_page_image, pick_page_video};
+
+    #[test]
+    fn finds_a_posts_video() {
+        let base = url::Url::parse("https://e.com/a/").unwrap();
+        let yt = r#"<header><video src="/top.mp4"></video></header><div class="entry-content wp"><p>Hi</p><iframe loading="lazy" title="Log" src="https://www.youtube.com/embed/VEx4KMzPegc?feature=oembed"></iframe></div>"#;
+        assert_eq!(pick_page_video(yt, &base).as_deref(), Some("https://www.youtube.com/watch?v=VEx4KMzPegc"));
+        assert_eq!(pick_page_video(r#"<article><video controls src="/v.mp4?a=1&amp;b=2"></video></article>"#, &base).as_deref(), Some("https://e.com/v.mp4?a=1&b=2"));
+        assert_eq!(pick_page_video("<article><p><a href='https://youtu.be/VEx4KMzPegc'>a link</a></p></article>", &base), None);
+    }
     #[test]
     fn picks_open_graph_and_resolves_relative() {
         let base = url::Url::parse("https://example.com/post/1").unwrap();

@@ -185,6 +185,12 @@ pub struct FeedRec {
     pub at: Option<String>,
     #[serde(default)]
     pub deleted: bool,
+    /// The address it had before it moved, so other devices move theirs instead of starting over (1.4.6 and later)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub was: Option<String>,
+    /// When it was followed, which is what an unfollow is weighed against (1.4.6 and later; `at` before that)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<String>,
 }
 
 /// Read / saved state for one story, found by its link. Stories you saved or highlighted carry
@@ -251,7 +257,12 @@ fn tombstone(conn: &Connection, kind: &str, key: &str) -> rusqlite::Result<Optio
 
 fn put_tombstone(conn: &Connection, kind: &str, key: &str, at: &Option<String>) -> rusqlite::Result<()> {
     if let Some(at) = at {
-        conn.execute("INSERT OR REPLACE INTO tombstones VALUES (?1, ?2, ?3)", params![kind, key, at])?;
+        // The latest deletion counts. An older one from another device must not replace it, or a third device's copy
+        // from in between would look newer than the deletion and come back.
+        conn.execute(
+            "INSERT INTO tombstones VALUES (?1, ?2, ?3) ON CONFLICT(kind, key) DO UPDATE SET at=excluded.at WHERE excluded.at > tombstones.at",
+            params![kind, key, at],
+        )?;
     }
     Ok(())
 }
@@ -271,11 +282,11 @@ pub fn export(conn: &Connection, device_id: &str, device_name: &str) -> rusqlite
 
     let mut st = conn.prepare(
         // starter feeds you never touched (no time) stay on this Mac
-        "SELECT f.url, f.title, fo.uid, f.updated_at FROM feeds f LEFT JOIN folders fo ON fo.id = f.folder_id
+        "SELECT f.url, f.title, fo.uid, f.updated_at, f.was, f.followed_at FROM feeds f LEFT JOIN folders fo ON fo.id = f.folder_id
          WHERE f.updated_at IS NOT NULL ORDER BY f.url",
     )?;
     f.feeds = st
-        .query_map([], |r| Ok(FeedRec { url: r.get(0)?, title: r.get(1)?, folder: r.get(2)?, at: r.get(3)?, deleted: false }))?
+        .query_map([], |r| Ok(FeedRec { url: r.get(0)?, title: r.get(1)?, folder: r.get(2)?, at: r.get(3)?, deleted: false, was: r.get(4)?, since: r.get(5)? }))?
         .collect::<rusqlite::Result<_>>()?;
 
     let mut st = conn.prepare(&format!(
@@ -336,7 +347,7 @@ pub fn export(conn: &Connection, device_id: &str, device_name: &str) -> rusqlite
         let at = Some(at);
         match kind.as_str() {
             "folder" => f.folders.push(FolderRec { uid: key, name: String::new(), at, deleted: true, parent: None }),
-            "feed" => f.feeds.push(FeedRec { url: key, title: String::new(), folder: None, at, deleted: true }),
+            "feed" => f.feeds.push(FeedRec { url: key, title: String::new(), folder: None, at, deleted: true, was: None, since: None }),
             "highlight" => f.highlights.push(HighlightRec {
                 uid: key, link: String::new(), text: String::new(), note: String::new(), start: -1,
                 created_at: String::new(), at, deleted: true,
@@ -452,14 +463,31 @@ pub fn merge(conn: &mut Connection, remote: &SyncFile) -> rusqlite::Result<Appli
         out.changes += changed;
     }
 
+    // Feeds that moved to a new address over there: move them here too, before their old address counts as deleted
+    for r in remote.feeds.iter().filter(|r| !r.deleted) {
+        let Some(was) = &r.was else { continue };
+        let old: Option<(i64, Option<String>)> =
+            tx.query_row("SELECT id, updated_at FROM feeds WHERE url=?1", [was], |x| Ok((x.get(0)?, x.get(1)?))).optional()?;
+        let Some((id, at)) = old else { continue };
+        if db::url_exists(&tx, &r.url)? || !newer(&r.at, &at) {
+            continue;
+        }
+        tx.execute("UPDATE feeds SET url=?1, was=?2, followed_at=?4 WHERE id=?3", params![r.url, was, id, r.since])?;
+        tx.execute("DELETE FROM tombstones WHERE kind='feed' AND key=?1", [&r.url])?;
+        out.changes += 1;
+    }
+
     // Feeds, by address
     for r in &remote.feeds {
         let local: Option<(i64, Option<String>)> = tx
             .query_row("SELECT id, updated_at FROM feeds WHERE url=?1", [&r.url], |x| Ok((x.get(0)?, x.get(1)?)))
             .optional()?;
+        // when it was followed there (a version before 1.4.6 only says when it last changed)
+        let since = r.since.clone().or_else(|| r.at.clone());
         if r.deleted {
-            if let Some((id, at)) = local {
-                if !newer(&at, &r.at) {
+            if let Some((id, _)) = local {
+                let followed: Option<String> = tx.query_row("SELECT COALESCE(followed_at, updated_at) FROM feeds WHERE id=?1", [id], |x| x.get(0))?;
+                if !newer(&followed, &r.at) {
                     tx.execute("DELETE FROM highlights WHERE item_id IN (SELECT id FROM items WHERE feed_id=?1)", [id])?;
                     tx.execute("DELETE FROM items WHERE feed_id=?1", [id])?;
                     tx.execute("DELETE FROM feeds WHERE id=?1", [id])?;
@@ -475,6 +503,8 @@ pub fn merge(conn: &mut Connection, remote: &SyncFile) -> rusqlite::Result<Appli
         };
         match local {
             Some((id, at)) => {
+                // followed again on another device: remember the later time here too
+                tx.execute("UPDATE feeds SET followed_at=?1 WHERE id=?2 AND ?1 > followed_at", params![r.since, id])?;
                 if newer(&r.at, &at) {
                     tx.execute(
                         "UPDATE feeds SET title=?1, folder_id=?2, updated_at=?3 WHERE id=?4",
@@ -484,12 +514,12 @@ pub fn merge(conn: &mut Connection, remote: &SyncFile) -> rusqlite::Result<Appli
                 }
             }
             None => {
-                if newer(&tombstone(&tx, "feed", &r.url)?, &r.at) || tombstone(&tx, "feed", &r.url)?.is_some() && r.at.is_none() {
+                if newer(&tombstone(&tx, "feed", &r.url)?, &since) || tombstone(&tx, "feed", &r.url)?.is_some() && r.at.is_none() {
                     continue;
                 }
                 tx.execute(
-                    "INSERT INTO feeds(url, title, folder_id, updated_at) VALUES (?1, ?2, ?3, ?4)",
-                    params![r.url, r.title, folder_id, r.at],
+                    "INSERT INTO feeds(url, title, folder_id, updated_at, followed_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![r.url, r.title, folder_id, r.at, since],
                 )?;
                 tx.execute("DELETE FROM tombstones WHERE kind='feed' AND key=?1", [&r.url])?;
                 out.new_feeds.push(tx.last_insert_rowid());
@@ -930,6 +960,90 @@ mod tests {
 
         // A second merge of the same file changes nothing
         assert_eq!(merge(&mut b, &after).unwrap().changes, 0);
+    }
+
+    #[test]
+    fn a_moved_feed_and_an_undone_unfollow_reach_the_other_device() {
+        let (mut a, _da) = fresh("mv1");
+        let (mut b, _db) = fresh("mv2");
+        let fa = db::add_feed(&a, "https://ex.com/old", "Ex", "", None).unwrap();
+        story(&mut a, fa, "https://ex.com/1");
+        let id = db::items(&a, 9).unwrap()[0].id.clone();
+        db::mark(&mut a, &[id.clone()], None, Some(true), "2026-12-01T00:00:00Z").unwrap();
+        db::add_highlight(&a, &id, "words", "n", 0, "2026-12-01T00:00:00Z").unwrap();
+        merge(&mut b, &export(&a, "A", "a").unwrap()).unwrap();
+        let fb = db::feeds(&b).unwrap()[0].id;
+
+        pause();
+        db::move_feed(&mut a, fa, "https://ex.com/new").unwrap();
+        merge(&mut b, &export(&a, "A", "a").unwrap()).unwrap();
+        let f = db::feeds(&b).unwrap();
+        assert_eq!((f.len(), f[0].id, f[0].url.as_str()), (1, fb, "https://ex.com/new"));
+        assert!(db::items(&b, 9).unwrap()[0].saved);
+        assert_eq!(db::highlights(&b).unwrap().len(), 1);
+        merge(&mut a, &export(&b, "B", "b").unwrap()).unwrap();
+        assert_eq!(db::feeds(&a).unwrap().len(), 1);
+
+        // unfollowed here, already gone there, then undone here: it comes back there with what was saved
+        pause();
+        db::remove_feeds(&mut a, &[fa]).unwrap();
+        merge(&mut b, &export(&a, "A", "a").unwrap()).unwrap();
+        assert!(db::feeds(&b).unwrap().is_empty());
+        pause();
+        db::undo_remove_feeds(&mut a).unwrap();
+        merge(&mut b, &export(&a, "A", "a").unwrap()).unwrap();
+        assert_eq!(db::feeds(&b).unwrap().len(), 1);
+        assert!(db::items(&b, 9).unwrap()[0].saved);
+        assert_eq!(db::highlights(&b).unwrap().len(), 1);
+        merge(&mut a, &export(&b, "B", "b").unwrap()).unwrap();
+        assert_eq!((db::feeds(&a).unwrap().len(), db::highlights(&a).unwrap().len()), (1, 1));
+    }
+
+    #[test]
+    fn an_old_unfollow_elsewhere_cant_bring_a_feed_back() {
+        let url = "https://ex.com/feed";
+        let (mut mac, _d) = fresh("back1");
+        db::add_feed(&mac, url, "Ex", "", None).unwrap();
+        let mut old_unfollow = export(&mac, "P", "iPad").unwrap(); // unfollowed there long ago, before it was followed again
+        old_unfollow.feeds[0].deleted = true;
+        old_unfollow.feeds[0].at = Some("2020-01-01T00:00:00.000Z".into());
+        let still_has_it = export(&mac, "Q", "old Mac").unwrap(); // a device that hasn't been opened since
+        pause();
+        let id = db::feeds(&mac).unwrap()[0].id;
+        db::remove_feeds(&mut mac, &[id]).unwrap();
+        for _ in 0..2 {
+            for peer in [&old_unfollow, &still_has_it] {
+                merge(&mut mac, peer).unwrap();
+                assert!(db::feeds(&mac).unwrap().is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn sorting_a_feed_elsewhere_doesnt_undo_an_unfollow_but_following_again_does() {
+        let url = "https://ex.com/feed";
+        let (mut mac, _d) = fresh("sort1");
+        let (mut phone, _e) = fresh("sort2");
+        db::add_feed(&mac, url, "Ex", "", None).unwrap();
+        merge(&mut phone, &export(&mac, "A", "Mac").unwrap()).unwrap();
+        pause();
+        let id = db::feeds(&mac).unwrap()[0].id;
+        db::remove_feeds(&mut mac, &[id]).unwrap();
+        pause();
+        // the phone hasn't heard yet, and puts it in a folder
+        let f = db::folder_named(&phone, "Web").unwrap();
+        let pid = db::feeds(&phone).unwrap()[0].id;
+        db::set_feed_folder(&phone, pid, Some(f)).unwrap();
+        merge(&mut mac, &export(&phone, "B", "iPhone").unwrap()).unwrap();
+        assert!(db::feeds(&mac).unwrap().is_empty());
+        merge(&mut phone, &export(&mac, "A", "Mac").unwrap()).unwrap();
+        assert!(db::feeds(&phone).unwrap().is_empty());
+        // following it again on purpose brings it back everywhere
+        pause();
+        db::add_feed(&phone, url, "Ex", "", None).unwrap();
+        merge(&mut mac, &export(&phone, "B", "iPhone").unwrap()).unwrap();
+        merge(&mut phone, &export(&mac, "A", "Mac").unwrap()).unwrap();
+        assert_eq!((db::feeds(&mac).unwrap().len(), db::feeds(&phone).unwrap().len()), (1, 1));
     }
 
     #[test]

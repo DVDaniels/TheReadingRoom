@@ -23,7 +23,7 @@ pub const DEFAULT_FEEDS: &[(&str, &str)] = &[
     ("Hacker News: Who is hiring?", "https://hnrss.org/whoishiring/jobs"),
 ];
 
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, serde::Deserialize, Clone, Debug)]
 pub struct Folder {
     pub id: i64,
     pub name: String,
@@ -47,6 +47,8 @@ pub struct Feed {
     pub latest: Option<String>,
     /// The feed accepts tips (its value tag): JSON {kind, names, address}, or empty
     pub tips: String,
+    /// When it stopped answering (empty while it works), for the feed checkup
+    pub err_since: Option<String>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -259,6 +261,18 @@ pub fn open(path: &Path, seed_defaults: bool) -> rusqlite::Result<Connection> {
     if !has_column(&conn, "folders", "parent_id")? {
         conn.execute("ALTER TABLE folders ADD COLUMN parent_id INTEGER", [])?;
     }
+    // Version 1.4.6: since when a feed hasn't answered, and the address a feed had before it moved
+    for col in ["err_since", "was"] {
+        if !has_column(&conn, "feeds", col)? {
+            conn.execute(&format!("ALTER TABLE feeds ADD COLUMN {col} TEXT"), [])?;
+        }
+    }
+    // When you followed it: unlike updated_at, putting it in a folder or renaming it doesn't change this, so an unfollow
+    // on another device isn't undone by tidying folders here (David, Dec 25: "I unfollowed and it came back")
+    if !has_column(&conn, "feeds", "followed_at")? {
+        conn.execute("ALTER TABLE feeds ADD COLUMN followed_at TEXT", [])?;
+        conn.execute("UPDATE feeds SET followed_at = updated_at", [])?;
+    }
     conn.execute_batch(TRACKING)?;
     // Search everything: a light copy (title, link, a bit of the summary) of stories as they're trimmed away
     conn.execute_batch("CREATE TABLE IF NOT EXISTS archive (id TEXT PRIMARY KEY, feed_id INTEGER, title TEXT NOT NULL, link TEXT DEFAULT '',
@@ -295,9 +309,10 @@ const TRACKING: &str = "
       WHEN OLD.uid IS NOT NULL AND NOT EXISTS (SELECT 1 FROM meta WHERE key = 'sync_applying')
       BEGIN INSERT OR REPLACE INTO tombstones VALUES ('folder', OLD.uid, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')); END;
 
-    CREATE TRIGGER IF NOT EXISTS t_feeds_ins AFTER INSERT ON feeds
+    DROP TRIGGER IF EXISTS t_feeds_ins;
+    CREATE TRIGGER t_feeds_ins AFTER INSERT ON feeds
       WHEN NOT EXISTS (SELECT 1 FROM meta WHERE key = 'sync_applying')
-      BEGIN UPDATE feeds SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = NEW.id;
+      BEGIN UPDATE feeds SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), followed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = NEW.id;
             DELETE FROM tombstones WHERE kind = 'feed' AND key = NEW.url; END;
     CREATE TRIGGER IF NOT EXISTS t_feeds_upd AFTER UPDATE OF title, folder_id ON feeds
       WHEN NOT EXISTS (SELECT 1 FROM meta WHERE key = 'sync_applying')
@@ -406,6 +421,177 @@ pub fn delete_folder(conn: &Connection, id: i64) -> rusqlite::Result<()> {
     Ok(())
 }
 
+/// One folder of "Sort my feeds": one you have (`folder_id`), or a new one by name; and the feeds that go in it.
+#[derive(serde::Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct SortGroup {
+    #[serde(default)]
+    pub folder_id: Option<i64>,
+    #[serde(default)]
+    pub name: String,
+    pub feeds: Vec<i64>,
+}
+
+/// What a sort did, so Undo can put exactly that back.
+#[derive(Serialize, serde::Deserialize, Default, Debug, PartialEq)]
+pub struct Sorted {
+    /// folders the sort made
+    pub made: Vec<i64>,
+    /// (feed, the folder it went into)
+    pub moved: Vec<(i64, i64)>,
+}
+
+/// Put loose feeds into folders, all together or not at all. Only feeds that are still in no folder move.
+pub fn sort_feeds(conn: &mut Connection, groups: &[SortGroup]) -> rusqlite::Result<Sorted> {
+    let tx = conn.transaction()?;
+    let mut out = Sorted::default();
+    for g in groups {
+        let mut loose = vec![];
+        for id in &g.feeds {
+            let free: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM feeds WHERE id=?1 AND (folder_id IS NULL OR folder_id NOT IN (SELECT id FROM folders)))", [id], |r| r.get(0))?;
+            if free { loose.push(*id) }
+        }
+        let name: String = g.name.trim().chars().take(60).collect();
+        if loose.is_empty() || (g.folder_id.is_none() && name.is_empty()) { continue }
+        let known: Option<i64> = match g.folder_id {
+            Some(id) => tx.query_row("SELECT id FROM folders WHERE id=?1", [id], |r| r.get(0)).optional()?,
+            None => tx.query_row("SELECT id FROM folders WHERE name=?1 COLLATE NOCASE", [&name], |r| r.get(0)).optional()?,
+        };
+        let folder = match known {
+            Some(id) => id,
+            None if name.is_empty() => continue, // a folder that went away meanwhile
+            None => { let id = folder_named(&tx, &name)?; out.made.push(id); id }
+        };
+        for id in loose {
+            set_feed_folder(&tx, id, Some(folder))?;
+            out.moved.push((id, folder));
+        }
+    }
+    tx.commit()?;
+    Ok(out)
+}
+
+/// Undo a sort: feeds still where it put them come out again, and the folders it made go if nothing else is in them.
+pub fn unsort_feeds(conn: &mut Connection, done: &Sorted) -> rusqlite::Result<usize> {
+    let tx = conn.transaction()?;
+    let mut n = 0;
+    for (feed, folder) in &done.moved {
+        n += tx.execute("UPDATE feeds SET folder_id=NULL WHERE id=?1 AND folder_id=?2", params![feed, folder])?;
+    }
+    for id in &done.made {
+        let used: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM feeds WHERE folder_id=?1) OR EXISTS(SELECT 1 FROM folders WHERE parent_id=?1)", [id], |r| r.get(0))?;
+        if !used { delete_folder(&tx, *id)?; }
+    }
+    tx.commit()?;
+    Ok(n)
+}
+
+/// One folder of "Tidy my folders": where it is (or a new one's name, and the folder it goes inside), and the feeds
+/// that move into it, each with the folder it was in when the ideas were made.
+#[derive(serde::Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct TidyGroup {
+    #[serde(default)]
+    pub folder_id: Option<i64>,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub parent: Option<i64>,
+    pub feeds: Vec<(i64, Option<i64>)>,
+}
+
+/// What a tidy did, so Undo can put exactly that back.
+#[derive(Serialize, serde::Deserialize, Default, Debug)]
+pub struct Tidied {
+    pub made: Vec<i64>,
+    /// (feed, the folder it was in, the folder it went into)
+    pub moved: Vec<(i64, Option<i64>, i64)>,
+    /// folders left empty by it, which it removed
+    pub dropped: Vec<Folder>,
+}
+
+fn folder_in_use(conn: &Connection, id: i64) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM feeds WHERE folder_id=?1) OR EXISTS(SELECT 1 FROM folders WHERE parent_id=?1)", [id], |r| r.get(0))
+}
+
+/// Move feeds between folders, all together or not at all. A feed that has moved since the ideas were made stays put.
+/// `drop`: folders to remove if this leaves them with nothing in them.
+pub fn tidy_feeds(conn: &mut Connection, groups: &[TidyGroup], drop: &[i64]) -> rusqlite::Result<Tidied> {
+    let tx = conn.transaction()?;
+    let mut out = Tidied::default();
+    for g in groups {
+        let mut go = vec![];
+        for (id, from) in &g.feeds {
+            let there: Option<Option<i64>> = tx.query_row(
+                "SELECT (SELECT id FROM folders WHERE id=feeds.folder_id) FROM feeds WHERE id=?1", [id], |r| r.get(0)).optional()?;
+            if there == Some(*from) { go.push((*id, *from)) }
+        }
+        let name: String = g.name.trim().chars().take(60).collect();
+        if go.is_empty() { continue }
+        let known: Option<i64> = match g.folder_id {
+            Some(id) => tx.query_row("SELECT id FROM folders WHERE id=?1", [id], |r| r.get(0)).optional()?,
+            None => tx.query_row("SELECT id FROM folders WHERE name=?1 COLLATE NOCASE", [&name], |r| r.get(0)).optional()?,
+        };
+        let folder = match known {
+            Some(id) => id,
+            None if g.folder_id.is_some() || name.is_empty() => continue, // a folder that went away meanwhile
+            None => { let id = folder_named_in(&tx, &name, g.parent)?; out.made.push(id); id }
+        };
+        for (id, from) in go {
+            if from == Some(folder) { continue }
+            set_feed_folder(&tx, id, Some(folder))?;
+            out.moved.push((id, from, folder));
+        }
+    }
+    for id in drop {
+        let emptied = out.moved.iter().any(|m| m.1 == Some(*id)); // only one this emptied, never one that was already empty
+        if !emptied || out.made.contains(id) || folder_in_use(&tx, *id)? { continue }
+        if let Some(f) = folders(&tx)?.into_iter().find(|f| f.id == *id) {
+            delete_folder(&tx, *id)?;
+            out.dropped.push(f);
+        }
+    }
+    tx.commit()?;
+    Ok(out)
+}
+
+/// Undo a tidy: removed folders come back, feeds still where it put them go back to where they were, and the folders
+/// it made go if nothing else is in them.
+pub fn untidy_feeds(conn: &mut Connection, done: &Tidied) -> rusqlite::Result<usize> {
+    let tx = conn.transaction()?;
+    let mut back = std::collections::HashMap::new(); // a removed folder's id, and the one that stands for it now
+    for f in &done.dropped {
+        let same: Option<i64> = tx.query_row("SELECT id FROM folders WHERE name=?1 COLLATE NOCASE", [&f.name], |r| r.get(0)).optional()?;
+        let id = match same {
+            Some(id) => id,
+            None => {
+                tx.execute("INSERT INTO folders(id, name) VALUES (?1, ?2)", params![f.id, f.name])?;
+                let top: Option<i64> = match f.parent_id {
+                    Some(p) => tx.query_row("SELECT id FROM folders WHERE id=?1 AND parent_id IS NULL", [p], |r| r.get(0)).optional()?,
+                    None => None,
+                };
+                if top.is_some() { set_folder_parent(&tx, f.id, top)?; }
+                f.id
+            }
+        };
+        back.insert(f.id, id);
+    }
+    let mut n = 0;
+    for (feed, from, to) in &done.moved {
+        let from = from.map(|id| back.get(&id).copied().unwrap_or(id));
+        n += tx.execute(
+            "UPDATE feeds SET folder_id=(SELECT id FROM folders WHERE id=?1) WHERE id=?2 AND folder_id=?3", params![from, feed, to])?;
+    }
+    for id in &done.made {
+        if !folder_in_use(&tx, *id)? { delete_folder(&tx, *id)?; }
+    }
+    tx.commit()?;
+    Ok(n)
+}
+
 pub fn set_feed_folder(conn: &Connection, feed_id: i64, folder_id: Option<i64>) -> rusqlite::Result<()> {
     conn.execute("UPDATE feeds SET folder_id=?1 WHERE id=?2", params![folder_id, feed_id])?;
     Ok(())
@@ -426,12 +612,13 @@ fn feed_from_row(r: &rusqlite::Row) -> rusqlite::Result<Feed> {
         recent: r.get(8)?,
         latest: r.get(9)?,
         tips: r.get::<_, Option<String>>(10)?.unwrap_or_default(),
+        err_since: r.get(11)?,
     })
 }
 
 const FEED_COLS: &str = "id, url, title, site, status, error, last_fetched, folder_id,
     (SELECT COUNT(*) FROM items i WHERE i.feed_id = feeds.id AND i.date >= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-30 days')) AS recent,
-    (SELECT MAX(date) FROM items i WHERE i.feed_id = feeds.id) AS latest, tips";
+    (SELECT MAX(date) FROM items i WHERE i.feed_id = feeds.id) AS latest, tips, err_since";
 
 pub fn feeds(conn: &Connection) -> rusqlite::Result<Vec<Feed>> {
     let mut st = conn.prepare(&format!("SELECT {FEED_COLS} FROM feeds ORDER BY title COLLATE NOCASE"))?;
@@ -487,6 +674,166 @@ pub fn remove_feed(conn: &Connection, id: i64) -> rusqlite::Result<()> {
     conn.execute("DELETE FROM items WHERE feed_id=?1", [id])?;
     conn.execute("DELETE FROM feeds WHERE id=?1", [id])?;
     Ok(())
+}
+
+/// What "Add my YouTube subscriptions" did, so Undo can take exactly that back.
+#[derive(Serialize, serde::Deserialize, Default, Debug)]
+pub struct Followed {
+    /// the feeds it added
+    pub feeds: Vec<i64>,
+    pub folder: Option<i64>,
+    /// the folder is new
+    pub made: bool,
+}
+
+/// Follow YouTube channels (id, name), all together or not at all, in one folder: `folder_id`, or the folder called
+/// `name`, made if needed; with neither, in no folder. Channels you already follow stay as and where they are.
+pub fn follow_channels(conn: &mut Connection, channels: &[(String, String)], folder_id: Option<i64>, name: &str) -> rusqlite::Result<Followed> {
+    let tx = conn.transaction()?;
+    let mut have: std::collections::HashSet<String> = {
+        let mut st = tx.prepare("SELECT url FROM feeds WHERE url LIKE '%youtube.com/%'")?;
+        let l = st.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        l.iter().filter_map(|u| crate::youtube::channel_from_url(u)).collect()
+    };
+    let new: Vec<_> = channels.iter().filter(|(id, _)| crate::ytsubs::is_channel_id(id) && have.insert(id.clone())).collect();
+    let mut out = Followed::default();
+    if new.is_empty() {
+        return Ok(out);
+    }
+    let name: String = name.trim().chars().take(60).collect();
+    let known: Option<i64> = match folder_id {
+        Some(id) => tx.query_row("SELECT id FROM folders WHERE id=?1", [id], |r| r.get(0)).optional()?,
+        None => tx.query_row("SELECT id FROM folders WHERE name=?1 COLLATE NOCASE", [&name], |r| r.get(0)).optional()?,
+    };
+    out.folder = known;
+    if known.is_none() && !name.is_empty() {
+        out.folder = Some(folder_named(&tx, &name)?);
+        out.made = true;
+    }
+    for (id, title) in new {
+        let title: String = title.trim().chars().take(200).collect();
+        let title = if title.is_empty() { "YouTube channel" } else { &title };
+        if let Some(feed) = add_feed_if_new(&tx, &crate::ytsubs::feed_url(id), title, out.folder)? {
+            out.feeds.push(feed);
+        }
+    }
+    tx.commit()?;
+    Ok(out)
+}
+
+/// Undo `follow_channels`: the feeds it added go, and the folder it made too if nothing else is in it.
+pub fn unfollow_channels(conn: &mut Connection, done: &Followed) -> rusqlite::Result<usize> {
+    let tx = conn.transaction()?;
+    let mut n = 0;
+    for id in &done.feeds {
+        if tx.query_row("SELECT EXISTS(SELECT 1 FROM feeds WHERE id=?1)", [id], |r| r.get(0))? {
+            remove_feed(&tx, *id)?;
+            n += 1;
+        }
+    }
+    if let (true, Some(id)) = (done.made, done.folder) {
+        if !folder_in_use(&tx, id)? { delete_folder(&tx, id)?; }
+    }
+    tx.commit()?;
+    Ok(n)
+}
+
+/// Unfollow several feeds at once (the feed checkup), keeping a copy so it can be undone until the next time or
+/// until the app closes.
+pub fn remove_feeds(conn: &mut Connection, ids: &[i64]) -> rusqlite::Result<usize> {
+    let tx = conn.transaction()?;
+    let list = if ids.is_empty() { "-1".to_string() } else { ids.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(",") };
+    tx.execute_batch(&format!(
+        "DROP TABLE IF EXISTS temp.gone_feeds; DROP TABLE IF EXISTS temp.gone_items; DROP TABLE IF EXISTS temp.gone_highlights;
+         CREATE TEMP TABLE gone_feeds AS SELECT * FROM main.feeds WHERE id IN ({list});
+         CREATE TEMP TABLE gone_items AS SELECT * FROM main.items WHERE feed_id IN ({list});
+         CREATE TEMP TABLE gone_highlights AS SELECT * FROM main.highlights WHERE item_id IN (SELECT id FROM main.items WHERE feed_id IN ({list}));"
+    ))?;
+    let n = tx.query_row("SELECT COUNT(*) FROM temp.gone_feeds", [], |r| r.get::<_, i64>(0))? as usize;
+    for id in ids {
+        remove_feed(&tx, *id)?;
+    }
+    tx.commit()?;
+    Ok(n)
+}
+
+/// Bring back what `remove_feeds` last took away: the feeds, their stories (read and saved marks too) and highlights.
+/// Highlights get a new sync id, because the old one may already be marked as deleted on your other devices.
+pub fn undo_remove_feeds(conn: &mut Connection) -> rusqlite::Result<usize> {
+    let tx = conn.transaction()?;
+    let kept: i64 = tx.query_row("SELECT COUNT(*) FROM sqlite_temp_master WHERE name='gone_feeds'", [], |r| r.get(0))?;
+    if kept == 0 {
+        return Ok(0);
+    }
+    let n = tx.execute("INSERT OR IGNORE INTO main.feeds SELECT * FROM temp.gone_feeds", [])?;
+    // the saved and read marks count as made now, so they also win on a device that already let the feed go
+    tx.execute_batch(
+        "UPDATE temp.gone_highlights SET uid = lower(hex(randomblob(16)));
+         INSERT OR IGNORE INTO main.items SELECT * FROM temp.gone_items WHERE feed_id IN (SELECT id FROM main.feeds);
+         INSERT OR IGNORE INTO main.highlights SELECT * FROM temp.gone_highlights WHERE item_id IN (SELECT id FROM main.items);
+         DROP TABLE temp.gone_feeds; DROP TABLE temp.gone_items; DROP TABLE temp.gone_highlights;",
+    )?;
+    tx.commit()?;
+    Ok(n)
+}
+
+/// A feed that moved: the same feed, with its stories, folder and name, at its new address.
+pub fn move_feed(conn: &mut Connection, id: i64, url: &str) -> rusqlite::Result<()> {
+    let tx = conn.transaction()?;
+    let old: String = tx.query_row("SELECT url FROM feeds WHERE id=?1", [id], |r| r.get(0))?;
+    tx.execute(
+        "UPDATE feeds SET url=?1, was=?2, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), followed_at=strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id=?3",
+        params![url, old, id],
+    )?;
+    tx.execute("INSERT OR REPLACE INTO tombstones VALUES ('feed', ?1, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))", [&old])?;
+    tx.execute("DELETE FROM tombstones WHERE kind='feed' AND key=?1", [url])?;
+    tx.commit()
+}
+
+/// What the feed checkup needs to know about a feed before suggesting anything.
+#[derive(Serialize, Clone, Debug)]
+pub struct FeedFacts {
+    pub id: i64,
+    /// The usual number of days between its posts (only for feeds quiet for a while, with a few posts to go by)
+    pub pace: Option<f64>,
+    pub saved: i64,
+    pub highlights: i64,
+}
+
+pub fn feed_facts(conn: &Connection) -> rusqlite::Result<Vec<FeedFacts>> {
+    let mut st = conn.prepare(
+        "SELECT f.id, (SELECT COUNT(*) FROM items i WHERE i.feed_id=f.id AND i.saved=1),
+                (SELECT COUNT(*) FROM highlights h JOIN items i ON i.id=h.item_id WHERE i.feed_id=f.id),
+                COALESCE((SELECT MAX(date) FROM items i WHERE i.feed_id=f.id) < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-80 days'), 0)
+         FROM feeds f WHERE f.url NOT LIKE 'saved:%'",
+    )?;
+    let rows: Vec<(FeedFacts, bool)> = st
+        .query_map([], |r| Ok((FeedFacts { id: r.get(0)?, pace: None, saved: r.get(1)?, highlights: r.get(2)? }, r.get(3)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut dates = conn.prepare("SELECT DISTINCT substr(date, 1, 10) FROM items WHERE feed_id=?1 ORDER BY date DESC LIMIT 13")?;
+    let mut out = Vec::with_capacity(rows.len());
+    for (mut f, quiet) in rows {
+        if quiet {
+            let days: Vec<chrono::NaiveDate> = dates
+                .query_map([f.id], |r| r.get::<_, String>(0))?
+                .filter_map(|d| d.ok().and_then(|d| chrono::NaiveDate::parse_from_str(&d, "%Y-%m-%d").ok()))
+                .collect();
+            f.pace = usual_gap(&days);
+        }
+        out.push(f);
+    }
+    Ok(out)
+}
+
+/// The middle gap, in days, between posts (newest first). It takes four posts on different days to call it a pace.
+fn usual_gap(days: &[chrono::NaiveDate]) -> Option<f64> {
+    if days.len() < 4 {
+        return None;
+    }
+    let mut gaps: Vec<i64> = days.windows(2).map(|w| (w[0] - w[1]).num_days()).collect();
+    gaps.sort_unstable();
+    let m = gaps.len() / 2;
+    Some(if gaps.len() % 2 == 1 { gaps[m] as f64 } else { (gaps[m - 1] + gaps[m]) as f64 / 2.0 })
 }
 
 pub fn rename_feed(conn: &Connection, id: i64, title: &str) -> rusqlite::Result<()> {
@@ -585,7 +932,7 @@ pub fn set_page_image(conn: &Connection, id: &str, image: &str) -> rusqlite::Res
 
 pub fn feed_error(conn: &Connection, id: i64, msg: &str, now: &str) -> rusqlite::Result<()> {
     conn.execute(
-        "UPDATE feeds SET status='error', error=?1, last_fetched=?2 WHERE id=?3",
+        "UPDATE feeds SET status='error', error=?1, last_fetched=?2, err_since=COALESCE(err_since, ?2) WHERE id=?3",
         params![msg, now, id],
     )?;
     Ok(())
@@ -601,6 +948,10 @@ pub fn store_fetch(
     now: &str,
 ) -> rusqlite::Result<usize> {
     let tx = conn.transaction()?;
+    // unfollowed while it was being checked: its stories would belong to no feed
+    if !tx.query_row("SELECT EXISTS(SELECT 1 FROM feeds WHERE id=?1)", [feed.id], |r| r.get(0))? {
+        return Ok(0);
+    }
     let mut added = 0;
     for it in items {
         // Already have it (by id, or by link for stories carried over from older versions)?
@@ -667,7 +1018,7 @@ pub fn store_fetch(
     };
     let site = if site.is_empty() { feed.site.clone() } else { site.to_string() };
     tx.execute(
-        "UPDATE feeds SET status='ok', error='', site=?1, title=?2, last_fetched=?3 WHERE id=?4",
+        "UPDATE feeds SET status='ok', error='', err_since=NULL, site=?1, title=?2, last_fetched=?3 WHERE id=?4",
         params![site, title, now, feed.id],
     )?;
     // Before trimming old stories away, keep a light copy of them for Search everything
@@ -749,6 +1100,144 @@ pub fn set_meta(conn: &Connection, key: &str, value: &str) -> rusqlite::Result<(
 mod tests {
     use super::*;
 
+    fn checkup_db(name: &str) -> Connection {
+        let dir = std::env::temp_dir().join(format!("rr-checkup-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        open(&dir.join("t.db"), false).unwrap()
+    }
+    fn posts(c: &mut Connection, feed_id: i64, dates: &[&str]) {
+        let f = feed(c, feed_id).unwrap().unwrap();
+        let items: Vec<NewItem> = dates.iter().map(|d| NewItem {
+            id: format!("{feed_id}-{d}"), title: "T".into(), link: format!("https://x{feed_id}.com/{d}"), date: format!("{d}T00:00:00Z"), comments: -1, ..Default::default()
+        }).collect();
+        store_fetch(c, &f, "", "", &items, "2026-12-01T00:00:00Z").unwrap();
+    }
+
+    #[test]
+    fn sort_loose_feeds_and_undo() {
+        let mut c = checkup_db("sort");
+        c.execute("DELETE FROM feeds", []).unwrap();
+        let mine = folder_named(&c, "Food & Gardens").unwrap();
+        let kept = add_feed(&c, "https://kept.example/feed", "Kept", "", Some(mine)).unwrap();
+        let ids: Vec<i64> = (0..4).map(|i| add_feed(&c, &format!("https://f{i}.example/feed"), &format!("F{i}"), "", None).unwrap()).collect();
+        let at = |c: &Connection, id: i64| -> Option<i64> { c.query_row("SELECT folder_id FROM feeds WHERE id=?1", [id], |r| r.get(0)).unwrap() };
+        let g = |folder_id, name: &str, feeds: &[i64]| SortGroup { folder_id, name: name.into(), feeds: feeds.to_vec() };
+        let done = sort_feeds(&mut c, &[
+            g(None, "Books", &[ids[0], ids[1], kept]),
+            g(Some(mine), "", &[ids[2]]),
+            g(Some(99_999), "", &[ids[3]]),
+            g(None, "  ", &[ids[3]]),
+        ]).unwrap();
+        assert_eq!(done.made.len(), 1);
+        assert_eq!(done.moved.len(), 3);
+        assert_eq!(at(&c, kept), Some(mine), "a feed in your own folder never moves");
+        assert_eq!(at(&c, ids[2]), Some(mine));
+        assert_eq!(at(&c, ids[3]), None);
+        // a name you already use joins that folder, any case
+        let again = sort_feeds(&mut c, &[g(None, "books", &[ids[3]])]).unwrap();
+        assert!(again.made.is_empty());
+        assert_eq!(at(&c, ids[3]), at(&c, ids[0]));
+        // Undo leaves alone what you moved since, and a folder that still holds something
+        set_feed_folder(&c, ids[1], Some(mine)).unwrap();
+        assert_eq!(unsort_feeds(&mut c, &done).unwrap(), 2);
+        assert_eq!((at(&c, ids[0]), at(&c, ids[1]), at(&c, ids[2])), (None, Some(mine), None));
+        assert!(folders(&c).unwrap().iter().any(|f| f.name == "Books"), "the second sort still uses it");
+        assert_eq!(unsort_feeds(&mut c, &again).unwrap(), 1);
+        let left = Sorted { made: done.made, moved: vec![] };
+        unsort_feeds(&mut c, &left).unwrap();
+        assert_eq!(folders(&c).unwrap().iter().map(|f| f.name.clone()).collect::<Vec<_>>(), ["Food & Gardens"]);
+        assert_eq!(at(&c, kept), Some(mine));
+    }
+
+    #[test]
+    fn tidy_folders_and_undo() {
+        let mut c = checkup_db("tidy");
+        c.execute("DELETE FROM feeds", []).unwrap();
+        let [tech, food, recipes, empty] = ["Tech", "Food", "Recipes", "Empty"].map(|n| folder_named(&c, n).unwrap());
+        let sub = folder_named_in(&c, "Bread", Some(food)).unwrap();
+        let mut n = 0;
+        let mut add = |c: &Connection, f: Option<i64>| { n += 1; add_feed(c, &format!("https://t{n}.example/feed"), &format!("T{n}"), "", f).unwrap() };
+        let (code, code2, soup, stew, rye, loose, loaf) = (add(&c, Some(tech)), add(&c, Some(tech)), add(&c, Some(recipes)), add(&c, Some(food)), add(&c, Some(tech)), add(&c, None), add(&c, Some(sub)));
+        let all = [code, code2, soup, stew, rye, loose, loaf];
+        let at = |c: &Connection| -> Vec<Option<i64>> { all.iter().map(|id| c.query_row("SELECT folder_id FROM feeds WHERE id=?1", [id], |r| r.get(0)).unwrap()).collect() };
+        let shape = |c: &Connection| folders(c).unwrap().into_iter().map(|f| (f.id, f.name, f.parent_id)).collect::<Vec<_>>();
+        let (was, had) = (at(&c), shape(&c));
+        let ideas = [
+            TidyGroup { folder_id: None, name: "Web & Coding".into(), parent: Some(tech), feeds: vec![(code, Some(tech)), (code2, Some(tech))] },
+            TidyGroup { folder_id: Some(food), name: String::new(), parent: None, feeds: vec![(soup, Some(recipes)), (rye, Some(tech)), (loose, None), (loaf, Some(sub)), (stew, Some(recipes))] },
+            TidyGroup { folder_id: Some(99_999), name: "Gone".into(), parent: None, feeds: vec![(rye, Some(food))] },
+        ];
+        let done = tidy_feeds(&mut c, &ideas, &[recipes, sub, tech, empty]).unwrap();
+        assert_eq!((done.made.len(), done.moved.len()), (1, 6), "stew wasn't where the idea said, so it stays");
+        let web = done.made[0];
+        assert_eq!(at(&c), [Some(web), Some(web), Some(food), Some(food), Some(food), Some(food), Some(food)]);
+        assert_eq!(folders(&c).unwrap().iter().find(|f| f.id == web).unwrap().parent_id, Some(tech));
+        assert_eq!(done.dropped.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["Recipes", "Bread"], "Tech still holds a folder; Empty was empty before");
+        assert_eq!(untidy_feeds(&mut c, &done).unwrap(), 6);
+        assert_eq!((at(&c), shape(&c)), (was, had), "Undo puts everything back, folders inside folders too");
+        // Undo leaves alone what you moved since, and joins a folder you've made again under the same name
+        let done = tidy_feeds(&mut c, &ideas, &[recipes, sub]).unwrap();
+        set_feed_folder(&c, code, None).unwrap();
+        let again = folder_named(&c, "recipes").unwrap();
+        assert_eq!(untidy_feeds(&mut c, &done).unwrap(), 5);
+        let now = at(&c);
+        assert_eq!((now[0], now[1], now[2], now[6]), (None, Some(tech), Some(again), Some(sub)));
+        assert!(!folders(&c).unwrap().iter().any(|f| f.name == "Web & Coding"));
+    }
+
+    #[test]
+    fn unfollow_several_and_undo() {
+        let mut c = checkup_db("undo");
+        let folder = folder_named(&c, "Friends").unwrap();
+        let a = add_feed(&c, "https://a.com/feed", "A", "", Some(folder)).unwrap();
+        let b = add_feed(&c, "https://b.com/feed", "B", "", None).unwrap();
+        let keep = add_feed(&c, "https://k.com/feed", "K", "", None).unwrap();
+        posts(&mut c, a, &["2024-01-01", "2024-02-01"]);
+        posts(&mut c, b, &["2024-01-01"]);
+        posts(&mut c, keep, &["2024-01-01"]);
+        mark(&mut c, &[format!("{a}-2024-01-01")], Some(true), Some(true), "2026-12-01T00:00:00Z").unwrap();
+        add_highlight(&c, &format!("{a}-2024-01-01"), "words", "a note", 0, "2026-12-01T00:00:00Z").unwrap();
+        let old_uid: String = c.query_row("SELECT uid FROM highlights", [], |r| r.get(0)).unwrap();
+
+        assert_eq!(remove_feeds(&mut c, &[a, b]).unwrap(), 2);
+        assert_eq!(feeds(&c).unwrap().len(), 1);
+        assert!(highlights(&c).unwrap().is_empty());
+
+        assert_eq!(undo_remove_feeds(&mut c).unwrap(), 2);
+        assert_eq!(feed(&c, a).unwrap().unwrap().folder_id, Some(folder));
+        let it = items(&c, 50).unwrap();
+        assert_eq!(it.len(), 4);
+        let saved = it.iter().find(|i| i.saved).unwrap();
+        assert!(saved.read);
+        assert_eq!(highlights(&c).unwrap()[0].note, "a note");
+        let uid: String = c.query_row("SELECT uid FROM highlights", [], |r| r.get(0)).unwrap();
+        assert_ne!(uid, old_uid, "its old id is marked deleted for other devices");
+        let gone: i64 = c.query_row("SELECT COUNT(*) FROM tombstones WHERE kind='feed'", [], |r| r.get(0)).unwrap();
+        assert_eq!(gone, 0);
+        assert_eq!(undo_remove_feeds(&mut c).unwrap(), 0, "only once");
+    }
+
+    #[test]
+    fn checkup_facts_and_errors() {
+        let mut c = checkup_db("facts");
+        let slow = add_feed(&c, "https://slow.com/feed", "Slow", "", None).unwrap();
+        let new = add_feed(&c, "https://new.com/feed", "New", "", None).unwrap();
+        add_feed(&c, "saved:pages", "Saved pages", "", None).unwrap();
+        posts(&mut c, slow, &["2023-01-01", "2023-07-01", "2024-01-01", "2024-07-01"]);
+        posts(&mut c, new, &["2024-07-01"]);
+        let f = feed_facts(&c).unwrap();
+        assert_eq!(f.len(), 2, "saved pages isn't a feed to clean up");
+        assert_eq!(f.iter().find(|x| x.id == slow).unwrap().pace, Some(182.0));
+        assert_eq!(f.iter().find(|x| x.id == new).unwrap().pace, None);
+
+        feed_error(&c, slow, "404", "2026-12-02T00:00:00Z").unwrap();
+        feed_error(&c, slow, "404", "2026-12-05T00:00:00Z").unwrap();
+        assert_eq!(feed(&c, slow).unwrap().unwrap().err_since.as_deref(), Some("2026-12-02T00:00:00Z"));
+        posts(&mut c, slow, &["2026-01-01"]);
+        assert_eq!(feed(&c, slow).unwrap().unwrap().err_since, None);
+    }
+
     #[test]
     fn folders_and_upgrade() {
         let dir = std::env::temp_dir().join(format!("rr-test-{}", std::process::id()));
@@ -813,6 +1302,41 @@ mod tests {
         let got = items(&c, 10).unwrap();
         assert_eq!(got.iter().filter(|i| i.feed_id == quiet).count(), PER_FEED_SHOWN as usize);
         assert_eq!(got.iter().filter(|i| i.feed_id == busy).count(), PER_FEED_SHOWN as usize);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn youtube_subscriptions_come_and_go() {
+        let dir = std::env::temp_dir().join(format!("rr-ytsubs-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("y.db");
+        let _ = std::fs::remove_file(&path);
+        let mut c = open(&path, false).unwrap();
+        let id = |x: &str| format!("UC{}", x.repeat(22));
+        // one you follow already, through its uploads list, stays as it is
+        let mine = add_feed(&c, &format!("https://www.youtube.com/feeds/videos.xml?playlist_id=UULF{}", "a".repeat(22)), "Mine", "", None).unwrap();
+        let list = vec![(id("a"), "A".to_string()), (id("b"), "B".into()), (id("b"), "B again".into()), (id("c"), " ".into()), ("nope".into(), "X".into())];
+        let done = follow_channels(&mut c, &list, None, "YouTube").unwrap();
+        assert_eq!((done.feeds.len(), done.made), (2, true));
+        let l = feeds(&c).unwrap();
+        assert_eq!(l.iter().find(|f| f.id == mine).unwrap().folder_id, None);
+        assert_eq!(l.iter().find(|f| f.id == done.feeds[0]).unwrap().folder_id, done.folder);
+        // again: nothing to add, no second folder; a folder of yours is used and kept
+        assert!(follow_channels(&mut c, &list, None, "youtube").unwrap().feeds.is_empty());
+        let more = follow_channels(&mut c, &[(id("d"), "D".into())], done.folder, "").unwrap();
+        assert_eq!((more.folder, more.made), (done.folder, false));
+        let loose = follow_channels(&mut c, &[(id("e"), "E".into())], None, "").unwrap();
+        assert_eq!(loose.folder, None);
+        // a check that finishes after Undo leaves no stories behind
+        let gone = feed(&c, more.feeds[0]).unwrap().unwrap();
+        assert_eq!(unfollow_channels(&mut c, &more).unwrap(), 1);
+        let item = NewItem { id: "v1".into(), title: "V".into(), date: "2026-12-01T00:00:00Z".into(), comments: -1, ..Default::default() };
+        assert_eq!(store_fetch(&mut c, &gone, "D", "", &[item], "2026-12-02T00:00:00Z").unwrap(), 0);
+        assert!(items(&c, 10).unwrap().is_empty());
+        assert_eq!(folders(&c).unwrap().len(), 1);
+        assert_eq!(unfollow_channels(&mut c, &done).unwrap(), 2);
+        assert!(folders(&c).unwrap().is_empty());
+        assert_eq!(unfollow_channels(&mut c, &done).unwrap(), 0);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
