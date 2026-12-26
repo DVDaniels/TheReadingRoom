@@ -278,7 +278,15 @@ pub struct Note {
     pub depth: usize,
     pub kind: String,
     pub link_description: String,
+    /// The post's own picture (the first photo, or a still of its video), else its link card's
     pub image: String,
+    pub image_alt: String,
+    /// How many photos or videos the post carries itself. 0 when `image` is only the link card's picture.
+    pub photos: usize,
+    /// The post's own video, to play in the app (`image` is its still)
+    pub video: String,
+    /// The title a blog post arrives with on Mastodon: the first line of `text`
+    pub heading: String,
     pub likes: i64,
     pub reposts: i64,
     /// Who reposted or boosted it into your timeline, if that's how it arrived
@@ -589,11 +597,32 @@ pub async fn bsky_chat_send(id: String, text: String, request: Option<bool>, pos
     Ok(chat_message(&m, &me))
 }
 
+/// Labels Bluesky (or the writer) puts on posts whose pictures shouldn't be shown without asking
+fn bsky_hidden(post: &Value) -> bool {
+    post["labels"].as_array().is_some_and(|l| l.iter().any(|x| matches!(st(x, "val").as_str(), "porn" | "sexual" | "nudity" | "graphic-media" | "gore" | "!hide" | "!warn")))
+}
+
+/// The photos or video a Bluesky post carries itself: the first one's address and description, and how many there are
+fn bsky_media(embed: &Value) -> (String, String, usize) {
+    let media = if embed["media"].is_object() { &embed["media"] } else { embed };
+    if let Some(first) = media["images"].as_array().and_then(|a| a.first()) {
+        return (st(first, "thumb"), st(first, "alt"), media["images"].as_array().map_or(0, Vec::len));
+    }
+    let still = st(media, "thumbnail"); // a video's
+    let n = usize::from(!still.is_empty());
+    (still, st(media, "alt"), n)
+}
+
+/// A video a Bluesky post carries itself: its stream's address
+fn bsky_video(embed: &Value) -> String {
+    let media = if embed["media"].is_object() { &embed["media"] } else { embed };
+    Some(st(media, "playlist")).filter(|u| u.starts_with("https://")).unwrap_or_default()
+}
+
 /// The link card or first picture of a Bluesky embed view (external, images, or the media half of recordWithMedia)
 fn bsky_card(embed: &Value) -> (String, String, String, String) {
     let ext = if embed["external"].is_object() { &embed["external"] } else { &embed["media"]["external"] };
-    let pics = if embed["images"].is_array() { &embed["images"] } else { &embed["media"]["images"] };
-    let pic = pics.as_array().and_then(|a| a.first()).map(|p| st(p, "thumb")).unwrap_or_default();
+    let pic = bsky_media(embed).0;
     let thumb = Some(st(ext, "thumb")).filter(|x| !x.is_empty()).unwrap_or(pic);
     (st(ext, "uri"), st(ext, "title"), st(ext, "description"), thumb)
 }
@@ -615,7 +644,8 @@ fn bsky_quote(embed: &Value) -> Option<Box<Note>> {
     let author = bsky_person(&rec["author"]);
     let uri = st(rec, "uri");
     let inner = rec["embeds"].as_array().and_then(|a| a.first()).cloned().unwrap_or(Value::Null);
-    let (link, link_title, link_description, image) = bsky_card(&inner);
+    let (link, link_title, link_description, mut image) = bsky_card(&inner);
+    if bsky_hidden(rec) { image.clear(); }
     Some(Box::new(Note {
         network: "bluesky".into(),
         url: bsky_web_url(&uri, &author.handle),
@@ -637,6 +667,9 @@ fn bsky_note(post: &Value, kind: &str) -> Note {
     let author = bsky_person(&post["author"]);
     let rec = &post["record"];
     let uri = st(post, "uri");
+    let hidden = bsky_hidden(post);
+    let (photo, image_alt, photos) = if hidden { Default::default() } else { bsky_media(&post["embed"]) };
+    let card_pic = if hidden { String::new() } else { bsky_card(&post["embed"]).3 };
     Note {
         network: "bluesky".into(),
         url: bsky_web_url(&uri, &author.handle),
@@ -650,7 +683,10 @@ fn bsky_note(post: &Value, kind: &str) -> Note {
         link: Some(st(post, "embed.external.uri")).filter(|x| !x.is_empty()).unwrap_or_else(|| st(post, "embed.media.external.uri")),
         link_title: Some(st(post, "embed.external.title")).filter(|x| !x.is_empty()).unwrap_or_else(|| st(post, "embed.media.external.title")),
         link_description: Some(st(post, "embed.external.description")).filter(|x| !x.is_empty()).unwrap_or_else(|| st(post, "embed.media.external.description")),
-        image: Some(st(post, "embed.external.thumb")).filter(|x| !x.is_empty()).unwrap_or_else(|| st(post, "embed.media.external.thumb")),
+        image: if photo.is_empty() { card_pic } else { photo },
+        image_alt,
+        photos,
+        video: if hidden { String::new() } else { bsky_video(&post["embed"]) },
         quote: bsky_quote(&post["embed"]),
         root_id: st(rec, "reply.root.uri"),
         root_cid: st(rec, "reply.root.cid"),
@@ -798,13 +834,49 @@ fn masto_person(a: &Value) -> Person {
     }
 }
 
+/// A Mastodon post's words, and the title when it's a blog post that came over the fediverse. Mastodon turns that title
+/// into a bold first paragraph with blank lines after it: here it's a line of its own, right above the words, and
+/// there's never more than one empty line in a row.
+fn masto_text(html: &str) -> (String, String) {
+    static HEAD: OnceLock<regex::Regex> = OnceLock::new();
+    static GAPS: OnceLock<regex::Regex> = OnceLock::new();
+    let head = HEAD.get_or_init(|| regex::Regex::new(r"(?is)^\s*(?:<p>\s*<strong>([^<]+)</strong>\s*</p>|<h[1-6][^>]*>([^<]+)</h[1-6]>)").unwrap());
+    let tidy = |t: &str| GAPS.get_or_init(|| regex::Regex::new(r"\n(?:[^\S\n]*\n){2,}").unwrap()).replace_all(&html_text(t), "\n\n").to_string();
+    if let Some(c) = head.captures(html) {
+        let title = html_text(c.get(1).or_else(|| c.get(2)).map_or("", |m| m.as_str()));
+        let body = tidy(&html[c[0].len()..]);
+        if !title.is_empty() && !body.is_empty() {
+            return (format!("{title}\n{body}"), title);
+        }
+    }
+    (tidy(html), String::new())
+}
+
+/// The photos or video a Mastodon post carries itself: the first one's preview and description, and how many there are
+fn masto_media_of(s: &Value) -> (String, String, usize) {
+    let shown: Vec<&Value> = s["media_attachments"].as_array()
+        .map(|a| a.iter().filter(|m| matches!(st(m, "type").as_str(), "image" | "gifv" | "video") && !st(m, "preview_url").is_empty()).collect())
+        .unwrap_or_default();
+    shown.first().map(|m| (st(m, "preview_url"), st(m, "description"), shown.len())).unwrap_or_default()
+}
+
 fn masto_note(s: &Value, kind: &str) -> Note {
+    // marked sensitive by its writer: Mastodon hides the pictures until you ask, so none here
+    let hidden = s["sensitive"].as_bool().unwrap_or(false);
+    let (photo, image_alt, photos) = if hidden { Default::default() } else { masto_media_of(s) };
+    // plays in the app when the video is what `image` shows (the first one)
+    let video = s["media_attachments"].as_array().filter(|_| !hidden)
+        .and_then(|a| a.iter().find(|m| st(m, "preview_url") == photo && matches!(st(m, "type").as_str(), "video" | "gifv")))
+        .map(|m| st(m, "url")).filter(|u| u.starts_with("https://")).unwrap_or_default();
+    let (text, heading) = masto_text(&st(s, "content"));
     Note {
         network: masto_key().into(),
         id: st(s, "id"),
         url: st(s, "url"),
         author: masto_person(&s["account"]),
-        text: html_text(&st(s, "content")),
+        text,
+        heading,
+        video,
         created_at: st(s, "created_at"),
         replies: s.get("replies_count").and_then(|x| x.as_i64()).unwrap_or(0),
         likes: s.get("favourites_count").and_then(|x| x.as_i64()).unwrap_or(0),
@@ -812,7 +884,9 @@ fn masto_note(s: &Value, kind: &str) -> Note {
         link: st(s, "card.url"),
         link_title: st(s, "card.title"),
         link_description: st(s, "card.description"),
-        image: st(s, "card.image"),
+        image: if hidden { String::new() } else if photo.is_empty() { st(s, "card.image") } else { photo },
+        image_alt,
+        photos,
         parent_id: st(s, "in_reply_to_id"),
         kind: kind.into(),
         // Mastodon 4.5 quotes: shown only once the quoted person allowed it
@@ -1032,20 +1106,28 @@ async fn bsky_conversations() -> Result<(Vec<Note>, Vec<Note>), String> {
         })
         .unwrap_or_default();
     let notes = bsky(true, "app.bsky.notification.listNotifications", &[("limit", "50".into())], None).await?;
-    let replies = notes["notifications"]
-        .as_array()
-        .map(|a| {
-            a.iter()
-                .filter(|x| matches!(st(x, "reason").as_str(), "reply" | "mention" | "quote"))
-                .map(|x| {
-                    let post = json!({ "uri": x["uri"], "cid": x["cid"], "author": x["author"], "record": x["record"] });
-                    let mut n = bsky_note(&post, &st(x, "reason"));
-                    n.created_at = Some(st(x, "record.createdAt")).filter(|d| !d.is_empty()).unwrap_or_else(|| st(x, "indexedAt"));
-                    n
-                })
-                .collect()
-        })
+    let said: Vec<&Value> = notes["notifications"].as_array()
+        .map(|a| a.iter().filter(|x| matches!(st(x, "reason").as_str(), "reply" | "mention" | "quote")).collect())
         .unwrap_or_default();
+    // a notification has the words but no pictures: get the posts themselves, 25 at a time (the most it allows)
+    let mut full = std::collections::HashMap::new();
+    for few in said.chunks(25) {
+        let uris: Vec<(&str, String)> = few.iter().map(|x| ("uris", st(x, "uri"))).collect();
+        if let Ok(v) = bsky(true, "app.bsky.feed.getPosts", &uris, None).await {
+            for p in v["posts"].as_array().cloned().unwrap_or_default() {
+                full.insert(st(&p, "uri"), p);
+            }
+        }
+    }
+    let replies = said
+        .iter()
+        .map(|x| {
+            let bare = json!({ "uri": x["uri"], "cid": x["cid"], "author": x["author"], "record": x["record"] });
+            let mut n = bsky_note(full.get(&st(x, "uri")).unwrap_or(&bare), &st(x, "reason"));
+            n.created_at = Some(st(x, "record.createdAt")).filter(|d| !d.is_empty()).unwrap_or_else(|| st(x, "indexedAt"));
+            n
+        })
+        .collect();
     Ok((posts, replies))
 }
 
@@ -3867,6 +3949,50 @@ mod quote_tests {
         // a deleted or blocked quote shows nothing
         let gone = json!({ "uri": "at://x/app.bsky.feed.post/3", "author": {}, "record": {}, "embed": { "$type": "app.bsky.embed.record#view", "record": { "$type": "app.bsky.embed.record#viewNotFound" } } });
         assert!(bsky_note(&gone, "post").quote.is_none());
+    }
+
+    #[test]
+    fn bluesky_pictures() {
+        let post = |embed: Value, label: &str| bsky_note(&json!({ "uri": "at://a/app.bsky.feed.post/1", "author": {}, "record": {}, "embed": embed, "labels": [{ "val": label }] }), "post");
+        let two = json!({ "$type": "app.bsky.embed.images#view", "images": [{ "thumb": "https://cdn/1.jpg", "alt": "A lake" }, { "thumb": "https://cdn/2.jpg", "alt": "" }] });
+        let n = post(two.clone(), "");
+        assert_eq!((n.image.as_str(), n.image_alt.as_str(), n.photos), ("https://cdn/1.jpg", "A lake", 2));
+        let n = post(json!({ "$type": "app.bsky.embed.recordWithMedia#view", "media": two }), "");
+        assert_eq!((n.image.as_str(), n.photos), ("https://cdn/1.jpg", 2));
+        let n = post(json!({ "$type": "app.bsky.embed.video#view", "thumbnail": "https://cdn/v.jpg" }), "");
+        assert_eq!((n.image.as_str(), n.photos), ("https://cdn/v.jpg", 1));
+        // a link card's picture isn't the post's own photo
+        let card = json!({ "$type": "app.bsky.embed.external#view", "external": { "uri": "https://e/f", "title": "F", "thumb": "https://cdn/c.jpg" } });
+        let n = post(card.clone(), "");
+        assert_eq!((n.image.as_str(), n.link.as_str(), n.photos), ("https://cdn/c.jpg", "https://e/f", 0));
+        assert_eq!(post(two, "nudity").image, "");
+        assert_eq!(post(card, "graphic-media").image, "");
+    }
+
+    #[test]
+    fn mastodon_pictures() {
+        let toot = |sensitive: bool, media: Value| masto_note(&json!({ "id": "1", "account": {}, "sensitive": sensitive, "media_attachments": media, "card": { "url": "https://e/f", "image": "https://m/card.jpg" } }), "post");
+        let two = json!([{ "type": "audio", "preview_url": "https://m/a.png" }, { "type": "image", "preview_url": "https://m/1.jpg", "description": "A lake" }, { "type": "video", "preview_url": "https://m/2.jpg", "description": null }]);
+        let n = toot(false, two.clone());
+        assert_eq!((n.image.as_str(), n.image_alt.as_str(), n.photos), ("https://m/1.jpg", "A lake", 2));
+        assert_eq!((toot(false, json!([])).image.as_str(), toot(false, json!([])).photos), ("https://m/card.jpg", 0));
+        assert_eq!(toot(true, two).image, "");
+    }
+
+    #[test]
+    fn mastodon_blog_post_title_sits_on_its_words() {
+        let (text, heading) = masto_text("<p><strong>The Yule Log</strong></p>\n\n<p>A tradition.</p><p><a href=\"https://e/f\">https://e/f</a></p>");
+        assert_eq!((text.as_str(), heading.as_str()), ("The Yule Log\nA tradition.\n\nhttps://e/f", "The Yule Log"));
+        assert_eq!(masto_text("<p>One</p>\n\n\n<p>Two</p>"), ("One\n\nTwo".into(), String::new()));
+        assert_eq!(masto_text("<p><strong>Only this</strong></p>"), ("Only this".into(), String::new()));
+    }
+
+    #[test]
+    fn videos_to_play() {
+        let toot = |sensitive: bool| masto_note(&json!({ "id": "1", "account": {}, "sensitive": sensitive, "media_attachments": [{ "type": "video", "preview_url": "https://m/v.jpg", "url": "https://m/v.mp4" }] }), "post").video;
+        assert_eq!((toot(false).as_str(), toot(true).as_str()), ("https://m/v.mp4", ""));
+        let b = bsky_note(&json!({ "uri": "at://a/app.bsky.feed.post/1", "author": {}, "record": {}, "embed": { "$type": "app.bsky.embed.video#view", "thumbnail": "https://cdn/v.jpg", "playlist": "https://video/p.m3u8" } }), "post");
+        assert_eq!(b.video, "https://video/p.m3u8");
     }
 
     #[test]

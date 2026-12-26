@@ -30,6 +30,7 @@ jobs:
       FLICKR_KEY: ${{ secrets.FLICKR_KEY }}
       FLICKR_SECRET: ${{ secrets.FLICKR_SECRET }}
       UNSPLASH_KEY: ${{ secrets.UNSPLASH_KEY }}
+      YOUTUBE_KEY: ${{ secrets.YOUTUBE_KEY }}
       API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
       API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
       API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}

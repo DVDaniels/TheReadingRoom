@@ -10,10 +10,20 @@
   // the post you just commented on (Café › You follows the replies): its address without #comment-… or ?unapproved=…
   let following = '';
   const postOf = u => { try { const x = new URL(u); x.hash = ''; x.searchParams.delete('unapproved'); x.searchParams.delete('moderation-hash'); return x.href; } catch { return ''; } };
+  // On YouTube the button follows the channel: on a channel's page, or on a video (the app finds whose it is).
+  // Elsewhere on YouTube (search results, the front page) there's nothing to follow.
+  const followWord = u => {
+    let x; try { x = new URL(u); } catch { return 'Follow site'; }
+    if (!/^(www\.|m\.)?youtube\.com$/.test(x.hostname)) return 'Follow site';
+    return /^\/(@[^/]+|channel\/[^/]+|user\/[^/]+|shorts\/[\w-]{11})(\/|$)/.test(x.pathname) || (x.pathname === '/watch' && x.searchParams.get('v')) ? 'Follow channel' : '';
+  };
   function show(s) {
     if (!s) return;
     url = s.url || url;
     $('replies').hidden = !following || postOf(url) !== following;
+    const fw = followWord(url), f = $('follow');
+    f.hidden = !fw;
+    if (fw) { f.querySelector('span').textContent = fw; f.setAttribute('aria-label', fw); f.title = fw === 'Follow channel' ? 'Follow this channel: its new videos show up in Videos' : "Find this site's feed and add it"; }
     document.body.classList.toggle('loading', !!s.loading);
     $('reload').title = s.loading ? 'Stop' : 'Reload (⌘R)';
     lock.style.visibility = url.startsWith('https:') ? 'visible' : 'hidden';
