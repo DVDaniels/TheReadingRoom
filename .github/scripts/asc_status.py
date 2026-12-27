@@ -28,7 +28,8 @@ note("App Store link", f"https://apps.apple.com/us/app/id{aid}  ({app['attribute
 for b in get("/builds", **{"filter[app]": aid, "sort": "-uploadedDate", "limit": 4, "include": "preReleaseVersion"})["data"]:
     a = b["attributes"]
     note(f"Build {a['version']}", f"{a.get('processingState')} uploaded {a.get('uploadedDate','')[:16]} expired={a.get('expired')}")
-for v in get(f"/apps/{aid}/appStoreVersions", limit=10)["data"]:
+# asked per platform: one list of 10 can be all Mac versions
+for v in [x for p in ("IOS", "MAC_OS") for x in get(f"/apps/{aid}/appStoreVersions", **{"filter[platform]": p, "limit": 2})["data"]]:
     a = v["attributes"]
     note(f"Version {a['platform']} {a['versionString']}", f"{a.get('appVersionState') or a.get('appStoreState')} (created {a.get('createdDate','')[:16]})")
 for s in get("/reviewSubmissions", **{"filter[app]": aid, "limit": 10})["data"]:
