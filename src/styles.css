@@ -6808,7 +6808,7 @@ body.home .gd-card, body.home .gd-swrow { grid-column: 1 / -1; }
 .ty-way[aria-checked="true"] svg { color: var(--accent); }
 .ty-count { margin-right: auto; color: var(--muted); font-size: 12.5px; display: inline-flex; align-items: center; gap: 4px; }
 .ty-count svg { width: 13px; height: 13px; color: #D9534F; }
-body.welcome .nav .count, body.welcome .tb-n { visibility: hidden; }
+body.welcome[data-marks="count"] .nav .count, body.welcome[data-marks="count"] .tb-n { visibility: hidden; }
 @media (max-width: 760px) {
   .gd-card { padding: 18px; border-radius: 20px; }
   .gd-h { font-size: 21px; }
@@ -7153,3 +7153,20 @@ html[data-theme="dark"] .pl.slow, html[data-theme="dark"] .pl.quiet, html[data-t
   .rd-join .rd-acts { grid-column: 1 / -1; }
   .rd-wrow { flex-direction: column; align-items: flex-start; }
 }
+
+/* ---------------------------------------------------------------- A small dot instead of unread numbers (David, Dec 29) */
+.new-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); vertical-align: middle; }
+.nav button[aria-current="true"] .new-dot { background: currentColor; }
+/* one level down (a feed in a folder, a mailbox, a favorite channel) the dot is fainter: the line above already says it */
+.infolder .new-dot, .navsub .new-dot { width: 6px; height: 6px; opacity: .5; }
+.tb-n.tb-new { min-width: 0; width: 9px; height: 9px; padding: 0; top: 6px; left: calc(50% + 9px); box-shadow: 0 0 0 2px var(--surface); }
+.ms-tile .tb-n.tb-new { top: 2px; left: auto; right: calc(50% - 26px); }
+@media (min-width: 761px) {
+  body.rail-slim .nav button:has(> .count > .new-dot) { flex-direction: row; gap: 0; padding: 9px 0; }
+  body.rail-slim .nav button > .count:has(> .new-dot) { position: absolute; top: 5px; left: calc(50% + 7px); right: auto; margin: 0; line-height: 0; }
+}
+.set-marks { margin-top: 14px; display: flex; flex-direction: column; gap: 6px; }
+.set-marks h4 { margin: 0 0 2px; font-size: 13.5px; font-weight: 600; }
+.set-marks input { accent-color: var(--accent); margin: 0; }
+.set-marks > span { font-size: 13px; color: var(--muted); line-height: 1.4; }
+body.app-myday .set-marks { display: none; }

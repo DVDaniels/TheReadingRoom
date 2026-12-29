@@ -114,6 +114,19 @@
   const esc = s => { const d = document.createElement('div'); d.textContent = s ?? ''; return d.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;'); };
   const isWeb = u => /^https?:\/\//i.test(u || '');
   const msg = e => (typeof e === 'string' ? e : e?.message) || 'Something went wrong. Try again.';
+  // Unread marks (David, Dec 29: seeing no numbers was restful, "just a small symbol that states there are new articles").
+  // 'dot' (the usual): a small dot where something is new. 'count': the numbers. 'none': neither. Synced.
+  // Café keeps its number with the dot: "That is the most social part of the app" (David).
+  const unreadMarks = () => ['count', 'none'].includes(S.prefs.unreadMarks) ? S.prefs.unreadMarks : 'dot';
+  const numbersOn = () => unreadMarks() === 'count';
+  const NEW_DOT = '<i class="new-dot" role="img" aria-label="Something new"></i>';
+  // What goes at the end of a sidebar line. isNew: false = a number that isn't about anything new (drafts, Read later)
+  function countMark(n, view = '', isNew = true) {
+    if (numbersOn() || (view === 'talk' && unreadMarks() === 'dot')) return fmtCount(n);
+    return unreadMarks() === 'dot' && isNew && Number(n) > 0 ? NEW_DOT : '';
+  }
+  // A line of words: with its number, or just whether there is something new
+  const newWords = (n, withNumber, some, none) => numbersOn() ? withNumber : n ? some : none;
   const fmtCount = n => n > 999 ? '1K+' : (n || '');
   const folderOf = v => typeof v === 'string' && v.startsWith('folder:') ? folderById(v.slice(7)) : null;
   // Folders go two levels deep: top-level folders, and folders inside them (inside a folder, its folders come first, then its feeds)
@@ -426,11 +439,12 @@
   const unreadIn = view => S.items.filter(i => !i.read && inScope(i, view) && !(mutesApply(view) && isMuted(i)) && !isFolded(i, view)).length;
 
   // ------------------------------------------------------------ render: sidebar
+  const NOT_NEW = new Set(['saved', 'annotated', 'site', 'write']); // their numbers are what you keep there, not what's new
   function navButton(view, label, count, { icon = '', fav = null, err = '', title = '', ini = '', mark = '' } = {}) {
     const lead = ini ? `<span class="slim-ini" style="background:hsl(${hueFor(ini)} 35% 40%)">${esc((ini.trim()[0] || '?').toUpperCase())}</span>`
       : icon ? `<span class="navicon">${icon}</span>`
       : fav ? `<span class="fav" style="background:hsl(${hueFor(fav.url)} 45% 42%)">${esc((fav.title || '?').trim()[0] || '?')}</span>` : '';
-    const tail = err ? '<span class="err" aria-label="Problem with this feed"></span>' : `<span class="count">${fmtCount(count)}</span>`;
+    const tail = err ? '<span class="err" aria-label="Problem with this feed"></span>' : `<span class="count">${countMark(count, String(view), !NOT_NEW.has(String(view)))}</span>`;
     return `<button data-view="${esc(String(view))}" aria-current="${String(S.view) === String(view)}" title="${esc(title || label)}"${fav ? ` draggable="true" data-feed="${fav.id}"` : ''}>${lead}<span class="name">${esc(label)}</span>${mark}${tail}</button>`;
   }
   const feedButton = f => navButton(f.id, f.title, unreadIn(f.id), { fav: f, err: f.status === 'error', title: f.status === 'error' ? f.error : f.url });
@@ -457,6 +471,7 @@
   function paintShowSettings() {
     const h = hiddenViews();
     const sw = ([v, label, what]) => `<label class="set-switch"><span><b>${label}</b><small>${what}</small></span><input type="checkbox" role="switch" data-show="${v}"${h.has(v) ? '' : ' checked'}></label>`;
+    paintMarksSetting();
     const el = $('setShow'); if (el) el.innerHTML = OPTIONAL_VIEWS.filter(x => !EXPERIMENTAL.includes(x[0])).map(sw).join('');
     const ex = $('setExp'); if (ex) ex.innerHTML = EXPERIMENTAL.map(v => OPTIONAL_VIEWS.find(x => x[0] === v)).filter(Boolean).map(sw).join('');
     document.querySelectorAll('#expList [data-exp]').forEach(li => { li.hidden = h.has(li.dataset.exp); });
@@ -467,9 +482,11 @@
 
   let loadedOnce = false;
   function renderRail() {
-    // The Dock icon shows the same number as Today
+    // The Dock icon shows the same as Today: its number, or a dot (iPhone and iPad icons can't hold a dot, so they show nothing)
     const todayN = MYDAY_APP ? 0 : unreadIn('today'); // My Day by The Reading Room: no number on the icon (it showed the reader's unread count)
-    if (todayN !== lastBadge) { lastBadge = todayN; invoke('set_badge', { n: todayN }).catch(() => {}); }
+    const badge = unreadMarks() === 'none' ? 0 : todayN, dot = !numbersOn() && badge > 0, key = dot ? 'dot' : badge;
+    if (key !== lastBadge) { lastBadge = key; invoke('set_badge', { n: badge, dot }).catch(() => {}); }
+    document.body.dataset.marks = unreadMarks();
     // Read · Explore · Library, each under a heading that folds it away. A folded heading shows the
     // group's total, and the view you're on stays visible even when its group is folded (Mac, iPad: the sidebar
     // sits beside the page). On iPhone the sidebar is its own screen, so a folded group hides everything (David, Nov 21).
@@ -479,11 +496,13 @@
     const group = (id, name, all, badge = '') => {
       const items = all.filter(it => !hid.has(it.view) || String(S.view) === it.view);
       const open = !canFold || !foldedGroups.has(id);
-      const total = items.reduce((n, it) => n + (Number(it.count) || 0), 0);
+      const total = items.reduce((n, it) => n + (numbersOn() || !NOT_NEW.has(it.view) ? Number(it.count) || 0 : 0), 0);
+      // folded, with dots: Café's number if it's in here and has one, else a dot for anything new
+      const cafe = Number(items.find(it => it.view === 'talk')?.count) || 0;
       const shown = open ? items : isPhone() ? [] : items.filter(it => !it.sub && String(S.view) === it.view);
       return `<button class="grp" type="button" data-group="${id}" aria-expanded="${open}" aria-label="${open ? 'Collapse' : 'Expand'} ${name}">`
         + `<span class="grp-chev">${ICONS.chev}</span><span class="grp-name">${name}</span>${badge}`
-        + `<span class="count">${open || !total ? '' : fmtCount(total)}</span></button>`
+        + `<span class="count">${open || !total ? '' : cafe && !numbersOn() ? countMark(cafe, 'talk') : countMark(total)}</span></button>`
         + shown.map(it => it.html || navButton(it.view, it.label, it.count, { icon: it.icon })).join('');
     };
     // What each group holds by default; the person's own arrangement (Arrange sidebar, Dec 4) is applied in navArrange
@@ -531,7 +550,7 @@
       fg.setAttribute('aria-expanded', String(feedsOpen));
       fg.setAttribute('aria-label', `${feedsOpen ? 'Collapse' : 'Expand'} Feeds`);
       const total = unreadIn('all');
-      fg.querySelector('.count').textContent = feedsOpen || !total ? '' : fmtCount(total);
+      fg.querySelector('.count').innerHTML = feedsOpen || !total ? '' : countMark(total);
     }
     if (!feedsOpen) {
       const v = String(S.view), f = folderOf(S.view);
@@ -1071,13 +1090,13 @@
     const lead = S.view === 'saved' ? `${toGetTo().length} to get to · ${S.items.filter(i => i.saved && isDone(i)).length} done`
       : S.view === 'recent' ? `${S.items.filter(i => i.read_at).length} read recently`
       : S.view === 'annotated' ? `${S.highlights.length} ${S.highlights.length === 1 ? 'highlight' : 'highlights'} in ${new Set(S.highlights.map(h => h.item_id)).size} stories`
-      : S.view === 'today' ? (welcomeOn() ? welcomeSub() : bigClock() ? `${unreadIn('today')} unread from the last 24 hours` : `${new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })} · ${unreadIn('today')} unread`)
+      : S.view === 'today' ? (welcomeOn() ? welcomeSub() : bigClock() ? newWords(unreadIn('today'), `${unreadIn('today')} unread from the last 24 hours`, 'New stories from the last 24 hours', 'All caught up') : `${new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })} · ${newWords(unreadIn('today'), `${unreadIn('today')} unread`, 'New stories to read', 'All caught up')}`)
       : S.view === 'discover' ? discoverSub()
       : S.view === 'readers' ? fellowSub()
       : S.view === 'trending' ? `What your feeds are writing about ${trDays() === 1 ? 'today' : 'this week'}${trFolder() ? ` in ${folderById(trFolder())?.name || ''}` : ''}`
-      : S.view === 'people' ? `${unreadIn('people')} unread from people you read`
+      : S.view === 'people' ? newWords(unreadIn('people'), `${unreadIn('people')} unread from people you read`, 'New posts from people you read', 'You’re caught up with the people you read')
       : S.view === 'videos' && musicOn() ? (() => { const n = S.items.filter(isMusicItem).length, c = musicChannels().filter(u => S.feeds.some(f => f.url === u)).length; return c ? `${n} ${n === 1 ? 'song' : 'songs'} from ${c} music ${c === 1 ? 'channel' : 'channels'}` : 'Tap ♪ on a channel to add its videos here'; })()
-      : S.view === 'videos' ? (S.vchan && feedById(S.vchan) ? `${S.items.filter(i => !i.read && isVideoItem(i) && String(i.feed_id) === String(S.vchan)).length} unwatched from ${feedById(S.vchan).title}` : `${unreadIn('videos')} unwatched from the channels you follow`)
+      : S.view === 'videos' ? (() => { const c = S.vchan && feedById(S.vchan), n = c ? S.items.filter(i => !i.read && isVideoItem(i) && String(i.feed_id) === String(S.vchan)).length : unreadIn('videos'), from = c ? c.title : 'the channels you follow'; return newWords(n, `${n} unwatched from ${from}`, `New videos from ${from}`, `Nothing new from ${from}`); })()
       : S.view === 'guide' ? 'A five-minute introduction to RSS and this app'
       : S.view === 'search' ? (SR.q ? `Everything about “${SR.q}”` : 'What you follow, blogs, personal sites, the news and what people are saying')
       : S.view === 'edition' ? 'Yesterday’s reading as a front page, made at 6 every morning'
@@ -1092,7 +1111,7 @@
       : S.view === 'chat' ? (MSG.open ? `With ${msgWho(msgChat(MSG.open))}` : 'Your private messages on Bluesky')
       : S.view === 'books' ? (B.open ? `${bookOf(B.open).title} · ${bookOf(B.open).author}` : `${allBooks().length} books · ${allAudio().length} audiobooks`)
       : S.view === 'talk' ? (anySocial() ? `The blogs you read, and your conversations on ${SOC_NETS.filter(n => SOC.accounts[n]).map(n => NET[n]).join(' and ')}` : 'The blogs you read, and the conversations between them')
-      : `${parentOf(folderOf(S.view)) ? `In ${parentOf(folderOf(S.view)).name} · ` : ''}${unreadIn(S.view)} unread`;
+      : `${parentOf(folderOf(S.view)) ? `In ${parentOf(folderOf(S.view)).name} · ` : ''}${newWords(unreadIn(S.view), `${unreadIn(S.view)} unread`, 'New stories to read', 'All caught up')}`;
     const muted = S.hiddenMuted ? ` · ${S.hiddenMuted} muted` : '';
     const onMail = S.view === 'email' && !!MAIL.account;
     $('mailActs').hidden = !onMail; $('refresh').hidden = onMail;
@@ -1336,8 +1355,8 @@
       const name = folder ? folder.name : 'More stories';
       return `<section class="h-sec" aria-label="${esc(name)}">
         <div class="h-head"><h2><button data-view="${view}">${esc(name)}</button></h2>
-          <span class="h-count">${items.length} ${S.unreadOnly ? 'unread' : (items.length === 1 ? 'story' : 'stories')}</span>
-          ${items.length > shown.length ? `<button class="linkish h-all" data-view="${view}">See all ${items.length}</button>` : ''}</div>
+          ${numbersOn() ? `<span class="h-count">${items.length} ${S.unreadOnly ? 'unread' : (items.length === 1 ? 'story' : 'stories')}</span>` : ''}
+          ${items.length > shown.length ? `<button class="linkish h-all" data-view="${view}">See all${numbersOn() ? ` ${items.length}` : ''}</button>` : ''}</div>
         <div class="h-grid">${shown.map(cardHtml).join('')}</div>
       </section>`;
     }).join('');
@@ -1479,8 +1498,9 @@
     let line;
     if (!unread.length) line = 'Nothing new waiting. You’re caught up for today.';
     else {
-      line = fresh && since ? `${fresh} new ${since}` : `${unread.length} unread from the last day`;
-      line += peopleAll.length ? `, <button class="b-link" data-view="people">${peopleAll.length} from people you read</button>.` : '.';
+      if (!numbersOn()) line = `New stories ${fresh && since ? since : 'from the last day'}`;
+      else line = fresh && since ? `${fresh} new ${since}` : `${unread.length} unread from the last day`;
+      line += peopleAll.length ? `, <button class="b-link" data-view="people">${numbersOn() ? peopleAll.length : 'some'} from people you read</button>.` : '.';
     }
 
     const date = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
@@ -2160,7 +2180,7 @@
       <button class="p-title" data-act="open">${esc(top.title)}</button>
       ${top.summary ? `<p class="p-sum${pic ? '' : ' long'}">${esc(top.summary)}</p>` : ''}
       ${rest.length ? `<ul class="p-more">${rest.slice(0, 2).map(i => `<li><button data-open="${esc(i.id)}">${esc(i.title)}</button><time>${esc(ago(i.date))}</time></li>`).join('')}</ul>` : ''}
-      ${total > 3 ? `<button class="linkish p-all" data-view="${f.id}">${S.unreadOnly ? `${total} unread` : `All ${total}`} →</button>` : ''}
+      ${total > 3 ? `<button class="linkish p-all" data-view="${f.id}">${!numbersOn() ? 'See all' : S.unreadOnly ? `${total} unread` : `All ${total}`} →</button>` : ''}
     </article>`;
   }
   function peopleHomeHtml(list) {
@@ -4983,12 +5003,12 @@
     if (!feeds.length) return [];
     const open = !favsFolded();
     const unw = open ? 0 : S.items.filter(i => !i.read && isVideoItem(i) && feeds.some(f => f.id === i.feed_id)).length;
-    const head = { view: 'videos', sub: true, html: `<div class="folder favfold"><button class="chev" type="button" data-vfavfold aria-expanded="${open}" aria-label="${open ? 'Hide' : 'Show'} favorite channels">${ICONS.chev}</button><button class="favhead" type="button" data-vfavfold title="${open ? 'Hide' : 'Show'} your favorite channels"><span class="name">Favorite channels</span><span class="count">${unw ? fmtCount(unw) : ''}</span></button></div>` };
+    const head = { view: 'videos', sub: true, html: `<div class="folder favfold"><button class="chev" type="button" data-vfavfold aria-expanded="${open}" aria-label="${open ? 'Hide' : 'Show'} favorite channels">${ICONS.chev}</button><button class="favhead" type="button" data-vfavfold title="${open ? 'Hide' : 'Show'} your favorite channels"><span class="name">Favorite channels</span><span class="count">${unw ? countMark(unw) : ''}</span></button></div>` };
     if (!open) return [head];
     return [head, ...feeds.map(f => {
       const n = S.items.filter(i => !i.read && i.feed_id === f.id && isVideoItem(i)).length;
       const on = S.view === 'videos' && String(S.vchan || LV.chan) === String(f.id);
-      return { view: 'videos', sub: true, html: `<button class="navsub" type="button" data-vchanside="${esc(f.id)}" aria-current="${on}" title="${esc(f.title)}: ${chCan(f) ? 'open its page' : 'only this channel’s videos'}"><span class="navsub-star" aria-hidden="true">★</span><span class="name">${esc(f.title)}</span><span class="count">${fmtCount(n)}</span></button>` };
+      return { view: 'videos', sub: true, html: `<button class="navsub" type="button" data-vchanside="${esc(f.id)}" aria-current="${on}" title="${esc(f.title)}: ${chCan(f) ? 'open its page' : 'only this channel’s videos'}"><span class="navsub-star" aria-hidden="true">★</span><span class="name">${esc(f.title)}</span><span class="count">${countMark(n)}</span></button>` };
     })];
   }
   function toggleFavChannel(url) {
@@ -6293,7 +6313,7 @@
     site.count = open ? '' : nd || '';
     site.html = `<div class="folder vidrow">${navButton('site', name, site.count, { icon, mark })}<button class="chev" type="button" data-wrfold aria-expanded="${open}" aria-label="${open ? 'Fold' : 'Show'} the folders under ${esc(name)}" title="${open ? `Fold the folders into ${esc(name)}` : 'Show your drafts, posts, notes and categories'}">${ICONS.chev}</button></div>`;
     if (!open) return [site];
-    const sub = (k, label, n, tip) => ({ view: 'site', sub: true, html: `<button class="navsub" type="button" data-wrsub="${esc(k)}" aria-current="${S.view === 'site' && WR.sub === k}" title="${esc(tip || label)}"><span class="name">${esc(label)}</span><span class="count">${n ? (typeof n === 'number' ? fmtCount(n) : esc(n)) : ''}</span></button>` });
+    const sub = (k, label, n, tip) => ({ view: 'site', sub: true, html: `<button class="navsub" type="button" data-wrsub="${esc(k)}" aria-current="${S.view === 'site' && WR.sub === k}" title="${esc(tip || label)}"><span class="name">${esc(label)}</span><span class="count">${n && numbersOn() ? (typeof n === 'number' ? fmtCount(n) : esc(n)) : ''}</span></button>` });
     const cats = wrOwnCats();
     return [site, sub('drafts', 'Drafts', nd, 'Drafts on your site'), sub('posts', 'Posts'), sub('notes', 'Notes'), sub('weeknotes', 'Weeknotes'),
       ...(cats.length ? wrCatItems(cats, sub) : [])];
@@ -6303,7 +6323,7 @@
   const wrCatsFolded = () => store.get('wrCatsFolded') !== '0';
   function wrCatItems(cats, sub) {
     const open = !wrCatsFolded();
-    const head = { view: 'site', sub: true, html: `<button class="wr-navhead wr-cathead" type="button" data-wrcats aria-expanded="${open}" title="${open ? 'Fold your site’s categories' : 'Show your site’s categories'}"><span>On your site</span>${open ? '' : `<span class="count">${cats.length}</span>`}<span class="wr-catchev" aria-hidden="true">${ICONS.chev}</span></button>` };
+    const head = { view: 'site', sub: true, html: `<button class="wr-navhead wr-cathead" type="button" data-wrcats aria-expanded="${open}" title="${open ? 'Fold your site’s categories' : 'Show your site’s categories'}"><span>On your site</span>${open || !numbersOn() ? '' : `<span class="count">${cats.length}</span>`}<span class="wr-catchev" aria-hidden="true">${ICONS.chev}</span></button>` };
     const shown = open ? cats : cats.filter(c => S.view === 'site' && WR.sub === 'cat-' + c.id);
     return [head, ...shown.map(c => sub('cat-' + c.id, c.name, 0, `Everything in ${c.name} on your site`))];
   }
@@ -8354,7 +8374,7 @@
       return [MAIL.account.address, `${n} ${n === 1 ? 'email' : 'emails'} here`, MAIL.folderBusy === fk ? 'checking…' : at ? `checked ${new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''].filter(Boolean).join(' · ');
     }
     const n = unreadIn('email'), parts = [MAIL.account.address];
-    if (n) parts.push(`${n} unread`);
+    if (n) parts.push(numbersOn() ? `${n} unread` : 'new email');
     if (MAIL.inbox === 0) parts.push('the inbox is empty');
     parts.push(MAIL.checking ? 'checking…' : MAIL.checkedAt ? `checked ${MAIL.checkedAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : 'not checked yet');
     return parts.join(' · ');
@@ -8412,7 +8432,7 @@
     it.html = `<div class="folder vidrow">${navButton('email', 'Email', it.count, { icon: ICONS.email })}<button class="chev" type="button" data-mailfold aria-expanded="${open}" aria-label="${open ? 'Fold' : 'Show'} the mailboxes under Email" title="${open ? 'Fold the mailboxes into Email' : 'Show your mailboxes'}">${ICONS.chev}</button></div>`;
     if (!open) return [it];
     const cur = S.view === 'email' ? mailFolder() : '';
-    const sub = (k, n, tip = '') => ({ view: 'email', sub: true, html: `<button class="navsub mail-box" type="button" data-mailsub="${esc(k)}" aria-current="${cur === k}" title="${esc(tip || mailBoxName(k))}"><span class="mb-ico" aria-hidden="true">${(MAIL_ICON[k] || (() => MM.folder))()}</span><span class="name">${esc(mailBoxName(k))}</span><span class="count">${n ? fmtCount(n) : ''}</span></button>` });
+    const sub = (k, n, tip = '') => ({ view: 'email', sub: true, html: `<button class="navsub mail-box" type="button" data-mailsub="${esc(k)}" aria-current="${cur === k}" title="${esc(tip || mailBoxName(k))}"><span class="mb-ico" aria-hidden="true">${(MAIL_ICON[k] || (() => MM.folder))()}</span><span class="name">${esc(mailBoxName(k))}</span><span class="count">${n ? countMark(n, '', k === 'inbox' || k === 'vip') : ''}</span></button>` });
     const em = S.items.filter(isEmailItem), has = k => MAIL.folders.some(f => f.kind === k), named = k => `${MAIL_FOLDERS[k]} (${(MAIL.folders.find(f => f.kind === k) || {}).name || ''} in your mailbox)`;
     const out = [it, sub('inbox', unreadIn('email'))];
     // smart mailboxes, like Mail's: VIPs once you have one, Flagged and Unread always, the rest while they hold something
@@ -9433,7 +9453,7 @@
     }
     const n = unreadIn('email'), f = mailFolder(), filt = MAIL.phoneFilter;
     bar.innerHTML = `<button type="button" class="icon${filt ? ' on' : ''}" data-mpb="filter" aria-label="Filter" title="Filter">${MM.filter}</button>
-      <div class="mpb-c"><b>${MAIL.checking ? 'Checking for mail…' : MAIL.checkedAt ? `Updated ${agoWords(MAIL.checkedAt.toISOString()).replace(/^just now$/, 'just now')}` : esc(mailBoxName(f))}</b><span>${filt ? `Filtered by: ${esc(MAIL_SMART[filt] || 'Unread')}` : n ? `${n} unread` : ''}</span></div>
+      <div class="mpb-c"><b>${MAIL.checking ? 'Checking for mail…' : MAIL.checkedAt ? `Updated ${agoWords(MAIL.checkedAt.toISOString()).replace(/^just now$/, 'just now')}` : esc(mailBoxName(f))}</b><span>${filt ? `Filtered by: ${esc(MAIL_SMART[filt] || 'Unread')}` : n ? (numbersOn() ? `${n} unread` : 'New email') : ''}</span></div>
       <button type="button" class="icon" data-mpb="new" aria-label="New email" title="New email">${MM.compose}</button>`;
     bar.hidden = false; document.body.classList.add('mail-phonebar');
   }
@@ -22302,6 +22322,9 @@
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('segMenu') && !$('segMenu').hidden) { e.stopPropagation(); closeSegMenu(); $('segPill').focus(); } }, true);
   window.addEventListener('resize', closeSegMenu);
   $('main').addEventListener('scroll', closeSegMenu, { passive: true });
+  // Settings › Appearance › Unread: a dot, the numbers, or nothing
+  function paintMarksSetting() { for (const r of document.querySelectorAll('[name="unreadMarks"]')) r.checked = r.value === unreadMarks(); }
+  $('setMarks').addEventListener('change', e => { S.prefs.unreadMarks = e.target.value; savePrefs(); renderRail(); render(); });
   $('setClock').checked = bigClock();
   $('setClock').onchange = () => { store.set('bigClock', $('setClock').checked ? '1' : ''); tick(); renderHead(); };
 
@@ -22325,6 +22348,11 @@
     return out;
   }
   let TBE = { edit: false, pick: '' };
+  // Café's number, or a small dot in the corner of the icon (Settings › Appearance › Unread)
+  function tbMark(n, view) {
+    const m = n ? countMark(n, view, !NOT_NEW.has(view)) : '';
+    return !m ? '' : m === NEW_DOT ? '<i class="tb-n tb-new" role="img" aria-label="Something new"></i>' : `<i class="tb-n">${m}</i>`;
+  }
   function paintTabBar() {
     const bar = $('tabBar'); if (!bar) return;
     const on = isPhone() && !MYDAY_APP;
@@ -22335,7 +22363,7 @@
     bar.classList.toggle('tb-editing', TBE.edit);
     bar.innerHTML = views.map((v, i) => {
       const it = tbFind(v), n = Number(it.count) || 0;
-      return `<button type="button" data-tbv="${esc(v)}" data-tb-i="${i}" aria-current="${inBar && here === v}">${tbIcon(it)}<span class="tb-name">${esc(tbLabel(it))}</span>${n ? `<i class="tb-n">${fmtCount(n)}</i>` : ''}</button>`;
+      return `<button type="button" data-tbv="${esc(v)}" data-tb-i="${i}" aria-current="${inBar && here === v}">${tbIcon(it)}<span class="tb-name">${esc(tbLabel(it))}</span>${tbMark(n, v)}</button>`;
     }).join('') + `<button type="button" data-tbv="more" aria-current="${!inBar}" aria-haspopup="dialog">${TB_MORE}<span class="tb-name">More</span></button>`;
   }
   $('tabBar').addEventListener('click', e => {
@@ -22359,11 +22387,11 @@
   function closeMore() { if ($('moreSheet').hidden) return; $('moreSheet').hidden = true; TBE.edit = false; TBE.pick = ''; paintTabBar(); }
   function paintMore() {
     const bar = new Set(tbViews());
-    const tile = (attrs, icon, name, n, on) => `<button type="button" class="ms-tile${on ? ' picked' : ''}" ${attrs}><span class="ms-ic">${icon}</span><span class="ms-name">${esc(name)}</span>${n ? `<i class="tb-n">${fmtCount(n)}</i>` : ''}</button>`;
+    const tile = (attrs, icon, name, n, on, view = '') => `<button type="button" class="ms-tile${on ? ' picked' : ''}" ${attrs}><span class="ms-ic">${icon}</span><span class="ms-name">${esc(name)}</span>${tbMark(n, view)}</button>`;
     const groups = TABS_LAID.map(([g, items]) => {
       const left = TBE.edit ? items : items.filter(it => !bar.has(it.view));
       if (!left.length) return '';
-      return `<h4>${esc(navGroupName(g))}${g === 'write' && plusLive() ? ' · Plus' : ''}</h4><div class="ms-grid">${left.map(it => tile(`data-ms="${esc(it.view)}"`, tbIcon(it), tbLabel(it), Number(it.count) || 0, TBE.edit && TBE.pick === it.view)).join('')}</div>`;
+      return `<h4>${esc(navGroupName(g))}${g === 'write' && plusLive() ? ' · Plus' : ''}</h4><div class="ms-grid">${left.map(it => tile(`data-ms="${esc(it.view)}"`, tbIcon(it), tbLabel(it), Number(it.count) || 0, TBE.edit && TBE.pick === it.view, it.view)).join('')}</div>`;
     }).join('');
     $('moreBody').innerHTML = `<div class="ms-head"><h3 id="moreTitle">${TBE.edit ? 'Choose your tabs' : 'More'}</h3><button class="linkish" type="button" data-ms-edit>${TBE.edit ? 'Done' : 'Edit'}</button></div>
       ${TBE.edit ? `<p class="ms-hint">${TBE.pick ? `Now tap the place in the bar below where ${esc(tbLabel(tbFind(TBE.pick)))} should go.` : 'Tap a tab here, then tap the place in the bar below where it should go.'}</p>`
@@ -22423,10 +22451,10 @@
     const rows = [];
     const tabs = tbAll().filter(it => has(tbLabel(it), it.view));
     if (S.feeds.length && has('all stories', 'everything')) tabs.push({ view: 'all', label: 'All stories', icon: ICONS.all || TB_FEEDS, count: unreadIn('all') });
-    for (const it of tabs.slice(0, q ? 6 : 5)) rows.push({ g: 'Go to', ic: tbIcon(it), t: tbLabel(it), sub: Number(it.count) ? `${fmtCount(it.count)} new` : '', run: () => { if (S.readerId) closeReader(true); selectView(it.view); if (isPhone()) setScreen('list'); } });
+    for (const it of tabs.slice(0, q ? 6 : 5)) rows.push({ g: 'Go to', ic: tbIcon(it), t: tbLabel(it), sub: !Number(it.count) || (!numbersOn() && NOT_NEW.has(it.view)) ? '' : numbersOn() || it.view === 'talk' ? `${fmtCount(it.count)} new` : 'Something new', run: () => { if (S.readerId) closeReader(true); selectView(it.view); if (isPhone()) setScreen('list'); } });
     if (q) {
       const feeds = S.feeds.filter(f => !isEmailFeed(f) && !isJobFeed(f) && has(f.title, f.url, f.site)).slice(0, 4);
-      for (const f of feeds) { const n = unreadIn(f.id); rows.push({ g: 'Writers and feeds', av: f, t: f.title, sub: `${bareHost(hostOfU(isWeb(f.site) ? f.site : f.url))}${n ? ` · ${n} new` : ''}`, run: () => { if (S.readerId) closeReader(true); selectView(String(f.id)); if (isPhone()) setScreen('list'); } }); }
+      for (const f of feeds) { const n = unreadIn(f.id); rows.push({ g: 'Writers and feeds', av: f, t: f.title, sub: `${bareHost(hostOfU(isWeb(f.site) ? f.site : f.url))}${n ? (numbersOn() ? ` · ${n} new` : ' · something new') : ''}`, run: () => { if (S.readerId) closeReader(true); selectView(String(f.id)); if (isPhone()) setScreen('list'); } }); }
       const stories = S.items.filter(i => !isEmailItem(i) && has(headline(i))).sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))).slice(0, 4);
       for (const i of stories) rows.push({ g: 'Stories', ic: ICONS.edition, t: headline(i), sub: `${srcLabel(i)} · ${ago(i.date)}`, run: () => openReader(i.id) });
     }
@@ -22796,7 +22824,7 @@
       <button type="button" class="gd-x" data-wb="end" title="Back to the usual Today" aria-label="Close">×</button>
       <div class="gd-h">${top.length ? `${top.length === 1 ? 'Someone' : top.length === 2 ? 'Two people' : 'Three people'} you read most wrote something new.` : 'Nothing piled up. Here’s what’s new today.'}</div>
       ${top.length ? `<div class="gd-row">${top.map(it => `<button type="button" class="gd-mini${isWeb(it.image) ? ' gd-haspic' : ''}" data-good-open="${esc(it.id)}">${isWeb(it.image) ? `<img class="gd-pic" src="${esc(it.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : nbFace(feedById(it.feed_id), 'nb-av md')}<span><b>${esc(feedById(it.feed_id)?.title || srcLabel(it))}</b><small>${esc(gdTitle(it, 80))}</small></span></button>`).join('')}</div>` : ''}
-      <p class="gd-p wb-p">Older posts are set aside, not counted.${waiting ? ` <button type="button" class="linkish" data-wb="all">See all ${waiting}</button> any time.` : ''}</p>
+      <p class="gd-p wb-p">Older posts are set aside, not counted.${waiting ? ` <button type="button" class="linkish" data-wb="all">${numbersOn() ? `See all ${waiting}` : 'See them all'}</button> any time.` : ''}</p>
     </section>`;
   }
   document.addEventListener('click', e => {

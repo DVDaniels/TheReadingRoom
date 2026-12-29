@@ -417,7 +417,20 @@ fn update_badge(_app: &AppHandle) {}
 
 /// The Today unread count on the app icon: the Dock on a Mac, the Home Screen on iPhone and iPad.
 #[tauri::command]
-fn set_badge(app: AppHandle, n: i64) {
+fn set_badge(app: AppHandle, n: i64, dot: Option<bool>) {
+    // With dots instead of numbers the Dock shows a dot; an iPhone or iPad icon can only hold a number, so nothing.
+    let dot = dot.unwrap_or(false) && n > 0;
+    #[cfg(target_os = "ios")]
+    let n = if dot { 0 } else { n };
+    #[cfg(target_os = "macos")]
+    if dot {
+        if let Some(w) = app.get_webview_window("main") {
+            let _ = w.set_badge_label(Some("•".into()));
+        }
+        return;
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = dot;
     #[cfg(desktop)]
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.set_badge_count(if n > 0 { Some(n) } else { None });
