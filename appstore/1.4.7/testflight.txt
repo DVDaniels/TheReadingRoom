@@ -1,0 +1,10 @@
+Version 1.4.7 (test build). Fewer numbers, more reading.
+
+NEW: A SMALL DOT INSTEAD OF UNREAD NUMBERS
+- The sidebar, the iPhone tab bar and the Mac's Dock icon now show a small dot when there's something new. Café keeps its number.
+- Page titles say "New stories to read" or "All caught up".
+- Miss the numbers? Settings > Appearance > Unread: a small dot, numbers, or nothing. It syncs to your other devices.
+
+PLEASE TRY
+- On a Mac, look at the Dock icon with something unread: it should show a dot, and nothing once you've read it all.
+- Switch between the three choices in Settings.

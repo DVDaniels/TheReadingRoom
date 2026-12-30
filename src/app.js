@@ -115,6 +115,20 @@
   const esc = s => { const d = document.createElement('div'); d.textContent = s ?? ''; return d.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;'); };
   const isWeb = u => /^https?:\/\//i.test(u || '');
   const msg = e => (typeof e === 'string' ? e : e?.message) || 'Something went wrong. Try again.';
+  // Unread marks (David, Dec 29: seeing no numbers was restful, "just a small symbol that states there are new articles").
+  // 'dot' (the usual): a small dot where something is new. 'count': the numbers. 'none': neither. Synced.
+  // Café keeps its number with the dot: "That is the most social part of the app" (David).
+  const unreadMarks = () => ['count', 'none'].includes(S.prefs.unreadMarks) ? S.prefs.unreadMarks : 'dot';
+  const numbersOn = () => unreadMarks() === 'count';
+  const NEW_DOT = '<i class="new-dot" role="img" aria-label="Something new"></i>';
+  // What goes at the end of a sidebar line. isNew: false = a number that isn't about anything new (drafts, Read later)
+  function countMark(n, view = '', isNew = true) {
+    if (/^\d+%$/.test(n)) return n; // a YouTube upload under way: how far it is, not something unread
+    if (numbersOn() || (view === 'talk' && unreadMarks() === 'dot')) return fmtCount(n);
+    return unreadMarks() === 'dot' && isNew && Number(n) > 0 ? NEW_DOT : '';
+  }
+  // A line of words: with its number, or just whether there is something new
+  const newWords = (n, withNumber, some, none) => numbersOn() ? withNumber : n ? some : none;
   const fmtCount = n => n > 999 ? '1K+' : (n || '');
   const folderOf = v => typeof v === 'string' && v.startsWith('folder:') ? folderById(v.slice(7)) : null;
   // Folders go two levels deep: top-level folders, and folders inside them (inside a folder, its folders come first, then its feeds)
@@ -427,11 +441,12 @@
   const unreadIn = view => S.items.filter(i => !i.read && inScope(i, view) && !(mutesApply(view) && isMuted(i)) && !isFolded(i, view)).length;
 
   // ------------------------------------------------------------ render: sidebar
+  const NOT_NEW = new Set(['saved', 'annotated', 'site', 'write']); // their numbers are what you keep there, not what's new
   function navButton(view, label, count, { icon = '', fav = null, err = '', title = '', ini = '', mark = '' } = {}) {
     const lead = ini ? `<span class="slim-ini" style="background:hsl(${hueFor(ini)} 35% 40%)">${esc((ini.trim()[0] || '?').toUpperCase())}</span>`
       : icon ? `<span class="navicon">${icon}</span>`
       : fav ? `<span class="fav" style="background:hsl(${hueFor(fav.url)} 45% 42%)">${esc((fav.title || '?').trim()[0] || '?')}</span>` : '';
-    const tail = err ? '<span class="err" aria-label="Problem with this feed"></span>' : `<span class="count">${fmtCount(count)}</span>`;
+    const tail = err ? '<span class="err" aria-label="Problem with this feed"></span>' : `<span class="count">${countMark(count, String(view), !NOT_NEW.has(String(view)))}</span>`;
     return `<button data-view="${esc(String(view))}" aria-current="${String(S.view) === String(view)}" title="${esc(title || label)}"${fav ? ` draggable="true" data-feed="${fav.id}"` : ''}>${lead}<span class="name">${esc(label)}</span>${mark}${tail}</button>`;
   }
   const feedButton = f => navButton(f.id, f.title, unreadIn(f.id), { fav: f, err: f.status === 'error', title: f.status === 'error' ? f.error : f.url });
@@ -458,6 +473,7 @@
   function paintShowSettings() {
     const h = hiddenViews();
     const sw = ([v, label, what]) => `<label class="set-switch"><span><b>${label}</b><small>${what}</small></span><input type="checkbox" role="switch" data-show="${v}"${h.has(v) ? '' : ' checked'}></label>`;
+    paintMarksSetting();
     const el = $('setShow'); if (el) el.innerHTML = OPTIONAL_VIEWS.filter(x => !EXPERIMENTAL.includes(x[0]) && (x[0] !== 'channel' || ytShown())).map(sw).join('');
     const ex = $('setExp'); if (ex) ex.innerHTML = EXPERIMENTAL.map(v => OPTIONAL_VIEWS.find(x => x[0] === v)).filter(Boolean).map(sw).join('');
     document.querySelectorAll('#expList [data-exp]').forEach(li => { li.hidden = h.has(li.dataset.exp); });
@@ -468,9 +484,11 @@
 
   let loadedOnce = false;
   function renderRail() {
-    // The Dock icon shows the same number as Today
+    // The Dock icon shows the same as Today: its number, or a dot (iPhone and iPad icons can't hold a dot, so they show nothing)
     const todayN = MYDAY_APP ? 0 : unreadIn('today'); // My Day by The Reading Room: no number on the icon (it showed the reader's unread count)
-    if (todayN !== lastBadge) { lastBadge = todayN; invoke('set_badge', { n: todayN }).catch(() => {}); }
+    const badge = unreadMarks() === 'none' ? 0 : todayN, dot = !numbersOn() && badge > 0, key = dot ? 'dot' : badge;
+    if (key !== lastBadge) { lastBadge = key; invoke('set_badge', { n: badge, dot }).catch(() => {}); }
+    document.body.dataset.marks = unreadMarks();
     // Read · Explore · Library, each under a heading that folds it away. A folded heading shows the
     // group's total, and the view you're on stays visible even when its group is folded (Mac, iPad: the sidebar
     // sits beside the page). On iPhone the sidebar is its own screen, so a folded group hides everything (David, Nov 21).
@@ -480,11 +498,13 @@
     const group = (id, name, all, badge = '') => {
       const items = all.filter(it => !hid.has(it.view) || String(S.view) === it.view);
       const open = !canFold || !foldedGroups.has(id);
-      const total = items.reduce((n, it) => n + (Number(it.count) || 0), 0);
+      const total = items.reduce((n, it) => n + (numbersOn() || !NOT_NEW.has(it.view) ? Number(it.count) || 0 : 0), 0);
+      // folded, with dots: Café's number if it's in here and has one, else a dot for anything new
+      const cafe = Number(items.find(it => it.view === 'talk')?.count) || 0;
       const shown = open ? items : isPhone() ? [] : items.filter(it => !it.sub && String(S.view) === it.view);
       return `<button class="grp" type="button" data-group="${id}" aria-expanded="${open}" aria-label="${open ? 'Collapse' : 'Expand'} ${name}">`
         + `<span class="grp-chev">${ICONS.chev}</span><span class="grp-name">${name}</span>${badge}`
-        + `<span class="count">${open || !total ? '' : fmtCount(total)}</span></button>`
+        + `<span class="count">${open || !total ? '' : cafe && !numbersOn() ? countMark(cafe, 'talk') : countMark(total)}</span></button>`
         + shown.map(it => it.html || navButton(it.view, it.label, it.count, { icon: it.icon })).join('');
     };
     // What each group holds by default; the person's own arrangement (Arrange sidebar, Dec 4) is applied in navArrange
@@ -532,7 +552,7 @@
       fg.setAttribute('aria-expanded', String(feedsOpen));
       fg.setAttribute('aria-label', `${feedsOpen ? 'Collapse' : 'Expand'} Feeds`);
       const total = unreadIn('all');
-      fg.querySelector('.count').textContent = feedsOpen || !total ? '' : fmtCount(total);
+      fg.querySelector('.count').innerHTML = feedsOpen || !total ? '' : countMark(total);
     }
     if (!feedsOpen) {
       const v = String(S.view), f = folderOf(S.view);
@@ -541,10 +561,10 @@
         : feedById(S.view) && !isJobFeed(feedById(S.view)) ? feedButton(feedById(S.view)) : '';
       return;
     }
-    let html = navButton('all', 'All', unreadIn('all'), { icon: ICONS.all });
+    let html = sortOfferHtml() + navButton('all', 'All', unreadIn('all'), { icon: ICONS.all });
     const folderBlock = (folder, sub) => {
       const open = !collapsed.has(folder.id);
-      const inside = S.feeds.filter(f => f.folder_id === folder.id && !isJobFeed(f) && !isEmailFeed(f));
+      const all = S.feeds.filter(f => f.folder_id === folder.id && !isJobFeed(f) && !isEmailFeed(f)), inside = all.filter(f => !isResting(f));
       const subs = sub ? [] : subfoldersOf(folder);
       const fl = listOfFolder(folder.id);
       let h = `<div class="folder${fl ? ' is-list' : ''}${sub ? ' subfolder' : ''}" data-folder="${folder.id}">
@@ -560,11 +580,11 @@
         else if (hs) h += `<div class="infolder${sub ? ' insub' : ''}" data-folder="${folder.id}">${navButton('folder:' + hs.id, hs.name, unreadIn('folder:' + hs.id), { ini: hs.name })}</div>`;
       }
       if (open) h += `<div class="infolder${sub ? ' insub' : ''}" data-folder="${folder.id}">${subs.map(x => folderBlock(x, true)).join('')}${inside.map(feedButton).join('')}`
-        + (!inside.length && !subs.length ? `<span class="note" style="padding:2px 0 6px ${sub ? 60 : 34}px;display:block">Drag feeds here</span>` : '') + '</div>';
+        + (!inside.length && !subs.length ? `<span class="note" style="padding:2px 0 6px ${sub ? 60 : 34}px;display:block">${all.length ? 'Its feeds are resting' : 'Drag feeds here'}</span>` : '') + '</div>';
       return h;
     };
     for (const folder of S.folders.filter(isTopFolder)) html += folderBlock(folder, false);
-    const loose = S.feeds.filter(f => (!f.folder_id || !folderById(f.folder_id)) && !isJobFeed(f) && !isEmailFeed(f));
+    const loose = S.feeds.filter(f => (!f.folder_id || !folderById(f.folder_id)) && !isJobFeed(f) && !isEmailFeed(f) && !isResting(f));
     if (loose.length && S.folders.length) html += '<hr>';
     html += loose.map(feedButton).join('');
     if (!S.feeds.length) html += '<span class="note" style="padding:0 10px">No feeds yet. Add one below.</span>';
@@ -737,7 +757,7 @@
         + (opt ? '<hr>' + b(hidden ? 'show' : 'hide', hidden ? 'Show in sidebar' : 'Hide from sidebar') : '');
     }
     m.innerHTML = html; m.hidden = false;
-    if (at) { m.style.left = Math.min(at.x, innerWidth - m.offsetWidth - 8) + 'px'; m.style.top = Math.max(8, Math.min(at.y, innerHeight - m.offsetHeight - 8)) + 'px'; }
+    if (at) { menuAt(m, at.x, at.y); }
     else placeMenu(m, el);
     m.querySelector('button:not([disabled])')?.focus({ preventScroll: true });
   }
@@ -821,7 +841,7 @@
     const m = arrMenuEl(); m._for = null;
     m.innerHTML = '<button type="button" role="menuitem" id="arrGo">Arrange sidebar…</button>';
     m.hidden = false;
-    m.style.left = Math.min(e.clientX, innerWidth - m.offsetWidth - 8) + 'px'; m.style.top = Math.min(e.clientY, innerHeight - m.offsetHeight - 8) + 'px';
+    menuAt(m, e.clientX, e.clientY);
     m.querySelector('#arrGo').onclick = ev => { ev.stopPropagation(); closeArrMenu(); arrangeSidebar(true); };
   });
   $('views').addEventListener('pointerdown', e => {
@@ -925,7 +945,7 @@
     document.body.classList.toggle('talk-view', S.view === 'talk');
     // Wide windows (David, Dec 1): the list can take the whole window, like a smaller window shows it;
     // opening a story still puts it beside the list, and closing it brings the full list back
-    document.body.classList.toggle('list-full', store.get('listFull') === '1' && !S.readerId);
+    syncListFull();
     document.body.classList.toggle('list-full-pref', store.get('listFull') === '1');
     // Reading across the whole window (David, Dec 1): the list column steps aside while a story is open; remembered
     const rf = store.get('readFull') === '1';
@@ -936,10 +956,22 @@
         : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>'; }
   }
   document.addEventListener('click', e => { if (e.target.closest('#rWide')) { store.set('readFull', store.get('readFull') === '1' ? '' : '1'); syncWide(); } });
-  function setListFull(on) { store.set('listFull', on ? '1' : ''); syncWide(); renderList(); }
+  // One button, always in the same place, shows and hides the right side (David, Dec 25: "That button disappears and
+  // there is no way to close the sidebar again"). A day of videos opens beside the full list, like a story does.
+  function syncListFull() {
+    const full = store.get('listFull') === '1' && !S.readerId && !lvBeside(), b = $('listFullOff');
+    document.body.classList.toggle('list-full', full);
+    const t = full ? 'Show the right side' : 'Hide the right side: the list takes the whole window';
+    if (b && b.title !== t) { b.title = t; b.setAttribute('aria-label', t); b.setAttribute('aria-pressed', String(!full)); }
+  }
+  function setListFull(on) {
+    store.set('listFull', on ? '1' : '');
+    if (on) { LV.side = false; LV.chan = null; closeReader(true); }
+    syncWide(); renderList();
+  }
   document.addEventListener('click', e => {
     if (e.target.closest('#listFullOn')) setListFull(true);
-    else if (e.target.closest('#listFullOff')) setListFull(false);
+    else if (e.target.closest('#listFullOff')) setListFull(!document.body.classList.contains('list-full'));
   });
   // Conversations' title row: the tabs, New note and a refresh icon, pinned as you scroll
   function talkTabsInfo() {
@@ -979,7 +1011,7 @@
     menu.innerHTML = items.map((b, i) => `<button type="button" role="menuitem" data-more-i="${i}">${b.dataset.moreLabel || b.textContent.trim() || b.getAttribute('aria-label')}</button>`).join('');
     menu._items = items; menu.hidden = false; anchor.setAttribute('aria-expanded', 'true');
     placeMenu(menu, anchor);
-    menu.style.left = Math.max(8, Math.min(anchor.getBoundingClientRect().right - menu.offsetWidth, window.innerWidth - menu.offsetWidth - 8)) + 'px';
+    { const m = menu.getBoundingClientRect(); menuAt(menu, anchor.getBoundingClientRect().right - m.width, m.top); }
   }
   function closeMoreMenu() { $('moreMenu').hidden = true; $('toolsMore')?.setAttribute('aria-expanded', 'false'); }
   $('toolsMore').addEventListener('click', e => { e.stopPropagation(); $('moreMenu').hidden ? openMoreMenu(e.currentTarget) : closeMoreMenu(); });
@@ -1061,13 +1093,13 @@
     const lead = S.view === 'saved' ? `${toGetTo().length} to get to · ${S.items.filter(i => i.saved && isDone(i)).length} done`
       : S.view === 'recent' ? `${S.items.filter(i => i.read_at).length} read recently`
       : S.view === 'annotated' ? `${S.highlights.length} ${S.highlights.length === 1 ? 'highlight' : 'highlights'} in ${new Set(S.highlights.map(h => h.item_id)).size} stories`
-      : S.view === 'today' ? (welcomeOn() ? welcomeSub() : bigClock() ? `${unreadIn('today')} unread from the last 24 hours` : `${new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })} · ${unreadIn('today')} unread`)
+      : S.view === 'today' ? (welcomeOn() ? welcomeSub() : bigClock() ? newWords(unreadIn('today'), `${unreadIn('today')} unread from the last 24 hours`, 'New stories from the last 24 hours', 'All caught up') : `${new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })} · ${newWords(unreadIn('today'), `${unreadIn('today')} unread`, 'New stories to read', 'All caught up')}`)
       : S.view === 'discover' ? discoverSub()
       : S.view === 'readers' ? fellowSub()
       : S.view === 'trending' ? `What your feeds are writing about ${trDays() === 1 ? 'today' : 'this week'}${trFolder() ? ` in ${folderById(trFolder())?.name || ''}` : ''}`
-      : S.view === 'people' ? `${unreadIn('people')} unread from people you read`
+      : S.view === 'people' ? newWords(unreadIn('people'), `${unreadIn('people')} unread from people you read`, 'New posts from people you read', 'You’re caught up with the people you read')
       : S.view === 'videos' && musicOn() ? (() => { const n = S.items.filter(isMusicItem).length, c = musicChannels().filter(u => S.feeds.some(f => f.url === u)).length; return c ? `${n} ${n === 1 ? 'song' : 'songs'} from ${c} music ${c === 1 ? 'channel' : 'channels'}` : 'Tap ♪ on a channel to add its videos here'; })()
-      : S.view === 'videos' ? (S.vchan && feedById(S.vchan) ? `${S.items.filter(i => !i.read && isVideoItem(i) && String(i.feed_id) === String(S.vchan)).length} unwatched from ${feedById(S.vchan).title}` : `${unreadIn('videos')} unwatched from the channels you follow`)
+      : S.view === 'videos' ? (() => { const c = S.vchan && feedById(S.vchan), n = c ? S.items.filter(i => !i.read && isVideoItem(i) && String(i.feed_id) === String(S.vchan)).length : unreadIn('videos'), from = c ? c.title : 'the channels you follow'; return newWords(n, `${n} unwatched from ${from}`, `New videos from ${from}`, `Nothing new from ${from}`); })()
       : S.view === 'guide' ? 'A five-minute introduction to RSS and this app'
       : S.view === 'search' ? (SR.q ? `Everything about “${SR.q}”` : 'What you follow, blogs, personal sites, the news and what people are saying')
       : S.view === 'edition' ? 'Yesterday’s reading as a front page, made at 6 every morning'
@@ -1083,7 +1115,7 @@
       : S.view === 'chat' ? (MSG.open ? `With ${msgWho(msgChat(MSG.open))}` : 'Your private messages on Bluesky')
       : S.view === 'books' ? (B.open ? `${bookOf(B.open).title} · ${bookOf(B.open).author}` : `${allBooks().length} books · ${allAudio().length} audiobooks`)
       : S.view === 'talk' ? (anySocial() ? `The blogs you read, and your conversations on ${SOC_NETS.filter(n => SOC.accounts[n]).map(n => NET[n]).join(' and ')}` : 'The blogs you read, and the conversations between them')
-      : `${parentOf(folderOf(S.view)) ? `In ${parentOf(folderOf(S.view)).name} · ` : ''}${unreadIn(S.view)} unread`;
+      : `${parentOf(folderOf(S.view)) ? `In ${parentOf(folderOf(S.view)).name} · ` : ''}${newWords(unreadIn(S.view), `${unreadIn(S.view)} unread`, 'New stories to read', 'All caught up')}`;
     const muted = S.hiddenMuted ? ` · ${S.hiddenMuted} muted` : '';
     const onMail = S.view === 'email' && !!MAIL.account;
     $('mailActs').hidden = !onMail; $('refresh').hidden = onMail;
@@ -1123,7 +1155,7 @@
       bar.hidden = false;
       bar.innerHTML = `<select id="moveFeed" aria-label="Folder for this feed">${folderOptions(f.folder_id)}</select>
         ${isWeb(f.site) ? `<a class="btn" href="${esc(f.site)}">Visit site</a>` : ''}${tipsBtnHtml(f)}
-        ${kindOf(f) === 'person' ? `<button class="btn" data-view="talk" data-person-page="${personId(f.id)}">Their page</button>` : ''}
+        ${chCan(f) && videosOn() ? `<button class="btn" type="button" data-chpage="${esc(f.id)}">Channel page</button>` : kindOf(f) === 'person' ? `<button class="btn" data-view="talk" data-person-page="${personId(f.id)}">Their page</button>` : ''}
         ${anySocial() ? followButtons(f) : ''}
         <label class="kindpick">This feed is <select id="kindFeed" aria-label="This feed is">
           <option value=""${(S.prefs.kinds || {})[f.url] ? '' : ' selected'}>${autoKind(f) === 'person' ? 'A person (automatic)' : 'A publication (automatic)'}</option>
@@ -1311,7 +1343,7 @@
   function homeHtml(list) {
     const brief = todayTopHtml();
     const rest = list.filter(i => !briefShown.has(i.id));
-    if (!rest.length && !brief && !waitingHtml()) { const [t, d] = emptyText(); return stopHtml() || `<div class="empty"><strong>${t}</strong><span>${d}</span></div>`; }
+    if (!rest.length && !brief && !waitingHtml()) { const [t, d] = emptyText(); return quietNoteHtml() + (stopHtml() || `<div class="empty"><strong>${t}</strong><span>${d}</span></div>`); }
     const groups = new Map();
     for (const it of rest) {
       const fid = feedById(it.feed_id)?.folder_id;
@@ -1327,12 +1359,12 @@
       const name = folder ? folder.name : 'More stories';
       return `<section class="h-sec" aria-label="${esc(name)}">
         <div class="h-head"><h2><button data-view="${view}">${esc(name)}</button></h2>
-          <span class="h-count">${items.length} ${S.unreadOnly ? 'unread' : (items.length === 1 ? 'story' : 'stories')}</span>
-          ${items.length > shown.length ? `<button class="linkish h-all" data-view="${view}">See all ${items.length}</button>` : ''}</div>
+          ${numbersOn() ? `<span class="h-count">${items.length} ${S.unreadOnly ? 'unread' : (items.length === 1 ? 'story' : 'stories')}</span>` : ''}
+          ${items.length > shown.length ? `<button class="linkish h-all" data-view="${view}">See all${numbersOn() ? ` ${items.length}` : ''}</button>` : ''}</div>
         <div class="h-grid">${shown.map(cardHtml).join('')}</div>
       </section>`;
     }).join('');
-    return brief + waitingHtml() + sections + stopHtml();
+    return quietNoteHtml() + brief + waitingHtml() + sections + stopHtml();
   }
 
   // ---- Photo of the day from Flickr Explore (David, Dec 2), when your Flickr account is connected. Explore's top
@@ -1470,8 +1502,9 @@
     let line;
     if (!unread.length) line = 'Nothing new waiting. You’re caught up for today.';
     else {
-      line = fresh && since ? `${fresh} new ${since}` : `${unread.length} unread from the last day`;
-      line += peopleAll.length ? `, <button class="b-link" data-view="people">${peopleAll.length} from people you read</button>.` : '.';
+      if (!numbersOn()) line = `New stories ${fresh && since ? since : 'from the last day'}`;
+      else line = fresh && since ? `${fresh} new ${since}` : `${unread.length} unread from the last day`;
+      line += peopleAll.length ? `, <button class="b-link" data-view="people">${numbersOn() ? peopleAll.length : 'some'} from people you read</button>.` : '.';
     }
 
     const date = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
@@ -1615,7 +1648,9 @@
   function renderList() { const keep = keepTyping(); renderListNow(); keep(); paintMailPhoneBar(); paintMailTokens(); }
   function renderListNow() {
     document.body.classList.toggle('sa-plain', S.view === 'search' && !SR.q);
+    if (LV.chan !== LV.railChan) { LV.railChan = LV.chan; renderRail(); } // the favorite whose page is open is marked in the sidebar
     syncHome(); paintUpNext();
+    if (S.view !== 'talk' && !(S.view === 'videos' && lvPlaying())) leaveNoteVideo();
     if (S.view === 'discover') { $('list').innerHTML = discoverHtml(); return; }
     if (S.view === 'readers') { $('list').innerHTML = fellowHtml(); return; }
     if (S.view === 'trending') { $('list').innerHTML = trendingHtml(); return; }
@@ -1628,7 +1663,8 @@
       const keep = open && { id: open.closest('.n-box').dataset.box.slice(3), text: open.value, focus: document.activeElement === open, at: open.selectionStart };
       // a reply to a comment on your site (On your site): its words are kept as a draft; keep the caret too
       const sc = $('scText'), scKeep = sc && document.activeElement === sc && { at: sc.selectionStart };
-      $('list').innerHTML = talkHtml();
+      const html = talkHtml();
+      if (!redrawAround($('list'), html)) { leaveNoteVideo(); $('list').innerHTML = html; }
       if (keep) { const it = item(keep.id); if (it) nbReplyBox(null, it, keep); }
       if (scKeep && $('scText')) { const t = $('scText'); t.focus({ preventScroll: true }); try { t.setSelectionRange(scKeep.at, scKeep.at); } catch {} }
       return;
@@ -1648,13 +1684,15 @@
     if (S.view === 'books') { $('list').innerHTML = booksHtml(); if (B.open) requestAnimationFrame(B.chapters && !B.loading ? layoutBook : () => bookGeom()); return; }
     if (isHome()) { $('list').innerHTML = homeHtml(visible()); return; }
     if (isPeopleHome()) { $('list').innerHTML = peopleHomeHtml(visible()); return; }
+    if (chInList()) { const html = `<section class="lvtoday" aria-label="Channel">${chHtml(chOpen())}</section>`; if (!lvRedraw(html)) $('list').innerHTML = html; return; }
     const all = visible(), list = all.slice(0, S.shown);
-    const brief = S.view === 'email' ? mailBarHtml() : S.view === 'videos' ? (musicOn() && musicList().length ? `<div class="mu-bar"><button class="btn primary" type="button" data-music="all">▶ Play all</button><button class="btn" type="button" data-music="shuffle">⤮ Shuffle</button></div>` : '') + (S.q || S.vchan || musicOn() ? '' : liveTodayHtml()) + myChannelsHtml() + (S.q || S.vchan || musicOn() ? '' : findChannelsHtml() + starterChannelsHtml() + sharedChannelsHtml()) : todayTopHtml() + waitingHtml();
+    const brief = S.view === 'email' ? mailBarHtml() : S.view === 'videos' ? (musicOn() && musicList().length ? `<div class="mu-bar"><button class="btn primary" type="button" data-music="all">▶ Play all</button><button class="btn" type="button" data-music="shuffle">⤮ Shuffle</button></div>` : '') + (S.q || S.vchan || musicOn() ? '' : liveTodayHtml()) + myChannelsHtml() + (S.q || S.vchan || musicOn() ? '' : findChannelsHtml() + starterChannelsHtml() + sharedChannelsHtml()) : quietNoteHtml() + todayTopHtml() + waitingHtml();
     const older = S.view === 'email' ? '' : olderHtml(new Set(all.map(i => i.id)));
     if (!list.length) {
       const [t, d] = emptyText();
       // Read later keeps its pills above an empty label, so you can always get back to All
-      $('list').innerHTML = (S.view === 'saved' && S.items.some(i => i.saved) ? laterBarHtml() : '') + everywhereHtml() + brief + (S.view === 'today' && stopHtml() ? stopHtml() : older || !t ? '' : `<div class="empty"><strong>${t}</strong><span>${d}</span>${S.view === 'saved' && S.laterF ? '<button class="btn" data-laterf="" style="margin-top:8px">Show all of Read later</button>' : ''}</div>`) + older + (S.view === 'email' ? mailOlderHtml() : '');
+      const html = (S.view === 'saved' && S.items.some(i => i.saved) ? laterBarHtml() : '') + everywhereHtml() + brief + (S.view === 'today' && stopHtml() ? stopHtml() : older || !t ? '' : `<div class="empty"><strong>${t}</strong><span>${d}</span>${S.view === 'saved' && S.laterF ? '<button class="btn" data-laterf="" style="margin-top:8px">Show all of Read later</button>' : ''}</div>`) + older + (S.view === 'email' ? mailOlderHtml() : '');
+      if (!lvRedraw(html)) $('list').innerHTML = html;
       return;
     }
     if (S.view === 'email') {
@@ -1679,7 +1717,7 @@
     out += '</div>';
     if (all.length > list.length) out += `<button class="btn more" id="more">Show ${Math.min(60, all.length - list.length)} more</button>`;
     else out += stopHtml();
-    $('list').innerHTML = out + older;
+    if (!lvRedraw(out + older)) $('list').innerHTML = out + older;
   }
   // One story in a list. In Read later it also gets a checkbox (done) and its labels.
   function storyHtml(it) {
@@ -1768,6 +1806,8 @@
     }
     if (img.tagName === 'IMG' && img.classList.contains('nb-face-img')) { img.remove(); return; }
     if (img.tagName === 'IMG' && img.classList.contains('nb-pic')) { img.closest('.nb-picb')?.remove(); return; }
+    if (img.tagName === 'IMG' && img.classList.contains('n-pic')) { img.closest('.n-picb')?.remove(); return; }
+    if (img.tagName === 'IMG' && img.classList.contains('ev-pic')) { img.closest('.yu-ev')?.classList.remove('ev-has'); img.closest('.ev-picb')?.remove(); return; }
     if (img.tagName === 'IMG' && img.classList.contains('tp-pic')) { img.closest('.t-post')?.classList.remove('has-pic'); img.closest('.tp-picb')?.remove(); return; }
     if (img.tagName === 'IMG' && img.closest?.('.newpost, .pav')) { img.replaceWith(Object.assign(document.createElement('span'), { className: 'ph' })); return; }
     if (img.tagName === 'IMG' && img.closest?.('.tcols') && img.classList.contains('av')) { img.style.visibility = 'hidden'; return; }
@@ -2043,7 +2083,7 @@
       S.mutes = s.mutes || []; S.lists = s.lists || []; S.prefs = s.prefs && typeof s.prefs === 'object' ? s.prefs : {};
       PLUS.prefsReady = true; plusGraceCheck();
       buildKinds(); buildPersons(); buildMutes(); renderMutes();
-      if (!MYDAY_APP) setTimeout(scanSites, 4000);
+      if (!MYDAY_APP) { setTimeout(scanSites, 4000); wakeRested(); ckFactsSoon(); }
       const oldMine = store.get('myFeed'); // earlier builds kept this on one device only
       if (oldMine && !('mine' in S.prefs)) { const f = feedById(oldMine); S.prefs.mine = oldMine === 'none' ? 'none' : f ? f.url : undefined; if (S.prefs.mine) savePrefs(); store.set('myFeed', ''); }
       const valid = ['today', 'readers', 'trending', 'chat', 'journal', 'myday', 'write', 'site', 'tumblr', 'channel', 'flickr', 'edition', 'email', 'all', 'saved', 'annotated', 'recent', 'discover', 'search', 'people', 'guide', 'talk', 'jobs', 'books', 'videos'].includes(S.view) || folderOf(S.view) || feedById(S.view);
@@ -2110,7 +2150,7 @@
     if (String(was) !== String(S.view) && (S.q || $('q').value)) { S.q = ''; $('q').value = ''; }
     if ((S.view === 'write' || S.view === 'site') && String(was) !== String(S.view)) { try { wrLoad(); } catch {} } // drafts deleted or added in WordPress show up when you come back to Writing
     if (was === 'talk' && S.view !== 'talk') SOC.nbLeft = Date.now();
-    if (S.view !== 'videos') S.vchan = null;
+    if (S.view !== 'videos') S.vchan = LV.chan = null;
     if (S.view !== 'myday') { MD.mode = null; MD.step = 0; } // the channel picked in Videos is just for that visit
     // Back within half an hour is the same visit: what's new and the faces stay as they were
     if (S.view === 'talk' && was !== 'talk') { if (!SOC.nbLeft || Date.now() - SOC.nbLeft > 30 * 60e3) SOC.nbVisit = undefined; if (!SOC.keepPerson) SOC.person = null; SOC.keepPerson = false; }
@@ -2146,7 +2186,7 @@
       <button class="p-title" data-act="open">${esc(top.title)}</button>
       ${top.summary ? `<p class="p-sum${pic ? '' : ' long'}">${esc(top.summary)}</p>` : ''}
       ${rest.length ? `<ul class="p-more">${rest.slice(0, 2).map(i => `<li><button data-open="${esc(i.id)}">${esc(i.title)}</button><time>${esc(ago(i.date))}</time></li>`).join('')}</ul>` : ''}
-      ${total > 3 ? `<button class="linkish p-all" data-view="${f.id}">${S.unreadOnly ? `${total} unread` : `All ${total}`} →</button>` : ''}
+      ${total > 3 ? `<button class="linkish p-all" data-view="${f.id}">${!numbersOn() ? 'See all' : S.unreadOnly ? `${total} unread` : `All ${total}`} →</button>` : ''}
     </article>`;
   }
   function peopleHomeHtml(list) {
@@ -2244,7 +2284,7 @@
         <ul class="g-list">
           <li><b>Mastodon:</b> type their handle, like <code>@name@mastodon.social</code>.</li>
           <li><b>Bluesky:</b> type <code>@name.bsky.social</code> or paste their profile link.</li>
-          <li><b>YouTube:</b> paste a channel’s address, or a link to any of its videos. New videos play right in the app, in the Videos tab (Settings can hide it). To answer a video, Comment on YouTube copies your words and opens it, so you can paste them under the video (the same works for Rumble, Vimeo, Odysee, Dailymotion and TikTok).</li>
+          <li><b>YouTube:</b> paste a channel’s address, or a link to any of its videos.${IOS ? '' : ' To bring in the channels you already subscribe to, choose <b>+ Add a feed</b>, then <b>Add my YouTube subscriptions</b>.'} New videos play right in the app, in the Videos tab (Settings can hide it). To answer a video, Comment on YouTube copies your words and opens it, so you can paste them under the video (the same works for Rumble, Vimeo, Odysee, Dailymotion and TikTok).</li>
           <li><b>Podcasts:</b> paste a show’s Apple Podcasts link or its feed. Episodes play in the app and remember where you stopped.</li>
         </ul>
         <p style="margin-top:12px">Type words instead of an address, like <code>space exploration</code>, and you’ll follow that topic through Google News. Moving from another reader? Use <b>Import OPML</b> in Settings to bring your whole list across. Someone shares a link to a list of feeds, like a blogroll or a club? Choose <b>+ Add a feed</b>, then <b>Follow a list of feeds</b>: you get every feed in it, and new ones as the list grows.</p></section>
@@ -2331,7 +2371,7 @@
         <dl class="g-defs">
           <dt>Today</dt><dd>A morning paper: a short briefing, then everything new from the last day. Under the briefing, <b>Waiting for you</b> lists only what’s for you: replies, comments and links to your posts, messages, emails from people and the post you were writing. Tap a line to go right to it. When nothing is waiting, it isn’t there.</dd>
           <dt>People</dt><dd>Only individuals writing on their own sites. Use “Choose who’s here” to say who counts.</dd>
-          <dt>Videos</dt><dd>YouTube, PeerTube and other channels you follow, and video podcasts, kept out of Today. Live today lists what those YouTube channels have on now or scheduled, with a bell for a reminder. Videos play in the app, and a small player keeps playing while you move around; drag it to any corner. <b>Find channels</b> at the top finds new ones.</dd>
+          <dt>Videos</dt><dd>YouTube, PeerTube and other channels you follow, and video podcasts, kept out of Today. At the top is what those YouTube channels have live or premiering, now or next, with a bell for a reminder. Under it is a calendar: pick a day to see what was on, with a dot on what you haven’t watched. Live streams and premieres go back 30 days, <b>All videos</b> as far as the channels’ feeds do. Videos play in the app, and a small player keeps playing while you move around; drag it to any corner. Turn on <b>Play next</b> under a channel’s video to go on to its next one by itself. <b>Find channels</b> at the top finds new ones.</dd>
           <dt>Morning Edition</dt><dd>Yesterday’s reading laid out as a front page.</dd>
           <dt>Email</dt><dd>Read and answer one mailbox of your own, beside everything else. Newsletters, stores and services are kept apart from people.</dd>
         </dl>
@@ -2362,7 +2402,7 @@
           <dt>Folders</dt><dd>Drag feeds onto a folder in the sidebar to group them, like Tech or Friends.</dd>
           <dt>Write back</dt><dd>In any story, press Write back to reply to the writer: by email, in their comments, or on Mastodon or Bluesky, whichever they offer.</dd>
           <dt>Listen</dt><dd>In any story, press Listen to have it read aloud. Choose a voice you like.</dd>
-          <dt>Settings</dt><dd>At the bottom of the sidebar: your accounts (Connections), importing and exporting feeds, Feed checkup, Muted words, Rules &amp; alerts, Your year, appearance and app icon, and sync.</dd>
+          <dt>Settings</dt><dd>At the bottom of the sidebar: your accounts (Connections), importing and exporting feeds, Feed checkup (rest or unfollow feeds that went quiet, and find ones that moved; the broom beside New folder in the sidebar opens it too), Muted words, Rules &amp; alerts, Your year, appearance and app icon, and sync.</dd>
           <dt>Aa</dt><dd>Change the text size, width and colors of the reading view.</dd>
         </dl></section>
 
@@ -4729,7 +4769,13 @@
   });
 
   // Typing in Search stories filters the list you're on; this line takes the same words to Search
-  const everywhereHtml = () => S.q && S.q.trim().length > 1 && S.view !== 'email' ? `<button class="sa-everywhere" type="button" data-everywhere>Search everywhere for “${esc(S.q.trim())}” ›</button>` : '';
+  const everywhereHtml = () => S.q && S.q.trim().length > 1 && S.view !== 'email' ? `<button class="sa-everywhere" type="button" data-everywhere>Search everywhere for “${esc(S.q.trim())}” ›</button>${S.view === 'videos' ? `<button class="sa-everywhere" type="button" data-ytsearch title="Opens YouTube’s own results">Search YouTube for “${esc(S.q.trim())}” ↗</button>` : ''}` : '';
+  // All of YouTube (David, Dec 25): its own results page, since its API allows only 100 searches a day for everyone
+  // together. sp= asks for videos only, without the row of Shorts; the YouTube app on iPhone gets the plain address.
+  document.addEventListener('click', e => {
+    if (!e.target.closest?.('[data-ytsearch]') || !S.q.trim()) return;
+    openWeb(`https://www.youtube.com/results?search_query=${encodeURIComponent(S.q.trim())}${IOS ? '' : '&sp=EgIQAQ%253D%253D'}`);
+  });
   // ---- Sites like this one, on a person's page: Marginalia's "similar" sites (linked from the same places), blogs
   // (ones with a feed) first, the ones you follow left out.
   const SIM = new Map(); // host → { list, err, busy }
@@ -5468,7 +5514,7 @@
     const b = e.target.closest('[data-ytuse]'); if (!b || b.getAttribute('aria-pressed') === 'true') return;
     try { SOC.accounts = await invoke('youtube_use', { channel: b.dataset.ytuse }); }
     catch (err) { status(msg(err), true); return; }
-    YT.data = null; YT.at = 0; YT.err = ''; YT.all = false; YTS.data = null; YTS.at = 0; YTS.err = '';
+    YT.data = null; YT.at = 0; YT.err = ''; YT.all = false; YTN.data = null; YTN.at = 0; YTN.err = '';
     if (S.view === 'channel') { renderHead(); renderList(); }
   });
 
@@ -5551,12 +5597,12 @@
     if (!feeds.length) return [];
     const open = !favsFolded();
     const unw = open ? 0 : S.items.filter(i => !i.read && isVideoItem(i) && feeds.some(f => f.id === i.feed_id)).length;
-    const head = { view: 'videos', sub: true, html: `<div class="folder favfold"><button class="chev" type="button" data-vfavfold aria-expanded="${open}" aria-label="${open ? 'Hide' : 'Show'} favorite channels">${ICONS.chev}</button><button class="favhead" type="button" data-vfavfold title="${open ? 'Hide' : 'Show'} your favorite channels"><span class="name">Favorite channels</span><span class="count">${unw ? fmtCount(unw) : ''}</span></button></div>` };
+    const head = { view: 'videos', sub: true, html: `<div class="folder favfold"><button class="chev" type="button" data-vfavfold aria-expanded="${open}" aria-label="${open ? 'Hide' : 'Show'} favorite channels">${ICONS.chev}</button><button class="favhead" type="button" data-vfavfold title="${open ? 'Hide' : 'Show'} your favorite channels"><span class="name">Favorite channels</span><span class="count">${unw ? countMark(unw) : ''}</span></button></div>` };
     if (!open) return [head];
     return [head, ...feeds.map(f => {
       const n = S.items.filter(i => !i.read && i.feed_id === f.id && isVideoItem(i)).length;
-      const on = S.view === 'videos' && String(S.vchan) === String(f.id);
-      return { view: 'videos', sub: true, html: `<button class="navsub" type="button" data-vchanside="${esc(f.id)}" aria-current="${on}" title="${esc(f.title)}: only this channel's videos"><span class="navsub-star" aria-hidden="true">★</span><span class="name">${esc(f.title)}</span><span class="count">${fmtCount(n)}</span></button>` };
+      const on = S.view === 'videos' && String(S.vchan || LV.chan) === String(f.id);
+      return { view: 'videos', sub: true, html: `<button class="navsub" type="button" data-vchanside="${esc(f.id)}" aria-current="${on}" title="${esc(f.title)}: ${chCan(f) ? 'open its page' : 'only this channel’s videos'}"><span class="navsub-star" aria-hidden="true">★</span><span class="name">${esc(f.title)}</span><span class="count">${countMark(n)}</span></button>` };
     })];
   }
   function toggleFavChannel(url) {
@@ -5608,25 +5654,33 @@
     const ch = e.target.closest('[data-vchan]'); if (ch) { e.preventDefault(); const v = ch.dataset.vchan; S.vchan = v && String(S.vchan) !== v ? v : null; S.shown = 60; renderRail(); renderHead(); renderList(); $('listView').scrollTo({ top: 0 }); }
   });
 
-  // ---- Live today (David, Dec 24: "track my subscriptions that may go live"): what's live now and due today from
-  // the YouTube channels you follow, on top of Videos. The feeds list a scheduled stream but not that it is one, so
-  // the app asks YouTube about each video once (youtube_live), and again only while it's live or still to come: the
-  // app's daily lookups are shared by everyone. What it learned stays on this device, and it also remembers when
-  // each channel was last live, which is how the count at the bottom works. YouTube's API policies allow keeping what
-  // the API says for 30 days: anything older is forgotten (and asked again if the video is still in the list).
-  // LV.v: video id → { s: 'live' | 'upcoming' | 'none', t: title, at: start (ms), c: when YouTube said so (ms), f: feed address }
+  // ---- Live today (David, Dec 24: "track my subscriptions that may go live"; Dec 25: "more lively", and premieres):
+  // what's live or next from the YouTube channels you follow, the days around today, and what they had on lately, on
+  // top of Videos. The feeds list a scheduled stream but not that it is one, so the app asks YouTube about each video
+  // once (youtube_live), and again only while it's live, still to come, or lately over (its views, once a day): the
+  // app's daily lookups are shared by everyone. What it learned stays on this device. YouTube's API policies allow
+  // keeping what the API says for 30 days, so anything older is forgotten; and they don't allow working out new
+  // statistics from it, so there are no counts of channels or usual times here.
+  // LV.v: video id → { s: 'live' | 'upcoming' | 'ended' | 'none', t: title, at: start (ms), c: when YouTube said so
+  // (ms), f: feed address, p: a premiere, d: length (seconds), n: views, w: watching now,
+  // r: watched (kept here for a stream whose story is no longer loaded) }
   const LV = (() => { let d = null; try { d = JSON.parse(store.get('lvSeen') || 'null'); } catch {}
-    // what YouTube said more than 30 days ago isn't shown or kept (lvCheck deletes it for good)
-    const now = Date.now(), v = Object.fromEntries(Object.entries(d?.v || {}).filter(([, x]) => x.c && now - x.c <= 30 * DAY)),
-      last = Object.fromEntries(Object.entries(d?.last || {}).filter(([, t]) => now - t <= 30 * DAY));
-    return { v, last, rem: d?.rem || {}, busy: false, wait: 0, week: false, who: false }; })();
+    // what YouTube said more than 30 days ago isn't shown or kept (lvCheck deletes it for good); the first version kept
+    // streams that were over as 'none', so those are asked about once more
+    const now = Date.now(), v = Object.fromEntries(Object.entries(d?.v || {}).filter(([, x]) => x.c && now - x.c <= 30 * DAY && (d.k === 2 || x.s !== 'none')));
+    return { v, rem: d?.rem || {}, busy: false, wait: 0, more: false,
+      month: !!d?.month, all: !!d?.all, off: 0, sel: null, left: false, leftN: 20, side: false, chan: null, back: null, top: null, topAt: 0 }; })(); // the calendar: a month or a week, every video or only live ones, how many weeks or months from now, the open day, the not-watched list, open on the right side, the channel whose page is open and where you came from, the video at the top and since when
   const LV_LATELY = 30 * DAY, LV_KEEP = 30 * DAY, LV_BELL = '<path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7"/><path d="M10 20a2 2 0 0 0 4 0"/>';
   const lvOn = () => !!APP?.yt_live && videosOn();
-  const lvSave = () => store.set('lvSeen', JSON.stringify({ v: LV.v, last: LV.last, rem: LV.rem }));
+  const lvSave = () => store.set('lvSeen', JSON.stringify({ k: 2, v: LV.v, rem: LV.rem, month: LV.month, all: LV.all }));
   const lvTime = ms => new Date(ms).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-  // A look at this one again? A live one every 10 minutes; one to come every 6 hours, and every 10 minutes near its start
+  // A look at this one again? A live one every 10 minutes; one to come every 6 hours, every 10 minutes near its start
+  // and right when it's due; one that's over once a day for its views, while it's in Catch up
   function lvStale(x, now) {
+    if (x.q) return true;
     if (x.s === 'none') return false;
+    if (x.s === 'ended') return now - x.at < 14 * DAY && now - x.c > DAY;
+    if (x.s === 'upcoming' && now >= x.at && x.c < x.at) return true;
     const near = x.s === 'live' || (x.at - now < 3600e3 && now - x.at < DAY);
     return now - x.c > (near ? 10 * 60e3 : 6 * 3600e3);
   }
@@ -5637,7 +5691,6 @@
     for (const i of S.items) { const id = ytId(i.link), f = id && feedById(i.feed_id); if (f && isYouTubeFeed(f)) mine.set(id, [f.url, i.date || '']); }
     // forget videos the app let go, and channels you no longer follow
     for (const [id, x] of Object.entries(LV.v)) if (!feeds.has(x.f) && x.s !== 'none') { lvRemind(id, false); delete LV.v[id]; } else if (x.s === 'none' && !mine.has(id)) delete LV.v[id];
-    for (const u of Object.keys(LV.last)) if (!feeds.has(u) || now - LV.last[u] > LV_KEEP) delete LV.last[u];
     // nothing YouTube said is kept past 30 days: forget it, and ask again about a video that's still in the list
     for (const [id, x] of Object.entries(LV.v)) if (!x.c || now - x.c > LV_KEEP) { if (x.s !== 'none') lvRemind(id, false); delete LV.v[id]; }
     const fresh = [...mine].filter(([id, [, d]]) => !LV.v[id] && now - new Date(d).getTime() < LV_LATELY).sort((a, b) => b[1][1].localeCompare(a[1][1])).map(([id]) => id);
@@ -5648,14 +5701,18 @@
       const got = new Map((await invoke('youtube_live', { ids })).map(x => [x.id, x]));
       for (const id of ids) {
         const x = got.get(id), f = mine.get(id)?.[0] || LV.v[id]?.f, at = x?.start ? new Date(x.start).getTime() : 0;
-        if ((x?.state === 'live' || x?.state === 'ended') && at) LV.last[f] = Math.max(LV.last[f] || 0, at);
-        // taken down, over, or never a stream: nothing more to ask about it
         const on = x && (x.state === 'live' || (x.state === 'upcoming' && at > now - 2 * DAY));
-        const was = LV.v[id]; LV.v[id] = on ? { s: x.state, t: x.title, at, c: now, f } : { s: 'none', c: now };
+        const was = LV.v[id], over = x?.state === 'ended' && now - at < LV_KEEP;
+        // taken down, or never a stream: nothing more to ask about it
+        LV.v[id] = on || over ? { s: x.state, t: x.title, at, c: now, f, p: x.premiere || (over && was?.p) || undefined, d: x.secs || 0, n: x.views || 0, w: x.watching || 0, r: was?.r } : { s: 'none', c: now, d: x?.secs || 0 };
         if (LV.rem[id]) { if (!on || x.state === 'live') { if (!on) lvRemind(id, false); else delete LV.rem[id]; } else if (was?.at !== at) lvRemind(id, true); }
       }
       LV.wait = 0;
-    } catch { LV.wait = now + 30 * 60e3; } // offline, or the day's lookups are used up: leave it for a while
+    } catch { // offline, or the day's lookups are used up: leave it for a while
+      LV.wait = now + 30 * 60e3;
+      // a stream YouTube last called live over 2 hours ago may well be over: don't keep saying LIVE, and ask first next time (q)
+      for (const x of Object.values(LV.v)) if (x.s === 'live' && now - x.c > 2 * 3600e3) { x.s = 'ended'; x.q = 1; }
+    }
     LV.busy = false; lvSave();
     if (S.view === 'videos') renderList();
     if (!LV.wait && ids.length === 200) setTimeout(lvCheck, 1500); // the first time, there can be more
@@ -5667,42 +5724,381 @@
     if (!on) { delete LV.rem[id]; invoke('remind_at', { id: 'live-' + id, title: '', body: '', at: 0, on: false }).catch(() => {}); return 0; }
     const early = x.at - 10 * 60e3 > Date.now(), at = early ? x.at - 10 * 60e3 : x.at;
     LV.rem[id] = at;
-    invoke('remind_at', { id: 'live-' + id, title: `${lvChan(x)} ${early ? 'goes live soon' : 'is due to go live'}`, body: `${x.t}, at ${lvTime(x.at)}`, at: at / 1000, on: true }).catch(e => status(msg(e), true));
+    invoke('remind_at', { id: 'live-' + id, title: `${lvChan(x)}: ${x.p ? 'premiere' : 'live'} ${early ? 'in 10 minutes' : 'starting'}`, body: `${x.t}, at ${lvTime(x.at)}`, at: at / 1000, on: true }).catch(e => status(msg(e), true));
     return at;
   }
   const lvFeed = x => S.feeds.find(f => f.url === x.f), lvChan = x => lvFeed(x)?.title || 'A channel you follow';
+  const lvNum = n => new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 }).format(n);
+  const lvLen = t => { const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = String(t % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`; };
+  const lvMid = ms => { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d; };
+  const lvDays = ms => Math.round((lvMid(ms) - lvMid(Date.now())) / DAY); // whole days from today
+  function lvDay(ms) {
+    const n = lvDays(ms), d = new Date(ms);
+    return n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : n === -1 ? 'Yesterday' : Math.abs(n) < 7 ? d.toLocaleDateString(undefined, { weekday: 'long' }) : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  }
+  const lvAgo = ms => { const m = Math.max(1, Math.round((Date.now() - ms) / 60e3)); return m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} hr` : `${Math.floor(m / 1440)} ${m < 2880 ? 'day' : 'days'}`; };
+  // The countdown: days, hours and minutes, and seconds in the last hour
+  function lvCountHtml(at) {
+    const t = Math.ceil((at - Date.now()) / 1000);
+    if (t <= 0) return '<b class="lv-due">Starting any minute</b>';
+    const d = Math.floor(t / 86400), h = Math.floor(t % 86400 / 3600), m = Math.floor(t % 3600 / 60);
+    const parts = d ? [[d, 'day'], [h, 'hour'], [m, 'minute']] : h ? [[h, 'hour'], [m, 'minute']] : [[m, 'minute'], [t % 60, 'second']];
+    return parts.map(([n, w]) => `<span><b>${n}</b>${w}${n === 1 ? '' : 's'}</span>`).join('');
+  }
+  setInterval(() => {
+    const el = document.hidden ? null : document.querySelector('[data-lvcount]'); if (!el) return;
+    const at = Number(el.dataset.lvcount), h = lvCountHtml(at); if (el.innerHTML !== h) el.innerHTML = h;
+    if (at <= Date.now() && !el.dataset.asked) { el.dataset.asked = '1'; lvCheck(); }
+  }, 1000);
+  // The big picture asks for YouTube's large still; older videos have none (YouTube sends a tiny gray one), so use the usual size
+  const lvBig = e => { const i = e.target; if (i.tagName === 'IMG' && i.dataset.lvbig && (e.type === 'error' || i.naturalWidth <= 120)) { const id = i.dataset.lvbig; LV_SMALL.add(id); delete i.dataset.lvbig; i.src = `https://i.ytimg.com/vi/${id}/hqdefault.jpg`; } };
+  document.addEventListener('load', lvBig, true); document.addEventListener('error', lvBig, true);
+  const lvTag = x => x.s === 'live' ? `<i class="lv-tag">LIVE${x.p ? ' PREMIERE' : ''}</i>` : `<i class="lv-tag ${x.p ? 'prem' : 'sched'}">${x.p ? 'PREMIERE' : 'LIVE SOON'}</i>`;
+  function lvBell(id, x, words) {
+    const set = !!LV.rem[id];
+    return `<button class="btn lv-bell${set ? ' on' : ''}" type="button" data-lvrem="${esc(id)}" aria-pressed="${set}" aria-label="${set ? 'Cancel the reminder for' : 'Remind me about'} ${esc(x.t)}" title="${set ? 'Cancel the reminder' : 'Remind me 10 minutes before'}"><svg viewBox="0 0 24 24" width="16" height="16" fill="${set ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${LV_BELL}</svg>${words ? (set ? 'Reminder on' : 'Remind me') : ''}</button>`;
+  }
+  // where a video can play in place: its picture is swapped for the player (playNote)
+  const lvSpot = (at, id, t) => `data-np="${at}:${esc(id)}" data-yt="${esc(id)}" data-src="" data-page="https://www.youtube.com/watch?v=${esc(id)}" data-vtitle="${esc(t || 'Video')}"`;
+  const lvPlaying = () => npOn()?.closest('.lvtoday') ? npOn().dataset.np : '';
+  const LV_SMALL = new Set(); // videos with no large still
+  const lvPlay = (id, x) => `type="button" data-lvplay="${esc(id)}" aria-label="${x.s === 'upcoming' ? 'Open' : 'Watch'} ${esc(x.t)}"`;
+  // A live stream's chat, on YouTube: a small window of its own on the Mac, the YouTube app on iPhone and iPad
+  const lvChatBtn = (id, cls) => `<button class="${cls}" type="button" data-lvchat="${esc(id)}" aria-label="Chat on YouTube" title="${IOS ? 'Open the stream on YouTube, with its chat' : 'Open this stream’s chat in a small window'}">Chat</button>`;
+  const LV_STOP = '<button class="btn lv-stop" type="button" data-lvstop>Close</button>';
+  function lvHeroHtml([id, x]) {
+    const live = x.s === 'live', on = [lvChan(x), live && x.w ? `${lvNum(x.w)} watching` : '', live ? `started ${lvAgo(x.at)} ago` : `${lvDay(x.at)} at ${lvTime(x.at)}`].filter(Boolean).join(' · ');
+    return `<button class="lv-hero" data-lvkey="${esc(id)}" ${lvPlay(id, x)} ${lvSpot('top', id, x.t)}><img ${LV_SMALL.has(id) ? `src="https://i.ytimg.com/vi/${esc(id)}/hqdefault.jpg"` : `src="https://i.ytimg.com/vi/${esc(id)}/hq720.jpg" data-lvbig="${esc(id)}"`} alt="""" referrerpolicy="no-referrer"><span class="lv-top">${lvTag(x)}<span>YouTube</span></span><span class="lv-cap"><b>${esc(x.t)}</b><span>${esc(on)}</span></span></button>
+      <div class="lv-act">${lvPlaying() === 'top:' + id ? `<b>${esc(x.t)}</b>${live ? lvChatBtn(id, 'btn') : ''}${LV_STOP}` : live ? `<span class="lv-soon">On now</span>${lvChatBtn(id, 'btn')}<button class="btn primary" ${lvPlay(id, x)}>▶ Watch</button>` : `<div class="lv-count" data-lvcount="${x.at}" role="timer">${lvCountHtml(x.at)}</div>${x.at > Date.now() ? lvBell(id, x, true) : ''}`}</div>`;
+  }
+  const lvRowHtml = ([id, x]) => `<div class="lv-row" data-lvkey="${esc(id)}"><button class="lv-pic" ${lvPlay(id, x)} ${lvSpot('next', id, x.t)}><img src="https://i.ytimg.com/vi/${esc(id)}/mqdefault.jpg" alt="" loading="lazy" referrerpolicy="no-referrer"></button>
+      <div class="lv-body"><b>${esc(x.t)}</b><span>${lvTag(x)}${x.s === 'live' ? (x.w ? `${esc(lvNum(x.w))} watching` : 'On now') : `${esc(lvDay(x.at))} ${esc(lvTime(x.at))}`}</span>${lvChanLink(lvFeed(x))}</div>
+      ${lvPlaying() === 'next:' + id ? LV_STOP : x.s === 'live' ? `<button class="btn primary" ${lvPlay(id, x)}>Watch</button>` : x.at < Date.now() ? '<span class="lv-soon">Any minute</span>' : lvBell(id, x)}</div>`;
+  // ---- The calendar under it (David, Dec 25: "Nice to be able to go back and look at what I missed"): a picture for
+  // each video on its day, marked watched or not. Pick a day to see everything from it below, ready to play. What was
+  // live or a premiere goes back 30 days, as far as what YouTube says may be kept. "All videos" comes from the channels'
+  // feeds, and goes back as far as they do (David, Dec 25: "The actual feeds for my subscriptions go back pretty far").
+  const LV_BACK = 30;
+  // Every video the calendar knows: { id, t, at, f: feed, x: what YouTube said (none for an ordinary video), d, item, seen }
+  function lvAll() {
+    const now = Date.now(), out = new Map(), mine = new Map(), chans = new Map(S.feeds.filter(isYouTubeFeed).map(f => [f.id, f]));
+    for (const i of S.items) { const f = chans.get(i.feed_id), id = f && ytId(i.link); if (id && !mine.has(id)) mine.set(id, [i, f]); }
+    for (const [id, x] of Object.entries(LV.v)) {
+      const f = x.s !== 'none' && lvFeed(x); if (!f) continue;
+      if (x.s === 'ended' && lvDays(x.at) < -LV_BACK) continue; // from here on it's an ordinary video from its feed
+      const i = mine.get(id)?.[0]; if (i) x.r = i.read ? 1 : undefined;
+      if (x.s === 'upcoming' && x.at < now - 3600e3) { mine.delete(id); continue; } // an hour late: it isn't coming
+      out.set(id, { id, t: x.t, at: x.at, f, x, d: x.d, item: i, seen: !!x.r });
+    }
+    for (const [id, [i, f]] of mine) if (!out.has(id)) { const at = new Date(i.date || 0).getTime(); if (at > 0 && at <= now) out.set(id, { id, t: headline(i), at, f, x: null, d: LV.v[id]?.d || 0, item: i, seen: !!i.read }); }
+    return [...out.values()].sort((a, b) => (b.x?.s === 'live') - (a.x?.s === 'live') || b.at - a.at);
+  }
+  function lvSetSeen(id, seen) {
+    const x = LV.v[id], it = S.items.find(i => ytId(i.link) === id && isYouTubeFeed(feedById(i.feed_id)));
+    if (x && x.s !== 'none') { x.r = seen ? 1 : undefined; lvSave(); }
+    if (it && !!it.read !== seen) mark(it.id, { read: seen }); else renderList();
+  }
+  const lvPlus = (ms, n) => { const d = lvMid(ms); d.setDate(d.getDate() + n); return d.getTime(); };
+  // The days on show: five back and two ahead, or a calendar month in whole weeks
+  function lvRange() {
+    const today = lvMid(Date.now());
+    if (!LV.month) { const from = lvPlus(today, LV.off * 7 - 5); return { from, to: lvPlus(from, 7), days: 8 }; }
+    const first = new Date(today.getFullYear(), today.getMonth() + LV.off, 1), last = new Date(today.getFullYear(), today.getMonth() + LV.off + 1, 0);
+    return { from: first.getTime(), to: last.getTime(), grid: lvPlus(first, -first.getDay()), days: Math.ceil((first.getDay() + last.getDate()) / 7) * 7 };
+  }
+  const lvYear = ms => new Date(ms).getFullYear() === new Date().getFullYear() ? undefined : 'numeric'; // only when it isn't this one
+  const lvShort = ms => new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: lvYear(ms) });
+  const lvLong = ms => new Date(ms).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: lvYear(ms) });
+  const lvWeek = ({ from, to }) => `${new Date(from).getFullYear() === new Date(to).getFullYear() ? new Date(from).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : lvShort(from)} – ${lvShort(to)}`;
+  // Earlier or later, past the weeks or months with nothing on them
+  function lvGo(step) {
+    const { by } = lvCal(), keys = [...by.keys()];
+    do {
+      LV.off += step; const { from, to } = lvRange();
+      if (LV.off === 0 || keys.some(k => k >= from && k <= to) || !keys.some(k => step < 0 ? k < from : k > to)) break;
+    } while (true);
+  }
+  const lvThumb = v => `<span class="lv-th${v.x && v.x.s !== 'ended' ? ` ${v.x.s}${v.x.p ? ' prem' : ''}` : v.seen ? ' seen' : ' new'}"><img src="https://i.ytimg.com/vi/${esc(v.id)}/mqdefault.jpg" alt="" loading="lazy" referrerpolicy="no-referrer"></span>`;
+  // A channel's name opens its page
+  const lvChanLink = f => f ? `<button class="lv-chan" type="button" data-lvchan="${esc(f.id)}" title="Open ${esc(f.title)}’s page">${esc(f.title)}</button>` : '';
+  function lvItemHtml(v) {
+    const x = v.x, soon = x?.s === 'upcoming', live = x?.s === 'live', play = `type="button" data-lvplay="${esc(v.id)}"`;
+    const bits = [LV.left ? lvDay(v.at) : '', live ? '' : lvTime(v.at), live && x.w ? `${lvNum(x.w)} watching` : '', !live && !soon && x?.n ? `${lvNum(x.n)} ${x.n === 1 ? 'view' : 'views'}` : ''].filter(Boolean).join(' · ');
+    return `<div class="lv-item${v.seen && !live && !soon ? ' seen' : ''}" data-lvkey="${esc(v.id)}"><button class="lv-pic" ${play} ${lvSpot('day', v.id, v.t)} tabindex="-1" aria-hidden="true"><img src="https://i.ytimg.com/vi/${esc(v.id)}/mqdefault.jpg" alt="" loading="lazy" referrerpolicy="no-referrer">${v.d ? `<i>${lvLen(v.d)}</i>` : ''}</button>
+      <div class="lv-body"><b>${live || soon || v.seen ? '' : '<span class="lv-dot" role="img" aria-label="Not watched"></span>'}${esc(v.t)}</b>${lvChanLink(v.f)}<span>${live || soon ? lvTag(x) : ''}${esc(bits)}</span><div class="lv-links">${live || soon ? '' : `<button class="linkish lv-mark" type="button" data-lvseen="${esc(v.id)}" aria-label="Mark ${v.seen ? 'unwatched' : 'watched'}: ${esc(v.t)}">Mark ${v.seen ? 'unwatched' : 'watched'}</button>`}${live ? lvChatBtn(v.id, 'linkish lv-share') : ''}<button class="linkish lv-share" type="button" data-lvshare="${esc(v.id)}" aria-haspopup="menu" aria-label="Share ${esc(v.t)}">Share</button></div></div>
+      ${lvPlaying() === 'day:' + v.id ? LV_STOP : soon ? (v.at > Date.now() ? lvBell(v.id, x) : '<span class="lv-soon">Any minute</span>') : `<button class="btn${v.seen && !live ? '' : ' primary'} lv-watch" ${play} aria-label="Watch ${esc(v.t)}">▶<span>${v.seen && !live ? 'Again' : 'Watch'}</span></button>`}</div>`;
+  }
+  // On a wide window the day you pick opens on the right, where Up next is (David, Dec 25: "it would make more sense to
+  // have the videos from the date I choose to come up in the sidebar"); on a smaller one, under the calendar.
+  // Not when the app's text is so big (⌘+) that the right side would be a sliver.
+  const lvWide = () => isSplit() && innerWidth / (typePrefs.ui || 1) >= 1080;
+  const lvBeside = () => LV.side && lvWide() && S.view === 'videos' && !S.q && !S.vchan && !musicOn() && lvOn();
+  const lvSeg = (name, a) => `<div class="lv-seg" role="group" aria-label="${name}">${a.map(([k, v, on, t]) => `<button type="button" data-lv${k}="${v}" aria-pressed="${on}">${t}</button>`).join('')}</div>`;
+  // What's in the calendar: every video on show, by day, and which day is open
+  function lvCal() {
+    const every = lvAll(), some = every.some(v => v.x), plain = every.some(v => !v.x), all = LV.all || !some;
+    const vids = all ? every : every.filter(v => v.x), R = lvRange(), today = lvPlus(Date.now(), 0), by = new Map();
+    for (const v of vids) { const k = lvPlus(v.at, 0); if (by.has(k)) by.get(k).push(v); else by.set(k, [v]); }
+    const keys = [...by.keys()].filter(k => k >= R.from && k <= R.to).sort((a, b) => a - b);
+    // the open day: the one you picked; under the calendar also today, or the last day before it with something on
+    const sel = lvWide() ? (lvBeside() ? LV.sel : null) : LV.sel >= R.from && LV.sel <= R.to && LV.sel ? LV.sel : by.has(today) && keys.includes(today) ? today : keys.filter(k => k < today).pop() ?? keys[0] ?? null;
+    const missed = vids.filter(v => (!v.seen || (LV.left && lvPlaying() === 'day:' + v.id)) && (!v.x || v.x.s === 'ended') && lvDays(v.at) >= -LV_BACK);
+    return { every, all, both: some && plain, R, today, by, sel, missed };
+  }
+  // The open day's videos (or everything not watched yet), ready to play. On the right side it has its own ×.
+  function lvOpenHtml({ all, both, by, sel, missed }, side) {
+    const open = LV.left ? missed.slice(0, LV.leftN) : by.get(sel) || [], near = sel != null && Math.abs(lvDays(sel)) < 2;
+    return `<div class="lv-sec lv-open"><div class="lv-head"><h4>${LV.left ? 'Not watched yet' : sel == null ? 'Nothing on these days' : near ? `${lvDay(sel)}<span>${esc(lvLong(sel))}</span>` : esc(lvLong(sel))}</h4>${side ? '<button class="icon lv-x" type="button" data-lvclose aria-label="Close" title="Close (Esc)">×</button>' : both ? lvKinds(all) : ''}</div>
+      ${open.map(lvItemHtml).join('') || (LV.left ? '<p class="note">You’ve watched everything from the last 30 days.</p>' : sel == null ? '' : `<p class="note">${all ? 'No videos' : 'Nothing live or premiering'} this day.</p>`)}
+      ${LV.left && missed.length > LV.leftN ? '<button class="linkish lv-more" type="button" data-lvleft="more">Show more</button>' : ''}</div>`;
+  }
+  const lvKinds = all => lvSeg('Which videos', [['kind', 'live', !all, 'Live and premieres'], ['kind', 'all', all, 'All videos']]);
+  function lvCalendarHtml() {
+    const c = lvCal(), { every, all, both, R, today, by, sel, missed } = c, split = lvWide();
+    if (!every.length) return '';
+    const back = [...by.keys()].some(k => k < R.from), ahead = R.to < Math.max(today, ...by.keys()), left = LV.left && (!split || lvBeside());
+    const cell = k => {
+      const on = by.get(k) || [], d = new Date(k), out = k < R.from || k > R.to, todo = on.filter(v => !v.seen && (!v.x || v.x.s === 'ended')).length;
+      const show = LV.month ? [...on].sort((a, b) => a.seen - b.seen).slice(0, 1) : on.slice(0, 3), more = on.length - show.length;
+      const label = `${lvLong(k)}: ${on.length ? `${on.length} ${on.length === 1 ? 'video' : 'videos'}${todo ? `, ${todo} not watched` : ''}` : 'nothing'}`;
+      return `<button type="button" class="lv-day${k === today ? ' now' : ''}${out ? ' out' : ''}" data-lvday="${k}" aria-pressed="${k === sel && !left}" aria-label="${esc(label)}"${out || !on.length ? ' disabled' : ''}>${LV.month ? '' : `<span>${k === today ? 'Today' : esc(d.toLocaleDateString(undefined, { weekday: 'short' }))}</span>`}<b>${d.getDate()}</b>${out ? '' : show.map(lvThumb).join('')}${more && !out ? `<em>+${more}</em>` : ''}</button>`;
+    };
+    const from = R.grid ?? R.from, days = Array.from({ length: R.days }, (_, n) => lvPlus(from, n));
+    const title = LV.month ? `${esc(new Date(R.from).toLocaleDateString(undefined, { month: 'long' }))}<span>${new Date(R.from).getFullYear()}</span>`
+      : `${['Last week', 'This week', 'Next week'][LV.off + 1] || `${esc(lvWeek(R))}`}${Math.abs(LV.off) < 2 ? `<span>${esc(lvWeek(R))}</span>` : ''}`;
+    const what = LV.month ? 'month' : 'week';
+    return `<div class="lv-sec"><div class="lv-head"><h4>${title}</h4>${lvSeg('Show a week or a month', [['span', 'week', !LV.month, 'Week'], ['span', 'month', LV.month, 'Month']])}<span class="lv-arrows"><button type="button" class="icon" data-lvgo="-1" aria-label="Earlier ${what}"${back ? '' : ' disabled'}>‹</button><button type="button" class="icon" data-lvgo="1" aria-label="Later ${what}"${ahead ? '' : ' disabled'}>›</button></span></div>
+      ${split && both ? `<div class="lv-kinds">${lvKinds(all)}</div>` : ''}${LV.month ? `<div class="lv-dows" aria-hidden="true">${days.slice(0, 7).map(k => `<span>${esc(new Date(k).toLocaleDateString(undefined, { weekday: 'short' }))}</span>`).join('')}</div>` : ''}<div class="${LV.month ? 'lv-month' : 'lv-week'}">${days.map(cell).join('')}</div></div>
+      ${split ? '' : lvOpenHtml(c)}
+      <div class="lv-foot">${LV.off < -1 ? `<button class="linkish" type="button" data-lvgo="0">Back to this ${what}</button>` : ''}<span>From YouTube, for the channels you follow. A stream that wasn’t scheduled shows up once it has started.</span>${left && !split ? '<button class="linkish" type="button" data-lvleft="off">Back to the calendar</button>' : missed.length && !left ? '<button class="linkish" type="button" data-lvleft="on">Everything you haven’t watched</button>' : ''}</div>`;
+  }
+  // Videos is redrawn in place (David, Dec 25: "very jumpy"): only what changed is touched, so the pictures don't load
+  // again, the page stays where it is, and a video playing in it plays on. False when it isn't on the page yet.
+  function lvRedraw(html) {
+    const list = $('list');
+    if (S.view !== 'videos' || !list.querySelector('.lvtoday') || !html.includes('class="lvtoday"')) { if (list.contains(npOn())) leaveNoteVideo(); return false; }
+    const next = document.createElement('div'); next.innerHTML = html;
+    lvKeepPlaying(list, next);
+    const main = $('main'), week = list.querySelector('.lv-week, .lv-month'), top = week?.getBoundingClientRect().top;
+    lvMorph(list, next);
+    // near the end of the page, a shorter day would pull the calendar down: leave the room it had
+    const now = week?.isConnected ? week.getBoundingClientRect().top : top, open = list.querySelector('.lv-open');
+    const z = open?.offsetHeight ? open.getBoundingClientRect().height / open.offsetHeight || 1 : 1, gap = (now - top) / z; // the app's own text size (⌘+) scales what's measured
+    if (open && gap > 1) { open.style.minHeight = `${Math.ceil(open.offsetHeight + gap)}px`; main.scrollTop += gap; }
+    return true;
+  }
+  // The video playing in a part that's redrawn: when its day was closed, it carries on in the corner
+  function lvKeepPlaying(was, now) {
+    const on = npOn(); if (on && was.contains(on) && ![...now.querySelectorAll('[data-np]')].some(x => x.dataset.np === on.dataset.np)) leaveNoteVideo();
+  }
+  // The right side with the open day; false when it's not open
+  function lvPaintSide(box) {
+    let up = box.querySelector('.upnext');
+    if (!lvBeside()) { if (up?.classList.contains('lv-side')) { if (up.contains(npOn())) leaveNoteVideo(); up.remove(); } return false; }
+    const ch = chOpen(), next = document.createElement('div'); next.innerHTML = ch ? chHtml(ch) : lvOpenHtml(lvCal(), true);
+    if (!up?.classList.contains('lv-side')) { up?.remove(); up = document.createElement('div'); up.className = 'upnext lvtoday lv-side'; box.appendChild(up); }
+    lvKeepPlaying(up, next); lvMorph(up, next);
+    box.classList.add('has-upnext');
+    const at = ch ? `ch${ch.id}` : LV.left ? 'left' : String(LV.sel); if (up.dataset.at !== at) { up.dataset.at = at; box.scrollTop = 0; } // another day starts at its top
+    return true;
+  }
+  function lvMorph(was, now) {
+    const key = n => n.dataset?.lvkey || n.dataset?.id || n.dataset?.lvday || '', kind = n => n.nodeName + (n.classList?.[0] || '');
+    let at = was.firstChild;
+    for (const n of [...now.childNodes]) {
+      const player = m => m.classList?.contains('np-on') && m.dataset.np === n.dataset?.np;
+      let m = at; while (m && !player(m) && !(kind(m) === kind(n) && key(m) === key(n))) m = m.nextSibling;
+      if (!m) { was.insertBefore(n, at); continue; }
+      while (at !== m) { const x = at.nextSibling; at.remove(); at = x; }
+      at = m.nextSibling;
+      if (player(m)) { m._btn = n; continue; } // never touched, or it would start over
+      if (m.isEqualNode(n)) continue;
+      if (m.nodeType !== 1) { m.nodeValue = n.nodeValue; continue; }
+      for (const { name } of [...m.attributes]) if (!n.hasAttribute(name)) m.removeAttribute(name);
+      for (const { name, value } of [...n.attributes]) if (m.getAttribute(name) !== value) m.setAttribute(name, value);
+      lvMorph(m, n);
+    }
+    while (at) { const x = at.nextSibling; at.remove(); at = x; }
+  }
+  // The top takes turns (David, Dec 25: "The white house feed started 20 hours ago and has been on top all day"): what
+  // went live lately first, then what's next (all of the coming day, or the nearest one), and streams that have been on
+  // for more than 6 hours last. It changes every 30 seconds while you look at it, and ‹ › go through them by hand.
+  const LV_TURN = 30e3, LV_LONG = 6 * 3600e3;
+  // What's live, the latest to start first, then what's scheduled, the soonest first. One that's an hour late isn't
+  // coming, as far as anyone waiting can tell.
+  const lvNext = () => Object.entries(LV.v).filter(([, x]) => lvFeed(x) && (x.s === 'live' || (x.s === 'upcoming' && x.at > Date.now() - 3600e3)))
+    .sort(([, a], [, b]) => (b.s === 'live') - (a.s === 'live') || (a.s === 'live' ? b.at - a.at : a.at - b.at));
+  function lvTurns(next) {
+    const now = Date.now(), live = next.filter(([, x]) => x.s === 'live'), soon = next.filter(([, x]) => x.s !== 'live');
+    return [...live.filter(([, x]) => now - x.at < LV_LONG), ...soon.filter(([, x], n) => !n || x.at - now < DAY).slice(0, 5), ...live.filter(([, x]) => now - x.at >= LV_LONG)];
+  }
+  const lvTop = turns => {
+    const on = lvPlaying(), id = on.startsWith('top:') ? on.slice(4) : LV.top;
+    return turns.find(([k]) => k === id) || turns[0];
+  };
+  let lvTurning = false;
+  function lvTurn(step, byHand) {
+    const turns = lvTurns(lvNext());
+    if (turns.length < 2 || lvTurning) return;
+    const id = turns[(turns.indexOf(lvTop(turns)) + step + turns.length) % turns.length][0];
+    // the picture is fetched first, so the top never goes black in between
+    const pic = new Image(); lvTurning = true;
+    const go = () => {
+      if (!lvTurning) return; lvTurning = false;
+      if (S.view !== 'videos' || (!byHand && !lvMayTurn())) return;
+      LV.top = id; LV.topAt = Date.now() + (byHand ? 90e3 : 0); renderList();
+    };
+    pic.onload = pic.onerror = () => { if (pic.naturalWidth <= 120) LV_SMALL.add(id); go(); }; setTimeout(go, 3000); pic.referrerPolicy = 'no-referrer';
+    pic.src = `https://i.ytimg.com/vi/${id}/${LV_SMALL.has(id) ? 'hqdefault' : 'hq720'}.jpg`;
+  }
+  // Not while something plays, while you point at it or use its buttons, or while it's out of sight
+  function lvMayTurn() {
+    const el = document.hidden || S.view !== 'videos' ? null : $('list').querySelector('.lvtoday .lv-hero');
+    if (!el || npOn() || !el.getClientRects().length || el.matches(':hover') || el.parentElement.querySelector('.lv-turn:hover, .lv-act:hover, .lv-hero:focus-visible, .lv-turn :focus-visible, .lv-act :focus-visible')) return false;
+    return el.getBoundingClientRect().bottom > 120 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
+  setInterval(() => {
+    if (!lvMayTurn()) { LV.topAt = Math.max(LV.topAt, Date.now() - (S.view === 'videos' ? LV_TURN - 10e3 : 0)); return; } // 10 seconds after you're done with it, at the earliest
+    if (LV.topAt > Date.now() + 90e3) LV.topAt = Date.now(); // the clock was set back
+    if (Date.now() - LV.topAt >= LV_TURN) lvTurn(1);
+  }, 1000);
   function liveTodayHtml() {
-    if (!lvOn()) return '';
-    const chans = S.feeds.filter(isYouTubeFeed); if (!chans.length) return '';
+    if (!lvOn() || !S.feeds.some(isYouTubeFeed)) return '';
     setTimeout(lvCheck, 0);
-    const now = Date.now(), end = new Date(); end.setHours(24, 0, 0, 0);
-    // one that's an hour late isn't coming, as far as anyone waiting can tell
-    const all = Object.entries(LV.v).filter(([, x]) => x.s !== 'none' && lvFeed(x) && (x.s === 'live' || x.at > now - 3600e3))
-      .sort(([, a], [, b]) => (b.s === 'live') - (a.s === 'live') || a.at - b.at);
-    const today = all.filter(([, x]) => x.s === 'live' || x.at < end.getTime()), later = all.filter(([, x]) => x.s !== 'live' && x.at >= end.getTime() && x.at < end.getTime() + 6 * DAY);
-    const row = ([id, x]) => { const live = x.s === 'live', set = !!LV.rem[id], day = x.at >= end.getTime() ? new Date(x.at).toLocaleDateString(undefined, { weekday: 'short' }) + ' ' : '';
-      return `<div class="lv-row"><button class="lv-pic" type="button" data-lvplay="${esc(id)}" aria-label="${live ? 'Watch' : 'Open'} ${esc(x.t)}"><img src="https://i.ytimg.com/vi/${esc(id)}/mqdefault.jpg" alt="" loading="lazy" referrerpolicy="no-referrer"></button>
-        <div class="lv-body"><b>${esc(x.t)}</b><span>${live ? '<i class="lv-tag">LIVE</i>' : `${day}${esc(lvTime(x.at))} · `}${esc(lvChan(x))}</span></div>
-        ${live ? `<button class="btn primary" type="button" data-lvplay="${esc(id)}">Watch</button>` : x.at < now ? '<span class="lv-soon">Any minute</span>'
-        : `<button class="btn lv-bell${set ? ' on' : ''}" type="button" data-lvrem="${esc(id)}" aria-pressed="${set}" aria-label="${set ? 'Cancel the reminder for' : 'Remind me about'} ${esc(x.t)}" title="${set ? 'Cancel the reminder' : 'Remind me 10 minutes before'}"><svg viewBox="0 0 24 24" width="16" height="16" fill="${set ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${LV_BELL}</svg></button>`}</div>`; };
-    const lately = chans.filter(f => now - (LV.last[f.url] || 0) < LV_LATELY).sort((a, b) => LV.last[b.url] - LV.last[a.url]);
-    if (!all.length && !lately.length) return '';
-    const who = lately.length ? `<button class="linkish lv-count" type="button" data-lvwho aria-expanded="${LV.who}">${lately.length} of the ${chans.length} YouTube ${chans.length === 1 ? 'channel' : 'channels'} you follow ${lately.length === 1 ? 'has' : 'have'} gone live lately</button>` : '';
-    return `<section class="lvtoday"><div class="lv-head"><h3>Live today</h3>${later.length ? `<button class="linkish" type="button" data-lvweek aria-expanded="${LV.week}">${LV.week ? 'Just today' : `This week (${later.length})`}</button>` : ''}</div>
-      ${today.map(row).join('') || '<p class="note">Nothing live or scheduled today.</p>'}${LV.week && later.length ? `<h4>Later this week</h4>${later.map(row).join('')}` : ''}
-      <div class="lv-foot">${who}${LV.who && lately.length ? `<ul class="lv-who">${lately.map(f => `<li><span>${esc(f.title)}</span><span>${all.some(([, x]) => x.f === f.url && x.s === 'live') ? 'Live now' : `Last live ${esc(new Date(LV.last[f.url]).toLocaleDateString(undefined, { month: 'long', day: 'numeric' }))}`}</span></li>`).join('')}</ul><p class="note">From each channel’s newest videos in the last 30 days. A stream that wasn’t scheduled shows up here once it has started.</p>` : ''}</div></section>`;
+    const now = Date.now(), next = lvNext(), turns = lvTurns(next), top = lvTop(turns);
+    const cal = lvCalendarHtml(); if (!next.length && !cal) return '';
+    // with turns to take, the list under it has them all and stays as it is while the top changes
+    const rest = turns.length > 1 ? next : next.slice(1), show = LV.more ? rest : rest.slice(0, 3);
+    return `<section class="lvtoday" aria-label="Live and premieres">${top ? lvHeroHtml(top) + (turns.length > 1 && lvPlaying() !== 'top:' + top[0] ? `<div class="lv-turn" role="group" aria-label="More at the top"><button type="button" data-lvturn="-1" aria-label="Previous">‹</button><span>${turns.indexOf(top) + 1} of ${turns.length}</span><button type="button" data-lvturn="1" aria-label="Next">›</button></div>` : '') : `<div class="lv-sec"><h3>Live and premieres</h3><p class="note">${LV.wait > now ? 'Couldn’t ask YouTube what’s on. The app tries again in a while.' : 'Nothing on or scheduled right now.'}</p></div>`}
+      ${rest.length ? `<div class="lv-sec"><h4>${rest.some(([, x]) => x.s === 'live') ? (turns.length > 1 ? 'On now, and up next' : 'Also on, and up next') : 'Up next'}</h4>${show.map(lvRowHtml).join('')}${rest.length > 3 ? `<button class="linkish lv-more" type="button" data-lvmore aria-expanded="${LV.more}">${LV.more ? 'Show fewer' : `Show ${rest.length - 3} more`}</button>` : ''}</div>` : ''}
+      ${cal}</section>`;
   }
   document.addEventListener('click', e => {
-    const b = e.target.closest?.('[data-lvplay], [data-lvrem], [data-lvweek], [data-lvwho]'); if (!b) return;
+    const b = e.target.closest?.('[data-lvplay], [data-lvrem], [data-lvmore], [data-lvday], [data-lvgo], [data-lvspan], [data-lvkind], [data-lvleft], [data-lvseen], [data-lvstop], [data-lvclose], [data-lvturn], [data-lvshare], [data-lvchan], [data-lvchat], [data-chback], [data-chmore], [data-chabout], [data-chyt], [data-chretry]'); if (!b) return;
     e.preventDefault();
-    if (b.dataset.lvplay) { playShared(b.dataset.lvplay, LV.v[b.dataset.lvplay]?.t); return; }
+    const D = b.dataset;
+    if (D.lvstop !== undefined) { const el = npOn(); if (el) el.replaceWith(el._btn); renderList(); return; }
+    if (D.lvclose !== undefined) { lvSide(false); return; }
+    if (D.lvchat) { invoke('open_live_chat', { id: D.lvchat }).catch(err => status(msg(err), true)); return; }
+    if (D.lvchan) { chShow(D.lvchan); return; }
+    if (D.chback !== undefined) { chBack(); return; }
+    if (D.chmore !== undefined || D.chretry !== undefined) { const f = chOpen(); if (f) chLoad(f, D.chmore !== undefined); return; }
+    if (D.chabout !== undefined) { LV.chAbout = !LV.chAbout; renderList(); return; }
+    if (D.chyt) { openWeb(D.chyt); return; }
+    if (D.lvshare) { // the same menu a story has (David, Dec 25: "I would want to share videos from here")
+      const v = lvAll().find(x => x.id === D.lvshare) || (chOpen() && chVideos(chOpen()).find(x => x.id === D.lvshare)); if (!v) return;
+      openShareMenu(b, v.item || { id: 'yt-' + v.id, feed_id: v.f.id, title: v.t, link: `https://www.youtube.com/watch?v=${v.id}`, image: `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`, byline: v.f.title });
+      return;
+    }
+    if (D.lvturn) { lvTurn(Number(D.lvturn), true); return; }
+    if (D.lvplay) { // plays right where it is; played counts as watched, once it has started
+      const id = D.lvplay, spot = b.dataset.np ? b : b.closest('.lv-item, .lv-row, .cp-v')?.querySelector('[data-np]') || document.querySelector('.lvtoday .lv-hero');
+      if (!spot || spot.classList.contains('np-on')) return;
+      if (spot.classList.contains('lv-hero')) LV.top = id; // it stays at the top while it plays, and after
+      playNote(spot);
+      if (LV.v[id]?.s !== 'upcoming') lvSetSeen(id, true); else renderList();
+      return;
+    }
+    if (D.lvseen) { const it = lvAll().find(v => v.id === D.lvseen) || (chOpen() && chVideos(chOpen()).find(v => v.id === D.lvseen)); if (it) lvSetSeen(it.id, !it.seen); return; }
     if (b.dataset.lvrem) {
       const id = b.dataset.lvrem, x = LV.v[id]; if (!x) return;
-      if (LV.rem[id]) { lvRemind(id, false); status('Reminder canceled.'); } else { const at = lvRemind(id, true); status(`You’ll get an alert at ${lvTime(at)}${new Date(at).toDateString() === new Date().toDateString() ? '' : ` on ${new Date(at).toLocaleDateString(undefined, { weekday: 'long' })}`}.`); }
+      if (LV.rem[id]) { lvRemind(id, false); status('Reminder canceled.'); } else { const at = lvRemind(id, true); status(`You’ll get an alert at ${lvTime(at)}${lvDays(at) ? ` on ${new Date(at).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}` : ''}.`); }
       lvSave();
-    } else if (b.dataset.lvweek != null) LV.week = !LV.week; else LV.who = !LV.who;
+    } else if (D.lvday) { LV.chan = null; LV.sel = Number(D.lvday); LV.left = false; if (lvWide()) { lvSide(true); return; } }
+    // a day open on the right side stays open while you look through the calendar
+    else if (D.lvgo) { if (D.lvgo === '0') LV.off = 0; else lvGo(Number(D.lvgo)); if (!lvBeside()) { LV.sel = null; LV.left = false; } }
+    else if (D.lvspan) { LV.month = D.lvspan === 'month'; LV.off = 0; if (!lvBeside()) { LV.sel = null; LV.left = false; } lvSave(); }
+    else if (D.lvkind) { LV.all = D.lvkind === 'all'; if (!LV.all && lvDays(lvRange().to) < -LV_BACK) LV.off = 0; lvSave(); }
+    else if (D.lvleft) { if (D.lvleft === 'more') LV.leftN += 20; else { LV.chan = null; LV.left = D.lvleft === 'on'; LV.leftN = 20; if (LV.left && lvWide()) { lvSide(true); return; } } }
+    else LV.more = !LV.more;
     renderList();
   });
+  // Open the picked day on the right side, in place of Up next or the video that was open there, or close it again
+  function lvSide(on) {
+    LV.side = on; if (!on) { LV.sel = LV.chan = null; LV.left = false; }
+    if (on) closeReader(true);
+    syncWide(); renderList();
+  }
+
+  // ---- A channel's page (David, Dec 25: "click on the channel and it is a link that shows the page layed out in the
+  // app"): its banner, who they are and their videos, each playing in place. On the right side on a wide window, in
+  // place of the list on a smaller one. YouTube is asked when you open it; that's kept only while the app is open.
+  const CH = new Map(); // feed address → { at, about, list, next, busy, err }
+  const chCan = f => !!f && lvOn() && isYouTubeFeed(f);
+  const chOpen = () => LV.chan ? S.feeds.find(f => String(f.id) === LV.chan) : null;
+  const chInList = () => S.view === 'videos' && !S.q && !S.vchan && !musicOn() && lvOn() && !lvBeside() && !!chOpen();
+  async function chLoad(f, more) {
+    const c = CH.get(f.url) || { at: 0, about: null, list: [], next: '', busy: false, err: '' };
+    CH.set(f.url, c);
+    if (c.busy || (more ? !c.next : c.about && Date.now() - c.at < 30 * 60e3)) return;
+    c.busy = true; c.err = ''; if (chOpen() === f) renderList();
+    try {
+      const r = await invoke('youtube_channel', { feed: f.url, page: more ? c.next : null });
+      const have = new Set(more ? c.list.map(v => v.id) : []);
+      c.list = [...(more ? c.list : []), ...r.videos.filter(v => !have.has(v.id))];
+      c.next = r.next || ''; if (r.about) { c.about = r.about; c.at = Date.now(); }
+    } catch (e) { c.err = msg(e); }
+    c.busy = false;
+    if (String(f.id) === LV.chan) renderList();
+  }
+  // Its videos: what YouTube says, or, until it has answered, the ones its feed brought
+  function chVideos(f) {
+    const mine = new Map(); for (const i of S.items) if (i.feed_id === f.id) { const id = ytId(i.link); if (id && !mine.has(id)) mine.set(id, i); }
+    const c = CH.get(f.url), seen = (id, i) => i ? !!i.read : !!LV.v[id]?.r;
+    if (c?.about) return c.list.map(v => { const i = mine.get(v.id), on = v.state === 'live' || v.state === 'upcoming';
+      return { id: v.id, t: v.title, f, item: i, d: v.secs, n: v.views, x: on ? { s: v.state, p: v.premiere, w: v.watching } : null, at: Date.parse((on && v.start) || v.published) || 0, seen: seen(v.id, i) }; });
+    return [...mine].map(([id, i]) => ({ id, t: headline(i), f, item: i, d: LV.v[id]?.d || 0, n: 0, x: null, at: Date.parse(i.date) || 0, seen: seen(id, i) })).sort((a, b) => b.at - a.at);
+  }
+  function chVideoHtml(v) {
+    const live = v.x?.s === 'live', soon = v.x?.s === 'upcoming', know = v.item && !v.x, play = `type="button" data-lvplay="${esc(v.id)}"`;
+    const day = new Date(v.at), when = !v.at ? '' : soon ? `${lvDay(v.at)} ${lvTime(v.at)}` : Math.abs(lvDays(v.at)) < 7 ? lvDay(v.at) : day.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: day.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
+    const bits = [live ? (v.x.w ? `${lvNum(v.x.w)} watching` : 'On now') : when, !v.x && v.n ? `${lvNum(v.n)} ${v.n === 1 ? 'view' : 'views'}` : ''].filter(Boolean).join(' · ');
+    return `<div class="cp-v${v.seen && !v.x ? ' seen' : ''}" data-lvkey="${esc(v.id)}"><button class="lv-pic" ${play} ${lvSpot('chan', v.id, v.t)} aria-label="${soon ? 'Open' : 'Watch'} ${esc(v.t)}"><img src="https://i.ytimg.com/vi/${esc(v.id)}/mqdefault.jpg" alt="" loading="lazy" referrerpolicy="no-referrer">${v.d ? `<i>${lvLen(v.d)}</i>` : ''}</button>
+      <div class="lv-body"><b>${know && !v.seen ? '<span class="lv-dot" role="img" aria-label="Not watched"></span>' : ''}${esc(v.t)}</b><span>${v.x ? lvTag(v.x) : ''}${esc(bits)}</span><div class="lv-links">${lvPlaying() === 'chan:' + v.id ? '<button class="linkish lv-share" type="button" data-lvstop>Close</button>' : ''}${know ? `<button class="linkish lv-mark" type="button" data-lvseen="${esc(v.id)}" aria-label="Mark ${v.seen ? 'unwatched' : 'watched'}: ${esc(v.t)}">Mark ${v.seen ? 'unwatched' : 'watched'}</button>` : ''}${live ? lvChatBtn(v.id, 'linkish lv-share') : ''}<button class="linkish lv-share" type="button" data-lvshare="${esc(v.id)}" aria-haspopup="menu" aria-label="Share ${esc(v.t)}">Share</button></div>${PN.key === 'chan:' + v.id ? `<div class="pn">${pnCount()}</div>` : ''}</div></div>`;
+  }
+  function chHtml(f) {
+    const c = CH.get(f.url) || {}, a = c.about, vids = chVideos(f), fav = favChannels().includes(f.url), side = lvBeside();
+    const name = a?.title || f.title, id = /(?:channel_id=|playlist_id=UU(?:LF|SH)?)([\w-]+)/.exec(f.url)?.[1] || '';
+    const page = id ? `https://www.youtube.com/channel/${id.startsWith('UC') && f.url.includes('channel_id=') ? id : 'UC' + id}` : f.site;
+    const facts = a ? [a.handle, a.subscribers != null ? `${lvNum(a.subscribers)} ${a.subscribers === 1 ? 'subscriber' : 'subscribers'}` : '', a.videos ? `${a.videos.toLocaleString()} ${a.videos === 1 ? 'video' : 'videos'}` : ''].filter(Boolean).join(' · ') : c.busy ? 'Asking YouTube…' : '';
+    return `<div class="lv-sec lv-open cp"><div class="lv-head"><button class="btn cp-back" type="button" data-chback>‹ Back</button>${side ? '<button class="icon lv-x" type="button" data-lvclose aria-label="Close" title="Close (Esc)">×</button>' : ''}</div>
+      ${isWeb(a?.banner) ? `<img class="cp-banner" src="${esc(a.banner)}=w1600" alt="" referrerpolicy="no-referrer">` : ''}
+      <div class="cp-who">${isWeb(a?.avatar) ? `<img class="cp-face" src="${esc(a.avatar)}" alt="" referrerpolicy="no-referrer">` : `<span class="cp-face" style="background:hsl(${hueFor(f.url)} 45% 42%)">${esc((name || '?').trim()[0] || '?')}</span>`}
+        <div><h3>${esc(name)}</h3><span>${esc(facts)}</span></div></div>
+      ${a?.text ? `<p class="cp-text${LV.chAbout ? ' all' : ''}">${esc(a.text)}</p>${a.text.length > 160 || a.text.includes('\n') ? `<button class="linkish cp-more" type="button" data-chabout aria-expanded="${!!LV.chAbout}">${LV.chAbout ? 'Less' : 'More about this channel'}</button>` : ''}` : ''}
+      <div class="cp-acts"><span class="cp-on">✓ Following</span><button class="btn" type="button" data-vfav="${esc(f.url)}" aria-pressed="${fav}">${fav ? '★ Favorite' : '☆ Favorite'}</button>${isWeb(page) ? `<button class="btn" type="button" data-chyt="${esc(page)}">Open on YouTube ↗</button>` : ''}</div>
+      ${c.err ? `<p class="note">${esc(c.err)} ${a ? '' : 'These are the videos its feed brought.'} <button class="linkish" type="button" data-ch${a ? 'more' : 'retry'}>Try again</button></p>` : ''}
+      <h4>Videos</h4>${vids.length > 1 ? `<div class="pn">${pnSwitch()}</div>` : ''}${vids.length ? `<div class="cp-grid">${vids.map(chVideoHtml).join('')}</div>` : c.busy ? '' : '<p class="note">No videos yet.</p>'}
+      ${a && c.next && !c.err ? `<button class="btn cp-next" type="button" data-chmore${c.busy ? ' disabled' : ''}>${c.busy ? 'Getting more…' : 'Show more videos'}</button>` : ''}
+      <p class="note cp-from">From YouTube.</p>${side ? '' : `<button class="btn" type="button" data-chback>‹ Back to ${LV.from != null ? esc(feedById(LV.from)?.title || 'your feeds') : 'Videos'}</button>`}</div>`;
+  }
+  const chScrolls = () => ['readerEmpty', 'listView', 'main'].map($).filter(Boolean);
+  // From outside Videos: a favorite in the sidebar, or "Channel page" on the channel's feed (Back returns to that feed)
+  function chGo(id, from) {
+    if (S.view !== 'videos') selectView('videos');
+    S.vchan = null; S.music = false; if (S.q || $('q').value) { S.q = ''; $('q').value = ''; }
+    if (isPhone()) setScreen('list');
+    renderHead(); chShow(id, from);
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest?.('[data-chpage]'); if (!b) return;
+    const view = S.view; closeReader(true); chGo(b.dataset.chpage, view);
+  });
+  function chShow(id, from) {
+    if (!chOpen()) LV.from = null;
+    if (from !== undefined) LV.from = String(from);
+    if (!chOpen()) LV.back = chScrolls().map(el => [el, el.scrollTop]); // from one channel to another, Back still goes to where you started
+    LV.chan = String(id); LV.chAbout = false;
+    const f = chOpen(); if (!f) { LV.chan = null; return; }
+    if (lvWide()) lvSide(true); else { renderList(); for (const el of chScrolls()) el.scrollTop = 0; }
+    chLoad(f);
+  }
+  function chBack() {
+    const was = LV.back || [], from = LV.from; LV.chan = LV.back = LV.from = null;
+    if (from != null) { LV.side = LV.sel != null || LV.left; selectView(from); return; }
+    if (lvBeside() && LV.sel == null && !LV.left) lvSide(false); else renderList();
+    for (const [el, top] of was) el.scrollTop = top;
+  }
 
   function discoverHtml() {
     return discSearchDoorHtml() + sharedChannelsHtml() + smallWebHtml() + blogrollHtml();
@@ -6049,8 +6445,9 @@
         <div class="r-members-acts"><button class="btn primary" type="button" data-mwatch="${esc(watch)}" data-title="${esc(it.title || '')}">${IOS ? 'Open in YouTube' : 'Watch in the app'}</button>${IOS ? '' : `<button class="btn" type="button" data-mext="${esc(watch)}">Open in your browser</button>`}</div>
         ${IOS ? '' : '<small>Plays in the video window. If YouTube asks you to sign in, use View original once to sign in to YouTube; the video window then knows you.</small>'}</div></div>`;
     } else if (yt) {
-      const back = miniTime(yt, it.id); // coming back from the mini player: carry on from there
-      box.innerHTML = `<div class="r-video">${ytPlayer(yt, it.title, back)}</div>${isYouTubeFeed(feedById(it.feed_id)) ? '' : followRow(yt)}`;
+      const back = PN.auto === it.id ? { auto: 1 } : miniTime(yt, it.id); // coming back from the mini player: carry on from there
+      PN.auto = null;
+      box.innerHTML = `<div class="r-video">${ytPlayer(yt, it.title, back)}</div>${isYouTubeFeed(feedById(it.feed_id)) ? `<div class="pn" data-pn>${pnHtml(yt, feedById(it.feed_id), 'reader')}</div>` : followRow(yt)}`;
       fillFollowRows(box);
     } else if (!it.audio && isPeerTubeVideo(it.link)) {
       // a PeerTube video whose feed has no file: ask its server for the stream and play it right here, in the
@@ -6107,7 +6504,8 @@
   window.addEventListener('message', e => {
     if (e.origin !== 'https://readingroomapp.com' || !e.data || e.data.rr !== 'yt') return;
     const f = [...document.querySelectorAll('iframe')].find(x => x.contentWindow === e.source); if (!f) return;
-    f._t = Number(e.data.t) || 0; f._on = e.data.state === 1; f._v = String(e.data.v || '');
+    if (e.data.state === 1) { f._nx = false; if (PN.f === f) pnStop(); } // playing again
+    f._t = Number(e.data.t) || 0; f._st = e.data.state; f._on = e.data.state === 1; f._v = String(e.data.v || '');
     if (f._on && MINI.kind && !$('mini').contains(f)) closeMini(); // one thing plays at a time
     if (MINI.queue && $('mini').contains(f) && f._v === MINI.v) {
       paintMiniPlay(f._on);
@@ -6115,7 +6513,80 @@
       else if (e.data.error && !MINI.done) { // its owner doesn't let it play outside YouTube (101, 150) or it's gone
         MINI.done = true; status(`Skipped “${MINI.title}”: it only plays on YouTube itself.`); musicStep(1, true);
       }
+    } else if (e.data.state === 0 && !f._nx) { f._nx = true; pnEnded(f); }
+  });
+
+  // ---- Play next (David, Dec 26: "automatically start playing the next video in the feed from the same channel"): when
+  // a followed channel's video ends, the next one of its that you haven't watched starts after a 5-second countdown, down
+  // the list (newest first). It works in the reader, on the channel's page and in the corner player. Off until you turn
+  // it on (prefs.playNext, synced). The countdown sits under the player: YouTube doesn't allow anything over it.
+  const PN = { f: null, key: '', next: null, left: 0, timer: 0, auto: null }; // the ended player, where it is, what's next, seconds left; the story to start playing when it opens
+  const pnOn = () => !!S.prefs.playNext;
+  const pnFeed = v => { const it = S.items.find(i => ytId(i.link) === v && isYouTubeFeed(feedById(i.feed_id))); return it ? feedById(it.feed_id) : S.feeds.find(f => CH.get(f.url)?.list.some(x => x.id === v)); };
+  // where: the reader opens stories, so there it's the ones the feed brought; elsewhere, what the channel's page has
+  function pnNext(v, f, where) {
+    if (!f) return null;
+    const mine = () => S.items.filter(i => i.feed_id === f.id && ytId(i.link)).sort((a, b) => (b.date || '').localeCompare(a.date || '')).map(i => ({ id: ytId(i.link), t: headline(i), item: i, seen: !!i.read }));
+    let list = where === 'reader' ? mine() : chVideos(f), i = list.findIndex(x => x.id === v);
+    if (i < 0 && where !== 'reader') { list = mine(); i = list.findIndex(x => x.id === v); }
+    return i < 0 ? null : list.slice(i + 1).find(x => !x.seen && !x.item?.paid && x.id !== v && x.x?.s !== 'upcoming' && LV.v[x.id]?.s !== 'upcoming') || null;
+  }
+  const pnSwitch = () => `<button type="button" class="gd-sw" data-pn-act="switch" role="switch" aria-checked="${pnOn()}" title="When a video ends, play the channel’s next one you haven’t watched"><span class="gd-tg" aria-hidden="true"></span>Play next</button>`;
+  const pnCount = () => `<span class="pn-t" role="status">Next in <b data-pnleft aria-hidden="true">${PN.left}</b>: ${esc(PN.next.t)}</span><button type="button" class="btn primary" data-pn-act="go">Play now</button><button type="button" class="btn" data-pn-act="stop">Cancel</button>`;
+  function pnHtml(v, f, where) {
+    if (PN.key === `${where}:${v}`) return pnSwitch() + pnCount();
+    const n = pnOn() && pnNext(v, f, where);
+    return `${pnSwitch()}${pnOn() ? `<span class="pn-t">${n ? `Next: ${esc(n.t)}` : 'Nothing left to watch after this one'}</span>` : ''}`;
+  }
+  function pnPaint() {
+    const it = item(S.readerId), box = $('rMedia').querySelector('[data-pn]'), m = $('mini');
+    if (it && box) box.innerHTML = pnHtml(ytId(it.link), feedById(it.feed_id), 'reader');
+    m.querySelector('.pn')?.remove();
+    if (PN.key.startsWith('mini:')) m.insertAdjacentHTML('beforeend', `<div class="pn">${pnCount()}</div>`);
+    if (document.querySelector('.cp')) renderList();
+  }
+  function pnEnded(f) {
+    if (!pnOn()) return;
+    const v = f._v, np = f.closest('.np-on')?.dataset.np || '', it = $('rMedia').contains(f) ? item(S.readerId) : null;
+    const where = it && ytId(it.link) === v ? 'reader' : np === 'chan:' + v ? 'chan' : $('mini').contains(f) && MINI.v === v && !MINI.queue ? 'mini' : '';
+    const feed = where === 'reader' ? feedById(it.feed_id) : where === 'chan' ? chOpen() : where ? pnFeed(v) : null;
+    if (!feed || !isYouTubeFeed(feed)) return;
+    const next = pnNext(v, feed, where);
+    pnStop(false);
+    if (!next) { status(`That’s everything you haven’t watched from ${feed.title}.`); pnPaint(); return; }
+    Object.assign(PN, { f, key: `${where}:${v}`, next, left: 5, timer: setInterval(() => {
+      if (!PN.f?.isConnected) { pnStop(); return; } // you went somewhere else
+      if (--PN.left <= 0) { pnGo(); return; }
+      document.querySelectorAll('[data-pnleft]').forEach(b => { b.textContent = PN.left; });
+    }, 1000) });
+    pnPaint();
+    if (where === 'chan') document.querySelector('.cp .cp-v .pn')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); // the player there can fill the window
+  }
+  function pnStop(paint = true) {
+    const was = PN.key; clearInterval(PN.timer);
+    Object.assign(PN, { f: null, key: '', next: null, left: 0, timer: 0 });
+    if (was && paint) pnPaint();
+  }
+  function pnGo() {
+    const { key, next } = PN; if (!next) return;
+    const where = key.split(':')[0]; pnStop(where === 'chan');
+    if (where === 'reader') { PN.auto = next.item.id; openReader(next.item.id); return; }
+    if (where === 'mini') {
+      openMini({ kind: 'yt', v: next.id, title: next.t, item: next.item?.id || null, page: `https://www.youtube.com/watch?v=${next.id}` });
+      lvSetSeen(next.id, true); return;
     }
+    const spot = [...document.querySelectorAll('.cp [data-np]')].find(x => x.dataset.np === 'chan:' + next.id); if (!spot) return;
+    playNote(spot); lvSetSeen(next.id, true); npOn()?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest?.('[data-pn-act]'); if (!b) return;
+    const k = b.dataset.pnAct;
+    if (k === 'go') { pnGo(); return; }
+    if (k === 'stop') { pnStop(); return; }
+    S.prefs.playNext = !pnOn(); savePrefs();
+    if (!pnOn()) pnStop(false);
+    pnPaint();
+    if (pnOn()) { const f = [...document.querySelectorAll('#rMedia iframe, .np-on iframe')].find(x => x._st === 0); if (f) pnEnded(f); } // turned on after the video ended
   });
   const pipOk = v => !!v && v.tagName === 'VIDEO' && (document.pictureInPictureEnabled
     || (typeof v.webkitSupportsPresentationMode === 'function' && v.webkitSupportsPresentationMode('picture-in-picture')));
@@ -6142,6 +6613,7 @@
     if (f) openMini({ kind: 'yt', item: it.id, title: f.title && f.title !== 'Video' ? f.title : headline(it), v: f._v, t: f._t });
   }
   const MINI_ICONS = {
+    chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 5h16v11H10l-4 4v-4H4z"/></svg>',
     pip: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="11" width="7" height="6" rx="1" fill="currentColor" stroke="none"/></svg>',
     window: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6"/><path d="M20 4l-8 8"/><path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></svg>',
     close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
@@ -6159,7 +6631,7 @@
     const btn = (k, label) => `<button type="button" class="icon" data-mini="${k}" aria-label="${esc(label)}" title="${esc(label)}">${MINI_ICONS[k]}</button>`;
     box.innerHTML = `<div class="mp-media"></div><div class="mp-row">
       <button type="button" class="mp-title linkish" data-mini="open" title="${esc(CUES.mini)}">${esc(o.title || 'Playing')}</button>
-      ${o.kind === 'vfile' && pipOk(o.el) ? btn('pip', 'Picture in picture') : ''}${!IOS && vid ? btn('window', 'Open in its own window') : ''}${btn('close', 'Stop')}</div>`;
+      ${o.kind === 'vfile' && pipOk(o.el) ? btn('pip', 'Picture in picture') : ''}${o.kind === 'yt' && LV.v[o.v]?.s === 'live' ? btn('chat', 'Chat on YouTube') : ''}${!IOS && vid ? btn('window', 'Open in its own window') : ''}${btn('close', 'Stop')}</div>`;
     const m = box.querySelector('.mp-media');
     if (o.kind === 'yt') m.innerHTML = `<div class="r-video">${ytPlayer(o.v, o.title, { t: o.t, auto: 1 })}</div>`;
     else { o.el.removeAttribute('id'); m.appendChild(o.el); } // moved in one step, so it doesn't stop
@@ -6285,6 +6757,7 @@
   function closeMini() {
     if (!MINI.kind) return;
     if (MINI.el) { MINI.el.pause(); }
+    if (PN.key.startsWith('mini:')) pnStop(false);
     const box = $('mini'); box.innerHTML = ''; box.hidden = true;
     Object.assign(MINI, { kind: null, item: null, title: '', v: null, t: 0, url: null, el: null, page: null, queue: null, done: false });
     if (musicOn()) paintUpNext();
@@ -6296,6 +6769,7 @@
     if (k === 'close') closeMini();
     else if (k === 'pip' && MINI.el) pip(MINI.el);
     else if (k === 'open') { if (item(MINI.item)) openReader(MINI.item); else if (isWeb(MINI.page)) invoke('open_external', { url: MINI.page }).catch(() => {}); else status('That story is no longer in your list.', true); }
+    else if (k === 'chat') invoke('open_live_chat', { id: MINI.v }).catch(err => status(msg(err), true));
     else if (k === 'window') {
       let url, t = MINI.t;
       if (MINI.kind === 'yt') { const f = $('mini').querySelector('iframe'); if (f && f._v === MINI.v) t = f._t; url = ytPlayUrl(MINI.v, MINI.title, { t, auto: 1 }); }
@@ -6433,7 +6907,7 @@
     site.count = open ? '' : nd || '';
     site.html = `<div class="folder vidrow">${navButton('site', name, site.count, { icon, mark })}<button class="chev" type="button" data-wrfold aria-expanded="${open}" aria-label="${open ? 'Fold' : 'Show'} the folders under ${esc(name)}" title="${open ? `Fold the folders into ${esc(name)}` : 'Show your drafts, posts, notes and categories'}">${ICONS.chev}</button></div>`;
     if (!open) return [site];
-    const sub = (k, label, n, tip) => ({ view: 'site', sub: true, html: `<button class="navsub" type="button" data-wrsub="${esc(k)}" aria-current="${S.view === 'site' && WR.sub === k}" title="${esc(tip || label)}"><span class="name">${esc(label)}</span><span class="count">${n ? (typeof n === 'number' ? fmtCount(n) : esc(n)) : ''}</span></button>` });
+    const sub = (k, label, n, tip) => ({ view: 'site', sub: true, html: `<button class="navsub" type="button" data-wrsub="${esc(k)}" aria-current="${S.view === 'site' && WR.sub === k}" title="${esc(tip || label)}"><span class="name">${esc(label)}</span><span class="count">${n && numbersOn() ? (typeof n === 'number' ? fmtCount(n) : esc(n)) : ''}</span></button>` });
     const cats = wrOwnCats();
     return [site, sub('drafts', 'Drafts', nd, 'Drafts on your site'), sub('posts', 'Posts'), sub('notes', 'Notes'), sub('weeknotes', 'Weeknotes'),
       ...(cats.length ? wrCatItems(cats, sub) : [])];
@@ -6443,7 +6917,7 @@
   const wrCatsFolded = () => store.get('wrCatsFolded') !== '0';
   function wrCatItems(cats, sub) {
     const open = !wrCatsFolded();
-    const head = { view: 'site', sub: true, html: `<button class="wr-navhead wr-cathead" type="button" data-wrcats aria-expanded="${open}" title="${open ? 'Fold your site’s categories' : 'Show your site’s categories'}"><span>On your site</span>${open ? '' : `<span class="count">${cats.length}</span>`}<span class="wr-catchev" aria-hidden="true">${ICONS.chev}</span></button>` };
+    const head = { view: 'site', sub: true, html: `<button class="wr-navhead wr-cathead" type="button" data-wrcats aria-expanded="${open}" title="${open ? 'Fold your site’s categories' : 'Show your site’s categories'}"><span>On your site</span>${open || !numbersOn() ? '' : `<span class="count">${cats.length}</span>`}<span class="wr-catchev" aria-hidden="true">${ICONS.chev}</span></button>` };
     const shown = open ? cats : cats.filter(c => S.view === 'site' && WR.sub === 'cat-' + c.id);
     return [head, ...shown.map(c => sub('cat-' + c.id, c.name, 0, `Everything in ${c.name} on your site`))];
   }
@@ -7901,28 +8375,46 @@
     return el;
   }
   /** Let a sheet float over the page instead of blocking it: drag it by its .sheet-grip, double-click the grip to
-   *  put it back in the middle. Where it was left is remembered under `key`. Part of the grip always stays on screen. */
+   *  put it back in the middle. Where it was left is remembered under `key`. Its bottom edge never leaves the window:
+   *  dragged low, the sheet gets shorter and its .sheet-body scrolls, so the buttons under it are always there (David, Dec 25). */
   function floatSheet(el, key) {
     el.classList.add('floating');
     const sh = el.querySelector('.sheet'), grip = el.querySelector('.sheet-grip');
     let pos = { x: 0, y: 0 }; try { pos = { x: 0, y: 0, ...JSON.parse(store.get(key) || '{}') }; } catch {}
-    const place = (x, y, fit) => {
-      sh.style.transform = ''; const r = sh.getBoundingClientRect(); // where it sits in the middle
-      const keep = 72, vw = innerWidth, vh = innerHeight;
+    const body = sh.querySelector('.sheet-body');
+    let whole = true; // as it opens, all of it is on screen; once you drag it, it stays where you put it
+    const natural = () => { sh.style.transform = sh.style.maxHeight = ''; };
+    const place = (x, y, fit = whole) => {
+      const at = body?.scrollTop;
+      // The app's text size (⌘+ / ⌘−) zooms the page, so a px in a style isn't a px on screen: measure how big one is, and
+      // take the window's size from the overlay that fills it (David, Dec 25: zoomed in, the buttons were off the bottom)
+      sh.style.transform = 'translate(0, 1000px)'; const far = sh.getBoundingClientRect().top;
+      sh.style.transform = 'none'; const k = (far - sh.getBoundingClientRect().top) / 1000 || 1;
+      natural(); const r = sh.getBoundingClientRect(); // where it sits in the middle
+      const keep = 72, { width: vw, height: vh } = el.getBoundingClientRect();
       x = Math.min(Math.max(x, keep - r.right), vw - keep - r.left);
-      if (fit) x = Math.min(Math.max(x, 8 - r.left), vw - 8 - r.right), y = Math.min(y, vh - 8 - r.bottom); // all of it on screen
-      y = Math.min(Math.max(y, -r.top), vh - 56 - r.top);
+      if (fit || !sh.classList.contains('folded')) x = Math.max(Math.min(x, vw - 8 - r.right), 8 - r.left); // open, its buttons stay on screen; tucked away, it can go partly off the side
+      if (fit) y = Math.min(y, vh - 8 - r.bottom); // all of it on screen
+      y = Math.min(Math.max(y, -r.top), vh - 8 - Math.min(r.height, 320 * k) - r.top);
       pos = { x: Math.round(x), y: Math.round(y) };
-      sh.style.transform = pos.x || pos.y ? `translate(${pos.x}px, ${pos.y}px)` : '';
+      let dy = pos.y;
+      if (r.bottom + dy > vh - 8) { // too low for its full height: shorten it, and keep its top where it is
+        sh.style.maxHeight = `${Math.floor((vh - 8 - r.top - dy) / k)}px`;
+        dy = Math.round(r.top + dy - sh.getBoundingClientRect().top);
+      }
+      sh.style.transform = pos.x || dy ? `translate(${pos.x / k}px, ${dy / k}px)` : '';
+      if (body && body.scrollTop !== at) body.scrollTop = at;
     };
     const save = () => store.set(key, pos.x || pos.y ? JSON.stringify(pos) : '');
     requestAnimationFrame(() => place(pos.x, pos.y));
+    // a photo, a longer note or another row makes it taller: check it still fits
+    if (window.ResizeObserver) { el._floatRO?.disconnect(); el._floatRO = new ResizeObserver(() => { if (!el.hidden) el._refloat?.(); }); el._floatRO.observe(sh); el._floatRO.observe(el); }
     if (!grip) return;
     grip.onpointerdown = e => {
       if (e.button || e.target.closest('button, a, input')) return;
       e.preventDefault();
       const sx = e.clientX - pos.x, sy = e.clientY - pos.y;
-      grip.setPointerCapture(e.pointerId); sh.classList.add('dragging');
+      grip.setPointerCapture(e.pointerId); sh.classList.add('dragging'); whole = false;
       grip.onpointermove = m => place(m.clientX - sx, m.clientY - sy);
       grip.onpointerup = grip.onpointercancel = () => { grip.onpointermove = grip.onpointerup = grip.onpointercancel = null; sh.classList.remove('dragging'); save(); };
     };
@@ -7930,7 +8422,7 @@
     el._refloat = () => place(pos.x, pos.y);
     // change the sheet's size (tuck it away, open it again) without its top bar jumping: it stays where it was put
     el._resize = (change, fit) => {
-      const a = sh.getBoundingClientRect(); change(); sh.style.transform = '';
+      const a = sh.getBoundingClientRect(); change(); natural();
       const b = sh.getBoundingClientRect(); place(a.left - b.left, a.top - b.top, fit); save();
     };
     if (!el.dataset.floatResize) { el.dataset.floatResize = '1'; addEventListener('resize', () => { if (!el.hidden) el._refloat?.(); }); }
@@ -7947,7 +8439,7 @@
       const wf = e.target.closest('[data-wpforget]');
       if (wf) { try { SOC.accounts = await invoke('site_forget', { site: wf.dataset.wpforget }); openAccounts(); renderRail(); } catch (err) { note(msg(err), true); } return; }
       const d = e.target.closest('[data-disconnect]');
-      if (d) { const n = d.dataset.disconnect; try { SOC.accounts = await invoke(n === 'tumblr' ? 'tumblr_disconnect' : n === 'micropub' ? 'micropub_disconnect' : n === 'youtube' ? 'youtube_disconnect' : n === 'flickr' ? 'flickr_disconnect' : 'social_disconnect', { network: n, channel: d.dataset.ch || null }); if (n === 'wordpress') { Object.assign(WR, { sub: '', cats: null, drafts: null, recent: null, future: null, at: 0, err: '', folder: null, folderKey: '', cal: null }); Object.assign(BLOG, { data: null, at: 0, loaded: false, failed: false, err: '' }); SOC.comments = null; } if (n === 'flickr') { FL.contacts = FL.act = FL.mine = null; FL.person = null; FL.album = null; FL.sub = ''; FL.albumsMine = { data: null, busy: false, err: '' }; FL.faves = { data: null, busy: false, err: '' }; FL.sres = { data: null, busy: false, err: '' }; FL.at = 0; SOC.flickr = null; SOC.flProfile = null; } SOC.conv = null; WR.at = 0; BLOG.data = null; TBL.data = null; YT.data = null; YT.at = 0; YTS.data = null; YTS.at = 0; openAccounts(); renderRail(); } catch (err) { note(msg(err), true); } return; }
+      if (d) { const n = d.dataset.disconnect; try { SOC.accounts = await invoke(n === 'tumblr' ? 'tumblr_disconnect' : n === 'micropub' ? 'micropub_disconnect' : n === 'youtube' ? 'youtube_disconnect' : n === 'flickr' ? 'flickr_disconnect' : 'social_disconnect', { network: n, channel: d.dataset.ch || null }); if (n === 'wordpress') { Object.assign(WR, { sub: '', cats: null, drafts: null, recent: null, future: null, at: 0, err: '', folder: null, folderKey: '', cal: null }); Object.assign(BLOG, { data: null, at: 0, loaded: false, failed: false, err: '' }); SOC.comments = null; } if (n === 'flickr') { FL.contacts = FL.act = FL.mine = null; FL.person = null; FL.album = null; FL.sub = ''; FL.albumsMine = { data: null, busy: false, err: '' }; FL.faves = { data: null, busy: false, err: '' }; FL.sres = { data: null, busy: false, err: '' }; FL.at = 0; SOC.flickr = null; SOC.flProfile = null; } SOC.conv = null; WR.at = 0; BLOG.data = null; TBL.data = null; YT.data = null; YT.at = 0; YTN.data = null; YTN.at = 0; openAccounts(); renderRail(); } catch (err) { note(msg(err), true); } return; }
     };
     // Micropub: find the site, then its sign-in page (and a code) or an app token
     const mpBegin = async wantToken => {
@@ -8505,7 +8997,7 @@
       return [MAIL.account.address, `${n} ${n === 1 ? 'email' : 'emails'} here`, MAIL.folderBusy === fk ? 'checking…' : at ? `checked ${new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''].filter(Boolean).join(' · ');
     }
     const n = unreadIn('email'), parts = [MAIL.account.address];
-    if (n) parts.push(`${n} unread`);
+    if (n) parts.push(numbersOn() ? `${n} unread` : 'new email');
     if (MAIL.inbox === 0) parts.push('the inbox is empty');
     parts.push(MAIL.checking ? 'checking…' : MAIL.checkedAt ? `checked ${MAIL.checkedAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : 'not checked yet');
     return parts.join(' · ');
@@ -8563,7 +9055,7 @@
     it.html = `<div class="folder vidrow">${navButton('email', 'Email', it.count, { icon: ICONS.email })}<button class="chev" type="button" data-mailfold aria-expanded="${open}" aria-label="${open ? 'Fold' : 'Show'} the mailboxes under Email" title="${open ? 'Fold the mailboxes into Email' : 'Show your mailboxes'}">${ICONS.chev}</button></div>`;
     if (!open) return [it];
     const cur = S.view === 'email' ? mailFolder() : '';
-    const sub = (k, n, tip = '') => ({ view: 'email', sub: true, html: `<button class="navsub mail-box" type="button" data-mailsub="${esc(k)}" aria-current="${cur === k}" title="${esc(tip || mailBoxName(k))}"><span class="mb-ico" aria-hidden="true">${(MAIL_ICON[k] || (() => MM.folder))()}</span><span class="name">${esc(mailBoxName(k))}</span><span class="count">${n ? fmtCount(n) : ''}</span></button>` });
+    const sub = (k, n, tip = '') => ({ view: 'email', sub: true, html: `<button class="navsub mail-box" type="button" data-mailsub="${esc(k)}" aria-current="${cur === k}" title="${esc(tip || mailBoxName(k))}"><span class="mb-ico" aria-hidden="true">${(MAIL_ICON[k] || (() => MM.folder))()}</span><span class="name">${esc(mailBoxName(k))}</span><span class="count">${n ? countMark(n, '', k === 'inbox' || k === 'vip') : ''}</span></button>` });
     const em = S.items.filter(isEmailItem), has = k => MAIL.folders.some(f => f.kind === k), named = k => `${MAIL_FOLDERS[k]} (${(MAIL.folders.find(f => f.kind === k) || {}).name || ''} in your mailbox)`;
     const out = [it, sub('inbox', unreadIn('email'))];
     // smart mailboxes, like Mail's: VIPs once you have one, Flagged and Unread always, the rest while they hold something
@@ -8880,7 +9372,7 @@
     anchor.getBoundingClientRect ? placeMenu(menu, anchor) : placeAt(menu, anchor);
     menu.onclick = e => { const b = e.target.closest('[data-mmove]'); if (!b) return; menu.hidden = true; menu.onclick = null; mailMoveTo(items, b.dataset.mmove); MAIL.sel.clear(); };
   }
-  function placeAt(menu, p) { placeNear(menu, { left: p.x, right: p.x, top: p.y, bottom: p.y, width: 0, height: 0 }); menu.style.left = Math.min(p.x, innerWidth - menu.offsetWidth - 8) + 'px'; menu.style.top = Math.min(p.y, innerHeight - menu.offsetHeight - 8) + 'px'; }
+  function placeAt(menu, p) { menu.hidden = false; menuAt(menu, p.x, p.y); }
 
   // ---- 6. Remind Me: the email leaves the inbox and comes back to the top, unread, when you asked (with an alert)
   function mailRemindChoices() {
@@ -9584,7 +10076,7 @@
     }
     const n = unreadIn('email'), f = mailFolder(), filt = MAIL.phoneFilter;
     bar.innerHTML = `<button type="button" class="icon${filt ? ' on' : ''}" data-mpb="filter" aria-label="Filter" title="Filter">${MM.filter}</button>
-      <div class="mpb-c"><b>${MAIL.checking ? 'Checking for mail…' : MAIL.checkedAt ? `Updated ${agoWords(MAIL.checkedAt.toISOString()).replace(/^just now$/, 'just now')}` : esc(mailBoxName(f))}</b><span>${filt ? `Filtered by: ${esc(MAIL_SMART[filt] || 'Unread')}` : n ? `${n} unread` : ''}</span></div>
+      <div class="mpb-c"><b>${MAIL.checking ? 'Checking for mail…' : MAIL.checkedAt ? `Updated ${agoWords(MAIL.checkedAt.toISOString()).replace(/^just now$/, 'just now')}` : esc(mailBoxName(f))}</b><span>${filt ? `Filtered by: ${esc(MAIL_SMART[filt] || 'Unread')}` : n ? (numbersOn() ? `${n} unread` : 'New email') : ''}</span></div>
       <button type="button" class="icon" data-mpb="new" aria-label="New email" title="New email">${MM.compose}</button>`;
     bar.hidden = false; document.body.classList.add('mail-phonebar');
   }
@@ -9654,6 +10146,7 @@
         <span class="grip-dots" aria-hidden="true"></span><div class="grip-t"><h2>${it ? 'Note about this' : 'New note'}</h2>
         <small>Drag here to move it out of the way. The page behind still works.</small></div>
         <button class="b-link n-fold" id="nFold" type="button">Tuck away</button></div>
+      <div class="sheet-body">
       ${it ? `<div class="c-card">${isWeb(it.image) ? `<img src="${esc(it.image)}" alt="" referrerpolicy="no-referrer">` : ''}<div><b>${esc(headline(it))}</b><span>${esc(srcLabel(it) || f?.title || it.byline || '')}</span></div></div>` : ''}
       <input class="n-field n-title" id="nTitle" type="text" placeholder="Title (optional)" maxlength="200" autocomplete="off">
       <textarea id="nText" rows="5" placeholder="${it ? 'What did you think? Mention the writer to let them know.' : 'What’s on your mind?'}"></textarea>
@@ -9672,6 +10165,7 @@
       ${nets.length ? `<p class="n-also" id="nAlso">Also share a copy that links back to it</p>
       <div class="c-nets">${nets.map(n => `<label class="c-net"><input type="checkbox" value="${n}"${n === 'tumblr' ? '' : ' checked'}>${ICON_NET[n]}${NET[n]} <small>${esc(SOC.accounts[n].handle)}</small></label>`).join('')}</div>` : ''}
       <label class="c-net n-x"><input type="checkbox" id="nX"${store.get('noteX') === '1' ? ' checked' : ''}><span class="x-mark" aria-hidden="true">X</span>Then open X with a copy <small>you press Post there</small></label>
+      </div>
       <p class="acct-note" id="nNote" aria-live="polite"></p>
       <div class="row sheet-foot"><button class="btn" type="button" id="nCancel">Close</button><button class="btn" type="button" id="nDraft">Save as draft</button><button class="btn primary" type="button" id="nPost">Post</button></div>`, it ? 'Note about this' : 'New note');
     const text = $('nText'), boxes = () => [...el.querySelectorAll('.c-net input:checked:not(#nX)')].map(x => x.value);
@@ -9907,13 +10401,18 @@
       ${q.text ? `<p class="nq-text">${linkText(q.text)}</p>` : ''}${pic}${card}
     </div>`;
   }
+  // your own post, under its link's title: without the same title again on its first line
+  const postWordsOf = p => p.heading && p.link && p.text.startsWith(p.heading + '\n') ? p.text.slice(p.heading.length + 1) : p.text;
+  // a blog post that came over the fediverse: its title in bold over its words
+  const noteWords = n => n.heading && n.text.startsWith(n.heading + '\n') ? `<b class="n-title">${esc(n.heading)}</b>${linkText(n.text.slice(n.heading.length + 1))}` : linkText(n.text);
   function noteHtml(n, opts = {}) {
     const a = n.author; opts.mine = opts.mine || isMe(a);
     return `<div class="n-note${opts.reply ? ' n-reply' : ''}" style="--d:${Math.min(n.depth || 0, 6)}">
       ${isWeb(a.avatar) ? `<img class="n-av" src="${esc(a.avatar)}" alt="" referrerpolicy="no-referrer">` : `<span class="n-av fav" style="background:hsl(${hueFor(a.handle)} 45% 42%)">${esc((a.name || '?')[0])}</span>`}
       <div class="n-main">
         <div class="n-who"><b>${esc(a.name)}</b> <span>${esc(a.handle)}</span> <span class="n-net">${ICON_NET[n.network]}</span> <time>${esc(fmtWhen(n.created_at))}</time></div>
-        <div class="n-text">${linkText(n.text)}</div>
+        <div class="n-text">${noteWords(n)}</div>
+        ${notePic(n)}
         ${quoteHtml(n.quote)}
         ${opts.actions === false ? '' : `<div class="n-acts">
           <button class="linkish" data-talk="reply" data-net="${n.network}" data-id="${esc(n.id)}" data-cid="${esc(n.cid)}" data-root="${esc(n.root_id || opts.rootId || '')}" data-rootcid="${esc(n.root_cid || opts.rootCid || '')}" data-handle="${esc(a.handle)}">Reply</button>
@@ -9923,12 +10422,109 @@
         <div class="n-box" data-box="${esc(n.id)}"></div>
       </div></div>`;
   }
-  // A post's picture: the featured image of your own post when it's in your feeds, else the link card's picture
+  // Pictures of pages that came without one (a link card with no picture, one of your older posts no longer in your
+  // feed), looked up once each while the app is open. Never YouTube: its pages aren't read.
+  function pageLookup(command) {
+    const known = new Map(); // address without its #comment → what was found ('' when nothing, or while it's looked up)
+    let want = new Set(), timer = 0;
+    const run = async () => {
+      const all = [...want]; want = new Set();
+      let got = false;
+      for (let i = 0; i < all.length; i += 40) {
+        const list = await invoke(command, { urls: all.slice(i, i + 40) }).catch(() => null);
+        for (const [u, x] of list || []) if (isWeb(x)) { known.set(u, x); got = true; }
+      }
+      // don't redraw under a reply you're typing; it shows on the next redraw
+      if (got && S.view === 'talk' && SOC.tab === 'you' && !document.querySelector('.n-form, .sc-rbox')) renderList();
+    };
+    return url => {
+      const u = (url || '').replace(/#.*$/, '');
+      if (!isWeb(u) || /(^|\.)(youtube(-nocookie)?\.com|youtu\.be)$/i.test(hostOfU(u))) return '';
+      if (!known.has(u)) { known.set(u, ''); want.add(u); clearTimeout(timer); timer = setTimeout(run, 50); }
+      return known.get(u);
+    };
+  }
+  const pagePic = pageLookup('page_images'), pageVideo = pageLookup('page_videos');
+  // ---- Videos in Café › You play right in the post (David, Dec 25: "can it be played inline in the app instead of
+  // going to my site?"): a video on the post itself, a YouTube link, or the video in the blog post it links to (your
+  // own posts, and posts in your feeds that have one). YouTube plays in its own player, as everywhere in the app.
+  function noteVideo(ps) {
+    const own = ps.find(q => isWeb(q.video));
+    if (own) return { key: own.id, src: own.video, page: own.url, title: clipT(own.text || 'Video', 80) };
+    if (ps.some(q => q.photos)) return null; // its own photos come first
+    const me = myDomain();
+    for (const q of ps) {
+      for (const u of new Set([q.link, ...((q.text || '').match(/https?:\/\/[^\s<>"]+[^\s<>".,;:!?)\]]/g) || [])].filter(Boolean))) {
+        let v = ytId(u) ? u : '';
+        const it = !v && S.items.find(i => i.link && normU(i.link) === normU(u));
+        if (!v && ((me && bareHost(hostOfU(u)) === bareHost(me) && normU(u).includes('/')) || it?.videos)) v = pageVideo(u);
+        if (v) return { key: q.id, yt: ytId(v) || '', src: ytId(v) ? '' : v, page: u, title: q.heading || q.link_title || (it && headline(it)) || 'Video' };
+      }
+    }
+    return null;
+  }
+  const playAttrs = v => `data-talk="nplay" data-np="${esc(v.key)}" data-yt="${esc(v.yt || '')}" data-src="${esc(v.src)}" data-page="${esc(v.page)}" data-vtitle="${esc(v.title)}" aria-label="Play “${esc(v.title)}”" title="Play the video"`;
+  const PLAY_BADGE = '<span class="np-badge" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg></span>';
+  const videoStill = v => v?.yt ? `https://i.ytimg.com/vi/${v.yt}/hqdefault.jpg` : '';
+  const npOn = () => document.querySelector('#list .np-on, #readerEmpty .np-on'); // in a post, or in a day of videos beside the list
+  function playNote(b) {
+    const on = npOn(); if (on) on.replaceWith(on._btn); // one thing plays at a time
+    closeMini();
+    const d = b.dataset, el = document.createElement('div');
+    el.className = 'np-on r-video'; el.dataset.np = d.np; el._btn = b; el._v = { v: d.yt, src: d.src, page: d.page, title: d.vtitle };
+    el.innerHTML = d.yt ? ytPlayer(d.yt, d.vtitle, { auto: 1 }) : `<video controls autoplay playsinline src="${esc(d.src)}"></video>`;
+    b.replaceWith(el);
+  }
+  // Going somewhere the post isn't: a video still playing carries on in the corner, like one in a story
+  function leaveNoteVideo() {
+    const el = npOn(); if (!el) return;
+    const o = el._v, f = el.querySelector('iframe'), v = el.querySelector('video');
+    if (f?._on) openMini({ kind: 'yt', v: o.v, t: f._t, title: o.title, page: o.page });
+    else if (v && !v.paused && !v.ended) openMini({ kind: 'vfile', url: o.src, el: v, title: o.title, page: o.page });
+    el.replaceWith(el._btn);
+  }
+  // A redraw while a video plays: everything around the player is swapped and the player itself is never touched,
+  // since moving it would start it over. False when the new page doesn't have that post.
+  function redrawAround(list, html) {
+    const el = list.querySelector('.np-on'); if (!el) return false;
+    const next = document.createElement('div'); next.innerHTML = html;
+    const spot = [...next.querySelectorAll('[data-np]')].find(x => x.dataset.np === el.dataset.np); if (!spot) return false;
+    const path = (n, root) => { const a = []; for (; n !== root; n = n.parentElement) a.unshift(n); return a; };
+    const was = path(el, list), now = path(spot, next); if (was.length !== now.length) return false;
+    was.forEach((o, i) => {
+      const n = now[i], kids = [...n.parentNode.childNodes], at = kids.indexOf(n);
+      while (o.previousSibling) o.previousSibling.remove();
+      while (o.nextSibling) o.nextSibling.remove();
+      o.before(...kids.slice(0, at)); o.after(...kids.slice(at + 1));
+      if (o !== el) o.className = n.className;
+    });
+    el._btn = spot;
+    return true;
+  }
+  // A post's picture: the photo you put on it, else the featured image of the post it links to (from your feeds, its
+  // link card or its page)
   function postPic(ps, it) {
-    const src = (it && isWeb(it.image) && it.image) || (ps.find(q => isWeb(q.image)) || {}).image || '';
+    const own = ps.find(q => q.photos && isWeb(q.image)), link = ps.find(q => q.link)?.link;
+    const src = own?.image || (it && isWeb(it.image) && it.image) || (ps.find(q => isWeb(q.image)) || {}).image || pagePic(link) || videoStill(noteVideo(ps));
     if (!src) return '';
-    const go = it ? `data-open="${esc(it.id)}"` : `data-talk="open" data-url="${esc(ps.find(q => q.link)?.link || ps[0].url)}"`;
-    return `<button class="tp-picb" ${go} aria-label="Open the post"><img class="tp-pic" src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer"></button>`;
+    const vid = noteVideo(ps);
+    const go = vid ? playAttrs(vid) : it ? `data-open="${esc(it.id)}"` : `data-talk="open" data-url="${esc(link || ps[0].url)}"`;
+    return `<button class="tp-picb" ${go}${vid ? '' : ' aria-label="Open the post"'}><img class="tp-pic" src="${esc(src)}" alt="${esc(own?.image_alt || '')}" loading="lazy" referrerpolicy="no-referrer">${vid ? PLAY_BADGE : ''}${morePics(own)}</button>`;
+  }
+  const morePics = n => n?.photos > 1 ? `<span class="pic-more">+${n.photos - 1}</span>` : '';
+  // The picture in a reply or mention: its own photo opens the post, a link card's opens the link
+  function notePic(n) {
+    const vid = noteVideo([n]), src = isWeb(n.image) ? n.image : videoStill(vid);
+    if (!src) return '';
+    const it = !n.photos && n.link && S.items.find(i => i.link && normU(i.link) === normU(n.link));
+    const go = vid ? playAttrs(vid) : it ? `data-open="${esc(it.id)}"` : `data-talk="open" data-url="${esc((!n.photos && n.link) || n.url)}"`;
+    const what = n.photos ? `Open on ${NET[n.network]}` : n.link_title || 'Open the link';
+    return `<button class="n-picb" ${go}${vid ? '' : ` aria-label="${esc(what)}" title="${esc(what)}"`}><img class="n-pic" src="${esc(src)}" alt="${esc(n.image_alt || '')}" loading="lazy" referrerpolicy="no-referrer">${vid ? PLAY_BADGE : ''}${morePics(n)}</button>`;
+  }
+  // One of your posts, small, beside what someone said about it
+  function evPic(url, open) {
+    const it = url && S.items.find(i => i.link && isWeb(i.image) && normU(i.link) === normU(url)), src = it?.image || pagePic(url);
+    return src ? `<button class="ev-picb" ${it ? `data-open="${esc(it.id)}"` : `${open} data-url="${esc(url)}"`} aria-label="Open your post"><img class="ev-pic" src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer"></button>` : '';
   }
   function postHtml(p) {
     const open = SOC.open.has(p.id), thread = SOC.threads.get(p.id);
@@ -9937,7 +10533,7 @@
     return `<article class="t-post${pic ? ' has-pic' : ''}"><div class="tp-row"><div class="tp-main">
       <div class="t-story">${!p.link ? `<span class="t-plain">${ICON_NET[p.network]}</span>` : ''}${p.link ? `<button class="t-link" ${it ? `data-open="${esc(it.id)}"` : `data-talk="open" data-url="${esc(p.link)}"`}>${esc(p.link_title || p.link.replace(/^https?:\/\//, ''))}</button>` : ''}
         <span class="t-when">${ICON_NET[p.network]} ${esc(fmtWhen(p.created_at))}</span></div>
-      ${p.text ? `<p class="t-note">${esc(p.text)}</p>` : ''}
+      ${postWordsOf(p) ? `<p class="t-note">${esc(postWordsOf(p))}</p>` : ''}
       <div class="t-meta"><button class="t-count linkish" data-talk="thread" data-net="${p.network}" data-id="${esc(p.id)}">${p.replies ? `${p.replies} ${p.replies === 1 ? 'reply' : 'replies'}` : 'No replies yet'}${p.replies ? (open ? ' ▴' : ' ▾') : ''}</button>
         ${p.reposts ? `<span>${p.reposts} ${p.network === 'mastodon' ? (p.reposts === 1 ? 'boost' : 'boosts') : (p.reposts === 1 ? 'repost' : 'reposts')}</span>` : ''}${p.likes ? `<span>${p.likes} ${p.network === 'mastodon' ? (p.likes === 1 ? 'favorite' : 'favorites') : (p.likes === 1 ? 'like' : 'likes')}</span>` : ''}
         <button class="linkish" data-talk="reply" data-net="${p.network}" data-id="${esc(p.id)}" data-cid="${esc(p.cid || '')}" data-root="${esc(p.id)}" data-rootcid="${esc(p.cid || '')}" data-handle="">Reply</button>
@@ -10107,11 +10703,17 @@
       if (f && Date.parse(n.created_at) > since && !byLink.has(normU(n.url))) notes.push({ n, f });
     }
     const cross = crossPosts(notes, since);
-    return { shares, notes: notes.filter(s => !cross.hidden.has(noteKey(s.n))), hidden: cross.hidden };
+    // who shared a copy counts on the card that's kept
+    for (const [key, k] of cross.keptFor) {
+      const from = key.startsWith('i:') && k.i && shares.get(key.slice(2));
+      if (from) shares.set(k.i.id, [...(shares.get(k.i.id) || []), ...from]);
+    }
+    return { shares, notes: notes.filter(s => !cross.hidden.has(noteKey(s.n))), allNotes: notes, hidden: cross.hidden, twins: cross.twins, twinOf: cross.twinOf, keptFor: cross.keptFor, look: cross.look };
   }
-  // ---- Cross-posts: the same words posted to Mastodon and Bluesky (or a short note on the blog copied to both) show
-  // once. The copy kept is the blog's own if there is one, then the Mastodon/Bluesky post (Like and Reply work there),
-  // then a copy from a Mastodon/Bluesky feed; ties go to the first posted. The kept card says where else it went.
+  // ---- Copies: one person posting the same thing in more than one place (Mastodon, Bluesky, a second account, their
+  // blog, a second blog) shows once (David, Dec 25). The card kept is a blog's if there is one, then the Mastodon or
+  // Bluesky post (Like and Reply work there), then a copy from a Mastodon/Bluesky feed; ties go to the account with
+  // more of the copies, then the first posted. The kept card says where else it went, and keeps a like given to any copy.
   const noteKey = n => 'n:' + n.network + ':' + n.id;
   const crossText = t => (t || '').replace(/https?:\/\/\S+/g, ' ').replace(/(^|\s)[@#][\w.@-]+/g, ' ').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   // Mostly the same words, in any order: each network has its own @handles ("@unbreaking.org" on Bluesky is
@@ -10127,40 +10729,187 @@
   // The same outside page linked from both copies (its address, cut short or not)
   const crossLink = u => normU(u).replace(/(…|\.\.\.)$/, '');
   const sameLink = (a, b) => a.some(x => x.length > 12 && b.some(y => y.length > 12 && (x === y || x.startsWith(y) || y.startsWith(x))));
-  let CROSS = {}, ALSO = new Map();
-  function crossPosts(notes, since) {
-    if (CROSS.items === S.items && CROSS.feeds === S.feeds && CROSS.shared === SOC.shared && CROSS.readers === SOC.readers && CROSS.pv === PV) return CROSS;
-    const byWho = new Map(), add = e => { if (!e.who || e.text.length < 12) return; if (!byWho.has(e.who)) byWho.set(e.who, []); byWho.get(e.who).push(e); };
-    for (const i of S.items) {
-      if (Date.parse(i.date) <= since || !isShort(i)) continue;
-      const f = feedById(i.feed_id); if (!f || isEmailItem(i)) continue;
-      const net = socialNet(f);
-      add({ key: 'i:' + i.id, who: nbWho(i)?.id, src: net || 'blog', rank: net ? 2 : 0, at: Date.parse(i.date), url: i.link, out: (i.links || '').split(' ').filter(Boolean).map(crossLink), text: crossText(i.summary || i.title) });
+  // ---- Who is the same person. Two feeds are when they share something only one person would: an account, a site, a
+  // full name, or the same username on their own domain's name (@michael@mitchelltribe.rodeo and
+  // @michael@mitchelltribe.social). Anyone else is someone else, however alike their posts: two people can both say
+  // "Merry Christmas!", and so can two of a family on one server.
+  const SHARED_SERVERS = /^(mastodon|mstdn|masto|social|fosstodon|hachyderm|infosec|mas|pixelfed|threads|misskey|pleroma|toot|tech|art|indieweb|gab)$/;
+  const plainName = t => (t || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const COMMON_NAME = /^(a|an|the|my|our|your|blog|weblog|notes?|journal|diary|daily|home|page|site|website|posts?|links?|feed|rss|news|updates?|articles?|photos?|on|of|and|s|mastodon|bluesky|all|recent|latest|new)$/;
+  const fullName = t => { const w = plainName(t).split(' '); return w.length > 1 && w.some(x => x.length > 1 && !COMMON_NAME.test(x)) ? w.join(' ') : ''; };
+  const leadName = t => { const w = plainName(t).split(' ')[0]; return w.length > 2 && !COMMON_NAME.test(w) ? w : ''; };
+  // follow.ethanmarcotte.com and blog.ethanmarcotte.com are ethanmarcotte.com; ann.example.com may be someone else's
+  const homeHost = h => (h || '').toLowerCase().replace(/^((www|blog|en|notes|micro|social|follow|journal|links|photos|status|toot|mastodon|fedi|read|now|write)\.)+(?=[^.]+\.)/, '');
+  function acctOf(url, handle) {
+    const b = (url || '').match(/bsky\.app\/profile\/([^/]+)/);
+    if (b) { const h = (handle || b[1]).toLowerCase().replace(/^@/, ''); return { net: 'bluesky', id: h, user: h, host: h }; }
+    const m = (url || '').match(/^https?:\/\/([^/]+)\/@([\w.-]+)/), [u, at] = (handle || (m ? m[2] : '')).toLowerCase().replace(/^@/, '').split('@');
+    const host = (at || (m ? m[1] : hostOfU(url))).toLowerCase();
+    return u && host ? { net: 'mastodon', id: u + '@' + host, user: u, host } : null;
+  }
+  const noteAcct = n => n.network === 'bluesky' ? acctOf('https://bsky.app/profile/x', n.author.handle || n.author.id) : acctOf(n.author.url || n.url, n.author.handle);
+  // A site's own Mastodon account (@example.com@example.com) beside its writer's there
+  const siteAcct = (a, b) => !!a && !!b && a.net === 'mastodon' && b.net === 'mastodon' && a.host === b.host && (a.user === a.host || b.user === b.host);
+  function peopleRoots() {
+    const up = new Map(), root = id => { while (up.has(id)) id = up.get(id); return id; }, by = new Map();
+    const fact = (id, k) => { if (!by.has(k)) { by.set(k, id); return; } const a = root(by.get(k)), b = root(id); if (a !== b) up.set(b, a); };
+    const acct = (id, a, name) => {
+      if (!a) return;
+      fact(id, a.net + ':' + a.id);
+      if (fullName(name)) fact(id, 'name:' + fullName(name));
+      if (a.net === 'bluesky') { if (/\./.test(a.id) && !/\.bsky\.(social|team)$/.test(a.id)) fact(id, 'site:' + homeHost(a.id)); return; }
+      if (a.user === a.host) fact(id, 'site:' + homeHost(a.host));
+      const p = a.host.split('.');
+      if (p.length === 2 && p[0].length > 3 && !SHARED_SERVERS.test(p[0])) fact(id, 'user:' + a.user + '@' + p[0]);
+    };
+    for (const f of S.feeds) {
+      if (kindOf(f) !== 'person' || isNewsSearch(f)) continue;
+      const id = personId(f.id);
+      if (fullName(f.title)) fact(id, 'name:' + fullName(f.title));
+      if (isSocialFeed(f)) { acct(id, acctOf(profileOf(f)), f.title); continue; }
+      for (const l of PL[siteOf(f)]?.links || []) if (/^(mastodon|bluesky)$/i.test(l.label || '')) acct(id, acctOf(l.url));
+      let u = null; try { u = isWeb(f.site) ? new URL(f.site) : null; } catch {}
+      const h = u && u.pathname === '/' ? hostOfU(f.site) : '';
+      if (h && !NB_BIG.includes(h)) fact(id, 'site:' + homeHost(h));
     }
-    for (const { n, f } of notes) add({ key: noteKey(n), who: f.id, src: n.network, rank: 1, at: Date.parse(n.created_at), url: n.url, out: [n.link, ...((n.text || '').match(/https?:\/\/\S+/g) || [])].filter(Boolean).map(crossLink), text: crossText(n.text) });
-    const hidden = new Set(), also = new Map();
-    for (const list of byWho.values()) {
-      if (list.length < 2) continue;
-      list.sort((a, b) => a.rank - b.rank || a.at - b.at);
-      const kept = [];
-      for (const e of list) {
-        const k = kept.find(x => x.src !== e.src && !x.srcs.has(e.src) && Math.abs(x.at - e.at) < 36 * 3600e3 && (sameWords(x.text, e.text) || sameLink(x.out, e.out)));
-        if (!k) { kept.push({ ...e, srcs: new Set([e.src]) }); continue; }
-        hidden.add(e.key); k.srcs.add(e.src);
-        if (!also.has(k.key)) also.set(k.key, []);
-        also.get(k.key).push({ net: e.src, url: e.url });
+    for (const r of SOC.readers || []) if (r.network === 'mastodon' || r.network === 'bluesky') acct(r.feedId, acctOf(r.network === 'bluesky' ? 'https://bsky.app/profile/x' : r.person.url || r.url, r.person.handle), r.person.name);
+    return root;
+  }
+  // Are these two the same post? (Only asked about one person's posts, from two different places.)
+  function samePost(a, b) {
+    const gap = Math.abs(a.at - b.at);
+    if (gap > 36 * 3600e3) return false;
+    if (a.long && b.long) {
+      if (a.title && a.title === b.title) return a.title.split(' ').length > 3 || a.text === b.text || sameWords(a.text, b.text);
+      return a.text.split(' ').length > 11 && a.text === b.text;
+    }
+    if (a.long || b.long) {
+      const [post, note] = a.long ? [a, b] : [b, a];
+      if (sameLink([post.own], note.out)) return true; // it links to the blog post
+      if (post.title.split(' ').length > 2 && (note.text === post.title || note.heading === post.title)) return true;
+      return post.text.split(' ').length > 11 && note.text.split(' ').length > 11 && sameWords(post.text, note.text);
+    }
+    // Very short ones ("LOGGING OFF") have to match exactly and be close in time; so do pictures with no words, closer still
+    if (a.text.length < 12 || b.text.length < 12) return a.text === b.text && gap < (a.bare ? 0.5 : 6) * 3600e3;
+    return sameWords(a.text, b.text) || (a.net !== b.net && sameLink(a.out, b.out));
+  }
+  // The same photo with other words: Mike's coffee was "A little relaxation is in order today" on Bluesky and "The
+  // home brew today" on Threads (David, Dec 25). Each network keeps its own copy of a picture, so the pictures
+  // themselves are compared, small (64 by 64). Only for one person's posts, from two places, within a day.
+  const PRINT = 64, PRINTS = new Map(); // picture address → { shape, px } (null: couldn't be read, or too plain to tell apart)
+  let printing = false;
+  function picPrint(img) {
+    const N = 256, k = N / PRINT, cv = Object.assign(document.createElement('canvas'), { width: N, height: N }), g = cv.getContext('2d', { willReadFrequently: true });
+    g.imageSmoothingQuality = 'high'; g.fillStyle = '#fff'; g.fillRect(0, 0, N, N); g.drawImage(img, 0, 0, N, N);
+    const d = g.getImageData(0, 0, N, N).data, px = new Float32Array(PRINT * PRINT * 3);
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) for (let c = 0; c < 3; c++) px[(((y / k) | 0) * PRINT + ((x / k) | 0)) * 3 + c] += d[(y * N + x) * 4 + c] / (k * k);
+    // Words on a plain card ("Day 8", "Day 9") look alike this small: only pictures with detail all over are compared
+    let busy = 0;
+    for (let i = 0; i < PRINT * PRINT - 1; i++) if (Math.abs(px[i * 3] - px[i * 3 + 3]) + Math.abs(px[i * 3 + 1] - px[i * 3 + 4]) + Math.abs(px[i * 3 + 2] - px[i * 3 + 5]) > 4) busy++;
+    return busy > PRINT * PRINT * 0.25 ? { shape: img.naturalWidth / img.naturalHeight, px } : null;
+  }
+  function samePrint(a, b) {
+    if (!a || !b || Math.abs(a.shape / b.shape - 1) > 0.03) return false;
+    let sum = 0, far = 0; const n = a.px.length;
+    for (let i = 0; i < n; i++) { const d = Math.abs(a.px[i] - b.px[i]); if (d > 40) return false; sum += d; if (d > 14) far++; }
+    return sum / n < 4 && far < n * 0.01;
+  }
+  const mayBePhoto = (a, b) => !!a.img && !!b.img && !a.long && !b.long && (!a.count || !b.count || a.count === b.count) && Math.abs(a.at - b.at) < 24 * 3600e3;
+  const samePhoto = (a, b) => mayBePhoto(a, b) && (a.img === b.img || samePrint(PRINTS.get(a.img), PRINTS.get(b.img)));
+  // Look at the pictures that could be the same (their bytes come through the app: a page can't read another site's)
+  async function lookAtPics(urls) {
+    const want = (urls || []).filter(u => !PRINTS.has(u)).slice(0, 24);
+    if (printing || !want.length) return;
+    printing = true;
+    try {
+      const got = new Map(await invoke('picture_data', { urls: want }) || []);
+      for (const u of want) {
+        let p = null;
+        try { if (got.get(u)) { const img = new Image(); img.src = got.get(u); await img.decode(); p = picPrint(img); } } catch {}
+        PRINTS.set(u, p);
       }
+    } catch { for (const u of want) PRINTS.set(u, null); }
+    printing = false; PV++;
+    if (S.view === 'talk') renderList();
+  }
+  let CROSS = {}, ALSO = new Map(), COPIES = new Map(), SAID = new Map();
+  function crossPosts(notes, since) {
+    if (CROSS.items === S.items && CROSS.feeds === S.feeds && CROSS.shared === SOC.shared && CROSS.readers === SOC.readers && CROSS.pv === PV && CROSS.mute === muteRe) return CROSS;
+    const root = peopleRoots(), all = [];
+    const add = e => {
+      if (!e.who) return;
+      if (!e.text) { e.text = (e.raw || '').toLowerCase().replace(/\s+/g, ' ').trim(); if (!e.text) { if (!e.pics) return; e.text = e.pics; e.bare = true; } } // only emoji or #tags, or only a picture
+      e.root = root(e.who); all.push(e);
+    };
+    for (const i of S.items) {
+      if (Date.parse(i.date) <= since || isEmailItem(i)) continue;
+      const f = feedById(i.feed_id), mine = isOwn(i.feed_id); if (!f || !(mine || inScope(i, 'people'))) continue;
+      const net = socialNet(f), acct = net ? acctOf(profileOf(f)) : null, long = !net && !isShort(i), w = nbWho(i), raw = i.summary || i.title;
+      add({ key: 'i:' + i.id, i, who: w?.id, name: w?.title || '', acct, net: net || 'blog', src: net ? net + ':' + acct?.id : 'blog:' + i.feed_id, long, title: long ? crossText(i.title) : '',
+        off: isMuted(i) || isFolded(i, 'people') || topicMuted(i), rank: mine ? -1 : net ? 2 : 0, at: Date.parse(i.date), url: i.link, own: crossLink(i.link), out: (i.links || '').split(' ').filter(Boolean).map(crossLink), raw, text: crossText(raw), img: !long && isWeb(i.image) ? i.image : '' });
     }
-    ALSO = also;
-    CROSS = { items: S.items, feeds: S.feeds, shared: SOC.shared, readers: SOC.readers, pv: PV, hidden, also };
+    for (const { n, f } of notes) {
+      const acct = noteAcct(n);
+      add({ key: noteKey(n), n, who: f.id, name: f.title, acct, net: n.network, src: n.network + ':' + acct?.id, rank: 1, at: Date.parse(n.created_at), url: n.url, own: crossLink(n.url),
+        out: [n.link, ...((n.text || '').match(/https?:\/\/\S+/g) || [])].filter(Boolean).map(crossLink), heading: crossText(n.heading), raw: n.text, text: crossText(n.text), pics: n.photos ? `${n.photos} ${n.image_alt || ''}` : '', img: n.photos && isWeb(n.image) ? n.image : '', count: n.photos });
+    }
+    // The same words from two feeds nothing ties together, but a whole blog post of them, and the same first name on both
+    const sameName = (a, b) => a.long && b.long && a.title && a.title === b.title && leadName(a.name) && leadName(a.name) === leadName(b.name) && a.text.split(' ').length > 19 && sameWords(a.text, b.text);
+    const samePerson = (a, b) => a.root === b.root || siteAcct(a.acct, b.acct) || sameName(a, b);
+    // A muted copy only takes that same writer's others with it, never another account's
+    const canJoin = (a, b) => a.src !== b.src && (a.who === b.who || (!a.off && !b.off));
+    all.sort((a, b) => a.rank - b.rank || a.at - b.at);
+    const groups = [];
+    for (const e of all) {
+      let best = null, gap = Infinity;
+      for (const g of groups) {
+        const d = Math.abs(g[0].at - e.at);
+        if (d < gap && d <= 72 * 3600e3 && g.every(x => canJoin(x, e)) && g.some(x => samePerson(x, e) && (samePost(x, e) || samePhoto(x, e)))) { best = g; gap = d; }
+      }
+      if (best) best.push(e); else groups.push([e]);
+    }
+    // Pictures worth comparing, that haven't been: one person's, from two places
+    const look = new Set(), pics = all.filter(e => e.img), inGroup = new Map(groups.flatMap(g => g.map(e => [e, g])));
+    pics.forEach((a, n) => { for (const b of pics.slice(n + 1)) if (mayBePhoto(a, b) && inGroup.get(a) !== inGroup.get(b) && canJoin(a, b) && samePerson(a, b)) for (const e of [a, b]) if (!PRINTS.has(e.img)) look.add(e.img); });
+    // twins: kept card → whose copies it stands for; twinOf: hidden copy → whose card shows it; keptFor: hidden copy → that card
+    const said = new Map(), netName = e => /@threads\.(net|com)$/.test(e.acct?.id || '') ? 'Threads' : NET[e.net] || e.net;
+    const hidden = new Set(), also = new Map(), copies = new Map(), twins = new Map(), twinOf = new Map(), keptFor = new Map();
+    for (const g of groups) {
+      if (g.length < 2) continue;
+      const more = e => g.filter(x => x.who === e.who).length;
+      g.sort((a, b) => a.rank - b.rank || more(b) - more(a) || a.at - b.at);
+      const [k, ...rest] = g, links = new Map();
+      for (const e of rest) {
+        hidden.add(e.key); keptFor.set(e.key, k);
+        if (e.who !== k.who) { twinOf.set(e.key, k.who); twins.set(k.key, [...(twins.get(k.key) || []), e.who]); }
+        const label = e.who !== k.who && e.name && e.name !== k.name ? `from ${e.name}`
+          : e.net !== k.net ? `on ${e.net === 'blog' ? 'their blog' : netName(e)}`
+          : e.net === 'blog' ? `on ${hostOfU(e.url)}` : `from @${e.acct?.id || e.name}`;
+        if (e.own !== k.own && !links.has(label)) links.set(label, e.url);
+      }
+      // Folded by its photo: what they wrote there is different, so it's kept on the card
+      const told = [k], others = rest.filter(e => e.raw && samePhoto(k, e) && !told.some(t => samePost(t, e)) && told.push(e));
+      if (others.length) said.set(k.key, others.map(e => ({ label: e.who !== k.who && e.name !== k.name ? e.name : e.net === 'blog' ? hostOfU(e.url) : netName(e), url: e.url, n: e.n, text: e.raw })));
+      also.set(k.key, [...links].map(([label, url]) => ({ label, url })));
+      copies.set(k.key, rest);
+    }
+    ALSO = also; COPIES = copies; SAID = said;
+    CROSS = { items: S.items, feeds: S.feeds, shared: SOC.shared, readers: SOC.readers, pv: PV, mute: muteRe, hidden, twins, twinOf, keptFor, look: [...look] };
     return CROSS;
   }
-  // "Also on Bluesky" under a card that was posted in more than one place
-  const alsoHtml = key => (ALSO.get(key) || []).map(a => `<button class="linkish" data-talk="open" data-url="${esc(a.url)}">Also on ${a.net === 'blog' ? 'their blog' : NET[a.net] || a.net}</button>`).join('');
+  // "Also on Bluesky" under a card that was posted in more than one place, "Also from Michael’s Journal" for a second account
+  const alsoHtml = key => (ALSO.get(key) || []).map(a => `<button class="linkish" data-talk="open" data-url="${esc(a.url)}">Also ${esc(a.label)}</button>`).join('');
+  // The other words they gave the same photo
+  const saidHtml = key => (SAID.get(key) || []).map(a => `<p class="nb-said"><b>On ${esc(a.label)}:</b> ${a.n ? noteWords(a.n) : esc(a.text)}</p>`).join('');
+  // The heart on a card that stands for several copies: filled if you liked any of them, and that's the like it takes back
+  function copyLike(key, liked, btn) {
+    const c = !liked && (COPIES.get(key) || []).find(c => c.n ? noteLiked(c.n) : likedAt(c.i));
+    return (c && (c.n ? noteLikeBtn(c.n) : likeBtn(c.i))) || btn;
+  }
   function sharesHtml(i, soc) {
     const people = new Map();
     for (const n of soc?.shares?.get(i.id) || []) if (!people.has(n.author.handle)) people.set(n.author.handle, { name: n.author.name, url: n.url, net: n.network });
-    for (const { item: c, feed: f } of folds().on?.get(i.id) || []) { if (f && !people.has(f.url)) people.set(f.url, { name: f.title, url: c.link, net: socialNet(f) }); }
+    for (const { item: c, feed: f } of [i, ...(COPIES.get('i:' + i.id) || []).map(c => c.i).filter(Boolean)].flatMap(p => folds().on?.get(p.id) || [])) { if (f && !people.has(f.url)) people.set(f.url, { name: f.title, url: c.link, net: socialNet(f) }); }
     if (!people.size) return '';
     const list = [...people.values()], first = list[0], nets = [...new Set(list.map(p => p.net).filter(Boolean))];
     return `<div class="nb-shared">${NB_SHARE}<span>Shared by <button class="linkish" data-talk="open" data-url="${esc(first.url)}">${esc(first.name)}</button>${list.length > 1 ? ` and ${list.length - 1} other${list.length > 2 ? 's' : ''}` : ''}${nets.length ? ` on ${nets.map(n => NET[n] || n).join(' and ')}` : ''}</span></div>`;
@@ -10212,7 +10961,7 @@
           ${askHtml(i, 'reply', t)}
           ${likedByHtml(i)}
           ${reactionsHtml(i)}
-          <div class="nb-acts"><button class="linkish" data-open="${esc(i.id)}">Read</button>${mine ? '' : `<button class="linkish" data-talk="nbrbox" data-id="${esc(i.id)}">${replyLbl(i.id)}</button>${likeBtn(i)}${repostBtn(i)}`}${commentsBtn(i)}</div>
+          <div class="nb-acts"><button class="linkish" data-open="${esc(i.id)}">Read</button>${mine ? '' : `<button class="linkish" data-talk="nbrbox" data-id="${esc(i.id)}">${replyLbl(i.id)}</button>${copyLike('i:' + i.id, likedAt(i), likeBtn(i))}${repostBtn(i)}`}${commentsBtn(i)}</div>
           ${cmtsHtml(i)}
           <div class="n-box" data-box="nb:${esc(i.id)}"></div>
         </div></article>`;
@@ -10226,6 +10975,7 @@
         ${reply}
         ${short ? '' : `<button class="nb-title" data-open="${esc(i.id)}">${esc(headline(i))}</button>`}
         ${text ? `<p class="nb-text">${esc(text)}</p>` : ''}
+        ${saidHtml('i:' + i.id)}
         ${askHtml(i, '', text)}
         ${topicsHtml(i)}
         ${sharesHtml(i, soc)}
@@ -10236,7 +10986,7 @@
           ${mine ? (yours.length ? `<button class="linkish" data-talk="tab" data-tab="posts">${yourReplies ? `${yourReplies} ${yourReplies === 1 ? 'reply' : 'replies'}` : 'No replies yet'} on ${[...new Set(yours.map(p => NET[p.network]))].join(' and ')}</button>`
               : anySocial() ? `<button class="linkish" data-talk="sharemine" data-id="${esc(i.id)}">Share to ${SOC_NETS.filter(n => SOC.accounts[n]).map(n => NET[n]).join(' & ')}</button>` : '')
             : `<button class="linkish" data-talk="nbrbox" data-id="${esc(i.id)}">${replyLbl(i.id)}</button>
-          ${likeBtn(i)}
+          ${copyLike('i:' + i.id, likedAt(i), likeBtn(i))}
           ${repostBtn(i)}
           ${SOC.moreOpen === i.id ? `<button class="linkish" data-talk="nbshare" data-id="${esc(i.id)}" aria-haspopup="menu">Share</button>
           <button class="linkish" data-talk="nbsave" data-id="${esc(i.id)}">${i.saved ? 'Saved ✓' : 'Read later'}</button>
@@ -10262,12 +11012,13 @@
       <div class="nb-main">
         <div class="nb-by"><button class="nb-name" data-talk="nbwho" data-feed="${esc(f.id)}">${nbFeedName(f)}</button><span class="nb-net">${ICON_NET[n.network] || ''} ${esc(n.author.handle)}</span><time>${esc(fmtWhen(n.created_at))}</time>${n.via ? `<span>boosted by ${esc(n.via)}</span>` : ''}${busy}</div>
         ${pic ? `<div class="nb-split">${pic}<div class="nb-words">` : ''}
-        <p class="nb-text">${linkText(n.text)}</p>
+        <p class="nb-text">${noteWords(n)}</p>
+        ${saidHtml(noteKey(n))}
         ${card}
         ${quoteHtml(n.quote)}
         <div class="nb-acts">
           <button class="linkish" data-talk="reply" data-net="${n.network}" data-id="${esc(n.id)}" data-cid="${esc(n.cid)}" data-root="${esc(n.root_id || '')}" data-rootcid="${esc(n.root_cid || '')}" data-handle="${esc(n.author.handle)}">Reply</button>
-          ${noteLikeBtn(n)}
+          ${copyLike(noteKey(n), noteLiked(n), noteLikeBtn(n))}
           <button class="linkish" data-talk="open" data-url="${esc(n.url)}">Open on ${NET[n.network]}</button>${n.network === 'bluesky' && chatReady() ? `<button class="linkish" data-chatto="${esc(n.author.id)}" data-handle="${esc(n.author.handle)}" data-name="${esc(n.author.name || n.author.handle)}">Message</button>` : ''}${alsoHtml(noteKey(n))}
           ${n.replies ? `<button class="linkish nb-count" data-talk="thread" data-net="${n.network}" data-id="${esc(n.id)}" aria-expanded="${open}">${n.replies} ${n.replies === 1 ? 'reply' : 'replies'}${open ? ' ▴' : ' ▾'}</button>` : ''}${n.likes ? `<span class="nb-count">${n.likes} ${n.network === 'mastodon' ? 'favorites' : 'likes'}</span>` : ''}
         </div>
@@ -11010,7 +11761,7 @@
   const readsYou = f => !!f && !isOwn(f.id) && rollsYou().has(f.title);
   // The little labels on a card say what they mean when tapped (iPhone has no hover) or hovered (Mac)
   const CUES = {
-    trend: 'Trending in your neighborhood: names, topics and links that several of the people you read wrote about this week, more than they usually do. Worked out on this device from the posts you already have. Tap one to see their posts side by side.',
+    trend: 'Trending in your neighborhood: names, topics and links that several of the people you read wrote about this week, more than they usually do. Worked out on this device from the posts you already have. Tap one to see their posts together.',
     mypage: 'Your page: your posts and notes, who talks with you and who links to you, the same page each person you read has.',
     ytc: site => `Comment on ${site}: copies what you wrote and opens the video on ${site}. Paste it into the comments there. ${site} doesn’t take replies from other sites, so this is how your words get under the video.`,
     favchan: 'Your channels: every channel you follow that has videos here. The number is how many you haven’t watched. Tap a channel to see only its videos; tap it again for all. Tap ☆ to make it a favorite, and favorites stay first.',
@@ -11122,7 +11873,7 @@
     const more = people.length && people.length < 5 ? nbStartersHtml(people.length) : '';
     if (!people.length) return intro || `<div class="empty"><strong>No one here yet</strong><span>Follow a few people who write, and their posts gather here with the conversations between them.</span><button class="btn primary" data-view="discover">Find writers in Discover</button></div>`;
     const x = nbIndex(), soc = nbSocial(), since = Date.now() - NB_DAYS * DAY, mine = myFeed();
-    loadTheirLikes(); needReport();
+    loadTheirLikes(); needReport(); lookAtPics(soc.look);
     // Blog posts (yours too) and their short posts on Mastodon and Bluesky
     const posts = S.items.filter(i => inScope(i, 'people') && !isMuted(i) && !isFolded(i, 'people') && !topicMuted(i) && Date.parse(i.date) > since && !soc.hidden.has('i:' + i.id));
     if (mine && !isPerson(mine.id)) posts.push(...S.items.filter(i => i.feed_id === mine.id && Date.parse(i.date) > since));
@@ -11130,14 +11881,14 @@
     const threads = new Map(), inThread = new Set();
     for (const i of posts) {
       if (!x.replyTo.has(i.id)) continue;
-      const root = nbRoot(i, x);
+      const r0 = nbRoot(i, x), root = soc.keptFor.get('i:' + r0.id)?.i || r0; // the copy that's shown
       if (!threads.has(root.id)) threads.set(root.id, { root, replies: [] });
       threads.get(root.id).replies.push(i); inThread.add(i.id); inThread.add(root.id);
     }
     let all = [
-      ...posts.filter(i => !inThread.has(i.id)).map(i => ({ i, date: i.date, who: [nbWho(i)?.id] })),
-      ...[...threads.values()].map(t => { t.replies.sort((a, b) => a.date.localeCompare(b.date)); return { t, date: t.replies[t.replies.length - 1].date, who: [t.root, ...t.replies].map(i => nbWho(i)?.id) }; }),
-      ...soc.notes.map(s => ({ s, date: s.n.created_at, who: [s.f.id] })),
+      ...posts.filter(i => !inThread.has(i.id)).map(i => ({ i, date: i.date, who: [nbWho(i)?.id, ...(soc.twins.get('i:' + i.id) || [])] })),
+      ...[...threads.values()].map(t => { t.replies.sort((a, b) => a.date.localeCompare(b.date)); return { t, date: t.replies[t.replies.length - 1].date, who: [t.root, ...t.replies].flatMap(i => [nbWho(i)?.id, ...(soc.twins.get('i:' + i.id) || [])]) }; }),
+      ...soc.notes.map(s => ({ s, date: s.n.created_at, who: [s.f.id, ...(soc.twins.get(noteKey(s.n)) || [])] })),
     ].sort((a, b) => b.date.localeCompare(a.date));
     const talky = e => e.t || (e.i && (x.answers.has(e.i.id) || x.toMe.has(e.i.id) || x.mentions.has(e.i.id) || soc.shares.has(e.i.id)));
     const who = SOC.nbWho && feedById(SOC.nbWho);
@@ -11464,8 +12215,10 @@
   function personHtml(f) {
     const x = nbIndex(), soc = nbSocial(), pid = f.id;
     const mineIds = new Set(S.feeds.filter(g => personId(g.id) === pid || g.id === pid).map(g => g.id));
-    const theirs = S.items.filter(i => mineIds.has(i.feed_id) && !isEmailItem(i) && !isFolded(i, 'people') && !soc.hidden.has('i:' + i.id)).sort((a, b) => b.date.localeCompare(a.date));
-    const notes = soc.notes.filter(s => s.f.id === pid);
+    // a copy folded into their other account's card still shows on this account's own page
+    const shows = k => !soc.hidden.has(k) || (soc.twinOf.has(k) && soc.twinOf.get(k) !== pid);
+    const theirs = S.items.filter(i => mineIds.has(i.feed_id) && !isEmailItem(i) && !isFolded(i, 'people') && shows('i:' + i.id)).sort((a, b) => b.date.localeCompare(a.date));
+    const notes = soc.allNotes.filter(s => s.f.id === pid && shows(noteKey(s.n)));
     const host = bareHost(hostOfU(isWeb(f.site) ? f.site : f.url));
     const accts = (SOC.readers || []).filter(r => r.feedId === pid);
     const plinks = (PL[siteOf(f)]?.links || []).filter(l => !accts.some(r => NET[r.network] === l.label));
@@ -11710,8 +12463,8 @@
       + (F.groups.length ? `<p class="seg-sub">Groups</p>${row('data-talk="nbgroup" data-g=""', 'All people', !F.group)}${F.groups.map(([g, l]) => row(`data-talk="nbgroup" data-g="${esc(g)}"`, l, F.group === g)).join('')}` : '');
     m.hidden = false;
     const r = b.getBoundingClientRect();
-    m.style.left = Math.max(8, Math.min(r.right - m.offsetWidth, innerWidth - m.offsetWidth - 8)) + 'px'; m.style.top = (r.bottom + 6) + 'px';
     m.style.maxHeight = Math.max(160, innerHeight - r.bottom - 18) + 'px';
+    menuAt(m, r.right - m.getBoundingClientRect().width, r.bottom + 6);
     b.setAttribute('aria-expanded', 'true');
     m.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
   }
@@ -13031,13 +13784,14 @@
     if (site) acts.push(`<button class="linkish" data-talk="sc" data-k="visit" data-url="${esc(site)}" data-year="${esc((c.date || '').slice(0, 4))}" title="Opens their site in the app, where you can follow it">Visit their site</button>`);
     const open = SC.reply === String(c.id);
     const hint = SC.hint === String(c.id) ? `<p class="note sc-hint">They may not see this. <button class="b-link" type="button" data-talk="sc" data-k="visit" data-url="${esc(site)}" data-year="${esc((c.date || '').slice(0, 4))}">Visit their site</button> to say hello.</p>` : '';
-    return `<article class="yu-ev sc-ev${held ? ' held' : ''}" data-sc="${c.id}">${face}<div class="nb-main">
+    const pic = evPic(c.post_link || c.link, 'data-talk="sc" data-k="post"');
+    return `<article class="yu-ev sc-ev${pic ? ' ev-has' : ''}${held ? ' held' : ''}" data-sc="${c.id}">${face}<div class="nb-main">
       <div class="nb-by"><b>${esc(c.name || 'Someone')}</b>${site ? `<button class="linkish sc-host" data-talk="sc" data-k="visit" data-url="${esc(site)}" data-year="${esc((c.date || '').slice(0, 4))}">${esc(hostOfU(site))}</button>` : ''}<time>${esc(fmtWhen(c.date))}</time></div>
       <p class="sc-on">${said} ${c.post_title || c.post_link ? `<button class="linkish" data-talk="sc" data-k="post" data-url="${esc(c.post_link || c.link)}">${esc(c.post_title || 'your post')}</button>` : 'your post'}${from}</p>
       ${c.text && !(c.kind !== 'comment' && c.text.length < 3) ? `<p class="nb-text sc-text">${esc(c.text)}</p>` : ''}
       <div class="nb-acts">${acts.join('')}</div>${hint}
       ${open ? scReplyBox(c) : ''}
-    </div></article>`;
+    </div>${pic}</article>`;
   }
   function scReplyBox(c) {
     const host = (SOC.accounts.site?.site || '').replace(/^https?:\/\//, '').replace(/\/$/, '');
@@ -13171,11 +13925,12 @@
     const what = wm ? (c.kind === 'like' ? 'liked' : c.kind === 'repost' ? 'reposted' : 'mentioned') : 'commented on';
     const face = isWeb(c.avatar) ? `<span class="nb-av md"><img class="nb-face-img" src="${esc(c.avatar)}" alt="" loading="lazy" referrerpolicy="no-referrer">${esc((c.name || '?')[0].toUpperCase())}</span>`
       : `<span class="nb-av md" style="--h:${hueFor(c.name)}">${esc((c.name || '?')[0].toUpperCase())}</span>`;
-    return `<article class="yu-ev${Date.parse(c.date) > socialSeen() ? ' new' : ''}">${face}<div class="nb-main">
+    const pic = evPic(c.post_link || c.link, 'data-talk="open"');
+    return `<article class="yu-ev${pic ? ' ev-has' : ''}${Date.parse(c.date) > socialSeen() ? ' new' : ''}">${face}<div class="nb-main">
       <div class="nb-by"><b>${esc(c.name || 'Someone')}</b><span>${what}${c.post_title ? ` “${esc(c.post_title)}”` : ' your post'}${wm ? ' · from their site' : ''}</span><time>${esc(fmtWhen(c.date))}</time></div>
       ${c.text && !(wm && c.kind !== 'comment' && c.text.length < 3) ? `<p class="nb-text">${esc(c.text.length > 400 ? c.text.slice(0, 390) + '…' : c.text)}</p>` : ''}
       <div class="nb-acts"><button class="linkish" data-talk="open" data-url="${esc(c.link)}">${wm ? 'Open' : 'Reply on your site'}</button>${isWeb(c.url) ? `<button class="linkish" data-talk="open" data-url="${esc(c.url)}">${esc(hostOfU(c.url))}</button>` : ''}</div>
-    </div></article>`;
+    </div>${pic}</article>`;
   }
   function youHtml() {
     const chip = SOC.youChip || '';
@@ -13194,7 +13949,7 @@
     const x = nbIndex(), soc = nbSocial(), mine = myFeed(), host = mine ? bareHost(hostOfU(isWeb(mine.site) ? mine.site : mine.url)) : '';
     const ev = [];
     for (const n of SOC.conv?.replies || []) ev.push({ date: n.created_at, html: `<div class="yu-ev${Date.parse(n.created_at) > socialSeen() ? ' new' : ''}">${noteHtml(n)}</div>` });
-    for (const r of myReplies()) for (const i of answersTo(r)) ev.push({ date: i.date, html: `<article class="yu-ev${i.read ? '' : ' new'}">${nbFace(nbWho(i), 'nb-av md')}<div class="nb-main"><div class="nb-by"><b>${nbName(i)}</b><span>answered your reply to “${esc(r.title)}”</span><time>${esc(fmtWhen(i.date))}</time></div><button class="nb-title sm" data-open="${esc(i.id)}">${esc(headline(i))}</button><div class="nb-acts"><button class="linkish" data-open="${esc(i.id)}">Read</button><button class="linkish" data-talk="open" data-url="${esc(r.url)}">Your reply</button></div></div></article>` });
+    for (const r of myReplies()) for (const i of answersTo(r)) ev.push({ date: i.date, html: `<article class="yu-ev${isWeb(i.image) ? ' ev-has' : ''}${i.read ? '' : ' new'}">${nbFace(nbWho(i), 'nb-av md')}<div class="nb-main"><div class="nb-by"><b>${nbName(i)}</b><span>answered your reply to “${esc(r.title)}”</span><time>${esc(fmtWhen(i.date))}</time></div><button class="nb-title sm" data-open="${esc(i.id)}">${esc(headline(i))}</button><div class="nb-acts"><button class="linkish" data-open="${esc(i.id)}">Read</button><button class="linkish" data-talk="open" data-url="${esc(r.url)}">Your reply</button></div></div>${isWeb(i.image) ? `<button class="ev-picb" data-open="${esc(i.id)}" aria-label="Open the post"><img class="ev-pic" src="${esc(i.image)}" alt="" loading="lazy" referrerpolicy="no-referrer"></button>` : ''}</article>` });
     for (const n of SOC.mentions || []) ev.push({ date: n.created_at, html: `<div class="yu-ev${Date.parse(n.created_at) > socialSeen() ? ' new' : ''}">${noteHtml(n)}</div>` });
     // a Webmention from a blog you read is the same news as its post linking to you: keep the post
     const linking = S.items.filter(i => x.toMe.has(i.id));
@@ -13492,7 +14247,7 @@
     return `<article class="t-post${pic ? ' has-pic' : ''}"><div class="tp-row"><div class="tp-main">
       <div class="t-story">${!lp.link ? `<span class="t-plain">${g.map(q => ICON_NET[q.network]).join('')}</span>` : ''}${lp.link ? `<button class="t-link" ${it ? `data-open="${esc(it.id)}"` : `data-talk="open" data-url="${esc(lp.link)}"`}>${esc(lp.link_title || lp.link.replace(/^https?:\/\//, ''))}</button>` : ''}
         <span class="t-when" title="Posted to ${g.map(q => NET[q.network]).join(' and ')}">${g.map(q => ICON_NET[q.network]).join('')} ${esc(fmtWhen(p.created_at))}</span></div>
-      ${p.text ? `<p class="t-note">${esc(p.text)}</p>` : ''}
+      ${postWordsOf(p) ? `<p class="t-note">${esc(postWordsOf(p))}</p>` : ''}
       <div class="t-meta">${replies ? '' : '<span>No replies yet</span>'}${g.map(per).join('')}
         ${g.map(q => `<button class="linkish" data-talk="open" data-url="${esc(q.url)}">Open on ${NET[q.network]}</button>`).join('')}</div>
       </div>${pic}</div>
@@ -14030,6 +14785,7 @@
     if (e.target.id === 'talkRefresh') { SOC.shared = null; SOC.mentions = null; SOC.comments = null; SOC.tumblr = null; SOC.yt = null; SOC.flickr = null; SOC.whole.clear(); loadTalk(); renderList(); return; }
     const b = e.target.closest('[data-talk]'); if (!b) return;
     const k = b.dataset.talk;
+    if (k === 'nplay') { playNote(b); return; }
     if (k === 'nbwho') { if (!b.dataset.feed) { SOC.nbWho = ''; renderList(); return; }
       if (!SOC.person) SOC.personFrom = { tab: SOC.tab, chip: SOC.youChip, top: $('main').scrollTop };
       SOC.person = b.dataset.feed; SOC.personShown = 15; SOC.tab = 'blogs'; renderList(); $('main').scrollTo({ top: 0 }); return; }
@@ -14176,8 +14932,8 @@
   function placeMenu(menu, anchor) {
     menu.classList.toggle('over-sheet', !!anchor.closest?.('.overlay'));
     placeNear(menu, anchor.getBoundingClientRect());
-    const r = anchor.getBoundingClientRect();
-    menu.style.top = (anchor.closest?.('.mail-tb-phone') ? Math.max(8, r.top - menu.offsetHeight - 6) : Math.min(r.bottom + 6, window.innerHeight - menu.offsetHeight - 8)) + 'px';
+    const r = anchor.getBoundingClientRect(), m = menu.getBoundingClientRect();
+    menuAt(menu, m.left, anchor.closest?.('.mail-tb-phone') ? r.top - m.height - 6 : r.bottom + 6);
   }
   const ICON_MAIL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>';
   const ICON_TALK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg>';
@@ -14296,6 +15052,8 @@
   // with this opening screen?"): the newest video you haven't watched, big and ready to play, and the next few.
   function paintUpNext() {
     const box = $('readerEmpty'); if (!box) return;
+    syncListFull();
+    if (lvPaintSide(box)) return;
     let up = box.querySelector('.upnext');
     const pic = i => isWeb(i.image) ? i.image : ytId(i.link) ? `https://i.ytimg.com/vi/${ytId(i.link)}/hqdefault.jpg` : '';
     const chan = i => feedById(i.feed_id)?.title || '';
@@ -14318,7 +15076,7 @@
     if (!list.length) { up?.remove(); return; }
     if (!up) { up = document.createElement('div'); up.className = 'upnext'; box.appendChild(up); }
     const [first, ...rest] = list;
-    up.innerHTML = `<p class="un-k">Up next · ${list.length} you haven’t watched</p>
+    up.innerHTML = `<p class="un-k">Up next</p>
       <button class="un-big" type="button" data-upnext="${esc(first.id)}" title="Watch “${esc(headline(first))}”">${pic(first) ? `<img src="${esc(pic(first))}" alt="" referrerpolicy="no-referrer">` : ''}<span class="un-play" aria-hidden="true">▶</span></button>
       <h3 class="un-t"><button class="linkish" type="button" data-upnext="${esc(first.id)}">${esc(headline(first))}</button></h3>
       <p class="un-m">${esc(chan(first))} · ${esc(ago(first.date))}</p>
@@ -14329,6 +15087,7 @@
   function openReader(id) {
     const it = item(id); if (!it) return;
     if (S.readerId && S.readerId !== id) toMini(); // what's playing keeps going in the corner
+    if (!isSplit() || $('readerEmpty').contains(npOn())) leaveNoteVideo(); // the story covers the list, or the day that was open beside it
     if (!S.readerId && !isSplit()) listScroll = $('main').scrollTop;
     if (!S.readerId && (S.view === 'talk' || S.view === 'trending')) talkScroll = [$('main').scrollTop, $('listView').scrollTop];
     S.readerId = S.selId = id; S.keep.add(id);
@@ -14625,12 +15384,24 @@
   }
   function placeNear(el, rect) {
     el.hidden = false;
-    const w = el.offsetWidth, h = el.offsetHeight;
+    const { width: w, height: h } = el.getBoundingClientRect();
     let x = rect.left + rect.width / 2 - w / 2, y = rect.top - h - 8;
     if (y < 44) y = rect.bottom + 8;
     x = Math.max(8, Math.min(x, window.innerWidth - w - 8));
     y = Math.max(8, Math.min(y, window.innerHeight - h - 8));
-    el.style.left = x + 'px'; el.style.top = y + 'px';
+    putAt(el, x, y);
+  }
+  // …and all of it inside the window
+  function menuAt(el, x, y) {
+    const m = el.getBoundingClientRect();
+    putAt(el, Math.max(8, Math.min(x, innerWidth - m.width - 8)), Math.max(8, Math.min(y, innerHeight - m.height - 8)));
+  }
+  // Put a menu at a place on the screen. With the app's text turned up (⌘+), a CSS pixel isn't a pixel on the screen
+  // anymore, and a menu opened toward the right would land outside the window: so measure what one is.
+  function putAt(el, x, y) {
+    el.style.left = el.style.top = '0px'; const a = el.getBoundingClientRect();
+    el.style.left = '100px'; const z = (el.getBoundingClientRect().left - a.left) / 100 || 1;
+    el.style.left = (x - a.left) / z + 'px'; el.style.top = (y - a.top) / z + 'px';
   }
 
   let pending = null; // the selection waiting for "Highlight" / "Add note"
@@ -15060,7 +15831,9 @@
     if (typePrefs.theme === 'auto') root.removeAttribute('data-theme'); else root.dataset.theme = typePrefs.theme === 'midnight' ? 'dark' : typePrefs.theme;
     if (typePrefs.theme === 'midnight') root.dataset.skin = 'midnight'; else root.removeAttribute('data-skin'); // Midnight = Dark + the Ledger-style skin
     root.dataset.readFont = typePrefs.font;
-    root.style.zoom = typePrefs.ui === 1 ? '' : String(typePrefs.ui); // text size for the whole app
+    const zoomed = root.style.zoom; root.style.zoom = typePrefs.ui === 1 ? '' : String(typePrefs.ui); // text size for the whole app
+    if (root.style.zoom !== zoomed && S.view === 'videos') setTimeout(renderList, 0); // a picked day moves beside the calendar, or under it
+    document.querySelectorAll('.overlay.floating:not([hidden])').forEach(el => el._refloat?.()); // an open note still fits
     document.querySelectorAll('#fontSeg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.font === typePrefs.font)));
     document.querySelectorAll('#uiSeg button').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.ui) === typePrefs.ui)));
     $('sizeNow').textContent = typePrefs.size;
@@ -15075,7 +15848,7 @@
     if (!menu.hidden) { menu.hidden = true; return; }
     hidePops(); placeNear(menu, e.currentTarget.getBoundingClientRect());
     const r = e.currentTarget.getBoundingClientRect();
-    menu.style.top = Math.min(r.bottom + 6, window.innerHeight - menu.offsetHeight - 8) + 'px';
+    const m = menu.getBoundingClientRect(); menuAt(menu, m.left, r.bottom + 6);
   };
   // App icon: Green or Midnight (Rust: app_icon_set). iPhone/iPad keep it themselves; the Mac's Dock icon is set at
   // every start (Finder and Launchpad keep the green one). Each device keeps its own choice.
@@ -15172,7 +15945,7 @@
     const tr = menu.querySelector('[data-share="translate"]'); if (tr) tr.hidden = String(it.id).startsWith('flickr-'); // a photo has nothing to translate
     placeNear(menu, anchor.getBoundingClientRect());
     const r = anchor.getBoundingClientRect(); // menus drop down, not up
-    menu.style.top = Math.min(r.bottom + 6, window.innerHeight - menu.offsetHeight - 8) + 'px';
+    const m = menu.getBoundingClientRect(); menuAt(menu, m.left, r.bottom + 6);
     menu.querySelector('button')?.focus();
   }
   async function share(kind) {
@@ -15251,7 +16024,11 @@
     if (e.target.closest('[data-vidfold]')) { store.set('vidFolded', vidFolded() ? '' : '1'); renderRail(); return; }
     if (e.target.closest('[data-vfavfold]')) { store.set('vfavFolded', favsFolded() ? '' : '1'); renderRail(); return; }
     const vs = e.target.closest('[data-vchanside]');
-    if (vs) { closeReader(true); if (S.view !== 'videos') selectView('videos'); S.vchan = vs.dataset.vchanside; S.shown = 60; render(); $('listView').scrollTo({ top: 0 }); return; }
+    if (vs) {
+      closeReader(true); if (S.view !== 'videos') selectView('videos');
+      // a YouTube favorite opens the channel's page (David, Dec 25); any other channel, its videos as a list
+      if (chCan(feedById(vs.dataset.vchanside))) { chGo(vs.dataset.vchanside); return; }
+      S.vchan = vs.dataset.vchanside; LV.chan = null; S.shown = 60; render(); $('listView').scrollTo({ top: 0 }); return; }
     const v = e.target.closest('[data-view]');
     if (v) { closeReader(true); selectView(v.dataset.view); return; }
     if (e.target.closest('[data-guide-posse]')) { closeReader(true); selectView('guide'); setTimeout(() => document.getElementById('g-posse')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 80); return; }
@@ -15679,7 +16456,7 @@
 
   // keyboard (⌘R, ⌘N, ⇧⌘N, ⌘[ come from the app menu)
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape') { if (!$('settingsPanel').hidden) { closeSettings(); return; } if (!$('wxPanel').hidden) { $('wxPanel').hidden = true; return; } if (!$('voicePanel').hidden) { $('voicePanel').hidden = true; return; } if (!$('mutePanel').hidden) { $('mutePanel').hidden = true; return; } if (!$('syncPanel').hidden) { closeSync(); return; } if (hidePops()) return; if (S.readerId) { closeReader(); return; } }
+    if (e.key === 'Escape') { if ($('ytsPanel') && !$('ytsPanel').hidden) { YTS.run++; $('ytsPanel').hidden = true; return; } if (!$('settingsPanel').hidden) { closeSettings(); return; } if (!$('wxPanel').hidden) { $('wxPanel').hidden = true; return; } if (!$('voicePanel').hidden) { $('voicePanel').hidden = true; return; } if (!$('mutePanel').hidden) { $('mutePanel').hidden = true; return; } if (!$('syncPanel').hidden) { closeSync(); return; } if (hidePops()) return; if (S.readerId) { closeReader(); return; } if (chOpen() && S.view === 'videos') { chBack(); return; } if (lvBeside()) { lvSide(false); return; } }
     if (!$('syncPanel').hidden) return;
     if (e.target.closest('input, textarea, select') || e.metaKey || e.ctrlKey || e.altKey) return;
     const list = visible().slice(0, S.shown);
@@ -15951,7 +16728,16 @@
   // you posted a comment in the web window: follow its replies (the toolbar shows "Following replies")
   listen('web-commented', e => { const p = e.payload || {}; const u = String(p.url || ''); if (isWeb(u)) followComment(u, String(p.title || '').replace(/\s+[–—|-]\s+[^–—|-]+$/, ''), true).then(c => { if (c) status(`Following replies to your comment on “${c.title || hostOfU(c.post)}”. They show up in Café › You.`); }); });
   listen('web-replies', () => { SOC.tab = 'you'; SOC.youChip = 'myreplies'; SOC.person = null; selectView('talk'); });
-  listen('web-follow', e => { const u = String(e.payload || ''); if (!isWeb(u)) return; openAdd(); $('feedUrl').value = u; $('addForm').requestSubmit(); });
+  listen('web-follow', async e => {
+    let u = String(e.payload || ''); if (!isWeb(u)) return;
+    const vid = ytId(u); // a YouTube video: follow the channel it's from
+    if (vid) {
+      const info = (await invoke('video_channels', { ids: [vid] }).catch(() => []))?.[0];
+      if (!isWeb(info?.channel_url)) { status('Couldn’t tell whose video that is. Open the channel’s page and press Follow channel there.', true); return; }
+      u = info.channel_url;
+    }
+    openAdd(); $('feedUrl').value = u; $('addForm').requestSubmit();
+  });
   // "Open in The Reading Room" on a website (readingroom://subscribe?url=…) or a feed:// link: ask, then follow
   async function followFromLink() {
     const u = await invoke('take_open_link').catch(() => null);
@@ -18236,23 +19022,23 @@
   function yourBlogHtml() { return homeBlogHtml(); } // Tumblr's numbers are in the Tumblr tab
   // Your numbers (Plus): your YouTube channel's numbers, like Your blog's, from YouTube Analytics (Rust: youtube_stats).
   // Shown in the Your channel tab, under Your videos.
-  const YTS = { data: null, at: 0, busy: false, err: '' };
+  const YTN = { data: null, at: 0, busy: false, err: '' };
   async function ytStatsLoad(force) {
-    if (YTS.busy || (!force && YTS.data && Date.now() - YTS.at < 30 * 60 * 1000)) return;
-    YTS.busy = true; YTS.err = '';
+    if (YTN.busy || (!force && YTN.data && Date.now() - YTN.at < 30 * 60 * 1000)) return;
+    YTN.busy = true; YTN.err = '';
     const ch = SOC.accounts?.youtube?.channel || null;
-    try { const d = await tauriInvoke('youtube_stats', { channel: ch }); if (!d.channel || d.channel === (SOC.accounts?.youtube?.channel || null)) YTS.data = d; }
-    catch (e) { YTS.err = msg(e) || 'YouTube didn’t answer.'; }
-    finally { YTS.busy = false; YTS.at = Date.now(); if (S.view === 'channel') renderList(); }
+    try { const d = await tauriInvoke('youtube_stats', { channel: ch }); if (!d.channel || d.channel === (SOC.accounts?.youtube?.channel || null)) YTN.data = d; }
+    catch (e) { YTN.err = msg(e) || 'YouTube didn’t answer.'; }
+    finally { YTN.busy = false; YTN.at = Date.now(); if (S.view === 'channel') renderList(); }
   }
-  document.addEventListener('click', e => { if (e.target.closest('[data-yts-retry]')) { YTS.err = ''; ytStatsLoad(true); renderList(); } });
+  document.addEventListener('click', e => { if (e.target.closest('[data-yts-retry]')) { YTN.err = ''; ytStatsLoad(true); renderList(); } });
   // Your numbers, drawn (David, Dec 16: "more user friendly, more visual", stats like Your blog's): three tiles,
   // views each day as a chart, then what was watched most and how people found you.
   function ytStatsHtml() {
     if (!plusOk() || !SOC.accounts?.youtube) return '';
-    if (!YTS.busy && (!YTS.data && (!YTS.at || Date.now() - YTS.at > 5 * 60 * 1000) || YTS.data && Date.now() - YTS.at > 30 * 60 * 1000)) setTimeout(() => ytStatsLoad(), 0);
-    const y = YTS.data;
-    if (!y) return `<section class="yt-num yt-num-wait" aria-label="Your numbers"><p class="day-note">${YTS.err ? `Couldn’t get your channel’s numbers just now. ${esc(YTS.err)} <button class="b-link" type="button" data-yts-retry>Try again</button>` : 'Getting your channel’s numbers…'}</p></section>`;
+    if (!YTN.busy && (!YTN.data && (!YTN.at || Date.now() - YTN.at > 5 * 60 * 1000) || YTN.data && Date.now() - YTN.at > 30 * 60 * 1000)) setTimeout(() => ytStatsLoad(), 0);
+    const y = YTN.data;
+    if (!y) return `<section class="yt-num yt-num-wait" aria-label="Your numbers"><p class="day-note">${YTN.err ? `Couldn’t get your channel’s numbers just now. ${esc(YTN.err)} <button class="b-link" type="button" data-yts-retry>Try again</button>` : 'Getting your channel’s numbers…'}</p></section>`;
     const v = y.views || {}, days = v.days || [], win = y.window || 28, net = (y.subs?.gained || 0) - (y.subs?.lost || 0);
     const through = y.through ? `, through ${esc(blDay(y.through))}` : '';
     // a small line under a tile's number
@@ -18289,7 +19075,7 @@
     const found = (y.found || []).map((f, i) => `<li><span class="yt-fk k${i}"></span><span class="bl-app">${esc(f.name)}</span><span class="yt-fp">${Math.round(f.views / fsum * 100)}%</span></li>`).join('');
     let acc = 0; const stack = (y.found || []).map((f, i) => { const w = f.views / fsum * 100; acc += w; return `<i class="k${i}" style="width:${w.toFixed(2)}%" title="${esc(f.name)}: ${nfmt(f.views)} views"></i>`; }).join('');
     const q = (y.searches || []).slice(0, 5).map(x => `<li><span class="bl-q">“${esc(x.q)}”</span><span class="bl-n">${nfmt(x.views)}</span></li>`).join('');
-    const when = YTS.at ? new Date(YTS.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : '';
+    const when = YTN.at ? new Date(YTN.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : '';
     return `<section class="yt-num" aria-label="Your numbers"><div class="yt-shead"><h3>Your numbers <small>last ${win} days</small></h3><span class="bp-meta">${when ? `As of ${esc(when)}` : ''}</span></div>
       ${tiles}${chart}
       <div class="yt-two">
@@ -19188,17 +19974,38 @@
       <div class="tr-row">${list.map((t, n) => `<button class="tr-chip" type="button" data-trend="${n}"><span class="tr-faces" aria-hidden="true">${t.items.slice(0, 3).map(i => nbFace(nbWho(i), 'nb-av sm')).join('')}</span>
         <span class="tr-t">${t.kind === 'link' ? '🔗 ' : ''}${esc(t.label)}</span><span class="tr-n">${t.writers.size} people</span></button>`).join('')}</div></div>`;
   }
+  // One topic's stories (David, Dec 25: it was two columns of cards, with Done at the very bottom). One column you can
+  // skim; the title and × stay put while the list scrolls. A feed that wrote several times gets one row, its newest,
+  // with the rest folded under it, so one busy news site can't push everyone else off the screen.
   function openTrend(n, from) {
     const t = (from || TRX?.list)?.[n]; if (!t) return;
-    const el = sheet('trendPanel', `<h2>${esc(t.label)}</h2>
-      <p>${from ? `${t.feeds.size} of your feeds wrote about this ${from === TRT || trDays() !== 1 ? 'this week' : 'today'}` : `${t.writers.size} people you read wrote about this in the last week`}${t.kind === 'link' ? ', all linking to the same page' : ''}. ${from ? 'The stories' : 'Their posts'}, side by side:</p>
-      <div class="tr-posts">${t.items.map(i => `<button class="tr-post" type="button" data-open="${esc(i.id)}">
-        <span class="tr-who">${nbFace(nbWho(i), 'nb-av sm')}<b>${nbName(i)}</b><time>${esc(fmtWhen(i.date))}</time></span>
-        <span class="tr-title">${esc(headline(i))}</span>${i.summary ? `<span class="tr-sum">${esc(i.summary.slice(0, 220))}${i.summary.length > 220 ? '…' : ''}</span>` : ''}</button>`).join('')}</div>
-      ${t.url ? `<p><button class="btn" type="button" data-talk="open" data-url="${esc('https://' + t.url)}">Open the page they link to</button></p>` : ''}
-      <div class="row sheet-foot"><button class="btn primary" type="button" id="trDone">Done</button></div>`, t.label);
-    el.onclick = e => { if (e.target.id === 'trDone' || e.target.closest('[data-open], [data-talk]')) el.hidden = true; };
+    const groups = new Map();
+    for (const i of t.items) { const k = from ? i.feed_id : i.id; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(i); }
+    const count = (k, one, many) => `${k} ${k === 1 ? one : many}`;
+    const when = from && trDays() === 1 ? 'today' : 'this week';
+    const row = i => `<button class="tr-post${i.read ? ' read' : ''}" type="button" data-open="${esc(i.id)}">
+        <span class="tr-main"><span class="tr-who">${nbFace(nbWho(i), 'nb-av sm')}<b>${nbName(i)}</b><time>${esc(fmtWhen(i.date))}</time></span>
+        <span class="tr-title">${esc(headline(i))}</span>${i.summary ? `<span class="tr-sum">${esc(i.summary.slice(0, 220))}</span>` : ''}</span>
+        ${isWeb(i.image) ? `<img class="tr-pic" src="${esc(i.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}</button>`;
+    const label = trNice(t), back = document.activeElement;
+    const el = sheet('trendPanel', `<header class="tr-head"><div><h2>${esc(label)}</h2>
+        <p>${from ? count(t.feeds.size, 'feed', 'feeds') : count(t.writers.size, 'person', 'people') + ' you read'} · ${count(t.items.length, 'story', 'stories')} ${when}${t.kind === 'link' ? ' · all linking to the same page' : ''}</p></div>
+        <button class="tr-x" type="button" data-trx aria-label="Close" title="Close (Esc)"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+      <div class="tr-posts">${[...groups.values()].map(([i, ...more]) => `<div class="tr-group">${row(i)}${more.length ? `<details class="tr-more"><summary>${more.length} more from ${nbName(i)}</summary>${more.map(m => `<button class="tr-mini${m.read ? ' read' : ''}" type="button" data-open="${esc(m.id)}"><span>${esc(headline(m))}</span><time>${esc(fmtWhen(m.date))}</time></button>`).join('')}</details>` : ''}</div>`).join('')}</div>
+      ${t.url ? `<div class="tr-foot"><button class="btn" type="button" data-talk="open" data-url="${esc('https://' + t.url)}">Open the page they link to</button></div>` : ''}`, label);
+    el.classList.add('trend-sheet');
+    el.querySelectorAll('.tr-pic').forEach(p => { p.onerror = () => p.remove(); });
+    el.onclick = e => {
+      if (!e.target.closest('[data-trx], [data-open], [data-talk]')) return;
+      el.hidden = true; if (e.target.closest('[data-trx]') && back?.isConnected) back.focus({ preventScroll: true });
+    };
+    el.querySelector('.tr-x').focus({ preventScroll: true, focusVisible: false });
   }
+  // Esc closes it wherever the focus is, and only it (not the story behind)
+  document.addEventListener('keydown', e => {
+    const el = $('trendPanel'); if (e.key !== 'Escape' || !el || el.hidden) return;
+    e.preventDefault(); e.stopPropagation(); el.querySelector('[data-trx]').click();
+  }, true);
   document.addEventListener('click', e => { const t = e.target.closest('[data-trend]'); if (t) openTrend(Number(t.dataset.trend)); });
 
   // ------------------------------------------------------------ Trending (Explore): topics across all your feeds
@@ -19348,7 +20155,7 @@
           <div class="trp-meta">${trSpark(x.spread || [])}<span>${x.feeds.size} feeds · ${x.items.length} ${x.items.length === 1 ? 'story' : 'stories'}</span></div>
           <details class="trp-more" data-trkey="${esc(x.label)}"${TRA.open?.has(x.label) ? ' open' : ''}><summary>Headlines</summary>
             <ul class="trp-heads">${x.firsts.slice(0, 3).map(i => `<li><button class="b-link" type="button" data-open="${esc(i.id)}">${esc(headline(i))}</button></li>`).join('')}</ul>
-            <button class="b-link trp-all" type="button" data-trendall="${n}">All ${x.items.length} side by side</button></details>
+            <button class="b-link trp-all" type="button" data-trendall="${n}">See all ${x.items.length} ${x.items.length === 1 ? 'story' : 'stories'}</button></details>
         </div></li>`;
     };
     return `<section class="trending-page">${head}${chart}<ol class="trp-grid">${t.list.map(card).join('')}</ol></section>`;
@@ -19566,50 +20373,760 @@
     else status(`${f.title} accepts tips through podcast apps that support them${tipsWho(t) ? ` (shared by ${tipsWho(t)})` : ''}. The Reading Room only shows this.`);
   });
   // ------------------------------------------------------------ Feed checkup
-  function checkupHtml() {
-    const now = Date.now(), st = S.prefs.stats || {}, since = st.since ? Date.parse(st.since) : now;
-    const tracked = now - since > 30 * DAY;
-    const feeds = S.feeds.filter(f => !isJobFeed(f));
-    const broken = feeds.filter(f => f.status === 'error');
-    const quiet = feeds.filter(f => f.status !== 'error' && f.status !== 'pending' && (!f.latest || now - Date.parse(f.latest) > 90 * DAY))
+  // A feed cleaner (David, Dec 25: "feeds that have not posted in 6 months, recommend to delete?"). You say how long
+  // counts as quiet, tick feeds, and rest or unfollow them together, with Undo. A writer who has always posted twice a
+  // year isn't quiet: that goes by their own pace. Feeds that can't be reached are kept apart, since a site may only have
+  // moved its feed. Resting feeds leave the sidebar but are still checked, and come back with their next post.
+  const CK = { ticks: new Set(), open: new Set(), found: {}, said: {}, busy: new Set(), undo: null, working: false, facts: null, asked: false };
+  const QUIET = [[90, '3 months', 'three months'], [180, '6 months', 'six months'], [365, '1 year', 'a year']];
+  const quietDays = () => QUIET.some(q => q[0] === S.prefs.quietDays) ? S.prefs.quietDays : 180;
+  // The app's own shelves (Saved pages, Email) and job boards aren't feeds to clean up
+  const ckFeeds = () => S.feeds.filter(f => !isJobFeed(f) && !/^saved:/.test(f.url));
+  const ckAge = f => f.latest ? (Date.now() - Date.parse(f.latest)) / DAY : Infinity;
+  const ckFact = f => CK.facts?.get(f.id) || { pace: null, saved: 0, highlights: 0 };
+  const isResting = f => !!f && !!S.prefs.resting && Object.hasOwn(S.prefs.resting, f.url) && !((f.latest || '') > S.prefs.resting[f.url]);
+  const ckSlow = f => { const p = ckFact(f).pace; return p >= 60 && ckAge(f) <= p * 2; };
+  function quietFeeds() {
+    return ckFeeds().filter(f => f.status !== 'error' && f.status !== 'pending' && !isResting(f) && ckAge(f) > quietDays())
       .sort((a, b) => (a.latest || '').localeCompare(b.latest || ''));
-    const opens = u => Object.values(st.years || {}).reduce((n, per) => n + Object.values(per).reduce((m, d) => m + ((d.feeds || {})[u] || 0), 0), 0);
-    const unopened = tracked ? feeds.filter(f => f.status !== 'error' && f.recent >= 4 && !opens(f.url) && !quiet.includes(f)).sort((a, b) => b.recent - a.recent) : [];
-    const row = (f, why) => `<li class="ck-row"><span class="fav" style="background:hsl(${hueFor(f.url)} 45% 42%)">${esc((f.title || '?').trim()[0] || '?')}</span>
-      <span class="ck-body"><b>${esc(f.title)}</b><span>${esc(why)}</span></span>
-      <span class="ck-acts"><button class="btn" type="button" data-ck="go" data-id="${f.id}">Open</button><button class="btn danger" type="button" data-ck="drop" data-id="${f.id}">Unfollow</button></span></li>`;
-    const when = iso => { const d = Math.floor((now - Date.parse(iso)) / DAY); return d > 730 ? `${Math.round(d / 365)} years` : d > 60 ? `${Math.round(d / 30)} months` : `${d} days`; };
-    const sec = (title, sub, list, why) => list.length ? `<h3 class="yr-h">${title} <span class="count">${list.length}</span></h3><p class="note">${sub}</p><ul class="ck-list">${list.map(f => row(f, why(f))).join('')}</ul>` : '';
-    const body = sec('Not working', 'These couldn’t be read on the last refresh. A site may have moved its feed, or closed.', broken, f => f.error || 'Couldn’t be read')
-      + sec('Gone quiet', 'Nothing new in three months or more. Some writers come back; some have moved on.', quiet, f => f.latest ? `Last story ${when(f.latest)} ago` : 'No stories yet')
-      + sec('Never opened', 'Busy feeds you haven’t opened a story from since counting began. Fine if you skim the headlines; if not, they’re only noise.', unopened, f => `${f.recent} stories in the last 30 days, none opened`);
-    const tipping = feeds.filter(f => feedTips(f)).sort((a, b) => a.title.localeCompare(b.title));
-    const tipRow = f => { const t = feedTips(f); return `<li class="ck-row"><span class="fav" style="background:hsl(${hueFor(f.url)} 45% 42%)">${esc((f.title || '?').trim()[0] || '?')}</span>
-      <span class="ck-body"><b>${esc(f.title)}</b><span>${esc([tipsWho(t) && `Shared by ${tipsWho(t)}`, t.address].filter(Boolean).join(' · ') || 'Tips through podcast apps that support them')}</span></span>
-      <span class="ck-acts"><button class="btn" type="button" data-ck="go" data-id="${f.id}">Open</button>${t.address ? `<button class="btn" type="button" data-tips="${f.id}">Copy address</button>` : ''}</span></li>`; };
-    const tipsSec = `<h3 class="yr-h">⚡ Accept tips <span class="count">${tipping.length}</span></h3><p class="note">${tipping.length
-      ? 'These feeds say who to tip, usually in Bitcoin over the Lightning network (Podcasting 2.0’s “value” tag). The app only shows it: Copy address puts their Lightning address on the clipboard for your own wallet app.'
-      : 'None of your feeds say they accept tips yet. Podcasts with Podcasting 2.0’s “value” tag show up here (and some blogs). Each feed is checked when it refreshes.'}</p>${tipping.length ? `<ul class="ck-list">${tipping.map(tipRow).join('')}</ul>` : ''}`;
-    return `<h2>Feed checkup</h2>
-      <p>${feeds.length} feeds${tipping.length ? `, ${tipping.length} of them accept tips (below)` : ''}. ${broken.length + quiet.length + unopened.length ? 'A few worth a look:' : 'Everything is working and everyone is still writing.'}</p>
-      ${body}${tracked ? '' : '<p class="note">“Never opened” appears after a month of counting which stories you open.</p>'}
-      ${tipsSec}
-      <div class="row sheet-foot"><button class="btn primary" type="button" data-ck="done">Done</button></div>`;
   }
-  function openCheckup() {
-    const el = sheet('checkupPanel', checkupHtml(), 'Feed checkup');
-    el.onclick = async e => {
-      const b = e.target.closest('[data-ck]'); if (!b) return;
-      if (b.dataset.ck === 'done') { el.hidden = true; return; }
-      const f = feedById(Number(b.dataset.id)); if (!f) return;
-      if (b.dataset.ck === 'go') { el.hidden = true; selectView(String(f.id)); return; }
-      if (b.dataset.ck === 'drop') {
-        b.disabled = true;
-        try { await invoke('remove_feed', { id: f.id }); status(`Unfollowed ${f.title}.`); await load(); openCheckup(); }
-        catch (err) { status(msg(err), true); b.disabled = false; }
-      }
+  async function ckLoadFacts() {
+    try { const l = await invoke('feed_facts'); if (Array.isArray(l)) CK.facts = new Map(l.map(x => [x.id, x])); } catch {}
+  }
+  let ckTimer = 0;
+  function ckFactsSoon() {
+    if (CK.facts || ckTimer) return;
+    ckTimer = setTimeout(async () => { await ckLoadFacts(); if (CK.facts && quietNoteHtml()) wfyRefresh(); }, 5000);
+  }
+  // A resting feed with a new post takes its place in the sidebar again
+  function wakeRested() {
+    const r = S.prefs.resting; if (!r) return;
+    const back = S.feeds.filter(f => Object.hasOwn(r, f.url) && (f.latest || '') > r[f.url]); if (!back.length) return;
+    S.prefs.resting = Object.fromEntries(Object.entries(r).filter(([u]) => !back.some(f => f.url === u)));
+    savePrefs();
+    status(back.length === 1 ? `${back[0].title} posted again, so it’s back in your sidebar.` : `${back.length} resting feeds posted again, so they’re back in your sidebar.`);
+  }
+  // One line on Today, at most every three months, once you've used the app for a while
+  function quietNoteHtml() {
+    if (S.view !== 'today' || S.q || !CK.facts) return '';
+    const since = Date.parse(S.prefs.stats?.since || ''), asked = Date.parse(S.prefs.quietAsked || '');
+    if (!(Date.now() - since > 14 * DAY) || Date.now() - asked < 90 * DAY) return '';
+    const n = quietFeeds().filter(f => !ckSlow(f)).length; if (n < 3) return '';
+    return `<section class="ck-note" aria-label="Quiet feeds"><b>${n} feeds have been quiet for ${QUIET.find(q => q[0] === quietDays())[2]}</b>
+      <button class="linkish" type="button" data-cknote="open">Look them over</button><button class="ck-x" type="button" data-cknote="no" aria-label="Not now">×</button></section>`;
+  }
+  const ckAsked = () => { S.prefs.quietAsked = new Date().toISOString(); savePrefs(); };
+  document.addEventListener('click', e => {
+    const b = e.target.closest?.('[data-cknote]'); if (!b) return;
+    if (b.dataset.cknote === 'open') openCheckup(); else { ckAsked(); renderList(); }
+  });
+
+  const ckWhen = d => d > 700 ? `${Math.round(d / 365)} years` : d > 60 ? `${Math.round(d / 30.4)} months` : `${Math.max(1, Math.round(d))} days`;
+  const ckPace = p => p <= 2 ? 'most days' : p <= 10 ? 'each week' : p <= 20 ? 'every two weeks' : p <= 45 ? 'each month' : p >= 330 && p <= 400 ? 'once a year' : `every ${Math.max(2, Math.round(p / 30.4))} months`;
+  const ckPlural = (n, w, ws) => `${n} ${n === 1 ? w : ws}`;
+  const ckKept = f => { const x = ckFact(f); return [x.highlights && ckPlural(x.highlights, 'highlight', 'highlights'), x.saved && ckPlural(x.saved, 'saved story', 'saved stories')].filter(Boolean).join(' and '); };
+  const ckOpens = u => Object.values(S.prefs.stats?.years || {}).reduce((n, per) => n + Object.values(per).reduce((m, d) => m + ((d.feeds || {})[u] || 0), 0), 0);
+  // How long since you opened a story from it, in days. Only counted since the app began counting; opened, but from
+  // before it kept the day, counts as not known (0).
+  function ckUnopened(f) {
+    const st = S.prefs.stats || {}, last = (st.last || {})[f.url];
+    if (!last && ckOpens(f.url)) return { days: 0, ever: true };
+    const from = Date.parse(last || st.since || '');
+    return { days: from ? (Date.now() - from) / DAY : 0, ever: !!last };
+  }
+  // Worth letting go: silent for over a year, nothing kept from it, not opened in six months, and not a close friend's or your own
+  const ckSuggest = f => !!CK.facts && f.latest && ckAge(f) > 365 && !ckSlow(f) && !ckKept(f) && !isFriend(f) && !isOwn(f.id) && !/^watch:/.test(f.url) && ckUnopened(f).days > 180;
+  function ckGroups() {
+    const feeds = ckFeeds(), st = S.prefs.stats || {}, tracked = Date.now() - Date.parse(st.since || '') > 30 * DAY;
+    const quiet = quietFeeds(), rest = feeds.filter(isResting);
+    return {
+      feeds, tracked, rest,
+      quiet: quiet.filter(f => !ckSlow(f)), slow: quiet.filter(ckSlow),
+      broken: feeds.filter(f => f.status === 'error' && !isResting(f)),
+      unopened: tracked ? feeds.filter(f => f.status !== 'error' && f.recent >= 4 && !isResting(f) && !ckOpens(f.url)).sort((a, b) => b.recent - a.recent) : [],
+      tipping: feeds.filter(f => feedTips(f)).sort((a, b) => a.title.localeCompare(b.title))
     };
   }
+  function ckQuietWhy(f) {
+    if (!f.latest) return 'No stories yet.';
+    const kept = ckKept(f), un = ckUnopened(f), p = ckFact(f).pace;
+    return `Last story ${ckWhen(ckAge(f))} ago. ` + (kept ? `You kept ${kept}.` : p ? `Used to post ${ckPace(p)}.` : un.days > 60 ? `Not opened in ${un.ever ? '' : 'at least '}${ckWhen(un.days)}.` : '');
+  }
+  const ckMoved = f => /40[34]|410|doesn't list|isn't a feed|not a feed/i.test(f.error || '');
+  function ckRow(f, why, { tick = true, tag = '', acts = '', good = false } = {}) {
+    return `<li class="ck-row">${tick ? `<label class="ck-tick"><input type="checkbox" data-cktick="${f.id}"${CK.ticks.has(f.id) ? ' checked' : ''} aria-label="Choose ${esc(f.title)}"></label>` : ''}
+      <span class="fav" style="background:hsl(${hueFor(f.url)} 45% 42%)" aria-hidden="true">${esc((f.title || '?').trim()[0] || '?')}</span>
+      <span class="ck-body"><span class="ck-t"><button class="ck-name" type="button" data-ck="go" data-id="${f.id}" title="Open this feed">${esc(f.title)}</button>${tag ? `<em>${tag}</em>` : ''}</span><span class="ck-why${good ? ' good' : ''}">${esc(why)}</span></span>
+      ${acts ? `<span class="ck-acts">${acts}</span>` : ''}</li>`;
+  }
+  // Each feed has its own Unfollow, so nobody has to know that the boxes come first (David, Dec 25: "impossible to unfollow")
+  const ckDrop = f => `<button class="btn danger" type="button" data-ck="drop1" data-id="${f.id}" aria-label="Unfollow ${esc(f.title)}"${CK.working ? ' disabled' : ''}>Unfollow</button>`;
+  function ckBrokenRow(f) {
+    const hit = CK.found[f.id], since = f.err_since && Date.parse(f.err_since);
+    if (hit) return ckRow(f, `Found its feed at a new address: ${hit.replace(/^https?:\/\//, '')}`, { good: true, acts: `<button class="btn primary" type="button" data-ck="use" data-id="${f.id}">Use it</button>` });
+    const day = since && (dayKey(new Date(since)) === dayKey(new Date()) ? ' Since today.' : ` Since ${new Date(since).toLocaleDateString([], { month: 'long', day: 'numeric', ...(new Date(since).getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) })}.`);
+    const busy = CK.busy.has(f.id);
+    return ckRow(f, CK.said[f.id] || `${(f.error || 'Couldn’t be read').replace(/\.$/, '')}.${day || ''}`, { acts: `<button class="btn" type="button" data-ck="check" data-id="${f.id}"${busy ? ' disabled' : ''}>${busy ? 'Looking…' : ckMoved(f) ? 'Find new address' : 'Try again'}</button>${CK.said[f.id] ? ckDrop(f) : ''}` });
+  }
+  function ckBarHtml() {
+    const u = CK.undo, on = [...CK.ticks].map(feedById).filter(Boolean);
+    if (on.length) {
+      const h = on.reduce((n, f) => n + ckFact(f).highlights, 0), s = on.reduce((n, f) => n + ckFact(f).saved, 0);
+      const kept = [h && ckPlural(h, 'highlight', 'highlights'), s && ckPlural(s, 'saved story', 'saved stories')].filter(Boolean).join(' and ');
+      return `<div class="ck-bar"><span>${on.length} chosen${kept ? `<small>Unfollowing also removes ${kept}</small>` : ''}</span><button class="btn" type="button" data-ck="rest" title="Out of your sidebar until they post again"${CK.working ? ' disabled' : ''}>Rest</button>${u ? `<button class="btn" type="button" data-ck="undo"${CK.working ? ' disabled' : ''}>Undo last</button>` : ''}<button class="btn ck-drop" type="button" data-ck="drop"${CK.working ? ' disabled' : ''}>Unfollow ${on.length}</button></div>`;
+    }
+    return u ? `<div class="ck-bar done" role="status"><span>${u.kind === 'drop' ? `Unfollowed ${ckPlural(u.n, 'feed', 'feeds')}.` : `Resting ${ckPlural(u.n, 'feed', 'feeds')} until ${u.n === 1 ? 'it posts' : 'they post'} again.`}</span><button class="btn" type="button" data-ck="undo"${CK.working ? ' disabled' : ''}>Undo</button></div>` : '';
+  }
+  function checkupHtml() {
+    const g = ckGroups(), look = g.quiet.length + g.broken.length, days = quietDays();
+    const sugg = g.quiet.filter(ckSuggest), left = sugg.some(f => !CK.ticks.has(f.id));
+    const fold = (k, title, note, rows, n) => n ? `<div class="ck-fold"><button type="button" data-ck="fold" data-k="${k}" aria-expanded="${CK.open.has(k)}"><span>${title}</span><small>${n}</small>${ICONS.chev}</button>
+      ${CK.open.has(k) ? `<p class="note">${note}</p><ul class="ck-list">${rows()}</ul>` : ''}</div>` : '';
+    const tipRow = f => { const t = feedTips(f); return ckRow(f, [tipsWho(t) && `Shared by ${tipsWho(t)}`, t.address].filter(Boolean).join(' · ') || 'Tips through podcast apps that support them', { tick: false, acts: t.address ? `<button class="btn" type="button" data-tips="${f.id}">Copy address</button>` : '' }); };
+    return `<div class="ck-head"><h2>Feed checkup</h2><button class="btn" type="button" data-ck="done">Done</button></div>
+      <p class="ck-lead">${ckPlural(g.feeds.length, 'feed', 'feeds')}. ${look ? `${look} ${look === 1 ? 'is' : 'are'} worth a look.` : 'Everything is working and everyone is still writing.'}</p>
+      <h3 class="ck-h">Gone quiet <i>${g.quiet.length}</i>${left ? '<button class="linkish" type="button" data-ck="suggest">Tick the suggested ones</button>' : ''}</h3>
+      <div class="seg ck-seg" role="group" aria-label="Quiet for">${QUIET.map(([d, t]) => `<button type="button" data-ck="days" data-d="${d}" aria-pressed="${d === days}">${t}</button>`).join('')}</div>
+      ${g.quiet.length ? `<ul class="ck-list">${g.quiet.map(f => ckRow(f, ckQuietWhy(f), { tag: ckSuggest(f) ? 'Suggested' : '', acts: ckDrop(f) })).join('')}</ul>` : `<p class="note">Nobody has been quiet that long.</p>`}
+      ${g.broken.length ? `<h3 class="ck-h">Can’t be reached <i>${g.broken.length}</i></h3><ul class="ck-list">${g.broken.map(ckBrokenRow).join('')}</ul>` : ''}
+      <div class="ck-folds">
+      ${fold('slow', 'Slow writers, still on pace', 'They’ve always taken their time, so they aren’t counted as quiet.', () => g.slow.map(f => ckRow(f, `Last story ${ckWhen(ckAge(f))} ago. Usually posts ${ckPace(ckFact(f).pace)}.`, { acts: ckDrop(f) })).join(''), g.slow.length)}
+      ${fold('busy', 'Busy feeds you never open', 'You haven’t opened a story from these since counting began. Fine if you skim the headlines.', () => g.unopened.map(f => ckRow(f, `${f.recent} stories in the last 30 days, none opened.`, { acts: ckDrop(f) })).join(''), g.unopened.length)}
+      ${fold('rest', 'Resting', 'Out of your sidebar, but still checked. Each one comes back by itself when it posts again.', () => g.rest.map(f => ckRow(f, f.latest ? `Last story ${ckWhen(ckAge(f))} ago.` : 'No stories yet.', { acts: `<button class="btn" type="button" data-ck="wake" data-id="${f.id}">Bring back</button>` })).join(''), g.rest.length)}
+      ${fold('tips', 'Accept tips', 'These feeds say who to tip, usually in Bitcoin over the Lightning network. The app only shows it: Copy address is for your own wallet app.', () => g.tipping.map(tipRow).join(''), g.tipping.length)}
+      </div>
+      ${g.tracked ? '' : '<p class="note ck-foot">“Busy feeds you never open” appears after a month of counting which stories you open.</p>'}
+      <div class="ck-barwrap">${ckBarHtml()}</div>`;
+  }
+  // Redraws keep your place in the list, and the button you were on
+  function paintCheckup() {
+    const old = $('checkupPanel'); if (!old || old.hidden) return;
+    const top = old.querySelector('.sheet')?.scrollTop || 0, a = document.activeElement, was = old.contains(a) ? { ...a.dataset } : null;
+    for (const id of [...CK.ticks]) if (!feedById(id)) CK.ticks.delete(id);
+    drawCheckup().querySelector('.sheet').scrollTop = top;
+    if (was) [...old.querySelectorAll('button, input')].find(b => Object.keys(was).length && Object.entries(was).every(([k, v]) => b.dataset[k] === v))?.focus({ preventScroll: true });
+  }
+  function drawCheckup() {
+    const el = sheet('checkupPanel', checkupHtml(), 'Feed checkup');
+    el.querySelector('.sheet').classList.add('ck');
+    el.onclick = ckClick;
+    el.onchange = e => {
+      const t = e.target.closest('[data-cktick]'); if (!t) return;
+      const id = Number(t.dataset.cktick); if (t.checked) CK.ticks.add(id); else CK.ticks.delete(id);
+      paintCheckup();
+    };
+    return el;
+  }
+  async function openCheckup() {
+    Object.assign(CK, { ticks: new Set(), open: new Set(), found: {}, said: {}, undo: null });
+    drawCheckup();
+    if (quietNoteHtml()) { ckAsked(); renderList(); } // you've had the reminder's look
+    await ckLoadFacts(); paintCheckup();
+  }
+  async function ckDo(fn) {
+    if (CK.working) return; CK.working = true; paintCheckup();
+    try { await fn(); } catch (err) { status(msg(err), true); await load(); }
+    CK.working = false; paintCheckup();
+  }
+  async function ckClick(e) {
+    const b = e.target.closest('[data-ck]'); if (!b) return;
+    const act = b.dataset.ck, f = b.dataset.id ? feedById(Number(b.dataset.id)) : null;
+    if (act === 'done') { $('checkupPanel').hidden = true; return; }
+    if (act === 'days') { S.prefs.quietDays = Number(b.dataset.d); savePrefs(); CK.ticks.clear(); paintCheckup(); return; }
+    if (act === 'fold') { const k = b.dataset.k; if (CK.open.has(k)) CK.open.delete(k); else CK.open.add(k); paintCheckup(); return; }
+    if (act === 'suggest') { ckGroups().quiet.filter(ckSuggest).forEach(x => CK.ticks.add(x.id)); paintCheckup(); return; }
+    if (act === 'drop' || act === 'drop1') return ckDo(async () => {
+      const ids = act === 'drop1' ? (f ? [f.id] : []) : [...CK.ticks].filter(id => feedById(id)); if (!ids.length) return;
+      const n = await invoke('remove_feeds', { ids });
+      ids.forEach(id => CK.ticks.delete(id)); CK.undo = { kind: 'drop', n }; await load();
+    });
+    if (act === 'rest') return ckDo(async () => {
+      const on = [...CK.ticks].map(feedById).filter(Boolean); if (!on.length) return;
+      S.prefs.resting = { ...(S.prefs.resting || {}), ...Object.fromEntries(on.map(x => [x.url, x.latest || ''])) };
+      CK.ticks.clear(); CK.undo = { kind: 'rest', n: on.length, urls: on.map(x => x.url) }; await savePrefs(); render();
+    });
+    if (act === 'undo') return ckDo(async () => {
+      const u = CK.undo; if (!u) return;
+      if (u.kind === 'drop') { await invoke('undo_remove_feeds'); CK.undo = null; await load(); await ckLoadFacts(); }
+      else { ckWake(u.urls); CK.undo = null; await savePrefs(); render(); }
+    });
+    if (!f) return;
+    if (act === 'go') { $('checkupPanel').hidden = true; selectView(String(f.id)); return; }
+    if (act === 'wake') { ckWake([f.url]); CK.undo = null; savePrefs(); render(); paintCheckup(); return; }
+    if (act === 'check') {
+      if (CK.busy.has(f.id)) return;
+      CK.busy.add(f.id); paintCheckup();
+      try {
+        const r = await invoke('check_feed', { id: f.id });
+        if (r.state === 'ok') { status(`${f.title} is working again.`); await load(); }
+        else if (r.state === 'moved') CK.found[f.id] = r.url;
+        else CK.said[f.id] = 'Still can’t be reached, and its site doesn’t list another feed. You can wait, rest it or unfollow it.';
+      } catch (err) { CK.said[f.id] = msg(err); }
+      CK.busy.delete(f.id); paintCheckup(); return;
+    }
+    if (act === 'use') {
+      b.disabled = true;
+      try {
+        await invoke('move_feed', { id: f.id, url: CK.found[f.id] });
+        const was = f.url; delete CK.found[f.id]; await load();
+        const now = feedById(f.id)?.url;
+        // Close friends, rules, kinds and the rest go by a feed's address, so they move along with it
+        if (now && now !== was) { S.prefs = JSON.parse(JSON.stringify(S.prefs).split(JSON.stringify(was)).join(JSON.stringify(now))); await savePrefs(); buildKinds(); render(); }
+        status(`${f.title} is back, at its new address.`);
+      } catch (err) { delete CK.found[f.id]; CK.said[f.id] = msg(err); }
+      paintCheckup();
+    }
+  }
+  const ckWake = urls => { S.prefs.resting = Object.fromEntries(Object.entries(S.prefs.resting || {}).filter(([u]) => !urls.includes(u))); };
+
+  // ------------------------------------------------------------ Sort my feeds
+  // For people who don't know how to organize their feeds (David, Dec 25). The app suggests folders for the feeds that
+  // aren't in one, by topic (feedsort.js: the writers' own tags, then the words in their posts) or by kind. Nothing moves
+  // until Sort is pressed, folders you made keep what's in them, and Undo puts it all back. It's worked out on this
+  // device: no AI, and the list of feeds isn't sent anywhere.
+  const SF = { tidy: false, by: 'topic', plans: {}, about: new Map(), pick: 0, at: 0, naming: false, rename: '', timer: 0, working: false };
+  const looseFeeds = () => ckFeeds().filter(f => (!f.folder_id || !folderById(f.folder_id)) && !isEmailFeed(f) && !isResting(f));
+  const SF_OFFER = 8; // fewer loose feeds than this are easy enough to look through
+  function sortOfferHtml() {
+    if (MYDAY_APP || !S.items.length) return '';
+    const n = looseFeeds().length, no = S.prefs.sortNo;
+    if (n < SF_OFFER || (no != null && n < no + SF_OFFER)) return ''; // dismissed: asks again once as many new ones have piled up
+    return `<div class="sf-offer"><span>${n} feeds aren’t in a folder.</span><button class="linkish" type="button" data-sfoffer="open">Sort them for me</button><button class="ck-x" type="button" data-sfoffer="no" aria-label="Not now">×</button></div>`;
+  }
+  const sfAsked = () => { S.prefs.sortNo = looseFeeds().length; savePrefs(); renderRail(); };
+  document.addEventListener('click', e => {
+    const b = e.target.closest?.('[data-sfoffer]'); if (!b) return;
+    e.stopPropagation();
+    if (b.dataset.sfoffer === 'open') openSort(); else sfAsked();
+  }, true);
+
+  const sfList = a => a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`;
+  const sfOwnFolders = () => S.folders.filter(f => !listOfFolder(f.id)); // a followed list looks after its own folder
+  const inFolder = id => S.feeds.filter(f => f.folder_id === id).length;
+  // Where a suggested group goes: a folder of yours with that name or about that topic, or a new one
+  function sfFolderFor(name, topic) {
+    const own = sfOwnFolders(), same = own.find(f => f.name.toLowerCase() === name.toLowerCase());
+    if (same || !topic) return same || null;
+    return own.map(f => ({ f, t: FeedSort.topicsOfFolder(f.name) })).filter(x => x.t.includes(topic)).sort((a, b) => a.t.length - b.t.length || inFolder(b.f.id) - inFolder(a.f.id))[0]?.f || null;
+  }
+  const sfFreeName = name => S.folders.some(f => f.name.toLowerCase() === name.toLowerCase()) ? `My ${name}` : name; // taken by a followed list
+  function sfPosts() {
+    const posts = new Map();
+    for (const i of S.items) { const l = posts.get(i.feed_id); if (!l) posts.set(i.feed_id, [i]); else if (l.length < 20) l.push(i); }
+    return posts;
+  }
+  // What a feed is about, worked out once each time the sheet opens
+  function sfAbout(f, l) {
+    if (!SF.about.has(f.id)) SF.about.set(f.id, FeedSort.topicOf({ title: f.title, news: kindOf(f) === 'pub' }, l || []));
+    return SF.about.get(f.id);
+  }
+  const sfReason = r => r.outlet ? 'its name sounds like a news site' : r.tags.length ? `its posts are tagged ${sfList(r.tags)}` : r.words.length ? `its posts mention ${sfList(r.words)}` : 'of its name';
+  // by: 'topic' or 'kind' for the feeds in no folder; 'fresh' (Tidy my folders) for all of them, by topic
+  function sfPlan(by) {
+    const posts = sfPosts(), groups = new Map(), out = [], why = {}, fresh = by === 'fresh', least = fresh ? 3 : 2;
+    const put = (key, name, topic, f, because) => {
+      const own = sfFolderFor(name, topic)?.id || null; if (own) key = 'own:' + own; // two topics can share a folder of yours
+      const g = groups.get(key) || { key, name, folder: own, feeds: [] };
+      if (!g.folder) g.name = sfFreeName(name);
+      groups.set(key, g); g.feeds.push(f.id); why[f.id] = because;
+    };
+    for (const f of fresh ? tdFeeds().filter(f => !TD.keep.has(f.folder_id)) : looseFeeds()) {
+      const l = posts.get(f.id) || [], pub = kindOf(f) === 'pub';
+      if (by === 'kind') {
+        const video = l.filter(isVideoItem).length, audio = l.filter(i => i.audio && !isVideoItem(i)).length;
+        if (/youtube\.com\/feeds\//.test(f.url) || (l.length && video * 2 >= l.length)) put('v', 'Videos', '', f, 'it posts videos');
+        else if (l.length && audio * 2 >= l.length) put('a', 'Podcasts', '', f, 'its posts are episodes to listen to');
+        else if (pub) put('n', 'News & magazines', '', f, (S.prefs.kinds || {})[f.url] ? 'you set it as a publication' : 'it posts often, or its name sounds like a publication');
+        else put('p', 'People', '', f, 'it looks like one person’s site');
+      } else {
+        const r = sfAbout(f, l), to = fresh && r.topic ? sfFolderFor(r.topic, r.topic) : null;
+        if (to && TD.keep.has(to.id)) { out.push(f.id); why[f.id] = `It would go in ${folderLabel(to)}, but you’re leaving that folder alone.`; }
+        else if (r.topic) put(r.topic, r.topic, r.topic, f, sfReason(r));
+        else { out.push(f.id); why[f.id] = r.why === 'few' ? 'It hasn’t posted enough here to tell.' : 'It writes about a mix of things.'; }
+      }
+    }
+    // One feed doesn't need a new folder of its own (nor two, when they have one already)
+    for (const [k, g] of groups) if (by !== 'kind' && !g.folder && g.feeds.length < least) { groups.delete(k); for (const id of g.feeds) { out.push(id); why[id] = `It looks like ${g.name}, but ${g.feeds.length === 1 ? 'it’s the only one' : `there are only ${g.feeds.length}`}.`; } }
+    for (const g of groups.values()) { for (const id of g.feeds) why[id] = `In ${sfName(g)} because ${why[id]}.`; g.feeds = sfByName(g.feeds); }
+    const l = [...groups.values()];
+    return { by, groups: [...l.filter(g => !g.folder).sort((a, b) => a.name.localeCompare(b.name)), ...l.filter(g => g.folder).sort((a, b) => sfName(a).localeCompare(sfName(b)))], out: sfByName(out), why };
+  }
+  const sfByName = ids => ids.sort((a, b) => (feedById(a)?.title || '').localeCompare(feedById(b)?.title || ''));
+  const sfName = g => g.folder && folderById(g.folder) ? folderLabel(folderById(g.folder)) : g.name;
+  const sfNow = () => (SF.plans[SF.by] ||= sfPlan(SF.by));
+
+  const sfChip = id => { const f = feedById(id); return f ? `<button class="sf-feed${SF.tidy && TD.skip.has(id) ? ' off' : ''}" type="button" data-sf="pick" data-id="${id}" aria-haspopup="menu" aria-expanded="${SF.pick === id}"><span class="fav" style="background:hsl(${hueFor(f.url)} 45% 42%)" aria-hidden="true">${esc((f.title || '?').trim()[0] || '?')}</span><span>${esc(f.title)}</span></button>` : ''; };
+  function sortHtml() {
+    const loose = looseFeeds().length, head = b => `<div class="ck-head"><h2>Sort my feeds</h2><button class="btn" type="button" data-sf="close">${b}</button></div>`;
+    if (!loose) return `${head('Done')}<p class="ck-lead">Every feed is already in a folder.</p>${sfOwnFolders().length ? '<p><button class="btn" type="button" data-sf="tidy">Get ideas for your folders</button></p>' : ''}<div class="ck-barwrap"></div>`;
+    const p = sfNow(), shown = p.groups.filter(g => g.feeds.length), n = shown.reduce((m, g) => m + g.feeds.length, 0);
+    return `${head('Not now')}
+      <p class="ck-lead">${shown.length ? `Here’s one way to sort the ${loose === 1 ? 'feed that isn’t' : `${loose} feeds that aren’t`} in a folder.` : 'No clear groups this way.'} ${IOS ? 'Tap' : 'Click'} a feed to move it.</p>
+      <div class="seg ck-seg" role="group" aria-label="Sort">${[['topic', 'By topic'], ['kind', 'By kind']].map(([k, t]) => `<button type="button" data-sf="by" data-k="${k}" aria-pressed="${SF.by === k}">${t}</button>`).join('')}</div>
+      ${shown.map(g => `<section class="sf-group"><h3>${SF.rename === g.key ? `<input type="text" class="sf-name" data-key="${esc(g.key)}" value="${esc(g.name)}" maxlength="60" aria-label="Folder name" autocomplete="off">`
+        : `<span>${esc(sfName(g))}</span><i>${g.feeds.length}</i>${g.folder ? '<em>Your folder</em>' : `<button class="sf-pen" type="button" data-sf="rename" data-key="${esc(g.key)}" aria-label="Rename ${esc(g.name)}" title="Rename"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></button>`}`}</h3>
+        <div class="sf-feeds">${g.feeds.map(sfChip).join('')}</div></section>`).join('')}
+      ${p.out.length ? `<section class="sf-group"><h3><span>Not sure</span><i>${p.out.length}</i><small>Stay where they are</small></h3><div class="sf-feeds">${p.out.map(sfChip).join('')}</div></section>` : ''}
+      <div class="ck-barwrap"><div class="ck-bar"><span class="sf-still">Nothing has moved yet.${isPhone() ? '' : ' Your own folders stay as they are.'}</span><button class="btn primary" type="button" data-sf="go"${n && !SF.working ? '' : ' disabled'}>${SF.working ? 'Sorting…' : `Sort ${ckPlural(n, 'feed', 'feeds')}`}</button></div></div>`;
+  }
+  function openSort() {
+    Object.assign(SF, { tidy: false, by: 'topic', plans: {}, about: new Map(), pick: 0, rename: '', naming: false, working: false });
+    drawSort();
+  }
+  function drawSort() {
+    const old = $('sortPanel'), top = old && !old.hidden ? old.querySelector('.sheet')?.scrollTop || 0 : 0;
+    const el = sheet('sortPanel', SF.tidy ? tidyHtml() : sortHtml(), SF.tidy ? 'Tidy my folders' : 'Sort my feeds'), sh = el.querySelector('.sheet');
+    sh.classList.add('ck', 'sf'); sh.scrollTop = top;
+    el.onclick = sfClick; el.onchange = SF.tidy ? tdTick : null;
+    sh.onscroll = () => { if (SF.pick && Math.abs(sh.scrollTop - SF.at) > 6) sfCloseMenu(); };
+    el.onkeydown = e => {
+      if (e.key === 'Escape' && (SF.pick || SF.rename)) { e.preventDefault(); e.stopPropagation(); SF.rename = ''; const id = SF.pick; sfCloseMenu(); drawSort(); if (id) el.querySelector(`.sf-feed[data-id="${id}"]`)?.focus(); }
+      if (e.key === 'Enter' && e.target.matches('.sf-name')) { e.preventDefault(); e.target.blur(); }
+    };
+    const box = el.querySelector('.sf-name');
+    if (box) { box.focus({ preventScroll: true }); box.select(); box.onblur = () => { if (SF.rename) sfRename(box.dataset.key, box.value); }; }
+    return el;
+  }
+  function sfRename(key, name) {
+    const p = sfNow(), g = p.groups.find(x => x.key === key); SF.rename = '';
+    name = name.trim().slice(0, 60);
+    if (g && name && name !== g.name) sfInto(p, name, g.feeds.splice(0), g);
+    drawSort();
+  }
+  // Put feeds in the group with this name: one of yours, one already suggested, or a new one (`g` renames in place)
+  function sfInto(p, name, ids, g) {
+    const low = name.toLowerCase(), own = sfOwnFolders().find(f => f.name.toLowerCase() === low);
+    let to = p.groups.find(x => x !== g && (own ? x.folder === own.id : !x.folder && x.name.toLowerCase() === low));
+    if (!to && g) { to = g; g.folder = own?.id || null; g.name = own ? own.name : sfFreeName(name); }
+    if (!to) { to = { key: 'new:' + low, name: own ? own.name : sfFreeName(name), folder: own?.id || null, feeds: [] }; p.groups.push(to); }
+    to.feeds = sfByName([...to.feeds, ...ids]);
+  }
+  const sfTake = (p, id) => { for (const g of p.groups) g.feeds = g.feeds.filter(x => x !== id); p.out = p.out.filter(x => x !== id); };
+
+  function sfCloseMenu() { const m = $('sfMenu'); if (m) m.remove(); if (SF.pick) $('sortPanel')?.querySelector(`.sf-feed[data-id="${SF.pick}"]`)?.setAttribute('aria-expanded', 'false'); SF.pick = 0; SF.naming = false; }
+  function sfMenu(id) {
+    const small = SF.tidy && TD.mode === 'small', p = small ? { groups: [], why: {} } : sfNow(), f = feedById(id), chip = $('sortPanel').querySelector(`.sf-feed[data-id="${id}"]`); if (!f || !chip) return;
+    $('sfMenu')?.remove(); SF.pick = id; SF.at = $('sortPanel').querySelector('.sheet').scrollTop; chip.setAttribute('aria-expanded', 'true');
+    const at = p.groups.find(g => g.feeds.includes(id)), used = new Set(p.groups.map(g => g.folder).filter(Boolean));
+    const opt = (on, to, t) => `<button type="button" role="menuitemradio" aria-checked="${on}" data-sf="to" data-to="${esc(to)}">${esc(t)}</button>`;
+    const m = document.createElement('div'); m.id = 'sfMenu'; m.className = 'sf-menu'; m.setAttribute('role', 'menu'); m.setAttribute('aria-label', `Move ${f.title}`);
+    m.innerHTML = small ? tdMenuHtml(f) : `<p><b>${esc(f.title)}</b>${esc(p.why[id] || '')}</p><div class="sf-opts">
+      ${p.groups.filter(g => g.feeds.length || g.folder).map(g => opt(g === at, 'g:' + g.key, sfName(g))).join('')}
+      ${sfOwnFolders().filter(x => !used.has(x.id)).map(x => opt(false, 'f:' + x.id, folderLabel(x))).join('')}</div>
+      <div class="sf-more">${SF.naming ? '<form class="sf-new"><input type="text" maxlength="60" placeholder="Folder name" aria-label="New folder name" autocomplete="off"><button class="btn primary" type="submit">Add</button></form>' : '<button type="button" role="menuitem" data-sf="naming">New folder…</button>'}
+      ${opt(!at, 'out', SF.tidy ? 'Leave it where it is' : 'Leave it out of folders')}</div>`;
+    $('sortPanel').appendChild(m);
+    if (!isPhone()) {
+      const r = chip.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight;
+      m.style.left = Math.max(12, r.right + 8 + w < innerWidth - 12 ? r.right + 8 : r.left - 8 - w > 12 ? r.left - 8 - w : innerWidth - w - 12) + 'px';
+      m.style.top = Math.max(12, Math.min(r.top - 40, innerHeight - h - 12)) + 'px';
+    }
+    const form = m.querySelector('.sf-new');
+    if (form) { form.onsubmit = e => { e.preventDefault(); const name = form.querySelector('input').value.trim(); if (!name) return; sfTake(p, id); sfInto(p, name, [id]); p.why[id] = 'You put it here.'; sfCloseMenu(); drawSort(); }; form.querySelector('input').focus(); }
+    else (m.querySelector('[aria-checked="true"]') || m.querySelector('button')).focus({ preventScroll: true });
+  }
+  async function sfClick(e) {
+    const b = e.target.closest('[data-sf]');
+    if (!b) { if (SF.pick && !e.target.closest('#sfMenu')) sfCloseMenu(); return; }
+    const act = b.dataset.sf;
+    if (act === 'close') { sfCloseMenu(); $('sortPanel').hidden = true; if (!SF.tidy && looseFeeds().length) sfAsked(); return; }
+    if (act === 'tidy') { openTidy(); return; }
+    if (act === 'loose') { openSort(); return; }
+    if (SF.tidy && tdClick(act, b)) return;
+    const p = SF.tidy ? (TD.mode === 'fresh' ? sfNow() : null) : looseFeeds().length ? sfNow() : null;
+    if (act === 'by') { sfCloseMenu(); SF.by = b.dataset.k; SF.rename = ''; drawSort(); return; }
+    if (act === 'rename') { sfCloseMenu(); SF.rename = b.dataset.key; drawSort(); return; }
+    if (act === 'pick') { const id = Number(b.dataset.id), same = SF.pick === id; sfCloseMenu(); if (!same) sfMenu(id); return; }
+    if (act === 'naming') { SF.naming = true; sfMenu(SF.pick); return; }
+    if (act === 'to') {
+      const id = SF.pick, to = b.dataset.to; if (!id) return;
+      if (b.getAttribute('aria-checked') !== 'true') {
+        sfTake(p, id); p.why[id] = 'You put it here.';
+        if (to === 'out') { p.out = sfByName([...p.out, id]); p.why[id] = SF.tidy ? 'You left it where it is.' : 'You left it out.'; }
+        else if (to.startsWith('g:')) { const g = p.groups.find(x => x.key === to.slice(2)); g.feeds = sfByName([...g.feeds, id]); }
+        else sfInto(p, folderById(to.slice(2)).name, [id]);
+      }
+      sfCloseMenu(); drawSort(); $('sortPanel').querySelector(`.sf-feed[data-id="${id}"]`)?.focus({ preventScroll: true }); return;
+    }
+    if (act === 'go' && !SF.working) {
+      sfCloseMenu(); SF.working = true; drawSort();
+      try {
+        const done = await invoke('sort_feeds', { groups: p.groups.filter(g => g.feeds.length).map(g => ({ folderId: g.folder && folderById(g.folder) ? g.folder : null, name: g.name, feeds: g.feeds })) });
+        await load(); $('sortPanel').hidden = true; S.prefs.sortNo = looseFeeds().length; savePrefs(); renderRail();
+        sfDone(done);
+      } catch (err) { SF.working = false; drawSort(); status(msg(err), true); }
+      SF.working = false;
+    }
+  }
+  // What it did, with Undo, for a minute
+  function sfDone(done, tidied) {
+    clearTimeout(SF.timer); $('sfUndo')?.remove();
+    const n = done.moved.length, k = new Set(done.moved.map(m => m[1])).size;
+    const el = document.createElement('div'); el.id = 'sfUndo'; el.className = 'sf-undo'; el.setAttribute('role', 'status');
+    el.innerHTML = `<span>${n ? tidied ? `Tidied your folders. ${ckPlural(n, 'feed', 'feeds')} moved.` : `Sorted ${ckPlural(n, 'feed', 'feeds')} into ${ckPlural(k, 'folder', 'folders')}.` : 'Nothing needed to move.'}</span>${n ? '<button type="button" data-u="undo">Undo</button>' : ''}<button type="button" class="x" data-u="no" aria-label="Close">×</button>`;
+    document.body.appendChild(el); SF.timer = setTimeout(() => el.remove(), 60000);
+    el.onclick = async e => {
+      const b = e.target.closest('[data-u]'); if (!b) return;
+      if (b.dataset.u === 'no') { el.remove(); return; }
+      b.disabled = true;
+      try { const back = await invoke(tidied ? 'untidy_feeds' : 'unsort_feeds', { done }); el.remove(); await tdLoad(); if (!tidied) { S.prefs.sortNo = looseFeeds().length; savePrefs(); } renderRail(); status(`Put ${ckPlural(back, 'feed', 'feeds')} back.`); }
+      catch (err) { b.disabled = false; status(msg(err), true); }
+    };
+  }
+
+  // ------------------------------------------------------------ Add my YouTube subscriptions
+  // Your YouTube subscriptions as feeds in a folder (David, Dec 25). Google gives you a file of them (Google Takeout);
+  // Rust reads it (ytsubs.rs), you tick who to follow, and nothing on YouTube changes. The file has only names, so
+  // each channel's feed is asked for its newest video, to sort the busy ones from the quiet. A newer file later shows
+  // what's different. Which channels the last file had stays on this device (localStorage ytSubs). Mac only for now.
+  const TAKEOUT = 'https://takeout.google.com/takeout/custom/youtube';
+  const YTS = { step: 'steps', list: [], ticks: new Set(), latest: new Map(), show: 'all', sort: 'az', q: '', folder: '', checking: false, touched: false, busy: '', err: '', stopped: null, run: 0 };
+  const ytsLast = () => { try { const x = JSON.parse(store.get('ytSubs') || 'null'); return x && Array.isArray(x.ids) ? x : null; } catch { return null; } };
+  const ytsChannel = f => { const m = /(?:channel_id=|\/channel\/)UC([\w-]{22})/.exec(f.url) || /playlist_id=UU(?:LF|SH)?([\w-]{22})(?![\w-])/.exec(f.url); return m ? 'UC' + m[1] : ''; };
+  const ytsFollowed = () => new Map(S.feeds.filter(f => /youtube\.com\//.test(f.url)).map(f => [ytsChannel(f), f]).filter(x => x[0]));
+  const ytsNone = id => YTS.latest.get(id) === '404'; // YouTube has no feed for it, most likely because it has no public videos
+  const ytsQuiet = id => YTS.latest.has(id) && YTS.latest.get(id) !== null && !ytsNone(id) && !(Date.now() - Date.parse(YTS.latest.get(id)) <= 180 * DAY); // none in six months, or none ever
+  function ytsWhen(id) {
+    if (!YTS.latest.has(id)) return YTS.checking ? '…' : '';
+    const at = YTS.latest.get(id); if (at === null) return 'Couldn’t check'; if (at === '404') return 'No feed'; if (!at) return 'No videos';
+    const day = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()), n = Math.max(0, Math.round((day(new Date()) - day(new Date(at))) / DAY));
+    const ago = (k, w) => `${k} ${w}${k === 1 ? '' : 's'} ago`;
+    return n === 0 ? 'Today' : n === 1 ? 'Yesterday' : n < 7 ? ago(n, 'day') : n < 30 ? ago(Math.floor(n / 7), 'week') : n < 365 ? ago(Math.floor(n / 30.5) || 1, 'month') : ago(Math.floor(n / 365), 'year');
+  }
+  const ytsNew = () => { const old = new Set(ytsLast()?.ids || []), have = ytsFollowed(); return YTS.list.filter(c => !old.has(c.id) && !have.has(c.id)); };
+  function ytsGone() {
+    const now = new Set(YTS.list.map(c => c.id)), have = ytsFollowed(), out = (ytsLast()?.ids || []).filter(id => !now.has(id) && have.has(id)).map(id => have.get(id));
+    if (YTS.stopped && !out.some(f => f.id === YTS.stopped.id)) out.push(YTS.stopped);
+    return out.sort((a, b) => a.title.localeCompare(b.title));
+  }
+  const ytsFree = (c, have) => !have.has(c.id) && !ytsNone(c.id); // what Tick all ticks; one with no feed can still be ticked by hand
+  function ytsShown() {
+    const q = YTS.q.trim().toLowerCase(), t = id => ytsNone(id) ? '' : YTS.latest.get(id) || '', kind = id => ytsNone(id) ? 'none' : ytsQuiet(id) ? 'quiet' : 'active';
+    const l = YTS.list.filter(c => (YTS.show === 'all' || YTS.show === kind(c.id)) && (!q || c.title.toLowerCase().includes(q)));
+    return l.sort((a, b) => (YTS.sort === 'new' && t(b.id).localeCompare(t(a.id))) || a.title.localeCompare(b.title));
+  }
+  const ytsHead = (t, b) => `<div class="ck-head"><h2>${t}</h2><button class="btn" type="button" data-yts="close">${b}</button></div>`;
+  const ytsFace = (t, u) => `<span class="fav" style="background:hsl(${hueFor(u)} 45% 42%)" aria-hidden="true">${esc([...(t || '?').trim()][0] || '?')}</span>`;
+  const ytsFeedUrl = id => `https://www.youtube.com/feeds/videos.xml?channel_id=${id}`;
+  const ytsRow = (c, have) => have.has(c.id)
+    ? `<div class="yts-row on">${ytsFace(c.title, ytsFeedUrl(c.id))}<b>${esc(c.title)}</b><span>You follow this</span></div>`
+    : `<label class="yts-row"><span class="ck-tick"><input type="checkbox" data-ytstick="${esc(c.id)}"${YTS.ticks.has(c.id) ? ' checked' : ''}></span>${ytsFace(c.title, ytsFeedUrl(c.id))}<b>${esc(c.title)}</b><span data-ytswhen="${esc(c.id)}">${ytsWhen(c.id)}</span></label>`;
+  function ytsBar() {
+    const n = YTS.ticks.size;
+    return `<div class="ck-barwrap"><div class="ck-bar yts-bar"><label>Put them in <select id="ytsFolder">${[...(sfOwnFolders().some(f => f.name.toLowerCase() === 'youtube') ? [] : [['new', sfFreeName('YouTube')]]), ...sfOwnFolders().map(f => ['f:' + f.id, folderLabel(f)]), ['none', 'No folder']].map(([v, t]) => `<option value="${v}"${v === YTS.folder ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
+      <button class="btn primary" type="button" data-yts="follow"${n && !YTS.busy ? '' : ' disabled'}>${YTS.busy || (n ? `Follow ${ckPlural(n, 'channel', 'channels')}` : 'Follow')}</button></div></div>`;
+  }
+  function ytsStepsHtml() {
+    const last = ytsLast();
+    return `${ytsHead('Add my YouTube subscriptions', 'Not now')}
+      <p class="ck-lead">Google can give you a file with every channel you subscribe to. The app reads it, and you pick who to follow here.${last ? ` You last brought one in on ${esc(new Date(last.at).toLocaleDateString(undefined, { month: 'long', day: 'numeric' }))}, so a new one shows what’s different.` : ''}</p>
+      <ol class="yts-steps">
+        <li><div><b>Ask Google for the file</b><p>Sign in on Google’s page. Click <strong>All YouTube data included</strong> and leave only <strong>subscriptions</strong> ticked.</p><button class="btn" type="button" data-yts="google">Open Google’s download page</button></div></li>
+        <li><div><b>Create the export</b><p>Click <strong>Next step</strong>, then <strong>Create export</strong>. Download it when Google says it’s ready.</p></div></li>
+        <li><div><b>Bring it here</b><div class="yts-drop"><span>${YTS.busy ? esc(YTS.busy) : 'Drop the download here, zipped or not'}</span><button class="btn primary" type="button" data-yts="choose"${YTS.busy ? ' disabled' : ''}>Choose file…</button><input id="ytsFile" type="file" accept=".zip,.csv,application/zip,text/csv" hidden></div>${YTS.err ? `<p class="yts-err" role="alert">${esc(YTS.err)}</p>` : ''}</div></li>
+      </ol>
+      <div class="ck-barwrap"><div class="ck-bar"><span class="sf-still">Your YouTube account isn’t changed. The file stays on this computer.</span></div></div>`;
+  }
+  function ytsListHtml() {
+    const have = ytsFollowed(), l = ytsShown(), free = l.filter(c => ytsFree(c, have)), all = free.length && free.every(c => YTS.ticks.has(c.id));
+    return `<div class="yts-top"><span>${YTS.checking ? `Looking up each channel’s latest video: <span id="ytsDone">${YTS.latest.size}</span> of ${YTS.list.length}` : YTS.show === 'none' ? '' : `<button class="linkish" type="button" data-yts="sort">${YTS.sort === 'new' ? 'Newest video first' : 'A to Z'}</button>`}</span>
+      ${free.length ? `<button class="linkish" type="button" data-yts="all">${all ? 'Untick all' : `Tick all ${free.length}`}</button>` : ''}</div>
+      ${YTS.show === 'none' && !YTS.checking ? '<p class="note">YouTube has no feed for these right now, most likely because they have no public videos. You can still tick one, and the app will keep looking.</p>' : ''}
+      ${l.map(c => ytsRow(c, have)).join('') || `<p class="note">${YTS.q.trim() ? 'No channel by that name.' : 'None here.'}</p>`}`;
+  }
+  function ytsPickHtml() {
+    const have = ytsFollowed(), n = YTS.list.length, k = YTS.list.filter(c => have.has(c.id)).length, quiet = YTS.list.filter(c => ytsQuiet(c.id)).length, none = YTS.list.filter(c => ytsNone(c.id)).length;
+    return `${ytsHead('Add my YouTube subscriptions', 'Cancel')}
+      <p class="ck-lead">${ckPlural(n, 'channel', 'channels')} in your file.${k ? k === n ? ' You already follow all of them.' : ` You already follow ${k} of them.` : ''}</p>
+      <div class="yts-tools"><input id="ytsFind" type="search" placeholder="Find a channel" aria-label="Find a channel" value="${esc(YTS.q)}" autocomplete="off" spellcheck="false">
+        ${YTS.checking ? '' : `<div class="seg" role="group" aria-label="Show">${[['active', 'Active', n - quiet - none, 'New videos in the last six months'], ['quiet', 'Quiet', quiet, 'Nothing new in six months'], ...(none ? [['none', 'No feed', none, 'YouTube has no feed for these']] : []), ['all', 'All', n, 'Every channel in the file']].map(([v, t, c, why]) => `<button type="button" data-yts="show" data-k="${v}" aria-pressed="${YTS.show === v}" title="${why}">${t} ${c}</button>`).join('')}</div>`}</div>
+      <div id="ytsList">${ytsListHtml()}</div>${ytsBar()}`;
+  }
+  function ytsNewerHtml() {
+    const fresh = ytsNew(), gone = ytsGone(), have = ytsFollowed(), last = ytsLast();
+    return `${ytsHead('What’s different', 'Done')}
+      <p class="ck-lead">Compared with the file you added on ${esc(new Date(last.at).toLocaleDateString(undefined, { month: 'long', day: 'numeric' }))}.</p>
+      ${fresh.length ? `<h3 class="ck-h">New on YouTube <i>${fresh.length}</i></h3><div class="yts-block">${fresh.map(c => ytsRow(c, have)).join('')}</div>` : ''}
+      ${gone.length ? `<h3 class="ck-h">Unsubscribed on YouTube, still followed here <i>${gone.length}</i></h3><div class="yts-block">${gone.map(f => `<div class="yts-row">${ytsFace(f.title, f.url)}<b>${esc(f.title)}</b>${YTS.stopped?.id === f.id ? '<span>Stopped following</span><button class="btn" type="button" data-yts="back">Undo</button>' : `<button class="btn" type="button" data-yts="stop" data-id="${f.id}" aria-label="Stop following ${esc(f.title)}">Stop following</button>`}</div>`).join('')}</div><p class="note">Nothing is removed unless you say so.</p>` : ''}
+      ${fresh.length || gone.length ? '' : '<p class="yts-same">Nothing has changed since then.</p>'}
+      <p class="yts-every"><button class="linkish" type="button" data-yts="every">See ${YTS.list.length === 1 ? 'the channel' : `all ${YTS.list.length} channels`} in the file</button></p>
+      ${fresh.length ? ytsBar() : '<div class="ck-barwrap"></div>'}`;
+  }
+  function ytsDraw(top) {
+    const old = $('ytsPanel'), at = old && !old.hidden && !top ? old.querySelector('.sheet')?.scrollTop || 0 : 0;
+    const el = sheet('ytsPanel', YTS.step === 'steps' ? ytsStepsHtml() : YTS.step === 'pick' ? ytsPickHtml() : ytsNewerHtml(), YTS.step === 'newer' ? 'What’s different' : 'Add my YouTube subscriptions'), sh = el.querySelector('.sheet');
+    sh.classList.add('ck', 'yts'); sh.scrollTop = at;
+    el.onclick = ytsClick;
+    el.onchange = e => {
+      const t = e.target;
+      if (t.id === 'ytsFile') { const f = [...t.files]; t.value = ''; if (f.length) ytsRead(f); return; }
+      if (t.id === 'ytsFolder') { YTS.folder = t.value; return; }
+      if (t.dataset.ytstick) { YTS.touched = true; if (t.checked) YTS.ticks.add(t.dataset.ytstick); else YTS.ticks.delete(t.dataset.ytstick); ytsPaintBar(); const b = el.querySelector('[data-yts="all"]'); if (b) ytsPaintAll(b); }
+    };
+    el.oninput = e => { if (e.target.id === 'ytsFind') { YTS.q = e.target.value; YTS.touched = true; $('ytsList').innerHTML = ytsListHtml(); } };
+    // Dropping the download anywhere on the sheet; the page behind it has its own ideas about dropped files
+    const files = e => YTS.step === 'steps' && !YTS.busy && [...(e.dataTransfer?.items || [])].some(i => i.kind === 'file');
+    el.ondragover = e => { e.stopPropagation(); if (files(e)) { e.preventDefault(); sh.classList.add('over'); } };
+    el.ondragleave = e => { if (!el.contains(e.relatedTarget)) sh.classList.remove('over'); };
+    el.ondrop = async e => { e.stopPropagation(); e.preventDefault(); sh.classList.remove('over'); if (files(e)) ytsRead(await ytsDropped(e.dataTransfer)); };
+    return el;
+  }
+  function ytsPaintBar() { const b = $('ytsPanel').querySelector('.ck-barwrap'); if (b) b.outerHTML = ytsBar(); }
+  function ytsPaintAll(b) { const have = ytsFollowed(), free = ytsShown().filter(c => ytsFree(c, have)); b.textContent = free.every(c => YTS.ticks.has(c.id)) ? 'Untick all' : `Tick all ${free.length}`; }
+  // Safari opens zips by itself, so what's dropped may be the folder that was inside
+  async function ytsDropped(dt) {
+    const out = [], tops = [...dt.items].filter(i => i.kind === 'file').map(i => i.webkitGetAsEntry?.() || i.getAsFile()).filter(Boolean);
+    const walk = async (x, deep) => {
+      if (out.length >= 80) return;
+      if (x instanceof File) { out.push(x); return; }
+      if (x.isFile) { if (!deep || /\.csv$/i.test(x.name)) out.push(await new Promise((ok, no) => x.file(ok, no))); return; }
+      if (deep > 5) return;
+      const r = x.createReader();
+      for (;;) { const l = await new Promise((ok, no) => r.readEntries(ok, no)); if (!l.length) break; for (const y of l) await walk(y, deep + 1); }
+    };
+    try { for (const x of tops) await walk(x, 0); } catch {}
+    return out;
+  }
+  async function ytsRead(files) {
+    if (YTS.busy) return;
+    YTS.busy = 'Reading the file…'; YTS.err = ''; ytsDraw();
+    let best = [], err = files.length ? '' : 'There’s no list of subscriptions in there. Drop the zip from Google, or the CSV file inside it.';
+    for (const f of files) {
+      if (f.size > 300 * 1024 * 1024) { err = 'That download is too big to be just your subscriptions. On Google’s page, leave only “subscriptions” ticked.'; continue; }
+      try { const l = await tauriInvoke('youtube_subs_read', new Uint8Array(await f.arrayBuffer())); if (l.length > best.length) best = l; } catch (e) { err = msg(e); }
+    }
+    YTS.busy = '';
+    if ($('ytsPanel').hidden) return;
+    if (!best.length) { YTS.err = err; ytsDraw(); return; }
+    const own = sfOwnFolders().find(f => f.name.toLowerCase() === 'youtube');
+    Object.assign(YTS, { list: best, ticks: new Set(), latest: new Map(), show: 'all', sort: 'az', q: '', touched: false, stopped: null, folder: own ? 'f:' + own.id : 'new', step: ytsLast() ? 'newer' : 'pick' });
+    ytsCheck();
+  }
+  // Ask the feeds a dozen at a time. The list stays put while you use it: it's only put in order, and the quiet ones
+  // set apart, if you haven't started ticking.
+  async function ytsCheck() {
+    const run = ++YTS.run, want = (YTS.step === 'newer' ? ytsNew() : YTS.list).filter(c => !YTS.latest.has(c.id)).map(c => c.id);
+    const on = () => run === YTS.run && !$('ytsPanel').hidden;
+    YTS.checking = want.length > 0; ytsDraw(true);
+    // One quick look at each, then a second one, a little later, at those that gave no date: YouTube's feeds fail now and then
+    let left = want;
+    for (const last of [false, true]) {
+      const again = [];
+      if (last && left.length) await new Promise(r => setTimeout(r, 2000));
+      for (let i = 0; i < left.length && on(); i += 12) {
+        const ids = left.slice(i, i + 12); let got = [];
+        try { got = await invoke('youtube_subs_latest', { ids }); } catch {}
+        if (run !== YTS.run) return;
+        const by = new Map(Array.isArray(got) ? got : []);
+        for (const id of ids) {
+          const at = by.get(id) ?? null;
+          if (!last && (!at || at === '404')) { again.push(id); continue; }
+          YTS.latest.set(id, at); const s = $('ytsPanel').querySelector(`[data-ytswhen="${id}"]`); if (s) s.textContent = ytsWhen(id);
+        }
+        if ($('ytsDone')) $('ytsDone').textContent = YTS.latest.size;
+      }
+      left = again;
+    }
+    if (!on()) return;
+    YTS.checking = false;
+    if (YTS.step !== 'pick') return;
+    const still = !YTS.touched && $('ytsPanel').querySelector('.sheet').scrollTop < 40;
+    if (still) { YTS.sort = 'new'; YTS.show = YTS.list.some(c => !ytsQuiet(c.id) && !ytsNone(c.id)) ? 'active' : 'all'; }
+    const find = document.activeElement?.id === 'ytsFind', at = find ? $('ytsFind').selectionStart : 0;
+    ytsDraw(); if (find) { $('ytsFind').focus({ preventScroll: true }); $('ytsFind').setSelectionRange(at, at); }
+  }
+  const ytsKeep = () => store.set('ytSubs', JSON.stringify({ at: new Date().toISOString(), ids: YTS.list.map(c => c.id) }));
+  function openYtSubs() {
+    if (!$('addForm').hidden) $('cancelAdd').click();
+    Object.assign(YTS, { step: 'steps', busy: '', err: '', checking: false, run: YTS.run + 1, stopped: null });
+    ytsDraw(true);
+  }
+  async function ytsClick(e) {
+    const b = e.target.closest('[data-yts]'); if (!b) return;
+    const act = b.dataset.yts;
+    if (act === 'close') { if (YTS.step === 'newer') ytsKeep(); YTS.run++; $('ytsPanel').hidden = true; return; }
+    if (act === 'google') { invoke('open_external', { url: TAKEOUT }).catch(() => {}); return; }
+    if (act === 'choose') { $('ytsFile').click(); return; }
+    if (act === 'every') { YTS.step = 'pick'; YTS.touched = false; ytsCheck(); return; }
+    if (act === 'show') { YTS.touched = true; YTS.show = b.dataset.k; ytsDraw(true); $('ytsPanel').querySelector(`[data-k="${YTS.show}"]`)?.focus(); return; }
+    if (act === 'sort') { YTS.touched = true; YTS.sort = YTS.sort === 'new' ? 'az' : 'new'; $('ytsList').innerHTML = ytsListHtml(); $('ytsPanel').querySelector('[data-yts="sort"]')?.focus(); return; }
+    if (act === 'all') {
+      const have = ytsFollowed(), free = ytsShown().filter(c => ytsFree(c, have)), off = free.every(c => YTS.ticks.has(c.id)); YTS.touched = true;
+      for (const c of free) if (off) YTS.ticks.delete(c.id); else YTS.ticks.add(c.id);
+      $('ytsPanel').querySelectorAll('[data-ytstick]').forEach(t => { t.checked = YTS.ticks.has(t.dataset.ytstick); });
+      ytsPaintBar(); ytsPaintAll(b); return;
+    }
+    if (act === 'stop' || act === 'back') {
+      if (YTS.busy) return; YTS.busy = 'Working…';
+      const f = act === 'stop' ? feedById(Number(b.dataset.id)) : null;
+      try { if (f) { await invoke('remove_feeds', { ids: [f.id] }); YTS.stopped = f; } else { await invoke('undo_remove_feeds'); YTS.stopped = null; } await load(); }
+      catch (err) { status(msg(err), true); }
+      YTS.busy = ''; ytsDraw(); return;
+    }
+    if (act === 'follow' && !YTS.busy && YTS.ticks.size) {
+      YTS.busy = 'Adding…'; ytsPaintBar();
+      const before = store.get('ytSubs'), into = YTS.folder.startsWith('f:') ? Number(YTS.folder.slice(2)) : null;
+      try {
+        const done = await invoke('youtube_subs_add', { channels: YTS.list.filter(c => YTS.ticks.has(c.id)).map(c => [c.id, c.title]), folderId: into, folderName: YTS.folder === 'new' ? sfFreeName('YouTube') : null });
+        ytsKeep(); YTS.run++; YTS.busy = ''; $('ytsPanel').hidden = true;
+        await load();
+        if (done.folder) collapsed.delete(done.folder);
+        selectView(videosOn() ? 'videos' : done.folder ? 'folder:' + done.folder : 'all'); renderRail();
+        ytsAdded(done, before);
+      } catch (err) { YTS.busy = ''; ytsPaintBar(); status(msg(err), true); }
+    }
+  }
+  function ytsAdded(done, before) {
+    clearTimeout(SF.timer); $('sfUndo')?.remove();
+    const n = done.feeds.length, f = done.folder && folderById(done.folder), el = document.createElement('div'); el.id = 'sfUndo'; el.className = 'sf-undo'; el.setAttribute('role', 'status');
+    el.innerHTML = `<span>${n ? `Following ${ckPlural(n, 'channel', 'channels')}${f ? ` in ${esc(f.name)}` : ''}. Their videos are on the way.` : 'You already follow those channels.'}</span>${n ? '<button type="button" data-u="undo">Undo</button>' : ''}<button type="button" class="x" data-u="no" aria-label="Close">×</button>`;
+    document.body.appendChild(el); SF.timer = setTimeout(() => el.remove(), 60000);
+    el.onclick = async e => {
+      const b = e.target.closest('[data-u]'); if (!b) return;
+      if (b.dataset.u === 'no') { el.remove(); return; }
+      b.disabled = true;
+      try { const k = await invoke('youtube_subs_undo', { done }); store.set('ytSubs', before || ''); el.remove(); await load(); status(`Stopped following ${ckPlural(k, 'channel', 'channels')}.`); }
+      catch (err) { b.disabled = false; status(msg(err), true); }
+    };
+  }
+
+  // ------------------------------------------------------------ Tidy my folders
+  // Ideas for feeds that are already in folders (David, Dec 25). Small changes: a few ideas you can take or leave, each
+  // with its reason. Start fresh: all of them sorted by topic again, beside how it is now. Folders for people or
+  // favourites aren't about a topic, so they're left alone. FeedSort.tidy has the rules; nothing leaves this device.
+  const TD = { mode: 'small', ready: false, plan: null, off: new Set(), skip: new Set(), keep: new Set(), open: new Set(), all: new Set() };
+  const tdFeeds = () => ckFeeds().filter(f => !isEmailFeed(f) && !(f.folder_id && listOfFolder(f.folder_id))); // a followed list looks after its own
+  const tdAt = f => (f.folder_id && folderById(f.folder_id) ? f.folder_id : null);
+  function openTidy() {
+    sfCloseMenu();
+    Object.assign(SF, { tidy: true, by: 'fresh', plans: {}, about: new Map(), pick: 0, rename: '', naming: false, working: false });
+    const keep = sfOwnFolders().filter(f => FeedSort.folderKind(f.name).kind === 'keep').map(f => f.id);
+    Object.assign(TD, { mode: 'small', ready: false, plan: null, off: new Set(), skip: new Set(), keep: new Set(keep), open: new Set(), all: new Set() });
+    const el = drawSort(); el.querySelector('.sheet').scrollTop = 0;
+    setTimeout(() => { // reading through hundreds of feeds can take a second: show the sheet first
+      if (!SF.tidy || el.hidden) return;
+      const posts = sfPosts(), feeds = tdFeeds(); feeds.forEach(f => sfAbout(f, posts.get(f.id)));
+      TD.plan = FeedSort.tidy(S.folders.map(f => ({ id: f.id, name: f.name, parent: f.parent_id || null, locked: !!listOfFolder(f.id) })), feeds.map(f => ({ id: f.id, folder: tdAt(f) })), SF.about);
+      TD.ready = true; drawSort();
+    }, 60);
+  }
+  const tdName = id => { const f = folderById(id); return f ? folderLabel(f) : ''; };
+  const tdFeedsOf = idea => idea.groups.flatMap(g => g.feeds);
+  const tdOn = () => (TD.plan?.ideas || []).filter(i => !TD.off.has(i.key) && tdFeedsOf(i).some(id => !TD.skip.has(id)));
+  const tdSentence = t => t[0].toUpperCase() + t.slice(1) + '.';
+  const tdBecause = id => { const r = SF.about.get(id); return !r?.topic ? '' : r.outlet || r.tags.length || r.words.length ? tdSentence(sfReason(r)) : `Its name sounds like ${r.topic}.`; };
+  function tdIdeaHtml(i) {
+    const from = esc(tdName(i.from)), ids = tdFeedsOf(i), n = ids.length, one = i.kind === 'move' && n === 1, had = n + i.left;
+    const title = i.kind === 'split' ? `Split up ${from}` : i.kind === 'join' ? `Put ${from} and ${esc(tdName(i.to))} together` : i.kind === 'clear' ? `Sort out ${from}`
+      : `Move ${one ? esc(feedById(ids[0])?.title || '') : `${n} feeds`} from ${from} to ${esc(tdName(i.to))}`;
+    const why = i.kind === 'split' ? `It has ${i.total} feeds. ${i.groups.length === 1 ? 'One group stands out, and would go in a folder inside it.' : `${i.groups.length} groups stand out, and would go in folders inside it.`}`
+      : i.kind === 'join' ? `Both look like ${esc(i.topic)}, and ${from} only has ${ckPlural(n, 'feed', 'feeds')}.`
+      : i.kind === 'clear' ? (i.left ? `${n} of its ${had} feeds ${n === 1 ? 'fits' : 'fit'} elsewhere. The other ${i.left === 1 ? 'one stays' : `${i.left} stay`}.` : `${n === 1 ? 'Its only feed fits' : `All ${n} of its feeds fit`} elsewhere${i.drop ? ', so the folder goes away' : ''}.`)
+      : one ? esc(tdBecause(ids[0])) : `They look out of place in ${from}.`;
+    const group = (g, k) => {
+      const key = i.key + '/' + k, most = 5, more = !TD.all.has(key) && g.feeds.length > most + 1;
+      return `<div class="td-into"><b>${esc(g.folder ? tdName(g.folder) : g.name)}<i>${g.folder ? '+' : ''}${g.feeds.length}</i>${g.folder ? '' : '<em>New</em>'}</b>
+        <div class="sf-feeds">${(more ? g.feeds.slice(0, most) : g.feeds).map(sfChip).join('')}${more ? `<button class="sf-feed td-more" type="button" data-sf="more" data-k="${esc(key)}">${g.feeds.length - most} more</button>` : ''}</div></div>`;
+    };
+    const id = 'td-' + i.key.replace(/\W/g, '-');
+    return `<section class="td-idea"><label class="ck-tick"><input type="checkbox" data-tdidea="${esc(i.key)}" aria-labelledby="${id}"${TD.off.has(i.key) ? '' : ' checked'}></label>
+      <div><h3 id="${id}">${title}</h3><p>${why}</p>${one ? '' : i.groups.map(group).join('')}</div></section>`;
+  }
+  function tdMenuHtml(f) {
+    const i = TD.plan.ideas.find(x => tdFeedsOf(x).includes(f.id)), off = TD.skip.has(f.id);
+    return `<p><b>${esc(f.title)}</b>${esc(tdBecause(f.id) || (i?.kind === 'join' ? `It’s in ${tdName(i.from)}.` : ''))}</p>
+      <div class="sf-opts"><button type="button" role="menuitem" data-sf="skip">${off ? 'Move it after all' : `Leave it in ${esc(tdName(i.from))}`}</button></div>`;
+  }
+  // Start fresh: where every feed would be
+  function tdAfter() {
+    const p = sfNow(), at = new Map(), rows = new Map();
+    for (const g of p.groups) for (const id of g.feeds) at.set(id, g.folder && folderById(g.folder) ? g.folder : 'g:' + g.key);
+    const feeds = tdFeeds().map(f => ({ id: f.id, was: tdAt(f), to: at.has(f.id) ? at.get(f.id) : tdAt(f) }));
+    for (const f of sfOwnFolders()) rows.set(f.id, { key: String(f.id), name: folderLabel(f), folder: f.id, had: [], has: [] });
+    for (const g of p.groups) if (!(g.folder && folderById(g.folder)) && g.feeds.length) rows.set('g:' + g.key, { key: 'g:' + g.key, name: g.name, group: g, had: [], has: [] });
+    rows.set(null, { key: 'loose', name: 'Not in a folder', had: [], has: [] });
+    for (const f of feeds) { rows.get(f.was)?.had.push(f.id); rows.get(f.to)?.has.push(f.id); }
+    const list = [...rows.values()], loose = list.pop(); list.sort((a, b) => a.name.localeCompare(b.name)); list.push(loose);
+    return { p, list, moves: feeds.filter(f => f.was !== f.to), gone: list.filter(r => r.folder && r.had.length && !r.has.length && !subfoldersOf(folderById(r.folder)).length) };
+  }
+  const TD_FOLDER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5h6l2 2.2h10V19H3z"/></svg>';
+  function tdFreshHtml() {
+    const { list, moves, gone } = tdAfter(), now = list.filter(r => r.had.length), next = list.filter(r => r.has.length), folders = l => ckPlural(l.filter(r => r.key !== 'loose').length, 'folder', 'folders');
+    const tag = r => {
+      if (r.group) return '<em>new</em>';
+      const inn = r.has.filter(id => !r.had.includes(id)).length, out = r.had.filter(id => !r.has.includes(id)).length;
+      if (inn && out) return `<em>${inn} in, ${out} out</em>`;
+      return inn ? `<em>+${inn}</em>` : out ? `<em>was ${r.had.length}</em>` : r.folder && TD.keep.has(r.folder) ? '<em class="same">left alone</em>' : '';
+    };
+    const row = r => {
+      const on = TD.open.has(r.key), naming = r.group && SF.rename === r.group.key;
+      return `<li>${naming ? `<div class="td-row">${TD_FOLDER}<input type="text" class="sf-name" data-key="${esc(r.group.key)}" value="${esc(r.group.name)}" maxlength="60" aria-label="Folder name" autocomplete="off"></div>`
+        : `<button class="td-row" type="button" data-sf="row" data-k="${esc(r.key)}" aria-expanded="${on}">${TD_FOLDER}<span>${esc(r.name)}</span>${tag(r)}<i>${r.has.length}</i></button>`}
+        ${on ? `<div class="sf-feeds">${sfByName([...r.has]).map(id => (r.folder && TD.keep.has(r.folder) ? tdPlain(id) : sfChip(id))).join('')}</div>${r.group && !naming ? `<button class="linkish td-ren" type="button" data-sf="rename" data-key="${esc(r.group.key)}">Rename this folder</button>` : ''}` : ''}</li>`;
+    };
+    const keepable = sfOwnFolders().filter(f => inFolder(f.id)).sort((a, b) => folderLabel(a).localeCompare(folderLabel(b)));
+    return { n: moves.length, html: `<div class="td-two"><div class="now"><h3>Now<i>${folders(now)}</i></h3><ul>${now.map(r => `<li><div class="td-row">${TD_FOLDER}<span>${esc(r.name)}</span><i>${r.had.length}</i></div></li>`).join('')}</ul></div>
+        <div class="to"><h3>Suggested<i>${folders(next)}${isPhone() ? `, ${now.filter(r => r.key !== 'loose').length} now` : ''}</i></h3><ul>${next.map(row).join('')}</ul></div></div>
+      ${gone.length ? `<p class="note">${esc(sfList(gone.map(r => r.name)))} would go away, because nothing is left in ${gone.length === 1 ? 'it' : 'them'}.</p>` : ''}
+      ${keepable.length ? `<section class="td-keep"><h3>Folders to leave alone</h3><p>Nothing moves in or out of these by itself. The ones ticked for you don’t look like a topic.</p><div class="td-ticks">${keepable.map(f => `<label><span class="ck-tick"><input type="checkbox" data-tdkeep="${f.id}"${TD.keep.has(f.id) ? ' checked' : ''}></span><span>${esc(folderLabel(f))}</span></label>`).join('')}</div></section>` : ''}` };
+  }
+  const tdPlain = id => { const f = feedById(id); return f ? `<span class="sf-feed td-plain"><span class="fav" style="background:hsl(${hueFor(f.url)} 45% 42%)" aria-hidden="true">${esc((f.title || '?').trim()[0] || '?')}</span><span>${esc(f.title)}</span></span>` : ''; };
+  function tidyHtml() {
+    const own = sfOwnFolders().filter(f => inFolder(f.id)), loose = looseFeeds().length, head = b => `<div class="ck-head"><h2>Tidy my folders</h2><button class="btn" type="button" data-sf="close">${b}</button></div>`;
+    const sort = loose ? `<p class="note td-loose">${loose === 1 ? 'One feed isn’t' : `${loose} feeds aren’t`} in a folder. <button class="linkish" type="button" data-sf="loose">Sort ${loose === 1 ? 'it' : 'them'} for me</button></p>` : '';
+    if (!own.length) return `${head('Done')}<p class="ck-lead">None of your feeds are in folders yet.</p>${sort}<div class="ck-barwrap"></div>`;
+    if (!TD.ready) return `${head('Not now')}<p class="ck-lead" role="status">Looking through your feeds…</p><div class="ck-barwrap"></div>`;
+    const seg = `<div class="seg ck-seg" role="group" aria-label="How much to change">${[['small', 'Small changes'], ['fresh', 'Start fresh']].map(([k, t]) => `<button type="button" data-sf="mode" data-k="${k}" aria-pressed="${TD.mode === k}">${t}</button>`).join('')}</div>`;
+    const bar = (still, label, ok) => `<div class="ck-barwrap"><div class="ck-bar"><span class="sf-still">${still}</span><button class="btn primary" type="button" data-sf="tidygo"${ok && !SF.working ? '' : ' disabled'}>${SF.working ? 'Tidying…' : label}</button></div></div>`;
+    if (TD.mode === 'fresh') {
+      const f = tdFreshHtml();
+      return `${head('Not now')}<p class="ck-lead">All your feeds, sorted by topic from the beginning. ${IOS ? 'Tap' : 'Click'} a folder to see what’s in it.</p>${seg}${f.html}${bar(f.n ? `Nothing has moved yet. ${ckPlural(f.n, 'feed', 'feeds')} would.` : 'Nothing would move.', 'Use this setup', f.n)}`;
+    }
+    const ideas = TD.plan.ideas, n = tdOn().length, fine = TD.plan.fine.filter(id => !listOfFolder(id)).map(tdName).sort((a, b) => a.localeCompare(b));
+    return `${head(ideas.length ? 'Not now' : 'Done')}<p class="ck-lead">${ideas.length ? `${ckPlural(ideas.length, 'idea', 'ideas')} for your ${ckPlural(own.length, 'folder', 'folders')}. ${ideas.length === 1 ? 'Take it or leave it.' : 'Take the ones you like, and leave the rest.'}` : 'Your folders look good. Nothing stands out as being in the wrong place.'}</p>${seg}
+      ${ideas.map(tdIdeaHtml).join('')}
+      ${ideas.length && fine.length ? `<section class="td-fine"><h3>Fine as they are</h3><p>${esc(sfList(fine))}</p></section>` : ''}${sort}
+      ${ideas.length ? bar('Nothing has moved yet.', n ? `Make ${ckPlural(n, 'change', 'changes')}` : 'Make changes', n) : '<div class="ck-barwrap"></div>'}`;
+  }
+  function tdTick(e) {
+    const a = e.target.closest('[data-tdidea], [data-tdkeep]'); if (!a) return;
+    sfCloseMenu();
+    if (a.dataset.tdidea) { if (a.checked) TD.off.delete(a.dataset.tdidea); else TD.off.add(a.dataset.tdidea); }
+    else { const id = Number(a.dataset.tdkeep); if (a.checked) TD.keep.add(id); else TD.keep.delete(id); delete SF.plans.fresh; SF.rename = ''; }
+    const sel = a.dataset.tdidea ? `[data-tdidea="${CSS.escape(a.dataset.tdidea)}"]` : `[data-tdkeep="${a.dataset.tdkeep}"]`;
+    drawSort().querySelector(sel)?.focus({ preventScroll: true });
+  }
+  function tdClick(act, b) { // true: dealt with here
+    if (act === 'mode') { sfCloseMenu(); SF.rename = ''; TD.mode = b.dataset.k; drawSort().querySelector('.sheet').scrollTop = 0; return true; }
+    if (act === 'more') { TD.all.add(b.dataset.k); drawSort(); return true; }
+    if (act === 'row') { sfCloseMenu(); const k = b.dataset.k; if (TD.open.has(k)) TD.open.delete(k); else TD.open.add(k); drawSort().querySelector(`[data-sf="row"][data-k="${CSS.escape(k)}"]`)?.focus({ preventScroll: true }); return true; }
+    if (act === 'skip') { const id = SF.pick; if (TD.skip.has(id)) TD.skip.delete(id); else TD.skip.add(id); sfCloseMenu(); drawSort().querySelector(`.sf-feed[data-id="${id}"]`)?.focus({ preventScroll: true }); return true; }
+    if (act === 'tidygo') { tdGo(); return true; }
+    return false;
+  }
+  async function tdGo() {
+    if (SF.working) return;
+    const from = id => [id, tdAt(feedById(id))], ok = id => feedById(id);
+    let groups, drop;
+    if (TD.mode === 'fresh') {
+      const a = tdAfter(), p = a.p, moving = new Set(a.moves.map(m => m.id));
+      groups = p.groups.map(g => ({ folderId: g.folder && folderById(g.folder) ? g.folder : null, name: g.name, parent: null, feeds: g.feeds.filter(id => moving.has(id) && ok(id)).map(from) }));
+      drop = a.gone.map(r => r.folder);
+    } else {
+      const on = tdOn();
+      groups = on.flatMap(i => i.groups.map(g => ({ folderId: g.folder || null, name: g.name, parent: g.parent || null, feeds: g.feeds.filter(id => !TD.skip.has(id) && ok(id)).map(from) })));
+      drop = on.map(i => i.drop).filter(Boolean);
+    }
+    groups = groups.filter(g => g.feeds.length); if (!groups.length) return;
+    sfCloseMenu(); SF.working = true; drawSort();
+    try {
+      const done = await invoke('tidy_feeds', { groups, drop });
+      await tdLoad(); $('sortPanel').hidden = true; renderRail(); sfDone(done, true);
+    } catch (err) { SF.working = false; drawSort(); status(msg(err), true); }
+    SF.working = false;
+  }
+  // A folder you were looking at can go away
+  async function tdLoad() { await load(); if (String(S.view).startsWith('folder:') && !folderOf(S.view)) selectView('all'); }
 
   // ------------------------------------------------------------ Rules and keyword alerts
   // A rule: words (any of them, in the title or the summary), optionally one feed, and what to do.
@@ -21467,7 +22984,8 @@
   });
 
   $('rulesBtn').onclick = openRules;
-  $('checkupBtn').onclick = openCheckup;
+  $('checkupBtn').onclick = $('cleanFeedsBtn').onclick = openCheckup;
+  $('sortFeedsBtn').onclick = openSort; $('tidyFoldersBtn').onclick = openTidy; $('ytSubsBtn').onclick = $('ytSubsAdd').onclick = openYtSubs;
   $('yearBtn').onclick = () => openYear();
 
   // ------------------------------------------------------------ Easier and more modern (David, Dec 11)
@@ -21580,7 +23098,7 @@
     m.innerHTML = opts.map(b => `<button type="button" role="menuitemcheckbox" data-segf="${b.id}" aria-checked="${b.getAttribute('aria-pressed') === 'true'}"${b.id === 'fFree' ? ' class="seg-free"' : ''}>${esc(b.textContent)}</button>`).join('');
     m.hidden = false;
     const r = $('segPill').getBoundingClientRect();
-    m.style.left = Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8)) + 'px'; m.style.top = (r.bottom + 6) + 'px';
+    menuAt(m, r.left, r.bottom + 6);
     $('segPill').setAttribute('aria-expanded', 'true');
     m.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
   }
@@ -21593,6 +23111,9 @@
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('segMenu') && !$('segMenu').hidden) { e.stopPropagation(); closeSegMenu(); $('segPill').focus(); } }, true);
   window.addEventListener('resize', closeSegMenu);
   $('main').addEventListener('scroll', closeSegMenu, { passive: true });
+  // Settings › Appearance › Unread: a dot, the numbers, or nothing
+  function paintMarksSetting() { for (const r of document.querySelectorAll('[name="unreadMarks"]')) r.checked = r.value === unreadMarks(); }
+  $('setMarks').addEventListener('change', e => { S.prefs.unreadMarks = e.target.value; savePrefs(); renderRail(); render(); });
   $('setClock').checked = bigClock();
   $('setClock').onchange = () => { store.set('bigClock', $('setClock').checked ? '1' : ''); tick(); renderHead(); };
 
@@ -21616,6 +23137,11 @@
     return out;
   }
   let TBE = { edit: false, pick: '' };
+  // Café's number, or a small dot in the corner of the icon (Settings › Appearance › Unread)
+  function tbMark(n, view) {
+    const m = n ? countMark(n, view, !NOT_NEW.has(view)) : '';
+    return !m ? '' : m === NEW_DOT ? '<i class="tb-n tb-new" role="img" aria-label="Something new"></i>' : `<i class="tb-n">${m}</i>`;
+  }
   function paintTabBar() {
     const bar = $('tabBar'); if (!bar) return;
     const on = isPhone() && !MYDAY_APP;
@@ -21626,7 +23152,7 @@
     bar.classList.toggle('tb-editing', TBE.edit);
     bar.innerHTML = views.map((v, i) => {
       const it = tbFind(v), n = Number(it.count) || 0;
-      return `<button type="button" data-tbv="${esc(v)}" data-tb-i="${i}" aria-current="${inBar && here === v}">${tbIcon(it)}<span class="tb-name">${esc(tbLabel(it))}</span>${n ? `<i class="tb-n">${fmtCount(n)}</i>` : ''}</button>`;
+      return `<button type="button" data-tbv="${esc(v)}" data-tb-i="${i}" aria-current="${inBar && here === v}">${tbIcon(it)}<span class="tb-name">${esc(tbLabel(it))}</span>${tbMark(n, v)}</button>`;
     }).join('') + `<button type="button" data-tbv="more" aria-current="${!inBar}" aria-haspopup="dialog">${TB_MORE}<span class="tb-name">More</span></button>`;
   }
   $('tabBar').addEventListener('click', e => {
@@ -21650,11 +23176,11 @@
   function closeMore() { if ($('moreSheet').hidden) return; $('moreSheet').hidden = true; TBE.edit = false; TBE.pick = ''; paintTabBar(); }
   function paintMore() {
     const bar = new Set(tbViews());
-    const tile = (attrs, icon, name, n, on) => `<button type="button" class="ms-tile${on ? ' picked' : ''}" ${attrs}><span class="ms-ic">${icon}</span><span class="ms-name">${esc(name)}</span>${n ? `<i class="tb-n">${fmtCount(n)}</i>` : ''}</button>`;
+    const tile = (attrs, icon, name, n, on, view = '') => `<button type="button" class="ms-tile${on ? ' picked' : ''}" ${attrs}><span class="ms-ic">${icon}</span><span class="ms-name">${esc(name)}</span>${tbMark(n, view)}</button>`;
     const groups = TABS_LAID.map(([g, items]) => {
       const left = TBE.edit ? items : items.filter(it => !bar.has(it.view));
       if (!left.length) return '';
-      return `<h4>${esc(navGroupName(g))}${g === 'write' && plusLive() ? ' · Plus' : ''}</h4><div class="ms-grid">${left.map(it => tile(`data-ms="${esc(it.view)}"`, tbIcon(it), tbLabel(it), Number(it.count) || 0, TBE.edit && TBE.pick === it.view)).join('')}</div>`;
+      return `<h4>${esc(navGroupName(g))}${g === 'write' && plusLive() ? ' · Plus' : ''}</h4><div class="ms-grid">${left.map(it => tile(`data-ms="${esc(it.view)}"`, tbIcon(it), tbLabel(it), Number(it.count) || 0, TBE.edit && TBE.pick === it.view, it.view)).join('')}</div>`;
     }).join('');
     $('moreBody').innerHTML = `<div class="ms-head"><h3 id="moreTitle">${TBE.edit ? 'Choose your tabs' : 'More'}</h3><button class="linkish" type="button" data-ms-edit>${TBE.edit ? 'Done' : 'Edit'}</button></div>
       ${TBE.edit ? `<p class="ms-hint">${TBE.pick ? `Now tap the place in the bar below where ${esc(tbLabel(tbFind(TBE.pick)))} should go.` : 'Tap a tab here, then tap the place in the bar below where it should go.'}</p>`
@@ -21689,6 +23215,9 @@
     const a = [
       ['Follow a blog…', 'add feed subscribe new site rss', () => openAdd(), mac ? '⌘N' : ''],
       ['New folder…', 'folder', () => openNewFolder(), mac ? '⇧⌘N' : ''],
+      ['Clean up feeds…', 'feed checkup cleaner quiet broken unfollow rest tidy remove delete', () => openCheckup(), ''],
+      ['Sort my feeds…', 'organize folders loose topic kind', () => openSort(), ''],
+      ['Tidy my folders…', 'organize reorganize folders split join start fresh ideas', () => openTidy(), ''],
       ['Refresh all feeds', 'check update reload', () => refresh(), mac ? '⌘R' : ''],
       usesUnreadFilter() ? ['Mark everything here read', 'mark all read clear', () => $('markAll').click(), ''] : null,
       have.has('write') ? ['Write a blog post', 'new post writing note', () => selectView('write'), ''] : null,
@@ -21701,6 +23230,7 @@
       mac && !isPhone() ? ['Show only icons in the sidebar', 'slim sidebar compact', () => $('railToggle').click(), '⌃⌘S'] : null,
       ['Import a list of feeds (OPML)…', 'import opml', () => importOpml(), ''],
       ['Export your feeds (OPML)…', 'export opml backup', () => exportOpml(), ''],
+      IOS ? null : ['Add my YouTube subscriptions…', 'youtube import channels google takeout', () => openYtSubs(), ''],
       ['How The Reading Room works', 'help guide introduction', () => selectView('guide'), '']];
     return a.filter(Boolean);
   }
@@ -21710,10 +23240,10 @@
     const rows = [];
     const tabs = tbAll().filter(it => has(tbLabel(it), it.view));
     if (S.feeds.length && has('all stories', 'everything')) tabs.push({ view: 'all', label: 'All stories', icon: ICONS.all || TB_FEEDS, count: unreadIn('all') });
-    for (const it of tabs.slice(0, q ? 6 : 5)) rows.push({ g: 'Go to', ic: tbIcon(it), t: tbLabel(it), sub: Number(it.count) ? `${fmtCount(it.count)} new` : '', run: () => { if (S.readerId) closeReader(true); selectView(it.view); if (isPhone()) setScreen('list'); } });
+    for (const it of tabs.slice(0, q ? 6 : 5)) rows.push({ g: 'Go to', ic: tbIcon(it), t: tbLabel(it), sub: !Number(it.count) || (!numbersOn() && NOT_NEW.has(it.view)) ? '' : numbersOn() || it.view === 'talk' ? `${fmtCount(it.count)} new` : 'Something new', run: () => { if (S.readerId) closeReader(true); selectView(it.view); if (isPhone()) setScreen('list'); } });
     if (q) {
       const feeds = S.feeds.filter(f => !isEmailFeed(f) && !isJobFeed(f) && has(f.title, f.url, f.site)).slice(0, 4);
-      for (const f of feeds) { const n = unreadIn(f.id); rows.push({ g: 'Writers and feeds', av: f, t: f.title, sub: `${bareHost(hostOfU(isWeb(f.site) ? f.site : f.url))}${n ? ` · ${n} new` : ''}`, run: () => { if (S.readerId) closeReader(true); selectView(String(f.id)); if (isPhone()) setScreen('list'); } }); }
+      for (const f of feeds) { const n = unreadIn(f.id); rows.push({ g: 'Writers and feeds', av: f, t: f.title, sub: `${bareHost(hostOfU(isWeb(f.site) ? f.site : f.url))}${n ? (numbersOn() ? ` · ${n} new` : ' · something new') : ''}`, run: () => { if (S.readerId) closeReader(true); selectView(String(f.id)); if (isPhone()) setScreen('list'); } }); }
       const stories = S.items.filter(i => !isEmailItem(i) && has(headline(i))).sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))).slice(0, 4);
       for (const i of stories) rows.push({ g: 'Stories', ic: ICONS.edition, t: headline(i), sub: `${srcLabel(i)} · ${ago(i.date)}`, run: () => openReader(i.id) });
     }
@@ -22083,7 +23613,7 @@
       <button type="button" class="gd-x" data-wb="end" title="Back to the usual Today" aria-label="Close">×</button>
       <div class="gd-h">${top.length ? `${top.length === 1 ? 'Someone' : top.length === 2 ? 'Two people' : 'Three people'} you read most wrote something new.` : 'Nothing piled up. Here’s what’s new today.'}</div>
       ${top.length ? `<div class="gd-row">${top.map(it => `<button type="button" class="gd-mini${isWeb(it.image) ? ' gd-haspic' : ''}" data-good-open="${esc(it.id)}">${isWeb(it.image) ? `<img class="gd-pic" src="${esc(it.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : nbFace(feedById(it.feed_id), 'nb-av md')}<span><b>${esc(feedById(it.feed_id)?.title || srcLabel(it))}</b><small>${esc(gdTitle(it, 80))}</small></span></button>`).join('')}</div>` : ''}
-      <p class="gd-p wb-p">Older posts are set aside, not counted.${waiting ? ` <button type="button" class="linkish" data-wb="all">See all ${waiting}</button> any time.` : ''}</p>
+      <p class="gd-p wb-p">Older posts are set aside, not counted.${waiting ? ` <button type="button" class="linkish" data-wb="all">${numbersOn() ? `See all ${waiting}` : 'See them all'}</button> any time.` : ''}</p>
     </section>`;
   }
   document.addEventListener('click', e => {

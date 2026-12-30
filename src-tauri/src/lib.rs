@@ -27,6 +27,7 @@ mod fedi;
 mod review;
 mod appicon;
 mod youtube;
+mod ytsubs;
 mod offline;
 mod daybook;
 mod deviceauth;
@@ -417,7 +418,20 @@ fn update_badge(_app: &AppHandle) {}
 
 /// The Today unread count on the app icon: the Dock on a Mac, the Home Screen on iPhone and iPad.
 #[tauri::command]
-fn set_badge(app: AppHandle, n: i64) {
+fn set_badge(app: AppHandle, n: i64, dot: Option<bool>) {
+    // With dots instead of numbers the Dock shows a dot; an iPhone or iPad icon can only hold a number, so nothing.
+    let dot = dot.unwrap_or(false) && n > 0;
+    #[cfg(target_os = "ios")]
+    let n = if dot { 0 } else { n };
+    #[cfg(target_os = "macos")]
+    if dot {
+        if let Some(w) = app.get_webview_window("main") {
+            let _ = w.set_badge_label(Some("•".into()));
+        }
+        return;
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = dot;
     #[cfg(desktop)]
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.set_badge_count(if n > 0 { Some(n) } else { None });
@@ -1974,6 +1988,86 @@ fn remove_feed(app: AppHandle, state: State<'_, Shared>, id: i64) -> Result<(), 
     Ok(())
 }
 
+/// Feed checkup: unfollow the ticked feeds together. `undo_remove_feeds` brings them back.
+#[tauri::command(async)]
+fn remove_feeds(app: AppHandle, state: State<'_, Shared>, ids: Vec<i64>) -> Result<usize, String> {
+    let n = db::remove_feeds(&mut state.db.lock().unwrap(), &ids).map_err(err)?;
+    changed(state.inner());
+    update_badge(&app);
+    Ok(n)
+}
+
+#[tauri::command(async)]
+fn undo_remove_feeds(app: AppHandle, state: State<'_, Shared>) -> Result<usize, String> {
+    let n = db::undo_remove_feeds(&mut state.db.lock().unwrap()).map_err(err)?;
+    changed(state.inner());
+    update_badge(&app);
+    Ok(n)
+}
+
+/// Feed checkup: how often each quiet feed used to post, and what you've kept from it.
+#[tauri::command(async)]
+fn feed_facts(state: State<'_, Shared>) -> Result<Vec<db::FeedFacts>, String> {
+    db::feed_facts(&state.db.lock().unwrap()).map_err(err)
+}
+
+#[derive(serde::Serialize)]
+struct FeedCheck {
+    /// "ok" (it answers again), "moved" (its site lists a feed at `url`) or "gone"
+    state: &'static str,
+    url: String,
+    title: String,
+    error: String,
+}
+
+/// Feed checkup: try a feed that can't be reached once more; if it still doesn't answer, ask its site where its feed is now.
+#[tauri::command]
+async fn check_feed(app: AppHandle, state: State<'_, Shared>, id: i64) -> Result<FeedCheck, String> {
+    let feed = db::feed(&state.db.lock().unwrap(), id).map_err(err)?.ok_or("That feed isn't here anymore.")?;
+    let error = match feeds::fetch_patient(&state.client, &feed.url).await {
+        Ok(mut f) => {
+            {
+                let mut conn = state.db.lock().unwrap();
+                if watch::is_watch(&feed.url) {
+                    watch::finalize(&conn, &feed.title, &mut f);
+                }
+                let items = feeds::to_new_items(id, &f.items);
+                db::store_fetch(&mut conn, &feed, &f.title, &f.site, &items, &feeds::now_iso()).map_err(err)?;
+            }
+            update_badge(&app);
+            return Ok(FeedCheck { state: "ok", url: feed.url, title: feed.title, error: String::new() });
+        }
+        Err(e) => e,
+    };
+    let _ = db::feed_error(&state.db.lock().unwrap(), id, &error, &feeds::now_iso());
+    for place in feeds::places_to_look(&feed.url, &feed.site) {
+        let Ok(f) = feeds::fetch(&state.client, &place).await else { continue };
+        if f.url != feed.url && !f.items.is_empty() {
+            return Ok(FeedCheck { state: "moved", url: f.url, title: f.title, error });
+        }
+    }
+    Ok(FeedCheck { state: "gone", url: String::new(), title: String::new(), error })
+}
+
+/// Feed checkup: use the new address `check_feed` found. The feed keeps its name, folder, stories and highlights.
+#[tauri::command]
+async fn move_feed(app: AppHandle, state: State<'_, Shared>, id: i64, url: String) -> Result<(), String> {
+    let f = feeds::fetch(&state.client, &url).await?;
+    {
+        let mut conn = state.db.lock().unwrap();
+        if db::url_exists(&conn, &f.url).map_err(err)? {
+            return Err("You already follow the feed at that address, so you can unfollow this one.".into());
+        }
+        db::move_feed(&mut conn, id, &f.url).map_err(err)?;
+        let feed = db::feed(&conn, id).map_err(err)?.ok_or("That feed isn't here anymore.")?;
+        let items = feeds::to_new_items(id, &f.items);
+        db::store_fetch(&mut conn, &feed, &f.title, &f.site, &items, &feeds::now_iso()).map_err(err)?;
+    }
+    changed(state.inner());
+    update_badge(&app);
+    Ok(())
+}
+
 #[tauri::command(async)]
 fn rename_feed(state: State<'_, Shared>, id: i64, title: String) -> Result<(), String> {
     let title: String = title.trim().chars().take(120).collect();
@@ -2065,6 +2159,36 @@ fn delete_folder(state: State<'_, Shared>, id: i64) -> Result<(), String> {
 #[tauri::command(async)]
 fn set_feed_folder(state: State<'_, Shared>, feed_id: i64, folder_id: Option<i64>) -> Result<(), String> {
     let r = db::set_feed_folder(&state.db.lock().unwrap(), feed_id, folder_id).map_err(err);
+    changed(state.inner());
+    r
+}
+
+/// Sort my feeds: put loose feeds into the folders you agreed to. The page works out the folders itself.
+#[tauri::command(async)]
+fn sort_feeds(state: State<'_, Shared>, groups: Vec<db::SortGroup>) -> Result<db::Sorted, String> {
+    let r = db::sort_feeds(&mut state.db.lock().unwrap(), &groups).map_err(err);
+    changed(state.inner());
+    r
+}
+
+#[tauri::command(async)]
+fn unsort_feeds(state: State<'_, Shared>, done: db::Sorted) -> Result<usize, String> {
+    let r = db::unsort_feeds(&mut state.db.lock().unwrap(), &done).map_err(err);
+    changed(state.inner());
+    r
+}
+
+/// Tidy my folders: move feeds between folders the way you agreed to, and remove the ones that leaves empty.
+#[tauri::command(async)]
+fn tidy_feeds(state: State<'_, Shared>, groups: Vec<db::TidyGroup>, drop: Vec<i64>) -> Result<db::Tidied, String> {
+    let r = db::tidy_feeds(&mut state.db.lock().unwrap(), &groups, &drop).map_err(err);
+    changed(state.inner());
+    r
+}
+
+#[tauri::command(async)]
+fn untidy_feeds(state: State<'_, Shared>, done: db::Tidied) -> Result<usize, String> {
+    let r = db::untidy_feeds(&mut state.db.lock().unwrap(), &done).map_err(err);
     changed(state.inner());
     r
 }
@@ -2163,6 +2287,25 @@ fn web_tell(app: &AppHandle, url: Option<String>, title: Option<String>, loading
     });
 }
 
+/// Ask the page for its own address. Sites like YouTube go from page to page without loading a new one, so no page
+/// load says where you are; "Follow channel" then sent the search page. The question goes in as a script, because
+/// Tauri's own url() crashes the app when WebKit has no address yet. Never asked while a page is loading (above).
+#[cfg(desktop)]
+async fn web_ask(app: &AppHandle) {
+    if web_now().loading { return; }
+    let Some(p) = web_page(app) else { return };
+    let (tx, rx) = tokio::sync::oneshot::channel::<String>();
+    let tx = std::sync::Mutex::new(Some(tx));
+    let asked = p.eval_with_callback("location.href", move |r| {
+        if let Some(tx) = tx.lock().ok().and_then(|mut g| g.take()) { let _ = tx.send(r); }
+    });
+    if asked.is_err() { return; }
+    let Ok(Ok(json)) = tokio::time::timeout(Duration::from_secs(1), rx).await else { return };
+    let Some(u) = serde_json::from_str::<String>(&json).ok().filter(|u| web_url(u).is_ok()) else { return };
+    let now = web_now();
+    if !now.loading && now.url != u { web_tell(app, Some(u), None, None); }
+}
+
 #[cfg(desktop)]
 fn web_layout(w: &tauri::Window) {
     let app = w.app_handle();
@@ -2240,6 +2383,9 @@ async fn open_web(app: AppHandle, url: String) -> Result<(), String> {
         })
         .on_document_title_changed(|wv, title| {
             web_tell(wv.app_handle(), None, Some(title), None);
+            // a new title can mean a new page that never "loaded" (YouTube)
+            let app = wv.app_handle().clone();
+            tauri::async_runtime::spawn(async move { web_ask(&app).await });
         });
     w.add_child(bar, tauri::LogicalPosition::new(0.0, 0.0), tauri::LogicalSize::new(s.width, WEB_BAR))
         .map_err(|e| e.to_string())?;
@@ -2259,6 +2405,7 @@ async fn open_web(app: AppHandle, url: String) -> Result<(), String> {
 #[tauri::command]
 async fn web_nav(app: AppHandle, action: String, url: Option<String>) -> Result<(), String> {
     let p = web_page(&app).ok_or("The web window is closed.")?;
+    if matches!(action.as_str(), "browser" | "reblog" | "follow") { web_ask(&app).await; }
     match action.as_str() {
         "back" => p.eval("history.back()").map_err(|e| e.to_string())?,
         "forward" => p.eval("history.forward()").map_err(|e| e.to_string())?,
@@ -2356,6 +2503,57 @@ async fn open_share(app: AppHandle, url: String) -> Result<(), String> {
         .build()
         .map_err(|e| e.to_string())?;
     Ok(())
+}
+
+/// The page YouTube itself opens for "Pop out chat"; None when that isn't a video id.
+fn live_chat_url(id: &str) -> Option<url::Url> {
+    let ok = id.len() == 11 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    if !ok { return None; }
+    url::Url::parse(&format!("https://www.youtube.com/live_chat?is_popout=1&v={id}")).ok()
+}
+
+/// A live stream's chat in a small window beside the app (David, Dec 25), so the video keeps playing in the app. It's
+/// YouTube's own chat page, with the sign-in from the app's web window; it gets no access to the app. One window, reused.
+#[cfg(desktop)]
+#[tauri::command]
+async fn open_live_chat(app: AppHandle, id: String) -> Result<(), String> {
+    let u = live_chat_url(&id).ok_or("That video has no chat to open.")?;
+    if let Some(w) = app.get_webview_window("livechat") {
+        w.navigate(u).map_err(|e| e.to_string())?;
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+        return Ok(());
+    }
+    let opener = app.clone();
+    WebviewWindowBuilder::new(&app, "livechat", WebviewUrl::External(u))
+        .title("Live chat on YouTube")
+        .inner_size(420.0, 720.0)
+        .min_inner_size(320.0, 400.0)
+        .user_agent(SAFARI_UA) // Google refuses to sign in without it
+        // Signing in stays in this window; anything else someone posted a link to opens in the app's web window
+        .on_new_window(move |url, _features| {
+            let app = opener.clone();
+            tauri::async_runtime::spawn(async move {
+                if url.host_str() == Some("accounts.google.com") {
+                    if let Some(w) = app.get_webview_window("livechat") { let _ = w.navigate(url); }
+                } else {
+                    let _ = open_web(app, url.to_string()).await;
+                }
+            });
+            tauri::webview::NewWindowResponse::Deny
+        })
+        .build()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// iPhone and iPad: the stream itself, in the YouTube app or Safari, where its chat is.
+#[cfg(mobile)]
+#[tauri::command]
+async fn open_live_chat(app: AppHandle, id: String) -> Result<(), String> {
+    live_chat_url(&id).ok_or("That video has no chat to open.")?;
+    open_web(app, format!("https://www.youtube.com/watch?v={id}")).await
 }
 
 /// A video in its own small window that floats above the app while you keep reading (Mac). The window
@@ -3786,6 +3984,46 @@ async fn page_images(state: State<'_, Shared>, urls: Vec<String>) -> Result<Vec<
         .await)
 }
 
+/// A few pictures as data addresses, so the Café can tell when two posts carry the same photo (a page can't read
+/// the pixels of another site's picture). Never a local address, and nothing over 8 MB.
+#[tauri::command]
+async fn picture_data(state: State<'_, Shared>, urls: Vec<String>) -> Result<Vec<(String, String)>, String> {
+    let client = state.client.clone();
+    Ok(stream::iter(urls.into_iter().take(24))
+        .map(|u| { let c = client.clone(); async move { let d = picture_of(&c, &u).await.unwrap_or_default(); (u, d) } })
+        .buffer_unordered(6)
+        .collect()
+        .await)
+}
+
+async fn picture_of(client: &reqwest::Client, url: &str) -> Option<String> {
+    use base64::Engine;
+    const MOST: usize = 8_000_000;
+    if !webmention::public_address(&url::Url::parse(url).ok()?) { return None; }
+    let mut r = client.get(url).header("Accept", "image/*").timeout(Duration::from_secs(20)).send().await.ok()?;
+    if !r.status().is_success() || !webmention::public_address(r.url()) { return None; }
+    let mime = r.headers().get("content-type")?.to_str().ok()?.split(';').next()?.trim().to_ascii_lowercase();
+    if !mime.starts_with("image/") { return None; }
+    let mut bytes = Vec::new();
+    while let Some(part) = r.chunk().await.ok()? {
+        if bytes.len() + part.len() > MOST { return None; }
+        bytes.extend_from_slice(&part);
+    }
+    Some(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes)))
+}
+
+/// The videos a few blog posts show, to play them in the Café.
+#[tauri::command]
+async fn page_videos(state: State<'_, Shared>, urls: Vec<String>) -> Result<Vec<(String, String)>, String> {
+    use futures::stream::{self, StreamExt};
+    let client = state.client.clone();
+    Ok(stream::iter(urls.into_iter().take(40))
+        .map(|u| { let c = client.clone(); async move { let v = feeds::page_video(&c, &u).await.unwrap_or_default(); (u, v) } })
+        .buffer_unordered(6)
+        .collect()
+        .await)
+}
+
 /// Search a topic for Discover: news coverage and personal sites, without following anything yet.
 #[tauri::command]
 async fn topic_search(state: State<'_, Shared>, query: String) -> Result<topics::Results, String> {
@@ -4038,6 +4276,67 @@ async fn import_opml(app: AppHandle, state: State<'_, Shared>) -> Result<usize, 
         tauri::async_runtime::spawn(refresh_feeds(app, Some(new_ids.clone())));
     }
     Ok(new_ids.len())
+}
+
+// ---- "Add my YouTube subscriptions" (ytsubs.rs): Google's file of your subscriptions, as feeds in a folder. Nothing
+// on your YouTube account changes, and the file isn't kept.
+
+/// The channels in Google's file. The page sends the file's bytes as they are.
+#[tauri::command]
+async fn youtube_subs_read(request: tauri::ipc::Request<'_>) -> Result<Vec<ytsubs::Channel>, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("Couldn’t read that file.".into()) };
+    let bytes = bytes.clone();
+    tauri::async_runtime::spawn_blocking(move || ytsubs::read(&bytes)).await.map_err(err)?
+}
+
+/// When each channel's newest video came out, from its feed: "404" when YouTube has no feed for it (about a quarter
+/// of a real list, the same ones every time), empty when the feed has no videos, null when it didn't answer. One quick
+/// try each; the page asks for a few at a time and tries the ones without a date again at the end.
+#[tauri::command]
+async fn youtube_subs_latest(state: State<'_, Shared>, ids: Vec<String>) -> Result<Vec<(String, Option<String>)>, String> {
+    let ids: Vec<String> = ids.into_iter().filter(|id| ytsubs::is_channel_id(id)).take(24).collect();
+    Ok(stream::iter(ids)
+        .map(|id| {
+            let client = state.client.clone();
+            async move {
+                let r = match feeds::fetch(&client, &ytsubs::feed_url(&id)).await {
+                    Ok(f) => Some(f.items.iter().map(|i| i.date.clone()).max().unwrap_or_default()),
+                    Err(e) if e.contains("404") => Some("404".to_string()),
+                    Err(_) => None,
+                };
+                (id, r)
+            }
+        })
+        .buffer_unordered(6)
+        .collect()
+        .await)
+}
+
+/// Follow the ticked channels, all in one folder (one of yours, or a new one by name), and fetch their videos.
+#[tauri::command]
+async fn youtube_subs_add(app: AppHandle, state: State<'_, Shared>, channels: Vec<(String, String)>, folder_id: Option<i64>, folder_name: Option<String>) -> Result<db::Followed, String> {
+    let done = db::follow_channels(&mut state.db.lock().unwrap(), &channels, folder_id, folder_name.as_deref().unwrap_or("")).map_err(err)?;
+    if !done.feeds.is_empty() {
+        changed(state.inner());
+        let (st, ids) = (state.inner().clone(), done.feeds.clone());
+        tauri::async_runtime::spawn(async move {
+            // a check that's already running would turn this one away
+            for _ in 0..600 {
+                if !st.refreshing.load(Ordering::SeqCst) { break }
+                tokio::time::sleep(Duration::from_millis(500)).await;
+            }
+            refresh_feeds(app, Some(ids)).await;
+        });
+    }
+    Ok(done)
+}
+
+#[tauri::command(async)]
+fn youtube_subs_undo(app: AppHandle, state: State<'_, Shared>, done: db::Followed) -> Result<usize, String> {
+    let n = db::unfollow_channels(&mut state.db.lock().unwrap(), &done).map_err(err)?;
+    changed(state.inner());
+    update_badge(&app);
+    Ok(n)
 }
 
 /// Save some text (your highlights as Markdown) to a file you choose. Mac only; iPhone uses the share sheet.
@@ -4542,6 +4841,7 @@ pub fn run() {
             offline::offline_save,
             youtube::video_channels,
             youtube::youtube_live,
+            youtube::youtube_channel,
             offline::offline_path,
             offline::offline_remove,
             offline::offline_usage,
@@ -4579,6 +4879,8 @@ pub fn run() {
             books_opened,
             audiobook,
             page_images,
+            picture_data,
+            page_videos,
             social::site_accounts,
             social::social_resolve,
             social::social_lookup,
@@ -4650,17 +4952,27 @@ pub fn run() {
             notify,
             print_page,
             remove_feed,
+            remove_feeds,
+            undo_remove_feeds,
+            feed_facts,
+            check_feed,
+            move_feed,
             rename_feed,
             create_folder,
             set_folder_parent,
             rename_folder,
             delete_folder,
             set_feed_folder,
+            sort_feeds,
+            unsort_feeds,
+            tidy_feeds,
+            untidy_feeds,
             get_article,
             open_web,
             web_nav,
             web_state,
             open_share,
+            open_live_chat,
             open_player,
             open_external,
             review::request_review,
@@ -4675,6 +4987,10 @@ pub fn run() {
             sync_now,
             refresh,
             import_opml,
+            youtube_subs_read,
+            youtube_subs_latest,
+            youtube_subs_add,
+            youtube_subs_undo,
             export_opml,
             follow_list,
             readers::readers_list,
@@ -4731,4 +5047,15 @@ pub fn run() {
             #[cfg(not(any(target_os = "macos", target_os = "ios")))]
             let _ = (app, event);
         });
+}
+
+#[cfg(test)]
+mod live_chat_tests {
+    use super::live_chat_url;
+
+    #[test]
+    fn chat_only_for_a_video_id() {
+        assert_eq!(live_chat_url("a-B_4567890").unwrap().as_str(), "https://www.youtube.com/live_chat?is_popout=1&v=a-B_4567890");
+        assert!(live_chat_url("short").is_none() && live_chat_url("abc&evil=12").is_none() && live_chat_url("").is_none());
+    }
 }
