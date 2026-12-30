@@ -4938,7 +4938,7 @@
     YT.busy = true; YT.err = '';
     const ch = SOC.accounts?.youtube?.channel || null;
     try {
-      const d = await tauriInvoke('youtube_channel', { page: null, channel: ch }), old = YT.data;
+      const d = await tauriInvoke('youtube_my_channel', { page: null, channel: ch }), old = YT.data;
       if (!d.channel || d.channel === (SOC.accounts?.youtube?.channel || null)) {
         // a refresh keeps the older videos you'd already brought in with Show more
         if (old && old.channel === d.channel && (old.videos || []).length > (d.videos || []).length) {
@@ -4957,7 +4957,7 @@
     const d = YT.data; if (!d?.next || YT.more) return;
     YT.more = true; YT.err = ''; renderList();
     try {
-      const r = await tauriInvoke('youtube_channel', { page: d.next, channel: d.channel || null });
+      const r = await tauriInvoke('youtube_my_channel', { page: d.next, channel: d.channel || null });
       if (YT.data === d && (!r.channel || r.channel === d.channel)) {
         const have = new Set(d.videos.map(v => v.id));
         d.videos = d.videos.concat((r.videos || []).filter(v => !have.has(v.id))); d.next = r.next || '';

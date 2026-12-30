@@ -4736,7 +4736,7 @@ pub fn run() {
             ychannel::youtube_begin,
             ychannel::youtube_finish,
             ychannel::youtube_disconnect,
-            ychannel::youtube_channel,
+            ychannel::youtube_my_channel,
             ychannel::youtube_profile,
             ychannel::youtube_upload,
             ychannel::youtube_stats,
