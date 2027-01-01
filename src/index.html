@@ -209,16 +209,21 @@
 <div class="overlay" id="settingsPanel" hidden>
   <div class="sheet settings" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
     <h2 id="settingsTitle">Settings</h2>
-    <section class="set-group"><h3>Appearance</h3>
-      <div class="set-theme">
+    <button class="set-startcard" id="setStart" type="button"><span><b>Start simple</b><small>Choose how much you see</small></span><em id="setStartNow"></em></button>
+    <details class="set-group" data-set="look"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-.9 2-1.9 0-1.3-1-1.6-1-2.7 0-.9.8-1.6 1.8-1.6H17a4 4 0 0 0 4-4C21 6.5 17 3 12 3z"/><circle cx="7.5" cy="11.5" r=".8"/><circle cx="11" cy="7.5" r=".8"/><circle cx="15.8" cy="8.5" r=".8"/></svg><span><h3>Appearance</h3><small>Colors, text, app icon, unread marks</small></span></summary><div class="set-body">
+      <div class="set-theme"><h4>Colors</h4>
         <div class="seg" id="setThemeSeg" role="group" aria-label="Appearance"><button type="button" data-theme="auto">System</button><button type="button" data-theme="light">Light</button><button type="button" data-theme="sepia">Sepia</button><button type="button" data-theme="dark">Dark</button><button type="button" data-theme="midnight">Midnight</button></div>
         <span>System follows your device’s light or dark setting. The same choice is in the reader’s Aa menu. Each device keeps its own.</span>
       </div>
+      <div class="set-text" id="setText"><h4>Text</h4>
+        <div class="trow"><span>Whole app</span><div class="seg" role="group" aria-label="Text size in the whole app"><button type="button" data-ui="0.92">S</button><button type="button" data-ui="1">M</button><button type="button" data-ui="1.1">L</button><button type="button" data-ui="1.2">XL</button><button type="button" data-ui="1.3">XXL</button></div></div>
+        <div class="trow set-art"><span>Article size</span><div class="seg" role="group" aria-label="Article text size"><button type="button" data-size="-1" aria-label="Smaller text">A−</button><button type="button" id="setSizeNow" disabled>18</button><button type="button" data-size="1" aria-label="Larger text">A+</button></div></div>
+        <div class="trow set-art"><span>Article font</span><div class="seg" role="group" aria-label="Article font"><button type="button" data-font="serif" style="font-family:var(--font-read)">Serif</button><button type="button" data-font="sans">Sans</button></div></div>
+        <div class="trow set-art"><span>Article width</span><div class="seg" role="group" aria-label="Article width"><button type="button" data-width="narrow">Narrow</button><button type="button" data-width="medium">Medium</button><button type="button" data-width="wide">Wide</button></div></div>
+        <span class="set-art">These are also in the reader’s Aa menu. Each device keeps its own.</span></div>
       <div class="set-icon"><h4>App icon</h4>
         <div class="set-icons" id="setIcon" role="group" aria-label="App icon"><button type="button" data-appicon="green"><img src="icon-green.png" alt="">Green</button><button type="button" data-appicon="midnight"><img src="icon-midnight.png" alt="">Midnight</button></div>
         <span id="setIconNote"></span></div>
-      <div class="set-show"><h4>Show in the sidebar</h4><div id="setShow"></div>
-        <span>Turn off the parts you don’t use. Nothing is deleted, and you can turn them back on here. This syncs to your other devices.</span></div>
       <div class="set-marks" id="setMarks" role="radiogroup" aria-label="Unread"><h4>Unread</h4>
         <label class="set-check"><input type="radio" name="unreadMarks" value="dot"> A small dot when there’s something new</label>
         <label class="set-check"><input type="radio" name="unreadMarks" value="count"> Numbers</label>
@@ -226,19 +231,14 @@
         <span>With the dot, Café still shows its number, and Read later and Annotated glow while there’s something in them. This syncs to your other devices.</span></div>
       <div class="set-glass"><h4>Look</h4><label class="set-check"><input type="checkbox" id="setGlass"> Glass look</label><span>On a Mac and iPad, the sidebar and the page float as rounded panels. Each device keeps its own.</span></div>
       <div class="set-clock"><h4>Today</h4><label class="set-check"><input type="checkbox" id="setClock"> Show the big clock on Today</label><span>Without it, the date and weather sit in the line under the title.</span></div>
-      <div class="set-start"><h4>Start simple</h4><button class="btn" id="setStart" type="button">Choose what you see…</button><span>Just reading, reading and more, or everything. You can still turn each part on or off above.</span></div>
-      <div class="set-arrange"><h4>Arrange the sidebar</h4><button class="btn" id="setArrange" type="button">Arrange sidebar…</button>
-        <span>Move tabs up and down or into another group, and give them your own names and icons. Writing, Journal and the rest of Plus stay where they are. This syncs to your other devices.</span></div></section>
-    <section class="set-group"><h3>Experimental</h3>
-      <div class="set-show"><div id="setExp"></div>
-        <span>Extras that go beyond reading feeds, and still changing. Turn them all off and The Reading Room is just your feed reader. Nothing is deleted.</span></div>
-      <ul class="set-list" id="expList">
-        <li data-exp="myday"><button class="set-item" id="mydayBtn" type="button">My Day settings</button><span>Opening on My Day in the morning, goals and rituals, calendar and reminders, Day One and markets</span></li>
-        <li id="mdGuideRow" hidden><button class="set-item" type="button" data-mdguide-go="guide">How to use My Day</button><span>Plan your year, goals, weeks and days, step by step</span></li>
-        <li data-exp="myday"><button class="set-item" id="dayBtn" type="button">Calendar, reminders and Day One</button><span>Events and reminders on My Day, your reminders list and your journal questions</span></li>
-        <li data-exp="email"><button class="set-item" id="mailBtn" type="button">Email</button><span id="mailSetNote">Read and answer one mailbox of your own in the Email tab</span></li>
-      </ul></section>
-    <section class="set-group"><h3>Your feeds</h3>
+    </div></details>
+    <details class="set-group" data-set="side"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9.5 4v16M5.5 8.5h1.5M5.5 12h1.5"/></svg><span><h3>Sidebar</h3><small>Tabs, their order, names and icons</small></span></summary><div class="set-body">
+      <div class="set-arrange"><button class="btn" id="setArrange" type="button">Arrange sidebar…</button>
+        <span>Move tabs up and down or into another group, and give them your own names and icons. Writing, Journal and the rest of Plus stay where they are. This syncs to your other devices.</span></div>
+      <div class="set-show"><h4>Show in the sidebar</h4><div id="setShow"></div>
+        <span>Turn off the parts you don’t use. Nothing is deleted, and you can turn them back on here. This syncs to your other devices.</span></div>
+    </div></details>
+    <details class="set-group" data-set="feeds"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 11a8 8 0 0 1 8 8M5 5a14 14 0 0 1 14 14"/><circle cx="6" cy="18" r="1.3"/></svg><span><h3>Your feeds</h3><small>Import, export, clean up and sort</small></span></summary><div class="set-body">
       <ul class="set-list">
         <li><button class="set-item" id="importBtn" type="button">Import OPML</button><span>Bring your feeds over from another reader</span></li>
         <li id="ytSubsRow"><button class="set-item" id="ytSubsBtn" type="button">Add my YouTube subscriptions</button><span>Pick channels from your YouTube account to follow here</span></li>
@@ -246,28 +246,43 @@
         <li><button class="set-item" id="checkupBtn" type="button">Feed checkup</button><span>Clean up feeds that went quiet, stopped working, or you never open</span></li>
         <li><button class="set-item" id="sortFeedsBtn" type="button">Sort my feeds</button><span>Put feeds that aren’t in a folder into folders, by topic or by kind</span></li>
         <li><button class="set-item" id="tidyFoldersBtn" type="button">Tidy my folders</button><span>Ideas for folders you already have: split, join, or start fresh</span></li>
-      </ul></section>
-    <section class="set-group"><h3>What you see</h3>
+      </ul>
+    </div></details>
+    <details class="set-group" data-set="read"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6.5C10 5 7 4.5 3.5 5v13c3.5-.5 6.5 0 8.5 1.5 2-1.5 5-2 8.5-1.5V5C17 4.5 14 5 12 6.5zM12 6.5v13"/></svg><span><h3>Reading</h3><small>Muted words, alerts, offline, markets</small></span></summary><div class="set-body">
       <ul class="set-list">
         <li><button class="set-item" id="muteBtn" type="button">Muted words</button><span>Keep stories with these words out of your lists</span></li>
         <li><button class="set-item" id="rulesBtn" type="button">Rules &amp; alerts</button><span>Be alerted, save or mark read when certain stories arrive</span></li>
-        <li><button class="set-item" id="yearBtn" type="button">Your year</button><span>Your year in reading</span></li>
+        <li><button class="set-item" id="offlineBtn" type="button">Saved for offline</button><span id="offlineNote">Podcast episodes and videos you save play without a connection</span></li>
         <li><button class="set-item" id="marketsBtn" type="button">Markets</button><span>A few stocks and coins on My Day and under the top story on Today</span></li>
-      </ul></section>
-    <section class="set-group"><h3>Connections</h3>
+        <li><button class="set-item" id="yearBtn" type="button">Your year</button><span>Your year in reading</span></li>
+      </ul>
+    </div></details>
+    <details class="set-group" data-set="conn"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg><span><h3>Connections</h3><small>Your site, social accounts and sync</small></span></summary><div class="set-body">
       <ul class="set-list">
         <li><button class="set-item" id="socialBtn" type="button">Your site, Mastodon &amp; Bluesky</button><span>Post notes and see replies in Café</span></li>
+        <li><button class="syncbtn set-item" id="syncBtn" type="button"><span class="dot" id="syncDot"></span><span id="syncLabel">Sync between Macs: off</span></button><span>Feeds, Read later and highlights through iCloud Drive</span></li>
         <li id="mdBuyRow" hidden><button class="set-item" id="mdBuyBtn" type="button">My Day trial and unlock</button><span id="mdBuyNote"></span></li>
         <li id="plusRow" hidden><button class="set-item" id="plusBtn" type="button">The Reading Room Plus</button><span id="plusNote">Post to your site, Weeknotes and your blog’s stats</span></li>
-        <li><button class="set-item" id="offlineBtn" type="button">Saved for offline</button><span id="offlineNote">Podcast episodes and videos you save play without a connection</span></li>
-        <li><button class="syncbtn set-item" id="syncBtn" type="button"><span class="dot" id="syncDot"></span><span id="syncLabel">Sync between Macs: off</span></button><span>Feeds, Read later and highlights through iCloud Drive</span></li>
-      </ul></section>
-    <section class="set-group"><h3>Help and feedback</h3>
+      </ul>
+    </div></details>
+    <details class="set-group" data-set="exp"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 3h5M10.5 3v6L5 18.5A1.7 1.7 0 0 0 6.5 21h11a1.7 1.7 0 0 0 1.5-2.5L13.5 9V3M7.8 15h8.4"/></svg><span><h3>Experimental</h3><small>My Day, Email and other extras</small></span></summary><div class="set-body">
+      <div class="set-show"><div id="setExp"></div>
+        <span>Extras that go beyond reading feeds, and still changing. Turn them all off and The Reading Room is just your feed reader. Nothing is deleted.</span></div>
+      <ul class="set-list" id="expList">
+        <li data-exp="myday"><button class="set-item" id="mydayBtn" type="button">My Day settings</button><span>Opening on My Day in the morning, goals and rituals, calendar and reminders, Day One and markets</span></li>
+        <li id="mdGuideRow" hidden><button class="set-item" type="button" data-mdguide-go="guide">How to use My Day</button><span>Plan your year, goals, weeks and days, step by step</span></li>
+        <li data-exp="myday"><button class="set-item" id="dayBtn" type="button">Calendar, reminders and Day One</button><span>Events and reminders on My Day, your reminders list and your journal questions</span></li>
+        <li data-exp="email"><button class="set-item" id="mailBtn" type="button">Email</button><span id="mailSetNote">Read and answer one mailbox of your own in the Email tab</span></li>
+      </ul>
+    </div></details>
+    <details class="set-group" data-set="help"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7M12 16.8v.1"/></svg><span><h3>Help and feedback</h3><small>Support, feedback, rate the app</small></span></summary><div class="set-body">
       <ul class="set-list">
+        <li><button class="set-item" id="supportBtn" type="button">Help on the web</button><span>readingroomapp.com/support</span></li>
         <li><button class="set-item" id="feedbackBtn" type="button">Send feedback</button><span>Report a problem or suggest an idea. Opens a form on GitHub (a free account is needed, and what you write there is public)</span></li>
         <li><button class="set-item" id="rateBtn" type="button">Rate The Reading Room</button><span>A rating on the App Store helps other people find the app</span></li>
-        <li><button class="set-item" id="supportBtn" type="button">Help on the web</button><span>readingroomapp.com/support</span></li>
-      </ul><p class="set-ver" id="setVer"></p></section>
+      </ul>
+    </div></details>
+    <p class="set-ver" id="setVer"></p>
     <div class="row sheet-foot"><button class="btn primary" type="button" id="settingsDone">Done</button></div>
   </div>
 </div>
