@@ -14929,10 +14929,10 @@
     if (shared) parts.push(shared);
     if (liked) parts.push(liked);
     if (reacts) parts.push(reacts);
-    const ty = thanksEndHtml(it);
+    const ty = thanksBtn(it);
     if (!parts.length && !like && !ty) { el.hidden = true; el.innerHTML = ''; return; }
     el.hidden = false;
-    el.innerHTML = ty + `${parts.length || SOC.cmOpen === it.id ? '<h2>The conversation</h2>' : ''}${parts.join('')}${like ? `<div class="nb-acts r-talk-acts">${like}<button class="linkish" data-talk="nbrbox" data-id="${esc(it.id)}">${replyLbl(it.id)}</button>${repostBtn(it)}${cm}</div>${cmtsHtml(it)}<div class="n-box" data-box="nb:${esc(it.id)}"></div>` : ''}`;
+    el.innerHTML = `${parts.length || SOC.cmOpen === it.id ? '<h2>The conversation</h2>' : ''}${parts.join('')}${!like && ty ? `<div class="nb-acts r-talk-acts">${ty}</div>` : ''}${like ? `<div class="nb-acts r-talk-acts">${like}<button class="linkish" data-talk="nbrbox" data-id="${esc(it.id)}">${replyLbl(it.id)}</button>${repostBtn(it)}${ty}${cm}</div>${cmtsHtml(it)}<div class="n-box" data-box="nb:${esc(it.id)}"></div>` : ''}`;
   }
 
   async function loadArticle(it, refetch = false) {
@@ -23144,15 +23144,33 @@
     const wk = Date.now() - 7 * DAY;
     return l.filter(x => x.at > wk);
   }
-  // A blog post, or a Mastodon or Bluesky post (a reply there reaches them); not email, not your own posts
-  function thanksOk(it) { return !!it && !isEmailItem(it) && isWeb(it.link) && !isOwn(it.feed_id); }
-  const tyWho = it => { const f = feedById(it.feed_id); return (it.byline || f?.title || '').trim(); };
-  // A heart at the end of the post, where you've just finished reading it (the reader's top bar is full)
-  function thanksEndHtml(it) {
-    if (!thanksOk(it)) return '';
-    const who = tyWho(it).split(/[ ,]/)[0];
-    return `<div class="ty-end"><button type="button" class="ty-endb" data-ty-open>${GD_HEART}<span>Say thanks${who ? ` to ${esc(who)}` : ''}</span></button></div>`;
+  // Only for someone's own site or account, never a news site (David, Jan 1: "Say thanks to New", under a newspaper's
+  // story). People and publications are told apart as everywhere else (kindOf, and what you chose for a feed wins);
+  // the address helps with what that misses: a saved page, or a paper's account on Bluesky.
+  const NEWS_HOST = /(^|\.)((\w|-)*(news|times|herald|tribune|gazette)|nypost|washingtonpost|huffpost|pagesix|cnn|bbc|theguardian|reuters|bloomberg|politico|axios|npr|wsj|usatoday|dailymail|telegraph|independent|theatlantic|newyorker|vox|slate|theverge|wired|arstechnica|techcrunch|engadget|variety|tmz|people|espn|yahoo|msn|forbes|cnbc|time|newsweek)\.(com|org|net|co\.uk|co|uk)$/;
+  function byWriter(it) {
+    const f = feedById(it.feed_id); if (!f) return false;
+    const chosen = (S.prefs.kinds || {})[f.url]; if (chosen) return chosen === 'person';
+    const handle = /bsky\.app\/profile\/([^/]+)\/rss$/.exec(f.url || '')?.[1] || '';
+    if (NEWS_HOST.test(hostOfU(it.link)) || NEWS_HOST.test(handle.toLowerCase())) return false;
+    if (isSocialFeed(f)) return !OUTLET.test(f.title || '');
+    // pages you saved come from anywhere: go by the feed you follow from that site, if there is one
+    if (f.url === 'saved:pages') { const o = S.feeds.find(x => x !== f && isWeb(x.site) && hostOfU(x.site) === hostOfU(it.link)); return !o || kindOf(o) === 'person'; }
+    return kindOf(f) === 'person';
   }
+  // A blog post, or a Mastodon or Bluesky post (a reply there reaches them); not email, not your own posts
+  function thanksOk(it) { return !!it && !isEmailItem(it) && isWeb(it.link) && !isOwn(it.feed_id) && byWriter(it); }
+  const tyWho = it => { const f = feedById(it.feed_id); return (it.byline || (f?.url === 'saved:pages' ? '' : f?.title) || '').trim().replace(/^by\s+/i, ''); };
+  // What to call them: a first name only from a byline that reads like one person's name ("Ben Harlow");
+  // a site's name stays whole ("Daring Fireball", not "Daring")
+  function tyFirst(it) {
+    const who = tyWho(it), site = (feedById(it.feed_id)?.title || '').trim();
+    const name = who !== site && !OUTLET.test(who) && /^\p{Lu}[\p{L}’'-]+(\s+\p{Lu}[\p{L}.’'-]*){1,3}$/u.test(who)
+      && !/^(the|new|a|an|guest|staff|team)\s|\s(staff|team|editors?|blog)$/i.test(who);
+    return name ? who.split(/\s/)[0] : who;
+  }
+  // In the row with Like, Reply and Repost, without a heart of its own: Like has that
+  const thanksBtn = it => thanksOk(it) ? `<button type="button" class="linkish" data-ty-open title="${esc(`Send ${tyFirst(it) || 'the writer'} a few words of your own`)}">Say thanks</button>` : '';
   // Their own posts about this one on Mastodon or Bluesky (they shared it), where a reply lands in front of them
   function thanksSharePosts(it, o) {
     const out = [], f = feedById(it.feed_id), pid = personId(it.feed_id);
@@ -23175,7 +23193,7 @@
   }
   // Every way this note can reach them, best first
   function thanksWays(it, o) {
-    const who = tyWho(it).split(/[ ,]/)[0] || 'them', ways = [];
+    const who = tyFirst(it) || 'them', ways = [];
     const mine = new Set([MAIL.account?.address, SOC.accounts.site?.email].filter(Boolean).map(a => a.toLowerCase()));
     const myHost = (() => { try { return new URL(SOC.accounts.site?.site || myFeed()?.site || '').hostname.replace(/^www\./, ''); } catch { return ''; } })();
     const kind = socialKind(it.link);
@@ -23207,7 +23225,7 @@
   }
   async function openThanks() {
     const it = item(S.readerId); if (!thanksOk(it)) return;
-    const f = feedById(it.feed_id), full = tyWho(it) || 'the writer', who = full.split(/[ ,]/)[0] || 'them';
+    const f = feedById(it.feed_id), full = tyWho(it) || 'the writer', who = tyFirst(it) || 'the writer';
     const wk = thanksWeek().length;
     const el = sheet('thanksSheet', `<div class="ty-top">${nbFace(f, 'nb-av md')}<div><h2>Thank ${esc(who)} for this post</h2>
         <p class="note">${esc(headline(it))}</p></div></div>

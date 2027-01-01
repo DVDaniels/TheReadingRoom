@@ -6962,10 +6962,6 @@ body.welcome[data-marks="count"] .nav .count, body.welcome[data-marks="count"] .
   .ty-sheet .sheet-foot { flex-wrap: wrap; }
   .ty-count { width: 100%; justify-content: center; order: 3; margin: 8px 0 0; }
 }
-.ty-end { display: flex; justify-content: center; margin: 6px 0 22px; }
-.ty-endb { display: inline-flex; align-items: center; gap: 8px; font: inherit; font-size: 15px; font-weight: 500; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 10px 20px; cursor: pointer; }
-.ty-endb svg { color: #D9534F; }
-.ty-endb:hover { border-color: color-mix(in srgb, #D9534F 45%, var(--line)); background: color-mix(in srgb, #D9534F 6%, var(--surface)); }
 
 /* ---- Useful information (David, Dec 11): Today at a glance, story details, conversations as one thread, the writer
    card and The good web today */
