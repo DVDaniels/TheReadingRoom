@@ -5,7 +5,7 @@
   // note. It must not act as a second copy of the app, so there it can only run what a note needs (anything else the page
   // asks for at launch never answers), hears no menu or feed events, and saves nothing but the note.
   const NOTE_WIN = !!window.__NOTE_WIN;
-  const NOTE_CMDS = new Set(['app_info', 'site_categories', 'site_note', 'tumblr_write', 'social_share_note', 'open_share', 'open_external', 'open_web', 'flickr_mine', 'flickr_picture', 'unsplash_search', 'unsplash_pick', 'note_window_packet', 'note_window_tell', 'note_window_close']);
+  const NOTE_CMDS = new Set(['app_info', 'site_categories', 'site_note', 'tumblr_write', 'social_share_note', 'open_share', 'open_external', 'open_web', 'flickr_mine', 'flickr_picture', 'unsplash_search', 'unsplash_pick', 'note_window_packet', 'note_window_tell', 'note_window_ready', 'note_window_close']);
   const NOTE_KEYS = /^(noteDraft:|shared:|noteX$|postTo$)/;
   // here: a note is out in its own window (key: which one). said: its window told us how it ended
   const NWIN = { open: false, key: '', said: false, closing: false, next: null, told: Promise.resolve() };
@@ -7843,14 +7843,16 @@
   /** Let a sheet float over the page instead of blocking it: drag it by its .sheet-grip, double-click the grip to
    *  put it back in the middle. Where it was left is remembered under `key`. Its bottom edge never leaves the window:
    *  dragged low, the sheet gets shorter and its .sheet-body scrolls, so the buttons under it are always there (David, Dec 25).
-   *  With `out` (the note, on a computer), dragging past the window's edge hands it over: out.start makes it a window of its
-   *  own, which follows the pointer (out.move) until it's let go (out.drop). */
+   *  With `out` (the note, on a computer), dragging it over the window's edge hands it over: out.start makes it a window of its
+   *  own, which follows the pointer (out.move) until it's let go (out.drop). Nothing stops at the edge on the way (David,
+   *  Jan 1: a pause there reads as "it can't leave"): the sheet slides over it, and stays until its window can be seen. */
   function floatSheet(el, key, out) {
     el.classList.add('floating');
     const sh = el.querySelector('.sheet'), grip = el.querySelector('.sheet-grip');
     let pos = { x: 0, y: 0 }; try { pos = { x: 0, y: 0, ...JSON.parse(store.get(key) || '{}') }; } catch {}
     const body = sh.querySelector('.sheet-body');
     let whole = true; // as it opens, all of it is on screen; once you drag it, it stays where you put it
+    let loose = false; // being dragged, and free to leave the window
     const natural = () => { sh.style.transform = sh.style.maxHeight = ''; };
     const place = (x, y, fit = whole) => {
       const at = body?.scrollTop;
@@ -7860,14 +7862,16 @@
       sh.style.transform = 'none'; const k = (far - sh.getBoundingClientRect().top) / 1000 || 1;
       natural(); const r = sh.getBoundingClientRect(); // where it sits in the middle
       const keep = 72, { width: vw, height: vh } = el.getBoundingClientRect();
-      x = Math.min(Math.max(x, keep - r.right), vw - keep - r.left);
-      if (fit || !sh.classList.contains('folded')) x = Math.max(Math.min(x, vw - 8 - r.right), 8 - r.left); // open, its buttons stay on screen; tucked away, it can go partly off the side
+      if (!loose) x = Math.min(Math.max(x, keep - r.right), vw - keep - r.left);
+      if (loose) { /* wherever the pointer takes it */ }
+      else if (fit || !sh.classList.contains('folded')) x = Math.max(Math.min(x, vw - 8 - r.right), 8 - r.left); // open, its buttons stay on screen; tucked away, it can go partly off the side
       if (fit) y = Math.min(y, vh - 8 - r.bottom); // all of it on screen
-      y = Math.min(Math.max(y, -r.top), vh - 8 - Math.min(r.height, 320 * k) - r.top);
+      const low = Math.min(r.height, 320 * k); // the shortest it gets
+      if (!loose) y = Math.min(Math.max(y, -r.top), vh - 8 - low - r.top);
       pos = { x: Math.round(x), y: Math.round(y) };
       let dy = pos.y;
       if (r.bottom + dy > vh - 8) { // too low for its full height: shorten it, and keep its top where it is
-        sh.style.maxHeight = `${Math.floor((vh - 8 - r.top - dy) / k)}px`;
+        sh.style.maxHeight = `${Math.floor(Math.max(vh - 8 - r.top - dy, low) / k)}px`;
         dy = Math.round(r.top + dy - sh.getBoundingClientRect().top);
       }
       sh.style.transform = pos.x || dy ? `translate(${pos.x / k}px, ${dy / k}px)` : '';
@@ -7885,16 +7889,21 @@
       grip.setPointerCapture(e.pointerId); sh.classList.add('dragging'); whole = false;
       const box = sh.getBoundingClientRect(), hold = { x: e.clientX - box.left, y: e.clientY - box.top };
       let gone = false;
+      loose = !!out?.can();
       grip.onpointermove = m => {
+        if (!el.classList.contains('pulled')) place(m.clientX - sx, m.clientY - sy);
         if (gone) { out.move(); return; }
-        const w = el.getBoundingClientRect(), past = 10;
-        if (out?.can() && (m.clientX < w.left - past || m.clientX > w.right + past || m.clientY < w.top - past || m.clientY > w.bottom + past)) {
-          gone = true; el.classList.add('pulled'); // kept (unseen) until you let go, so the drag goes on
-          out.start(hold); return;
-        }
-        place(m.clientX - sx, m.clientY - sy);
+        if (!loose) return;
+        // out once the pointer leaves the window, or a good part of the note hangs over its side (so it also works when
+        // the app fills the screen and the pointer can't get past it)
+        const w = el.getBoundingClientRect(), s = sh.getBoundingClientRect(), over = 60;
+        if (m.clientX < w.left || m.clientX > w.right || m.clientY < w.top || m.clientY > w.bottom || s.right > w.right + over || s.left < w.left - over) { gone = true; out.start(hold); }
       };
-      grip.onpointerup = grip.onpointercancel = () => { if (gone) out.drop(); grip.onpointermove = grip.onpointerup = grip.onpointercancel = null; sh.classList.remove('dragging'); if (!gone) save(); };
+      grip.onpointerup = grip.onpointercancel = async () => {
+        grip.onpointermove = grip.onpointerup = grip.onpointercancel = null; sh.classList.remove('dragging');
+        if (gone && await out.drop()) { loose = false; return; }
+        loose = false; place(pos.x, pos.y); save(); // not out: all the way back inside
+      };
     };
     grip.ondblclick = e => { if (e.target.closest('button')) return; place(0, 0); save(); };
     el._refloat = () => place(pos.x, pos.y);
@@ -9618,6 +9627,16 @@
     try { await invoke('note_window_open', { packet, hold: hold ? [hold.x, hold.y] : null, size: size ? [size.width, size.height] : null }); return true; }
     catch (e) { NWIN.open = false; NWIN.key = ''; status(msg(e), true); return false; }
   }
+  // While a note is open in the app its own window waits unseen, already loaded, so popping it out has no wait. Closed
+  // without popping out, that window goes after a minute.
+  let noteCool = 0;
+  function noteWarm() {
+    if (!canPopNote()) return;
+    clearTimeout(noteCool);
+    setTimeout(() => { if (!$('notePanel')?.hidden && !NWIN.open) invoke('note_window_warm').catch(() => {}); }, 300); // the note itself opens first
+    const cool = () => { if (NWIN.open) return; if ($('notePanel')?.hidden) invoke('note_window_cool').catch(() => {}); else noteCool = setTimeout(cool, 60000); };
+    noteCool = setTimeout(cool, 60000);
+  }
   listen('note-window', e => {
     const { kind, data: d } = e.payload || {};
     if (kind === 'store' && NOTE_KEYS.test(d?.k || '')) store.set(d.k, d.v);
@@ -9631,6 +9650,7 @@
     } else if (kind === 'gone') { // its window closed, by Close, Post or the red button
       if (NWIN.open && !NWIN.said && (store.get(NWIN.key) || NOTE_PH.has(NWIN.key))) status('Your note is kept. Open Note again to pick up where you left off.');
       NWIN.open = false; NWIN.key = '';
+      if ($('notePanel') && !$('notePanel').hidden) noteWarm(); // back in the app: a fresh window for the next time
     }
   });
   const freshReplies = () => { if (NOTE_WIN) { noteTell('replies'); return; } setTimeout(() => { loadConversations(true); if (S.view === 'talk') renderList(); }, 4000); };
@@ -9658,10 +9678,13 @@
     typePrefs = { ...typePrefs, ...p.look }; applyType();
     noteUnpack(p); noteTell('key', noteDraftKey(p.item));
     openNote(p.item, { ...p.give, carried: p.carried, nets: p.nets });
+    tauriInvoke('note_window_ready').catch(() => {}); // it can be shown now. Not on a timer: an unseen page's timers run late
   }
   async function noteWindowStart() {
     const ev = window.__TAURI__.event;
+    let up = false;
     const next = async () => {
+      if (!up) return; // still starting: it asks once it's ready
       const p = await tauriInvoke('note_window_packet').catch(() => null); if (!p) return;
       if ($('notePanel')?.dataset.busy || NWIN.closing) NWIN.next = p; else noteShow(p); // it's posting: that finishes first
     };
@@ -9670,7 +9693,7 @@
     await ev.listen('note-type', () => { if (!document.activeElement || document.activeElement === document.body || document.activeElement.id === 'nText') { const t = $('nText'); t?.blur(); t?.focus(); } });
     try { APP = await tauriInvoke('app_info'); } catch {} // which buttons a note has (Unsplash) and the Mac's title bar
     document.body.classList.toggle('on-mac', APP.platform === 'macos');
-    next();
+    up = true; next();
   }
   function openNote(it, give) {
     const wp = SOC.accounts.site; if (!wp) { openAccounts(); return; }
@@ -9808,7 +9831,7 @@
     let outAsk = null, moving = false, moveAgain = false;
     const out = canPopNote() ? {
       can: () => !el.dataset.busy,
-      start(hold) { outAsk = noteOut(it, pack(), hold, el.querySelector('.sheet').getBoundingClientRect()); },
+      start(hold) { outAsk = noteOut(it, pack(), hold, el.querySelector('.sheet').getBoundingClientRect()).then(ok => { if (ok) el.classList.add('pulled'); return ok; }); }, // unseen from then on, but kept until you let go, so the drag goes on
       async move() {
         if (moving) { moveAgain = true; return; }
         moving = true;
@@ -9816,16 +9839,18 @@
         moving = false;
       },
       async drop() {
-        if (await outAsk) { el.hidden = true; invoke('note_window_show').catch(() => {}); }
+        const ok = await outAsk;
+        if (ok) { el.hidden = true; invoke('note_window_show').catch(() => {}); }
         el.classList.remove('pulled');
+        return ok;
       },
     } : null;
-    if ($('nOut')) $('nOut').onclick = async () => { if (!out.can()) return; const was = el.querySelector('.sheet').getBoundingClientRect(); $('nOut').disabled = true; if (await noteOut(it, pack(), null, was)) el.hidden = true; else $('nOut').disabled = false; };
+    if ($('nOut')) $('nOut').onclick = async () => { if (!out.can()) return; const was = el.querySelector('.sheet').getBoundingClientRect(); $('nOut').disabled = true; if (await noteOut(it, pack(), null, was)) { el.hidden = true; invoke('note_window_show').catch(() => {}); } else $('nOut').disabled = false; };
     if (NOTE_WIN) {
       el.classList.add('floating');
       $('nBack').onclick = async () => { if (el.dataset.busy) return; const p = pack(); await noteTell('back', p); tauriInvoke('note_window_close').catch(() => {}); };
       $('nGrip').onpointerdown = e => { if (!e.button && !e.target.closest('button')) { e.preventDefault(); window.__TAURI__.window.getCurrentWindow().startDragging().catch(() => {}); } };
-    } else floatSheet(el, 'notePos', out);
+    } else { floatSheet(el, 'notePos', out); noteWarm(); }
     const fold = on => {
       el._resize(() => { el.querySelector('.sheet').classList.toggle('folded', on); $('nFold').textContent = on ? 'Open' : 'Tuck away'; }, !on);
       if (!on) text.focus();

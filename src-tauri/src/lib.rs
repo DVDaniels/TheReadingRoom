@@ -2607,6 +2607,8 @@ async fn open_player(_url: String, _title: String) -> Result<(), String> {
 pub struct NoteWindow {
     packet: Mutex<Option<serde_json::Value>>,
     hold: Mutex<Option<(f64, f64)>>,
+    /// Rung by the window's page once it has drawn the note it was handed (note_window_ready).
+    drawn: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
 }
 
 /// Where a window of size `w` goes: right of the app, else left of it, else at the screen's right edge, over the app.
@@ -2650,12 +2652,69 @@ fn note_float(app: &AppHandle) {
     });
 }
 
+/// The window, unseen until note_reveal, so its page is loaded by the time the note is dragged out.
+#[cfg(desktop)]
+fn note_build(app: &AppHandle) -> Result<tauri::WebviewWindow, String> {
+    let b = WebviewWindowBuilder::new(app, "note", WebviewUrl::App("index.html".into()))
+        .title("Note")
+        .initialization_script("window.__NOTE_WIN = true;")
+        .inner_size(520.0, 720.0)
+        .min_inner_size(360.0, 400.0)
+        .always_on_top(true)
+        .visible(false)
+        // dragged out, the button is still down: it gets the focus when it's let go (note_window_show)
+        .focused(false)
+        // it waits unseen while you write in the app, and must still answer at once after a while
+        .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
+        .disable_drag_drop_handler();
+    #[cfg(target_os = "macos")]
+    let b = b.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
+    b.build().map_err(|e| e.to_string())
+}
+
+/// Show the window without taking the focus from the app, where the mouse button is still down.
+#[cfg(desktop)]
+fn note_reveal(w: &tauri::WebviewWindow) {
+    #[cfg(target_os = "macos")]
+    {
+        let win = w.clone();
+        let _ = w.run_on_main_thread(move || {
+            if let Ok(p) = win.ns_window() {
+                let p = p as *mut objc2::runtime::AnyObject;
+                // SAFETY: on the main thread, with the live NSWindow of a window we hold
+                if !p.is_null() { let _: () = unsafe { objc2::msg_send![p, orderFrontRegardless] }; }
+            }
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = w.show();
+}
+
+/// A note was opened in the app: have its window ready, in case it's popped out. Loading it only then took about a
+/// second, and the drag seemed to stop at the edge (David, Jan 1, 2027).
+#[cfg(desktop)]
+#[tauri::command]
+async fn note_window_warm(app: AppHandle) {
+    if app.get_webview_window("note").is_none() { let _ = note_build(&app); }
+}
+
+/// The note was closed without popping out: let the unseen window go. One that's showing stays.
+#[cfg(desktop)]
+#[tauri::command]
+async fn note_window_cool(app: AppHandle) {
+    if let Some(w) = app.get_webview_window("note") {
+        if !w.is_visible().unwrap_or(true) { let _ = w.destroy(); }
+    }
+}
+
+/// Show a note in its own window. Answers once the note can be seen there, so the app keeps its copy on screen till then.
 #[cfg(desktop)]
 #[tauri::command]
 async fn note_window_open(app: AppHandle, packet: serde_json::Value, hold: Option<(f64, f64)>, size: Option<(f64, f64)>) -> Result<(), String> {
     let st = app.state::<NoteWindow>();
     *st.packet.lock().map_err(|e| e.to_string())? = Some(packet);
-    if let Some(w) = app.get_webview_window("note") {
+    let there = app.get_webview_window("note");
+    if let Some(w) = there.as_ref().filter(|w| w.is_visible().unwrap_or(false) || w.is_minimized().unwrap_or(false)) {
         let _ = app.emit_to("note", "note-next", ());
         let _ = w.unminimize();
         let _ = w.show();
@@ -2665,6 +2724,8 @@ async fn note_window_open(app: AppHandle, packet: serde_json::Value, hold: Optio
     // the window has room at its top for the Mac's three buttons, which the note inside the app doesn't
     let hold = hold.map(|(x, y)| (x, y + if cfg!(target_os = "macos") { 18.0 } else { 0.0 }));
     *st.hold.lock().map_err(|e| e.to_string())? = hold;
+    let (ring, drawn) = tokio::sync::oneshot::channel();
+    *st.drawn.lock().map_err(|e| e.to_string())? = Some(ring);
     let main = app.get_webview_window("main").ok_or("The window went missing.")?;
     let (mut w, mut h) = size.unwrap_or((520.0, 720.0));
     let mut at = (80.0, 80.0);
@@ -2681,21 +2742,22 @@ async fn note_window_open(app: AppHandle, packet: serde_json::Value, hold: Optio
             at = beside((p.x, p.y, s.width, s.height), screen, (w, h));
         }
     }
-    if let (Some(hold), Some(p)) = (hold, pointer(&app)) { at = (p.0 - hold.0, p.1 - hold.1); }
-    let b = WebviewWindowBuilder::new(&app, "note", WebviewUrl::App("index.html".into()))
-        .title("Note")
-        .initialization_script("window.__NOTE_WIN = true;")
-        .inner_size(w, h)
-        .min_inner_size(360.0, 400.0)
-        .position(at.0, at.1)
-        .always_on_top(true)
-        // dragged out, the button is still down: it gets the focus when it's let go (note_window_show)
-        .focused(hold.is_none())
-        .disable_drag_drop_handler();
-    #[cfg(target_os = "macos")]
-    let b = b.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
-    b.build().map_err(|e| e.to_string())?;
+    let win = match there { Some(w) => w, None => note_build(&app)? };
+    let _ = win.set_size(tauri::LogicalSize::new(w, h));
+    let _ = win.set_position(tauri::LogicalPosition::new(at.0, at.1));
+    let _ = app.emit_to("note", "note-next", ()); // a page still loading asks for the note by itself once it's up
+    // never wait for good: an empty window that fills in late is better than a note that won't come out
+    let _ = tokio::time::timeout(Duration::from_secs(4), drawn).await;
+    note_follow(&app); // where the pointer is by now
+    note_reveal(&win);
     Ok(())
+}
+
+/// The note's window has drawn the note it was handed.
+#[cfg(desktop)]
+#[tauri::command]
+async fn note_window_ready(app: AppHandle) {
+    if let Some(ring) = app.state::<NoteWindow>().drawn.lock().ok().and_then(|mut g| g.take()) { let _ = ring.send(()); }
 }
 
 /// The note is being dragged out of the app: its window keeps up with the pointer.
@@ -2747,6 +2809,15 @@ async fn note_window_close(app: AppHandle) {
 async fn note_window_open() -> Result<(), String> {
     Err("Not on this device.".into())
 }
+#[cfg(mobile)]
+#[tauri::command]
+async fn note_window_warm() {}
+#[cfg(mobile)]
+#[tauri::command]
+async fn note_window_cool() {}
+#[cfg(mobile)]
+#[tauri::command]
+async fn note_window_ready() {}
 #[cfg(mobile)]
 #[tauri::command]
 async fn note_window_move() {}
@@ -4857,6 +4928,12 @@ pub fn run() {
                 tauri::WindowEvent::Destroyed if window.label() == "note" => {
                     let _ = window.app_handle().emit_to("main", "note-window", serde_json::json!({ "kind": "gone" }));
                 }
+                // off the Mac, closing the app quits it: an unseen note window mustn't keep it running
+                tauri::WindowEvent::Destroyed if window.label() == "main" => {
+                    if let Some(w) = window.app_handle().get_webview_window("note") {
+                        if !w.is_visible().unwrap_or(true) { let _ = w.destroy(); }
+                    }
+                }
                 _ => {}
             }
             #[cfg(mobile)]
@@ -5122,6 +5199,9 @@ pub fn run() {
             open_live_chat,
             open_player,
             note_window_open,
+            note_window_warm,
+            note_window_cool,
+            note_window_ready,
             note_window_move,
             note_window_show,
             note_window_packet,
