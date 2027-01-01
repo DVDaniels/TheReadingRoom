@@ -1,6 +1,7 @@
 Version 1.4.8, YouTube test build. Everything in the regular beta, plus YouTube for The Reading Room Plus.
 
 NEW EVERYWHERE
+- Books: search the Library of Congress for free scanned books and read them here. In Library, type and press Return.
 - Indigo: a new dark theme, navy and violet, with its own app icon. Settings › Appearance.
 - Click a blogger's name above a post: their card shows your past conversations, and Message privately writes to them by Bluesky (Plus) or email.
 - The sidebar's dots and fold arrows line up.
@@ -10,8 +11,6 @@ NEW EVERYWHERE
 - Share a story to Tumblr from its Share menu (Plus).
 - Café: tap the name or picture of someone who replied to you to see their profile without losing your reply.
 - Read later and Annotated glow softly while something is waiting there.
-- Fellow readers explains what being on the list gets you.
-- Journal pages no longer fill in a goals list.
 
 ON THE MAC
 - A note slides straight out of the app with no stop at the edge, into its own window. Back in the app returns it.
@@ -43,13 +42,13 @@ GOOD TO KNOW
 - The app checks your channels when it opens and every 15 minutes.
 
 PLEASE TRY
+- Books, Library: search for thoreau and open a scan. Does it open again with Wi-Fi off?
 - Pick Indigo and its icon. Does everything read well?
 - On a blogger's card, are your past conversations right? Before you send a private message, is the address under their name really theirs?
 - Mac: drag a note by its top past the edge of the app. Does it slide out without a stop, and can you type right away?
 - Videos: tap a channel in the line above your videos, then All channels. Is this easier to use?
 - Share a story to Tumblr. Does the post have the story's title and picture?
 - Café, You: open the profile of someone who replied while you're writing back. Is your reply still there after?
-- Fold Library, then shrink the sidebar to icons. Does it stay folded?
 - Connect your channel. Do your numbers and video cards show on Home?
 
 Tell us what you find: readingroomapp.com/support
