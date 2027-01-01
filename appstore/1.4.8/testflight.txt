@@ -1,6 +1,8 @@
 Version 1.4.8 (test build). A shorter Videos page, tidier Settings, and a note that slides out of the app.
 
 NEW EVERYWHERE
+- YouTube videos no longer say Liked or Reposted when you liked or reposted a different one.
+- Café: the numbers on the sidebar and tabs match what you can see. Comments and likes from elsewhere get a button to the original, like See it on Bluesky.
 - Mac: in Videos, All channels has a ♪ Music switch that lists only the channels you marked as music. See their videos plays just those.
 - Today has one search box instead of two.
 - Books: the Library of Congress search is on Home too, and the magnifier searches books.
@@ -27,6 +29,7 @@ ON THE MAC
 - Arrow keys no longer type empty squares in text boxes.
 
 PLEASE TRY
+- Café: does the sidebar's number equal the numbers on its two tabs?
 - Journal: open On this day. Do the pictures look right, and does looking leave every entry unchanged?
 - Café, You: click a few names. Is your history with each person right?
 - Books, Library: search for thoreau and open a scan. Does it open again with Wi-Fi off?
