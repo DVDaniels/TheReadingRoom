@@ -22986,7 +22986,7 @@
     const f = $('headSearch'); if (!f) return;
     const head = f.closest('.head'), on = headSearchOn();
     // wide header: in the middle of the top row; medium: on the row with the buttons; narrow (iPhone): the Search tab
-    f.hidden = !on; head.classList.toggle('has-hs', on); head.classList.toggle('hs-row', on && head.clientWidth < 1060);
+    f.hidden = !on; head.classList.toggle('has-hs', on); head.classList.toggle('hs-row', on && head.clientWidth < 1320); // under 1320 the title, search and quote don't fit side by side
     if (on && document.activeElement !== $('hsQ')) $('hsQ').value = $('q').value;
   }
   if (window.ResizeObserver && $('headSearch')) new ResizeObserver(() => paintTidy()).observe($('headSearch').closest('.head'));
