@@ -7135,6 +7135,7 @@
     '|', ['spell', 'Check spelling', WR_SVG('<path d="M3 16l3.5-9 3.5 9M4.3 13h4.4"/><path d="M13 13.5l3 3 5.5-6.5"/>')]];
 
   async function wrLoad(force) {
+    if (S.view === 'site') loadSiteComments(true); // the card beside your drafts
     if (!wrSite() || WR.busy || (!force && WR.at && Date.now() - WR.at < 60e3)) return;
     WR.busy = true;
     try {
@@ -7298,8 +7299,8 @@
     const err = WR.err ? `<p class="wr-err" role="alert">${esc(WR.err)} <button class="b-link" type="button" data-wr="reload">Try again</button></p>` : '';
     return `<section class="brief myday writing site-tab" aria-label="${esc(name)}"><div class="md-top"><div class="md-top-row"><h2>${esc(wrHost())}</h2>
         <div class="md-modes"><button type="button" class="btn primary" data-wr="new" data-k="post">Write a post</button><button type="button" class="btn" data-wr="new" data-k="note">Write a note</button><button type="button" class="linkish" data-mkurl="${esc(wrSite().site)}">Open your site</button></div></div>
-      <p class="b-line">What’s on your site: your numbers, your drafts and what you posted lately. The folders in the sidebar list everything by kind and category.</p></div>
-      ${err}${yourBlogHtml()}<div class="md-quad">${wrDraftsHtml()}</div>${wrRecentHtml()}</section>`;
+      <p class="b-line">What’s on your site: your numbers, your drafts, ${onWp() ? 'the latest comments ' : ''}and what you posted lately. The folders in the sidebar list everything by kind and category.</p></div>
+      ${err}${yourBlogHtml()}<div class="md-quad${onWp() && WR.drafts && !WR.drafts.length ? ' no-drafts' : ''}">${wrDraftsHtml()}${siteTalkHtml()}</div>${wrRecentHtml()}</section>`;
   }
   function wrInviteHtml() {
     return `<section class="brief myday writing" aria-label="Writing"><section class="b-panel wr-invite"><p class="b-sub">The Reading Room Plus</p>
@@ -13038,7 +13039,9 @@
       else if (to) { replies++; events.push(`<button class="nb-ev" data-open="${esc(i.id)}"><b>${nbName(i)}</b> replied to <b>${isOwn(to.feed_id) ? 'you' : nbName(to)}</b></button>`); }
       else if (m) events.push(`<button class="nb-ev" data-open="${esc(i.id)}"><b>${nbName(i)}</b> mentioned <b>${nbFeedName(m.f)}</b></button>`);
     }
-    const yours = (SOC.conv?.posts || []).reduce((s, p) => s + (p.replies || 0), 0);
+    // New replies to you on Mastodon and Bluesky, until you've looked at You. It used to add up every reply your recent
+    // posts ever had, so it never went away (David, Jan 1). Mastodon calls a reply a mention; one that answers a post is a reply.
+    const yours = (SOC.conv?.replies || []).filter(r => Date.parse(r.created_at) > socialSeen() && (r.kind === 'reply' || (r.kind === 'mention' && r.network !== 'bluesky' && r.parent_id))).length;
     const nows = nowChanges(cut).slice(0, 3).map(({ f, k, n: c }) => `<button class="nb-ev now" data-talk="nowpage" data-k="${esc(k)}">${nbFace(f, 'nb-av sm')}<span><b>${esc(f.title)}</b> updated their /now page${c.added?.[0] ? `: <i>${esc(clipT(c.added[0], 70))}</i>` : ''}</span></button>`);
     const head = n ? `${n} new ${n === 1 ? 'post' : 'posts'} from ${ppl.size} ${ppl.size === 1 ? 'person' : 'people'}${first ? ' this week' : ''}` : `Nothing new yet${first ? '' : '. Here’s the last two weeks.'}`;
     // The news, as counts; click one to see who
@@ -13047,7 +13050,7 @@
     const talkLabel = [replies ? count(replies, 'blog reply', 'blog replies') : '', links ? count(links, 'mention', 'mentions') : ''].filter(Boolean).join(', ');
     const news = [
       events.length ? `<button data-talk="nbnews" data-k="talk" aria-expanded="${open === 'talk'}">${talkLabel}</button>` : '',
-      yours ? `<button data-talk="tab" data-tab="posts" title="Replies to your posts on Mastodon and Bluesky">${count(yours, 'reply', 'replies')} to you</button>` : '',
+      yours ? `<button data-talk="tab" data-tab="replies" title="See the new replies to you on Mastodon and Bluesky">${count(yours, 'new reply', 'new replies')} to you</button>` : '',
       nows.length ? `<button data-talk="nbnews" data-k="now" aria-expanded="${open === 'now'}">${count(nows.length, '/now update', '/now updates')}</button>` : '',
     ].filter(Boolean);
     const detail = open === 'talk' && events.length ? `<div class="nb-evs">${events.slice(0, 6).join('')}${events.length > 6 ? `<button class="nb-ev more" data-talk="nbonly" data-k="talk">${events.length - 6} more conversations</button>` : ''}</div>`
@@ -14430,6 +14433,37 @@
       <h3 class="sc-head">Recent</h3>
       ${recent.length ? recent.map(siteCmHtml).join('') : '<p class="note">No approved comments or Webmentions yet.</p>'}`;
   }
+  // Beside your drafts on the site tab (David, Jan 1: "un-utilized space next to drafts… recent comments?"): the newest
+  // few things people said on your site, ones waiting for approval first. Answered right there, with the same buttons
+  // and reply box as On your site; likes and plain links stay in the Café. WordPress only, like On your site.
+  const ST_MAX = 3;
+  function siteTalkHtml() {
+    if (!onWp()) return '';
+    if (!SOC.comments) setTimeout(() => loadSiteComments(true), 0);
+    const s = SOC.comments, here = c => !SC.gone.has(c.id) && (c.kind === 'comment' || (c.kind === 'mention' && (c.text || '').length > 2));
+    const all = [...(s?.held || []), ...(s?.comments || [])].filter(here), list = all.slice(0, ST_MAX);
+    const typing = SC.reply && !list.some(c => String(c.id) === SC.reply) && all.find(c => String(c.id) === SC.reply);
+    if (typing) list.push(typing); // newer ones arriving never take away the one you're answering
+    const b = (c, k, l) => `<button class="b-link" type="button" data-talk="sc" data-k="${k}" data-id="${c.id}">${l}</button>`;
+    const row = c => {
+      const held = c.status === 'hold', name = c.name || 'Someone', post = c.post_title || 'your post';
+      const canReply = s.moderate && (c.route !== 'webmention' || isWeb(c.source));
+      const who = `type="button" data-talk="sc" data-k="who" data-id="${c.id}"`, face = `${esc(name[0].toUpperCase())}`;
+      return `<li data-stc="${c.id}"${held ? ' class="held"' : ''}><button class="n-face" ${who} tabindex="-1" aria-hidden="true"><span class="nb-av md" style="--h:${hueFor(c.name)}">${isWeb(c.avatar) ? `<img class="nb-face-img" src="${esc(c.avatar)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}${face}</span></button>
+        <div class="st-main"><div class="st-by"><button class="n-name" ${who} title="See ${esc(c.name ? c.name + '’s' : 'their')} page and what you’ve said to each other"><b>${esc(name)}</b></button><time>${esc(fmtWhen(c.date))}</time></div>
+        ${c.text ? `<p class="st-text">${esc(c.text)}</p>` : ''}
+        <div class="st-foot"><p class="st-on">${held ? '<b>Waiting for approval</b> · ' : ''}${c.kind === 'mention' ? 'mentioned' : 'on'} <button class="linkish" type="button" data-talk="sc" data-k="post" data-url="${esc(c.link || c.post_link)}" title="Open it on your site">${esc(post)}</button></p>
+          ${canReply || held ? `<div class="st-acts">${held ? b(c, 'approved', 'Approve') : ''}${canReply ? b(c, 'reply', 'Reply') : ''}${held ? b(c, 'spam', 'Spam') : ''}</div>` : ''}</div>
+        ${SC.hint === String(c.id) ? '<p class="note sc-hint">Replied on your site. They may not see it unless they come back.</p>' : ''}${SC.reply === String(c.id) ? scReplyBox(c) : ''}</div></li>`;
+    };
+    const body = list.length ? `<ul class="st-list">${list.map(row).join('')}</ul>`
+      : !s ? '<p class="day-note">Looking at your site…</p>'
+      : SC.err ? `<p class="day-note">Your comments couldn’t be loaded. <button class="b-link" type="button" data-talk="sc" data-k="reload">Try again</button></p>`
+      : '<p class="day-note">No comments on your site yet. New ones show here.</p>';
+    return `<section class="b-panel wr-talk" aria-label="Recent comments"><div class="bp-head"><h3 class="b-sub">Recent comments</h3><span class="bp-meta">${siteWaiting() ? `${siteWaiting()} waiting` : ''}</span></div>${body}
+      ${list.length ? '<p class="day-note st-all"><button class="b-link" type="button" data-talk="sc" data-k="all">See them all in the Café</button></p>' : ''}</section>`;
+  }
+  const siteTalkPaint = () => { if (S.view === 'site' && !WR.sub) wrPaint(); };
   document.addEventListener('input', e => { if (e.target.id === 'scText' && SC.reply) setDraft('sc:' + SC.reply, e.target.value); });
   const scFind = id => [...(SOC.comments?.held || []), ...(SOC.comments?.comments || [])].find(c => String(c.id) === String(id));
   // take a comment off both lists; the waiting number only goes down if it was on the waiting one
@@ -14447,7 +14481,7 @@
     if (status === 'approved') SOC.comments.comments = [c, ...SOC.comments.comments].sort((a, b) => b.date.localeCompare(a.date));
     if (status === 'hold') SOC.comments.waiting = (SOC.comments.waiting || 0) + 1;
   }
-  const scPaint = () => { if (S.view === 'talk') { renderList(); renderRail(); } wfyRefresh(); };
+  const scPaint = () => { if (S.view === 'talk') { renderList(); renderRail(); } else if (S.view === 'site') { siteTalkPaint(); renderRail(); } wfyRefresh(); };
   // Spam and Trash: off the list at once; your site hears about it after 6 seconds, unless you press Undo
   function scLater(c, kind) {
     scFlush();
@@ -14507,6 +14541,8 @@
     const k = b.dataset.k;
     if (k === 'post') { openWeb(b.dataset.url); return; }
     if (k === 'visit') { scVisit(b.dataset.url, +b.dataset.year || 0); return; }
+    if (k === 'reload') { SC.err = ''; SOC.comments = null; siteTalkPaint(); loadSiteComments(); return; }
+    if (k === 'all') { SOC.tab = 'you'; SOC.youChip = siteModerates() ? 'comments' : ''; SOC.personFrom = null; selectView('talk'); $('main').scrollTo({ top: 0 }); return; }
     const c = scFind(b.dataset.id); if (!c) return;
     if (k === 'who') { openProfile('', c); return; }
     if (k === 'spam' || k === 'trash') { scLater(c, k); return; }
@@ -14601,6 +14637,16 @@
     const h = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
     return (isWeb(f.site) && h(f.site)) || h(f.url);
   };
+  // Just the comments on your site (the site tab asks for these alone). The newest request wins, and one that was
+  // for a site you've since switched away from is dropped. idle: not when one is already on its way, or came in the last minute.
+  function loadSiteComments(idle) {
+    const site = SOC.accounts.site?.site; if (!site || (idle && (!onWp() || SC.loading === site || (SOC.comments && Date.now() - (SC.at || 0) < 60e3)))) return;
+    const run = SC.run = (SC.run || 0) + 1, mine = () => run === SC.run && SOC.accounts.site?.site === site;
+    const done = () => { SC.loading = ''; SC.at = Date.now(); if (S.view === 'talk' || S.view === 'site') scPaint(); };
+    SC.loading = site;
+    invoke('site_comments').then(c => { if (!mine()) return; SOC.comments = c; SC.err = ''; youAlerts(); done(); })
+      .catch(e => { if (!mine()) return; SC.err = msg(e); if (!SOC.comments) SOC.comments = { comments: [], waiting: 0 }; done(); });
+  }
   // Your site's comments: when Conversations opens, and every 15 minutes for alerts
   function loadYouTube() {
     if (!SOC.accounts.youtube || !plusOk()) { SOC.yt = null; SOC.ytProfile = null; return; }
@@ -14613,7 +14659,7 @@
   function loadComments() {
     loadYouTube();
     if (!SOC.accounts.site) return;
-    invoke('site_comments').then(c => { SOC.comments = c; youAlerts(); if (S.view === 'talk') { renderList(); renderRail(); } }).catch(() => { if (!SOC.comments) SOC.comments = { comments: [], waiting: 0 }; });
+    loadSiteComments();
     // New Fellow readers waiting for your approval, like comments (only answers for the list's owner)
     invoke('readers_waiting').then(w => { RDR.waiting = Array.isArray(w) ? w : null; youAlerts(); renderRail(); if (S.view === 'readers') { renderHead(); renderList(); } }).catch(() => {});
     if (SOC.accounts.tumblr) invoke('tumblr_activity').then(t => { SOC.tumblr = t || []; SOC.tumblrErr = ''; youAlerts(); if (S.view === 'talk') { renderList(); renderRail(); } })
@@ -15409,6 +15455,8 @@
     if (k === 'who') { openProfile(b.dataset.k); return; }
     if (k === 'person') { const p = PEOPLE.get(b.dataset.k); if (p) openProfile('', p); return; }
     if (k === 'nbwho') { if (!b.dataset.feed) { SOC.nbWho = ''; renderList(); return; }
+      // from a person's sheet opened on the site tab: over to the Café, with a way back
+      if (S.view === 'site') { SOC.personFrom = { view: 'site', title: siteTabName() }; SOC.person = b.dataset.feed; SOC.personShown = 15; SOC.tab = 'blogs'; SOC.keepPerson = true; selectView('talk'); $('main').scrollTo({ top: 0 }); return; }
       if (!SOC.person) SOC.personFrom = { tab: SOC.tab, chip: SOC.youChip, top: $('main').scrollTop };
       SOC.person = b.dataset.feed; SOC.personShown = 15; SOC.tab = 'blogs'; renderList(); $('main').scrollTo({ top: 0 }); return; }
     if (k === 'nbback') { personBack(); return; }
@@ -22081,7 +22129,7 @@
   // Day One's export brought in. Entries are kept on the device and, with sync on, as one small file each in the
   // sync folder (journal.rs), so the Mac and the iPhone keep the same journal. Part of Plus, under Write.
   const JN = { entries: null, synced: false, busy: false, err: '', mode: 'timeline', q: '', tag: '', jr: '*', starred: false,
-    open: null, edit: false, look: false, draft: null, cal: null, day: '', otd: null, mapSel: null, map: null, shown: 40,
+    open: null, edit: false, look: false, tileY: new Map(), draft: null, cal: null, day: '', otd: null, mapSel: null, map: null, shown: 40,
     thumbs: new Map(), full: new Map(), placeQ: '', placeFound: null, at: 0, syncAt: 0, sort: 'new', has: new Set() };
   ICONS.journal = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h11a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6z"/><path d="M6 3v18M4 7h4M4 12h4M4 17h4"/><path d="M11 8h5"/></svg>';
   const JN_STAR = '<svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/></svg>';
@@ -22618,8 +22666,26 @@
     tiles.forEach((t, i) => {
       t.style.gridRowEnd = `span ${Math.ceil((hs[i] + gap) / row)}`;
       const tx = t.querySelector('.jc-text'); if (tx) tx.classList.toggle('cut', tx.scrollHeight > tx.clientHeight + 4);
+      if (tx) { tx.scrollTop = JN.tileY.get(t.dataset.jnopen) || 0; jnTileEnd(tx); }
     });
   }
+  // Reading a whole entry in its tile (David, Jan 1): long ones scroll on their own, with a thin scrollbar. (In the slim
+  // layout they show in full instead: there a tile fills the width, and a finger would catch on every one.)
+  const jnTileEnd = tx => tx.classList.toggle('end', tx.scrollTop + tx.clientHeight >= tx.scrollHeight - 4);
+  let jnRolled = null, jnOnBar = false;
+  document.addEventListener('scroll', e => {
+    if (S.view !== 'journal' || JN.mode !== 'otd' || JN.open != null) return;
+    const tx = e.target;
+    if (tx.classList?.contains('jc-text')) { JN.tileY.set(tx.closest('.jc-tile').dataset.jnopen, tx.scrollTop); jnTileEnd(tx); return; }
+    // While the page rolls by, a tile that comes under the pointer doesn't catch it; moving the mouse wakes the tiles
+    if (!IOS && (tx === $('main') || tx === $('listView'))) document.querySelector('#list .jn-collage')?.classList.add('rolling');
+  }, { capture: true, passive: true });
+  document.addEventListener('mousemove', e => {
+    const at = `${e.screenX},${e.screenY}`; if (at === jnRolled) return; // (browsers also send one when only the page moved)
+    jnRolled = at; document.querySelector('#list .jn-collage.rolling')?.classList.remove('rolling');
+  }, { passive: true });
+  // pressing the scrollbar isn't opening the entry
+  document.addEventListener('mousedown', e => { const tx = e.target.closest?.('.jc-text'); jnOnBar = !!tx && e.target === tx && e.clientX > tx.getBoundingClientRect().left + tx.clientWidth; }, true);
   window.addEventListener('resize', () => { if (S.view === 'journal' && JN.mode === 'otd' && JN.open == null) jnCollageFit(); });
   function jnCard(e) {
     const d = jnDate(e), { title, rest } = jnTitle(e), ph = (e.photos || [])[0];
@@ -23384,12 +23450,13 @@
     const hs = t.closest('[data-jnhas]'); if (hs) { const k = hs.dataset.jnhas; if (!k) { JN.has.clear(); JN.starred = false; JN.tag = ''; JN.q = ''; } else JN.has.has(k) ? JN.has.delete(k) : JN.has.add(k); JN.shown = 40; if (JN.mode === 'otd') JN.mode = 'timeline'; jnPaint(); if (k) { $('jnFilterMenu').hidden = false; } return; }
     const stb = t.closest('[data-jnstat]'); if (stb) { JN.mode = stb.dataset.jnstat; JN.shown = 40; jnPaint(); return; }
     const mode = t.closest('[data-jnmode]'); if (mode) { JN.mode = mode.dataset.jnmode; JN.shown = 40; jnPaint(); return; }
-    const open = t.closest('[data-jnopen]'); if (open) { JN.look = JN.mode === 'otd'; JN.lookY = [$('main').scrollTop, $('listView').scrollTop]; JN.open = open.dataset.jnopen; JN.edit = false; JN.placeFound = null; jnPaint(); $('main').scrollTo({ top: 0 }); $('listView').scrollTo({ top: 0 }); return; }
+    const open = t.closest('[data-jnopen]'); if (open && open.classList.contains('jc-tile') && (jnOnBar || window.getSelection()?.toString())) { jnOnBar = false; return; } // (the scrollbar, or picking out some words)
+    if (open) { JN.look = JN.mode === 'otd'; JN.lookY = [$('main').scrollTop, $('listView').scrollTop]; JN.open = open.dataset.jnopen; JN.edit = false; JN.placeFound = null; jnPaint(); $('main').scrollTo({ top: 0 }); $('listView').scrollTo({ top: 0 }); return; }
     const step = t.closest('[data-jnstep]'); if (step) { jnGo(+step.dataset.jnstep); return; }
     const tpl = t.closest('[data-jntpl]'); if (tpl) { if (menu) menu.hidden = true; jnFromTemplate(tpl.dataset.jntpl); return; }
     const day = t.closest('[data-jnday]'); if (day) { JN.day = JN.day === day.dataset.jnday ? '' : day.dataset.jnday; jnPaint(); return; }
     const cal = t.closest('[data-jncal]'); if (cal) { const n = +cal.dataset.jncal, now = new Date(); if (!n) JN.cal = { y: now.getFullYear(), m: now.getMonth() }; else { const d = new Date(JN.cal.y, JN.cal.m + n, 1); JN.cal = { y: d.getFullYear(), m: d.getMonth() }; } jnPaint(); return; }
-    const otd = t.closest('[data-jnotd]'); if (otd) { const n = +otd.dataset.jnotd; JN.otd = n ? addDays(JN.otd || new Date(), n) : null; jnPaint(); return; }
+    const otd = t.closest('[data-jnotd]'); if (otd) { JN.tileY.clear(); const n = +otd.dataset.jnotd; JN.otd = n ? addDays(JN.otd || new Date(), n) : null; jnPaint(); return; }
     const zoom = t.closest('[data-jnzoom]'); if (zoom) { if (zoom.dataset.jnzoom === 'fit') { JN.map = null; jnMapDraw(); } else jnMapZoom(+zoom.dataset.jnzoom); return; }
     const pin = t.closest('[data-jnpin]'); if (pin) { JN.mapSel = JN.mapGroups?.[+pin.dataset.jnpin]?.ids || null; jnPaint(); return; }
     const show = t.closest('[data-jnshow]'); if (show) { jnShowPhoto(jnCurrent(), +show.dataset.jnshow); return; }
@@ -23460,6 +23527,7 @@
     jnPaintMeta();
   }
   document.addEventListener('keydown', ev => {
+    if (S.view === 'journal' && (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') && ev.target.matches?.('.jc-tile')) { const tx = ev.target.querySelector('.jc-text.cut'); if (tx) { ev.preventDefault(); tx.scrollTop += ev.key === 'ArrowDown' ? 60 : -60; return; } }
     if (S.view === 'journal' && (ev.key === 'Enter' || ev.key === ' ') && ev.target.matches?.('.jc-tile')) { ev.preventDefault(); ev.target.click(); return; }
     if (ev.target.id === 'jnPlaceQ' && ev.key === 'Enter') { ev.preventDefault(); jnFindPlace(); }
     if (S.view === 'journal' && ev.target.id === 'jnText' && (ev.metaKey || ev.ctrlKey) && ['b', 'i'].includes(ev.key.toLowerCase())) { ev.preventDefault(); jnFormat(ev.key.toLowerCase()); }
@@ -23755,7 +23823,7 @@
     const f = $('headSearch'); if (!f) return;
     const head = f.closest('.head'), on = headSearchOn();
     // wide header: in the middle of the top row; medium: on the row with the buttons; narrow (iPhone): the Search tab
-    f.hidden = !on; head.classList.toggle('has-hs', on); head.classList.toggle('hs-row', on && head.clientWidth < 1060);
+    f.hidden = !on; head.classList.toggle('has-hs', on); head.classList.toggle('hs-row', on && head.clientWidth < 1320); // under 1320 the title, search and quote don't fit side by side
     if (on && document.activeElement !== $('hsQ')) $('hsQ').value = $('q').value;
   }
   if (window.ResizeObserver && $('headSearch')) new ResizeObserver(() => paintTidy()).observe($('headSearch').closest('.head'));
