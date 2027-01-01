@@ -32,6 +32,7 @@ mod daybook;
 mod deviceauth;
 mod journal;
 mod mybooks;
+mod locbooks;
 mod speech;
 mod spell;
 mod goodweb;
@@ -4072,6 +4073,49 @@ async fn book_pdf(app: AppHandle, state: State<'_, Shared>, slug: String) -> Res
     Ok(tauri::ipc::Response::new(my_book_bytes(&app, state.inner(), id, "pdf")?))
 }
 
+// ---- Free scans from the Library of Congress (locbooks.rs). A scan on your shelf is downloaded when you first open it,
+// on each device; it isn't copied into the sync folder, because one can be over 100 MB and the Library always has it.
+
+#[tauri::command]
+async fn loc_search(state: State<'_, Shared>, query: String, page: u32) -> Result<locbooks::Found, String> {
+    locbooks::search(&state.client, &query, page).await
+}
+
+#[tauri::command]
+async fn loc_size(state: State<'_, Shared>, pdf: String) -> Result<Option<u64>, String> {
+    Ok(locbooks::size(&state.client, &pdf).await)
+}
+
+/// Is this scan already on this device?
+#[tauri::command]
+fn loc_have(app: AppHandle, slug: String) -> bool {
+    slug.strip_prefix("local/").filter(|id| mybooks::safe_id(id))
+        .and_then(|id| my_books_local(&app).ok().map(|d| d.join(format!("{id}.pdf")).exists())).unwrap_or(false)
+}
+
+/// Download a scan to this device. The page hears how far it is through "loc-progress".
+#[tauri::command]
+async fn loc_get(app: AppHandle, state: State<'_, Shared>, pdf: String) -> Result<(), String> {
+    let slug = locbooks::slug_of(&pdf);
+    let tell = |got: u64, total: u64| { let _ = app.emit_to("main", "loc-progress", serde_json::json!({ "slug": slug, "got": got, "total": total })); };
+    let bytes = locbooks::download(&state.client, &pdf, tell).await?;
+    let to = my_books_local(&app)?.join(format!("{}.pdf", slug.trim_start_matches("local/")));
+    tauri::async_runtime::spawn_blocking(move || journal::write_atomic(&to, &bytes)).await.map_err(err)?
+        .map_err(|_| "Couldn’t save the book on this device. Check that there’s room for it.".to_string())
+}
+
+#[tauri::command]
+fn loc_stop() { locbooks::stop(); }
+
+/// Keep the picture of a scan's cover, so the shelf shows it without a connection
+#[tauri::command]
+async fn loc_cover(state: State<'_, Shared>, slug: String, url: String) -> Result<Option<String>, String> {
+    if !url.starts_with("https://tile.loc.gov/") || !slug.strip_prefix("local/").is_some_and(mybooks::safe_id) { return Ok(None); }
+    let got = cover_picture(&state.client, &url).await;
+    if let Some(d) = &got { let _ = db::set_meta(&state.db.lock().unwrap(), &format!("bookcover:{slug}"), d); }
+    Ok(got)
+}
+
 /// A book's file, to send to someone. Free classics come from Standard Ebooks (public domain, so anyone may have
 /// them); a book you added is read from this device. The page only offers your own file after you say it's yours to share.
 async fn book_file_bytes(app: &AppHandle, state: &Shared, slug: &str) -> Result<(Vec<u8>, &'static str), String> {
@@ -5125,6 +5169,12 @@ pub fn run() {
             set_badge,
             book_text,
             book_import,
+            loc_search,
+            loc_size,
+            loc_have,
+            loc_get,
+            loc_stop,
+            loc_cover,
             book_pdf,
             book_covers,
             book_cover_urls,
