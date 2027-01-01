@@ -19,6 +19,8 @@ pub struct Cm {
     /// The comment it answers (0: none, or not known from a comment feed)
     pub parent: i64,
     pub name: String,
+    /// The site they gave with their comment, when they gave one
+    pub url: String,
     pub text: String,
     pub date: String,
     pub link: String,
@@ -211,6 +213,7 @@ pub fn wp_comments(list: &Value, post_author: i64) -> Vec<Cm> {
                         id: c.get("id").and_then(|x| x.as_i64()).unwrap_or(0),
                         parent: c.get("parent").and_then(|x| x.as_i64()).unwrap_or(0),
                         name: st(c, "author_name"),
+                        url: st(c, "author_url"),
                         text: feeds::plain(c.get("content").and_then(|x| x.get("rendered")).and_then(|x| x.as_str()).unwrap_or_default(), 600),
                         date: if d.is_empty() || d.ends_with('Z') { d } else { format!("{d}Z") },
                         link: st(c, "link"),
@@ -249,7 +252,7 @@ pub fn feed_comments(body: &[u8]) -> Vec<Cm> {
                 .or_else(|| e.summary.as_ref().map(|s| s.content.clone()))
                 .unwrap_or_default();
             let date = e.published.or(e.updated).map(|d| d.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)).unwrap_or_default();
-            Some(Cm { id, parent: 0, name, text: feeds::plain(&text, 600), date, link, writer: false })
+            Some(Cm { id, parent: 0, name, url: String::new(), text: feeds::plain(&text, 600), date, link, writer: false })
         })
         .collect();
     out.sort_by(|a, b| a.date.cmp(&b.date));
@@ -286,7 +289,7 @@ pub async fn thread(client: &reqwest::Client, url: &str) -> Result<Thread, Strin
         let mut all = Vec::new();
         let mut ok = false;
         for page in 1..=3 {
-            let q = format!("post={id}&per_page=100&page={page}&orderby=date_gmt&order=asc&_fields=id,parent,author,author_name,date_gmt,content,link");
+            let q = format!("post={id}&per_page=100&page={page}&orderby=date_gmt&order=asc&_fields=id,parent,author,author_name,author_url,date_gmt,content,link");
             match json(client, &rest(&api, "wp/v2/comments", &q)).await {
                 Ok(v) => {
                     ok = true;
@@ -367,12 +370,13 @@ mod tests {
     fn reads_wordpress_comments() {
         let v: Value = serde_json::from_str(r#"[
           {"id":10,"parent":0,"author":0,"author_name":"David","date_gmt":"2026-12-15T14:02:00","content":{"rendered":"<p>Parmesan rind?</p>"},"link":"https://j/#comment-10"},
-          {"id":11,"parent":10,"author":1,"author_name":"Jess","date_gmt":"2026-12-16T09:00:00","content":{"rendered":"<p>Always &amp; forever.</p>"},"link":"https://j/#comment-11"}]"#).unwrap();
+          {"id":11,"parent":10,"author":1,"author_name":"Jess","author_url":"https://jess.example/","date_gmt":"2026-12-16T09:00:00","content":{"rendered":"<p>Always &amp; forever.</p>"},"link":"https://j/#comment-11"}]"#).unwrap();
         let c = wp_comments(&v, 1);
         assert_eq!(c.len(), 2);
         assert_eq!(c[1].parent, 10);
         assert!(c[1].writer && !c[0].writer);
         assert_eq!(c[1].text, "Always & forever.");
+        assert_eq!((c[0].url.as_str(), c[1].url.as_str()), ("", "https://jess.example/"));
         assert_eq!(c[0].date, "2026-12-15T14:02:00Z");
     }
 
