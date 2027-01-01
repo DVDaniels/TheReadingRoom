@@ -22510,7 +22510,7 @@
       usesUnreadFilter() ? ['Mark everything here read', 'mark all read clear', () => $('markAll').click(), ''] : null,
       have.has('write') ? ['Write a blog post', 'new post writing note', () => selectView('write'), ''] : null,
       ['Settings', 'preferences options', () => openSettings(), ''],
-      ['Settings: Appearance', 'text size font width colors theme app icon unread dot numbers', () => openSettings('look'), ''],
+      ['Settings: Appearance', 'font size text size article font width colors theme app icon unread dot numbers', () => openSettings('look'), ''],
       ['Settings: Sidebar', 'show hide tabs turn off', () => openSettings('side'), ''],
       ['Settings: Connections', 'mastodon bluesky wordpress site account plus sync icloud', () => openSettings('conn'), ''],
       ['Settings: Experimental', 'my day email morning edition help wanted', () => openSettings('exp'), ''],
