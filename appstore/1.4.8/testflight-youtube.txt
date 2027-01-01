@@ -1,6 +1,7 @@
 Version 1.4.8, YouTube test build. Everything in the regular beta, plus YouTube for The Reading Room Plus.
 
 NEW EVERYWHERE
+- Notes posted to Tumblr show the story's picture on the link card.
 - Books: search the Library of Congress for free scanned books and read them here. In Library, type and press Return.
 - Indigo: a new dark theme, navy and violet, with its own app icon. Settings › Appearance.
 - Click a blogger's name above a post: their card shows your past conversations, and Message privately writes to them by Bluesky (Plus) or email.
@@ -46,8 +47,7 @@ PLEASE TRY
 - Pick Indigo and its icon. Does everything read well?
 - On a blogger's card, are your past conversations right? Before you send a private message, is the address under their name really theirs?
 - Mac: drag a note by its top past the edge of the app. Does it slide out without a stop, and can you type right away?
-- Videos: tap a channel in the line above your videos, then All channels. Is this easier to use?
-- Share a story to Tumblr. Does the post have the story's title and picture?
+- Post a note about a story with a picture to your site and Tumblr. Does Tumblr's card show the picture?
 - Café, You: open the profile of someone who replied while you're writing back. Is your reply still there after?
 - Connect your channel. Do your numbers and video cards show on Home?
 
