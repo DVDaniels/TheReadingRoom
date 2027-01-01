@@ -2398,6 +2398,11 @@ const LIKE_PAGES: &[&str] = &["/likes/", "/liked-posts/", "/liked/", "/bookmarks
 
 /// The addresses a page marks as liked or bookmarked, in page order, up to 200.
 fn liked_links(html: &str, base: &url::Url) -> Vec<String> {
+    marked_links(html, base, &["u-like-of", "u-bookmark-of"])
+}
+
+/// The outside links on a page that carry one of these microformat classes, in order, once each.
+fn marked_links(html: &str, base: &url::Url, classes: &[&str]) -> Vec<String> {
     static A: OnceLock<regex::Regex> = OnceLock::new();
     static CLS: OnceLock<regex::Regex> = OnceLock::new();
     static HREF: OnceLock<regex::Regex> = OnceLock::new();
@@ -2408,7 +2413,7 @@ fn liked_links(html: &str, base: &url::Url) -> Vec<String> {
     for tag in a.find_iter(html) {
         let t = tag.as_str();
         let Some(c) = cls.captures(t) else { continue };
-        if !c[1].split_whitespace().any(|k| k == "u-like-of" || k == "u-bookmark-of") { continue }
+        if !c[1].split_whitespace().any(|k| classes.contains(&k)) { continue }
         let Some(h) = href.captures(t) else { continue };
         let h = html_escape::decode_html_entities(&h[1]).to_string();
         let Ok(u) = base.join(&h) else { continue };
@@ -3299,6 +3304,14 @@ pub async fn site_post_gone(url: String) -> bool {
         Ok(r) => matches!(r.status().as_u16(), 404 | 410),
         Err(_) => false,
     }
+}
+
+/// The post one of your reposts passes along, read from the repost's own page (its u-repost-of link).
+#[tauri::command]
+pub async fn site_repost_of(url: String) -> Option<String> {
+    let base = url::Url::parse(url.trim()).ok().filter(|u| matches!(u.scheme(), "http" | "https"))?;
+    let (body, _, _) = tokio::time::timeout(Duration::from_secs(15), crate::feeds::get(client(), base.as_str())).await.ok()?.ok()?;
+    marked_links(&String::from_utf8_lossy(&body), &base, &["u-repost-of"]).into_iter().next()
 }
 
 /// A video's title from its site (YouTube or Vimeo), for a card that plays it.
@@ -4542,6 +4555,14 @@ mod their_likes_tests {
         assert!(super::link_card("https://b.blog/p/", "A post", "B", "", super::CardKind::Bookmark).contains("u-bookmark-of"));
         let r = super::link_card("https://b.blog/p/", "A post", "B", "", super::CardKind::Reply);
         assert!(r.contains("u-in-reply-to h-cite") && !r.contains("u-bookmark-of") && !r.contains("Reposted"));
+    }
+
+    #[test]
+    fn a_repost_page_says_what_it_reposts() {
+        let base = url::Url::parse("https://me.blog/notes/1/").unwrap();
+        let html = r#"<a href="https://other.blog/">x</a><p>↻ Reposted <a class="u-repost-of h-cite" href="https://www.youtube.com/watch?v=BOgmqTLPku0&#038;t=5">V</a></p>"#;
+        assert_eq!(super::marked_links(html, &base, &["u-repost-of"]), vec!["https://www.youtube.com/watch?v=BOgmqTLPku0&t=5"]);
+        assert!(super::liked_links(html, &base).is_empty());
     }
 
     #[test]

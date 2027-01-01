@@ -390,7 +390,14 @@
 
   // ---- POSSE copies: a toot or skeet that only shares a post you already get from the writer's blog folds into it.
   // Someone else sharing it with a few words of their own stays; a bare share by someone else folds too.
-  const normU = u => (u || '').toLowerCase().replace(/^https?:\/\/(www\.)?/, '').replace(/[?#].*$/, '').replace(/\/$/, '');
+  // What comes after the ? is dropped (tracking, mostly), except the part that says which page it is: every YouTube
+  // video is youtube.com/watch, and only v= tells them apart (video ids keep their capitals). Same for ?p=, ?page_id=, ?id=.
+  const normU = u => {
+    const s = (u || '').replace(/#.*$/, ''), q = s.indexOf('?');
+    const base = (q < 0 ? s : s.slice(0, q)).toLowerCase().replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
+    const m = q < 0 ? null : /[?&;](v|p|page_id|id)=([\w-]+)/i.exec(s.slice(q));
+    return m ? `${base}?${m[1].toLowerCase()}=${m[2]}` : base;
+  };
   let FOLD = { items: null };
   function folds() {
     if (FOLD.items === S.items && FOLD.feeds === S.feeds && FOLD.pv === PV) return FOLD;
@@ -7933,7 +7940,7 @@
 
   // ------------------------------------------------------------ Mastodon and Bluesky: share with a note, and talk
   // Accounts belong to the person: they sign in to their own server, and the sign-in stays in this device's Keychain.
-  async function loadAccounts() { try { SOC.accounts = await invoke('social_accounts'); } catch { SOC.accounts = {}; } PLUS.accountsReady = true; plusGraceCheck(); }
+  async function loadAccounts() { try { SOC.accounts = await invoke('social_accounts'); } catch { SOC.accounts = {}; } PLUS.accountsReady = true; plusGraceCheck(); if (!marksFixed) { marksFixed = true; setTimeout(fixMarks, 6000); } }
   async function loadConversations(quiet) {
     if (!anySocial() || SOC.loading) return;
     SOC.loading = true; if (!quiet && S.view === 'talk') renderList();
@@ -11526,6 +11533,34 @@
     }
     if (changed) { savePrefs(); renderList(); paintReaderTalk(); }
   }
+  // Until Jan 1, 2027 a like or repost of one YouTube video was kept under youtube.com/watch, which is every video, so
+  // new ones said Liked and Reposted. Those marks are moved to the right post: a repost by what your note says it
+  // reposts, likes by your Likes page. When your site can't be read they wait for the next time (nothing matches them).
+  const STALE_MARK = /^(?:(?:m\.|music\.)?youtube\.com\/watch|news\.ycombinator\.com\/item|[^/?]+)$/;
+  let marksFixed = false; // once a session
+  async function fixMarks() {
+    const stale = o => Object.keys(o || {}).filter(k => STALE_MARK.test(k)), site = SOC.accounts?.site?.site;
+    if (!isWeb(site)) return;
+    let changed = false;
+    for (const k of stale(S.prefs.reposts)) {
+      const r = S.prefs.reposts[k], to = await invoke('site_repost_of', { url: r.url }).catch(() => null);
+      if (!to || S.prefs.reposts[k] !== r || normU(to) === k) continue;
+      const next = { ...S.prefs.reposts }; delete next[k]; next[normU(to)] = next[normU(to)] || r;
+      S.prefs.reposts = next; changed = true;
+    }
+    if (stale(S.prefs.likes).some(k => k.includes('/')) && SOC.accounts.wordpress) {
+      const mine = (await invoke('people_likes', { sites: [site] }).catch(() => []))?.[0]?.links;
+      if (mine?.length) {
+        const next = { ...S.prefs.likes };
+        for (const k of stale(next).filter(x => x.includes('/'))) {
+          for (const n of mine.map(normU)) if (n.startsWith(k + '?') && !next[n]) next[n] = next[k];
+          delete next[k];
+        }
+        S.prefs.likes = next; changed = true;
+      }
+    }
+    if (changed) { savePrefs(); PV++; renderList(); paintReaderTalk(); }
+  }
   async function openRepost(it) {
     const f = nbWho(it), host = SOC.accounts.site.site.replace(/^https?:\/\//, '').replace(/\/$/, '');
     const prev = repostOf(it);
@@ -13939,7 +13974,7 @@
     return ysRow('flickr', 'Flickr', `flickr.com/photos/${p?.handle || a.handle}`, p?.url || a.site,
       p ? ysNums([[p.views, 'Views'], [p.following, 'Following'], [p.photos, 'Photos']]) : ysWait(SOC.flProfileErr, 'Flickr'));
   }
-  const normLink = u => (u || '').replace(/^https?:\/\/(www\.)?/, '').replace(/[?#].*$/, '').replace(/\/$/, '').toLowerCase();
+  const normLink = normU;
   const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
   // (by their name: the handles differ from one network to the other)
   const samePerson = n => (n.author.name || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '') || n.author.handle;
