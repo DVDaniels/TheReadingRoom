@@ -1163,7 +1163,7 @@
     $('fAll').textContent = onVid ? 'All videos' : 'All';
     if (onVid !== ($('seg').firstElementChild === $('fUnread'))) $('seg').insertBefore(onVid ? $('fUnread') : $('fAll'), $('seg').firstElementChild);
     { const t = onVid ? 'Mark all watched' : 'Mark all read'; const b = $('markAll'); b.title = t; b.setAttribute('aria-label', t); b.dataset.moreLabel = t; }
-    if (!onMail) $('q').placeholder = onVid ? 'Search videos' : 'Search stories';
+    if (!onMail) $('q').placeholder = onVid ? 'Search videos' : S.view === 'books' ? 'Search books' : 'Search stories';
     $('seg').hidden = !usesUnreadFilter();
     $('markAll').hidden = !usesUnreadFilter();
     $('refresh').querySelector('.lbl').textContent = S.refreshing ? 'Refreshing…' : 'Refresh';
@@ -2956,6 +2956,7 @@
     return list;
   }
   function bookHomeHtml() {
+    if ((B.q || '').trim()) return libraryHtml(true);
     const now = readingNowList(), next = allBooks().filter(b => shelfOf(b.slug) === 'next' && b.slug !== currentBook()), done = allBooks().filter(b => shelfOf(b.slug) === 'done').sort((a, b) => lastRead(b.slug).localeCompare(lastRead(a.slug)));
     const cont = b => { const p = bookPos(b.slug), pct = bookPct(b.slug);
       return `<div class="hm-cont"><button class="hm-cv" type="button" data-book="open" data-slug="${esc(b.slug)}" aria-label="${p ? 'Continue' : 'Start'} ${esc(b.title)}" title="${esc(b.title)} · ${esc(b.author)}">${bkCover(b)}</button>
@@ -2964,7 +2965,7 @@
     const small = (b, k) => `<div class="hm-small"><button class="hm-cv" type="button" data-book="page" data-slug="${esc(b.slug)}" aria-label="${esc(b.title)}" title="${esc(b.title)} · ${esc(b.author)}">${bkCover(b, true)}${bookIsNew(b) ? '<b class="bk-new">New</b>' : ''}${k === 'done' ? `<span class="bk-donebadge" title="Finished">${BI.check}</span>` : ''}</button>
         <div class="hm-meta"><span>${esc(b.author.split(' ').slice(-1)[0] || '')}</span><button type="button" class="hm-more" data-book="menu" data-slug="${esc(b.slug)}" aria-haspopup="menu" aria-label="More for ${esc(b.title)}">${BI.more}</button></div></div>`;
     const head = (t, lib) => `<h2 class="hm-h"><button type="button" class="hm-link" data-book="libgo" data-l="${lib}">${t}${BI.chev}</button></h2>`;
-    return `${head('Continue', 'now')}
+    return `<div class="hm-find">${bookSearchBox()}</div>${head('Continue', 'now')}
       ${now.length ? `<div class="hm-row hm-big" data-shelf="now">${now.map(cont).join('')}</div>` : `<p class="hm-empty">Nothing open right now. Pick a book from Want to Read, or find one in your Library.</p>`}
       ${head('Want to Read', 'next')}
       ${next.length ? `<div class="hm-row" data-shelf="next">${next.map(b => small(b, 'next')).join('')}</div>` : `<p class="hm-empty">Books you want to read next wait here. Use ••• on any book, then Want to Read.</p>`}
@@ -3002,7 +3003,10 @@
     if (s === 'author') return list.slice().sort((a, b) => (a.author.split(' ').pop() || '').localeCompare(b.author.split(' ').pop() || '') || key(a).localeCompare(key(b)));
     return list.slice().sort((a, b) => (lastRead(b.slug) || bookAddedAt(b)).localeCompare(lastRead(a.slug) || bookAddedAt(a)));
   }
-  function libraryHtml() {
+  // The one book search, on Home and in Library
+  const bookSearchBox = () => `<label class="lib-search">${BI.search}<input id="libSearch" type="search" placeholder="Search books" enterkeyhint="search" aria-label="Search your books and the Library of Congress" value="${esc(B.q || '')}" autocomplete="off" spellcheck="false"></label>`;
+  // On Home, what you search for takes the page's place until the box is empty again
+  function libraryHtml(home) {
     const k = libKey(), q = (B.q || '').trim().toLowerCase();
     let list = sortBooks(q ? allBooks() : libBooks(k));
     if (q) list = list.filter(b => `${b.title} ${b.author}`.toLowerCase().includes(q));
@@ -3012,8 +3016,8 @@
       ${B.newCol ? `<form class="lib-newcol" id="newColForm"><input id="newColName" placeholder="Name" maxlength="40" autocomplete="off"><button class="btn primary" type="submit">Add</button></form>` : `<button type="button" class="lib-add" data-book="newcol">${BI.plus}New collection</button>`}</nav>`;
     const sortName = { recent: 'Recent', title: 'Title', author: 'Author' }[libSort()];
     const shelfLook = store.get('booksLayout') === 'shelf';
-    const tools = `<div class="lib-top"><h2>${q ? 'Search' : esc(libName(k))}</h2>
-      <label class="lib-search">${BI.search}<input id="libSearch" type="search" placeholder="Search books" enterkeyhint="search" aria-label="Search your books and the Library of Congress" value="${esc(B.q || '')}" autocomplete="off" spellcheck="false"></label>
+    const tools = home ? `<div class="hm-find">${bookSearchBox()}</div>` : `<div class="lib-top"><h2>${q ? 'Search' : esc(libName(k))}</h2>
+      ${bookSearchBox()}
       <button class="btn" type="button" data-book="sort" aria-haspopup="menu">Sort: ${sortName}</button>
       ${k === 'all' && !q ? `<button class="btn" type="button" data-book="layout" data-l="${shelfLook ? 'grid' : 'shelf'}" aria-pressed="${shelfLook}" title="Covers standing on wooden shelves">${BI.lib}<span>Shelf look</span></button>` : ''}
       <button class="btn${B.edit ? ' primary' : ''}" type="button" data-book="edit">${B.edit ? 'Done' : 'Edit'}</button>
@@ -3030,7 +3034,7 @@
       <button class="btn" type="button" data-book="bulkcol" aria-haspopup="menu"${n ? '' : ' disabled'}>Add to collection…</button>
       ${k.startsWith('col:') ? `<button class="btn" type="button" data-book="bulkout"${n ? '' : ' disabled'}>Take out of ${esc(libName(k))}</button>` : ''}
       <button class="btn danger-x" type="button" data-book="bulkdel"${n && [...B.sel].some(x => !BOOKS.some(b => b.slug === x)) ? '' : ' disabled'}>Remove</button></div>` : '';
-    return `<div class="lib${isPhone() ? ' lib-phone' : ''}">${side}<div class="lib-main">${tools}${q ? `<h3 class="loc-h">Your books${list.length ? `<span>${list.length}</span>` : ''}</h3>` : ''}${grid}${editBar}${q && !B.edit ? locHtml() : ''}
+    return `<div class="${home ? 'lib-home' : `lib${isPhone() ? ' lib-phone' : ''}`}">${home ? '' : side}<div class="lib-main">${tools}${q ? `<h3 class="loc-h">Your books${list.length ? `<span>${list.length}</span>` : ''}</h3>` : ''}${grid}${editBar}${q && !B.edit ? locHtml() : ''}
       ${k === 'all' && !q ? `<div class="shelf-intro"><p>Free classics, beautifully produced by <a href="https://standardebooks.org/">Standard Ebooks</a> and free of copyright in the US, and the books you bring yourself. Each one reads without a connection, and the app remembers your place.</p></div>${addHtml()}` : ''}</div></div>`;
   }
   // ---- A book's page: the cover big, where you are, how long it is, your highlights
@@ -4051,7 +4055,7 @@
       return;
     }
     if (k === 'menu') { bookMenu(b, b.dataset.slug); return; }
-    if (k === 'mode') { B.mode = b.dataset.m; store.set('booksMode', B.mode); B.searching = false; B.edit = false; B.detail = B.locPage = null; renderHead(); renderList(); $('main').scrollTo({ top: 0 }); return; }
+    if (k === 'mode') { B.mode = b.dataset.m; store.set('booksMode', B.mode); B.q = ''; B.searching = false; B.edit = false; B.detail = B.locPage = null; renderHead(); renderList(); $('main').scrollTo({ top: 0 }); return; }
     if (k === 'choose') {
       const menu = $('replyMenu'), cur = currentBook();
       menu.innerHTML = `<p class="menu-head">Currently reading</p>${allBooks().map(x => `<button type="button" data-pick="${esc(x.slug)}"${x.slug === cur ? ' aria-current="true"' : ''}>${x.slug === cur ? '✓ ' : ''}${esc(x.title)}${(S.prefs.finished || {})[x.slug] ? ' (finished)' : ''}</button>`).join('')}`;
@@ -22778,6 +22782,8 @@
   }
   function openQ() {
     if (headSearchOn()) { $('hsQ').focus(); $('hsQ').select(); return; }
+    // Books has a search of its own: your books, and the Library of Congress. The story search finds nothing there.
+    if (S.view === 'books') { if (B.open) return; const f = $('libSearch'); if (f) { f.scrollIntoView({ block: 'nearest' }); f.focus(); f.select(); } else bookAction({ dataset: { book: 'tabsearch' } }); return; }
     const tools = $('q').closest('.tools'); tools.classList.add('q-keep'); paintTidy(); $('q').focus(); $('q').select();
   }
   // The round magnifier opens the story search in its place (it had no click handler, so it did nothing: David, Dec 12).
