@@ -1,17 +1,27 @@
-Version 1.4.8 (test build). Keep your note beside the article.
+Version 1.4.8 (test build). A shorter Videos page, tidier Settings, and a note that slides out of the app.
 
-NEW ON THE MAC: A NOTE IN ITS OWN WINDOW
-- Drag the top of a note past the edge of the app, or press Pop out, and it becomes its own window. Read and scroll the article while you write.
-- While you're in the app the note stays on top of it. In another app it doesn't get in the way.
-- Back in the app puts it back. Your words, title, photo and checked boxes go with it both ways.
+NEW EVERYWHERE
+- Videos is much shorter: what's live, the calendar and a small channel search share one box. Your channels is one line above your videos. Tap one to see only its videos.
+- A channel's page shows Telegram and Patreon buttons when the channel gives those addresses.
+- Settings is in sections that open and close, with Start simple at the top.
+- Share a story to Tumblr from its Share menu (Plus).
+- Café: tap the name or picture of someone who replied to you to see their profile without losing your reply.
+- Read later and Annotated glow softly while something is waiting there.
+- Fellow readers explains what being on the list gets you.
+- Journal pages no longer fill in a goals list.
+- iPhone: the tab bar no longer covers the end of the Share menu.
 
-FIXED ON THE MAC
-- Pressing an arrow key at the start or end of a text box no longer types an empty square.
+ON THE MAC
+- A note slides straight out of the app with no stop at the edge, into its own window. Back in the app returns it.
+- With the sidebar shrunk to icons (iPad too), folded groups stay folded.
+- Arrow keys no longer type empty squares in text boxes.
 
-PLEASE TRY (MAC)
-- Open a story, start a note and drag it out of the app. Does it follow the pointer, and can you type right away?
-- Click and scroll in the app: does the note stay on top? Try it in full screen too.
-- Press Back in the app, then close a note's window with its red button and open the note again. Is everything still there?
-- In a note's title, press the left arrow a few times at the very start. Nothing should appear.
+PLEASE TRY
+- Mac: drag a note by its top past the edge of the app. Does it slide out without a stop, and can you type right away?
+- Videos: tap a channel in the line above your videos, then All channels. Is this easier to use?
+- Settings: can you find what you're looking for?
+- Share a story to Tumblr. Does the post have the story's title and picture?
+- Café, You: open the profile of someone who replied while you're writing back. Is your reply still there after?
+- Fold Library, then shrink the sidebar to icons. Does it stay folded?
 
 Tell us what you find: readingroomapp.com/support
