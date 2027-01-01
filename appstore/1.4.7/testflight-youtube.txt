@@ -1,5 +1,10 @@
 Version 1.4.7, YouTube test build. Everything in the regular beta, plus YouTube for The Reading Room Plus.
 
+FIXED: THE PAGE STAYS PUT
+- New stories, replies and pictures no longer push what you're reading down the page while feeds update. Most noticeable in Café.
+- Going back from a story returns you to the same spot, even if new ones came in.
+- Please try: scroll partway down Café while feeds are updating. The post you're on should stay where it is.
+
 CONNECT YOUR CHANNEL
 1. Turn on Plus. In TestFlight, buying is a free test purchase: nothing is charged.
 2. Settings › Connections › Connect YouTube. Sign in on Google's page and approve.
