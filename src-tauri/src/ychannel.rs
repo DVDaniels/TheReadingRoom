@@ -323,7 +323,7 @@ fn channel_numbers(c: &Value) -> Value {
 /// A channel (the one in use if none is named) and its latest uploads (newest first, 50 at a time, YouTube's most; `page` continues
 /// a list). `channel` in the answer says which channel it is, so a list that arrives after you switched is ignored.
 #[tauri::command]
-pub async fn youtube_channel(page: Option<String>, channel: Option<String>) -> Result<Value, String> {
+pub async fn youtube_my_channel(page: Option<String>, channel: Option<String>) -> Result<Value, String> {
     let id = pick(channel.as_deref())?;
     let mut s = channel_of(&id)?;
     let ch = api(&id, reqwest::Method::GET, "/channels?part=snippet,statistics,contentDetails&mine=true", None).await?;

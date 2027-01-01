@@ -50,11 +50,14 @@ pub async fn discover(client: &reqwest::Client, target: &str) -> Option<String> 
     let e = endpoint_in(&link, &body[..body.len().min(400_000)], &base)?;
     // only real web addresses, and never a local one
     let u = url::Url::parse(&e).ok()?;
-    let host = u.host_str().unwrap_or("").to_ascii_lowercase();
-    if !matches!(u.scheme(), "http" | "https") || host == "localhost" || host.ends_with(".local") || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback() || match ip { std::net::IpAddr::V4(v) => v.is_private() || v.is_link_local(), _ => false }) {
-        return None;
-    }
-    Some(e)
+    public_address(&u).then_some(e)
+}
+
+/// A real web address, never one on this computer or the local network
+pub fn public_address(u: &url::Url) -> bool {
+    let host = u.host_str().unwrap_or("").trim_matches(['[', ']']).to_ascii_lowercase();
+    matches!(u.scheme(), "http" | "https") && !host.is_empty() && host != "localhost" && !host.ends_with(".local")
+        && !host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback() || match ip { std::net::IpAddr::V4(v) => v.is_private() || v.is_link_local(), _ => false })
 }
 
 /// Send one Webmention. Ok(false) when the target doesn't take Webmentions.
@@ -135,6 +138,15 @@ pub async fn wm_mentions(url: String) -> Result<Vec<Reaction>, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn local_addresses_are_refused() {
+        let ok = |a: &str| super::public_address(&url::Url::parse(a).unwrap());
+        assert!(ok("https://cdn.bsky.app/img/feed_thumbnail/plain/x@jpeg"));
+        for a in ["http://localhost:8080/a.jpg", "http://127.0.0.1/a.jpg", "http://192.168.1.4/a.jpg", "http://nas.local/a.jpg", "http://[::1]/a.jpg", "file:///etc/hosts"] {
+            assert!(!ok(a), "{a}");
+        }
+    }
+
     #[test]
     fn finds_the_endpoint() {
         let base = url::Url::parse("https://ex.blog/post/1").unwrap();
