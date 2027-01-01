@@ -7377,3 +7377,72 @@ html[data-skin="midnight"] { --glow: #FFD166; }
 /* the tab you're on is already highlighted */
 .nav button[aria-current="true"] .navicon.glow { color: inherit; }
 .nav button[aria-current="true"] .navicon.glow svg { filter: none; }
+
+/* ---------------------------------------------------------------- Indigo (David, Jan 1: a theme like his blog's). Like Midnight it sits on top of Dark
+   (data-theme="dark" + data-skin="indigo"). Navy pages, violet buttons, pink links in articles; Fraunces for headings
+   and articles, Manrope for the app itself, Fira Code for labels and dates. All three fonts are OFL and bundled. */
+@font-face { font-family: "Fraunces"; src: url("fonts/fraunces-latin-opsz-normal.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
+@font-face { font-family: "Fraunces"; src: url("fonts/fraunces-latin-opsz-italic.woff2") format("woff2"); font-weight: 100 900; font-style: italic; font-display: swap; }
+@font-face { font-family: "Manrope"; src: url("fonts/manrope-latin-wght-normal.woff2") format("woff2"); font-weight: 200 800; font-display: swap; }
+@font-face { font-family: "Fira Code"; src: url("fonts/fira-code-latin-wght-normal.woff2") format("woff2"); font-weight: 300 700; font-display: swap; }
+html[data-skin="indigo"] {
+  --bg: #0B0F25; --surface: #121737; --ink: #E8E8F0; --muted: #A9ABC2; --line: #292B55;
+  --accent: #9B8AFF; --accent-soft: #221F4D; --saved: #FFC27F; --danger: #F4866D; --mark: #503AA8; --mark-ink: #FFFFFF;
+  --brief-bg: #0E1330; --brief-edge: rgba(155,138,255,.18); --pen: #B3A6FF; --on-accent: #090B1F;
+  --in-raise: #161D41; --in-pink: #F6CFF4; --in-teal: #6DD4D4;
+  --font-read: "Fraunces", Georgia, serif; --font-ui: "Manrope", -apple-system, sans-serif; --font-sans-read: "Manrope", -apple-system, sans-serif;
+  --font-mono: "Fira Code", ui-monospace, Menlo, monospace;
+  --cafe-row: #0E1330; --cafe-alt: #141A3C; color-scheme: dark;
+}
+html[data-skin="indigo"] body, html[data-skin="indigo"] body.glass { background: #090B1F; }
+html[data-skin="indigo"] body.glass .rail { background: #0E1330; box-shadow: inset 0 0 0 1px rgba(155,138,255,.16); }
+/* ~$ The Reading Room, with the blinking cursor */
+html[data-skin="indigo"] .brand > svg { display: none; }
+html[data-skin="indigo"] .brand { font-family: var(--font-mono); font-size: 14.5px; font-weight: 500; letter-spacing: -.02em; color: #D6D6E4; white-space: nowrap; }
+html[data-skin="indigo"] .brand-text { display: block; line-height: 1.3; }
+html[data-skin="indigo"] .brand-text::before { content: "~$ "; color: var(--accent); }
+html[data-skin="indigo"] .tagline { display: block; font-family: var(--font-read); font-style: italic; font-size: 13px; letter-spacing: 0; }
+/* headings: white Fraunces, the last word in violet italics */
+html[data-skin="indigo"] .head h1, html[data-skin="indigo"] .brief h2, html[data-skin="indigo"] .sheet h2 { font-family: var(--font-read); font-weight: 500; letter-spacing: -.025em; color: #fff; }
+html[data-skin="indigo"] .brief h2 em { font-style: italic; font-weight: 400; color: #B3A6FF; }
+/* small labels and dates: spaced-out Fira Code, a violet dash in front of the section ones */
+html[data-skin="indigo"] .b-sub, html[data-skin="indigo"] .nb-sub, html[data-skin="indigo"] .ux-k, html[data-skin="indigo"] .settings h3 { font-family: var(--font-mono) !important; font-weight: 400 !important; font-size: 11px !important; letter-spacing: .18em !important; text-transform: uppercase; color: var(--accent) !important; }
+html[data-skin="indigo"] .b-sub::before, html[data-skin="indigo"] .ux-k::before { content: ""; display: inline-block; width: 22px; height: 1px; background: var(--accent); vertical-align: middle; margin-right: 11px; }
+html[data-skin="indigo"] .rail button.grp { font-family: var(--font-mono); font-weight: 400; letter-spacing: .16em; color: var(--accent); }
+html[data-skin="indigo"] .b-src, html[data-skin="indigo"] .b-hl-src, html[data-skin="indigo"] .b-pwho, html[data-skin="indigo"] .ux-src, html[data-skin="indigo"] .b-date, html[data-skin="indigo"] .nb-by { font-family: var(--font-mono); font-weight: 400; }
+html[data-skin="indigo"] .b-date { font-size: 12px; letter-spacing: .08em; }
+html[data-skin="indigo"] .nb-by { font-size: 11.5px; } html[data-skin="indigo"] .nb-name { font-family: var(--font-ui); }
+html[data-skin="indigo"] .b-head, html[data-skin="indigo"] .b-title, html[data-skin="indigo"] .b-ptitle, html[data-skin="indigo"] .b-hl-t, html[data-skin="indigo"] .nb-title, html[data-skin="indigo"] .story .title { font-weight: 500; letter-spacing: -.012em; color: #fff; }
+html[data-skin="indigo"] .story .title:hover, html[data-skin="indigo"] .nb-title:hover { color: var(--in-pink); }
+/* pills */
+html[data-skin="indigo"] .btn { border-radius: 999px; background: var(--surface); border-color: rgba(155,138,255,.22); color: var(--ink); }
+html[data-skin="indigo"] .btn:hover { border-color: rgba(155,138,255,.5); color: #fff; }
+html[data-skin="indigo"] .btn.primary, html[data-skin="indigo"] .ttabs [aria-pressed="true"], html[data-skin="indigo"] .ttabs [aria-selected="true"], html[data-skin="indigo"] .ttabs .on { background: var(--accent); border-color: var(--accent); color: #090B1F; font-weight: 700; }
+html[data-skin="indigo"] .seg { background: var(--surface); border: 1px solid rgba(155,138,255,.2); border-radius: 999px; padding: 3px; }
+html[data-skin="indigo"] .seg button { border: 0; border-radius: 999px; background: none; }
+html[data-skin="indigo"] .seg button[aria-pressed="true"] { background: var(--accent); color: #090B1F; font-weight: 700; }
+html[data-skin="indigo"] .brief, html[data-skin="indigo"] .sheet, html[data-skin="indigo"] .menu { border: 1px solid rgba(155,138,255,.18); }
+/* articles: soft white text, pink links, violet quote bar */
+html[data-skin="indigo"] .r-title { font-weight: 400; letter-spacing: -.025em; color: #fff; }
+html[data-skin="indigo"] .prose { font-weight: 350; color: #D2D3E0; }
+html[data-skin="indigo"] .prose h2, html[data-skin="indigo"] .prose h3 { font-weight: 500; color: #fff; }
+html[data-skin="indigo"] .prose a { color: var(--in-pink); text-decoration-color: rgba(246,207,244,.45); }
+html[data-skin="indigo"] .prose blockquote { border-left: 2px solid #8B5CF6; font-style: italic; color: #C9CADB; }
+html[data-skin="indigo"] .r-meta { font-family: var(--font-mono); font-size: 12px; letter-spacing: .06em; }
+html[data-skin="indigo"] input[type="checkbox"], html[data-skin="indigo"] input[type="radio"] { accent-color: var(--accent); }
+html[data-skin="indigo"] .nb-friends { --saved: #9B8AFF; }
+html[data-skin="indigo"] .brief h2 em::after { content: "."; }
+/* the parts of the app that keep their own colors */
+html[data-skin="indigo"] .dp.myday { --ag-bg: #0E1330; --ag-ink: #E8E8F0; --ag-mute: #A9ABC2; --ag-faint: #9093B8; --ag-rule: #292B55; --ag-tile: #161D41; --ag-tile2: #1B2249; --ag-tile3: #222A57; --ag-dash: #3A3D70; --ag-box: #565A94; --ag-hr: #171D40; --ag-hrh: #121737; --ag-soft: #CACBE0; --ag-gold: #9B8AFF; --ag-violet: #F6CFF4; }
+html[data-skin="indigo"] { --wood-hi: #2C3167; --wood: #20254F; --wood-lo: #12163A; --case-back: #090B1F; --case-edge: #292B55; --glow: #FFC27F; }
+html[data-theme="dark"][data-skin="indigo"] .writing .wr-new.b-panel { --nb-paper: #0E1330; --nb-edge: #292B55; --nb-rule: rgba(155,138,255,.16); --nb-margin: rgba(246,207,244,.35); }
+html[data-skin="indigo"] .pl.slow, html[data-skin="indigo"] .pl.quiet { --pl: #A9ABC2; }
+/* other themes: the greeting's last word looks like the rest */
+html:not([data-skin="indigo"]) .brief h2 em { font-style: normal; }
+/* six themes: two even rows of three where one row doesn't fit */
+@media (max-width: 560px) { .set-theme #setThemeSeg { display: grid; grid-template-columns: repeat(3, 1fr); } html[data-skin] .set-theme #setThemeSeg { border-radius: 22px; } }
+.typemenu #themeSeg { display: grid; grid-template-columns: repeat(3, 1fr); } html[data-skin] .typemenu #themeSeg { border-radius: 20px; }
+.set-theme #setThemeSeg button, .typemenu #themeSeg button { text-align: center; }
+.typemenu #themeSeg button:nth-child(4) { border-left: 0; }
+html:not([data-skin]) .typemenu #themeSeg button:nth-child(n+4) { border-top: 1px solid var(--line); }
+@media (max-width: 560px) { html:not([data-skin]) .set-theme #setThemeSeg button:nth-child(n+4) { border-top: 1px solid var(--line); } .set-theme #setThemeSeg button:nth-child(4) { border-left: 0; } }
