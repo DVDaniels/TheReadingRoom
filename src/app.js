@@ -1343,7 +1343,8 @@
   let briefShown = new Set();
   const isHome = () => isSplit() && S.view === 'today' && !S.readerId && !S.q;
   function syncHome() {
-    document.body.classList.toggle('home', isHome() || isPeopleHome());
+    // searching on Today keeps the page's width, so the search box stays put while you type
+    document.body.classList.toggle('home', isHome() || isPeopleHome() || (isSplit() && S.view === 'today' && !!S.q && !S.readerId));
     document.body.classList.toggle('people-home', isPeopleHome());
     document.body.classList.toggle('today-view', S.view === 'today');
   }
@@ -2236,6 +2237,8 @@
     // a search belongs to the list it was typed in: going to another view starts without it (David, Nov 29: a search
     // followed him into Email)
     if (String(was) !== String(S.view) && (S.q || $('q').value)) { S.q = ''; $('q').value = ''; }
+    // ...and its box folds away too (David, Jan 1: opened elsewhere, it stayed open on Today and sat on the web search)
+    if (String(was) !== String(S.view)) { $('q').closest('.tools')?.classList.remove('q-keep'); if ($('hsQ')) $('hsQ').value = ''; }
     if ((S.view === 'write' || S.view === 'site') && String(was) !== String(S.view)) { try { wrLoad(); } catch {} } // drafts deleted or added in WordPress show up when you come back to Writing
     if (was === 'talk' && S.view !== 'talk') SOC.nbLeft = Date.now();
     if (S.view !== 'videos') S.vchan = LV.chan = null;
@@ -2456,7 +2459,7 @@
         <p>The sidebar has four parts: <b>Read</b>, <b>Write</b>, <b>Explore</b> and <b>Library</b>. Tabs you don’t use can be hidden in Settings › Sidebar.</p>
         <p style="margin-top:12px"><b>Read</b></p>
         <dl class="g-defs">
-          <dt>Today</dt><dd>A morning paper: a short briefing, then everything new from the last day. Under the briefing, <b>Waiting for you</b> lists only what’s for you: replies, comments and links to your posts, messages, emails from people and the post you were writing. Tap a line to go right to it. When nothing is waiting, it isn’t there.</dd>
+          <dt>Today</dt><dd>A morning paper: a short briefing, then everything new from the last day. Under the briefing, <b>Waiting for you</b> lists only what’s for you: replies, comments and links to your posts, messages, emails from people and the post you were writing. Tap a line to go right to it. When nothing is waiting, it isn’t there. On a wide window, the search box at the top does two jobs: type to narrow your stories, press Return to search the web.</dd>
           <dt>People</dt><dd>Only individuals writing on their own sites. Use “Choose who’s here” to say who counts.</dd>
           <dt>Videos</dt><dd>YouTube, PeerTube and other channels you follow, and video podcasts, kept out of Today. At the top is what those YouTube channels have live or premiering, now or next, with a bell for a reminder. Under it is a calendar: pick a day to see what was on, with a dot on what you haven’t watched. Live streams and premieres go back 30 days, <b>All</b> as far as the channels’ feeds do. Videos play in the app, and a small player keeps playing while you move around; drag it to any corner. Turn on <b>Play next</b> under a channel’s video to go on to its next one by itself. <b>Find channels</b>, in the same box, finds new ones by topic. Under it are your channels: tap one to see only its videos, or <b>All channels</b> to search them and pick your favorites.</dd>
           <dt>Morning Edition</dt><dd>Yesterday’s reading laid out as a front page.</dd>
@@ -22707,6 +22710,7 @@
     const line = $('headLine'); if (line) line.hidden = big || S.view !== 'today';
   }
   function openQ() {
+    if (headSearchOn()) { $('hsQ').focus(); $('hsQ').select(); return; }
     const tools = $('q').closest('.tools'); tools.classList.add('q-keep'); paintTidy(); $('q').focus(); $('q').select();
   }
   // The round magnifier opens the story search in its place (it had no click handler, so it did nothing: David, Dec 12).
@@ -22720,7 +22724,7 @@
   function paintTidy() {
     const tools = $('q').closest('.tools'); if (!tools) return;
     const onMail = S.view === 'email' && !!MAIL.account;
-    const open = onMail || !!$('q').value || tools.classList.contains('q-keep');
+    const open = onMail || (!headSearchOn() && (!!$('q').value || tools.classList.contains('q-keep')));
     tools.classList.toggle('q-open', open);
     // Today has its own search at the top of the page (David, Dec 12: "remove that search altogether")
     $('qBtn').hidden = open || S.view === 'today';
@@ -22758,28 +22762,35 @@
     };
   }
   document.addEventListener('click', e => { const b = e.target.closest('[data-qshare]'); if (b) { e.preventDefault(); e.stopPropagation(); shareDayQuote(b); } }, true);
-  // Search with I'm feeling lucky in the middle of Today's header (David, Dec 12; wide windows only)
+  // Today's search, with I'm feeling lucky, in its header (David, Dec 12; wide windows only). One box for both searches
+  // (David, Jan 1: "Lets do the one box"): typing narrows the stories on the page, Return takes the words to Search.
+  // The words live in #q, as in every other list; in a narrow column (a story open beside it) #q itself shows them.
+  function headSearchOn() {
+    const head = $('headSearch')?.closest('.head');
+    return !!head && S.view === 'today' && !bigClock() && (head.clientWidth || innerWidth) >= 760;
+  }
   function paintHeadSearch() {
     const f = $('headSearch'); if (!f) return;
-    const head = f.closest('.head'), w = head?.clientWidth || innerWidth;
+    const head = f.closest('.head'), on = headSearchOn();
     // wide header: in the middle of the top row; medium: on the row with the buttons; narrow (iPhone): the Search tab
-    const on = S.view === 'today' && !S.q && !bigClock() && w >= 760;
-    f.hidden = !on; head?.classList.toggle('has-hs', on); head?.classList.toggle('hs-row', on && w < 1060);
+    f.hidden = !on; head.classList.toggle('has-hs', on); head.classList.toggle('hs-row', on && head.clientWidth < 1060);
+    if (on && document.activeElement !== $('hsQ')) $('hsQ').value = $('q').value;
   }
-  if (window.ResizeObserver && $('headSearch')) new ResizeObserver(() => { paintHeadSearch(); paintHeadQuote(); }).observe($('headSearch').closest('.head'));
-  $('headSearch')?.addEventListener('submit', e => { e.preventDefault(); const q = $('hsQ').value.trim(); if (q.length > 1) { $('hsQ').value = ''; searchAll(q); } });
+  if (window.ResizeObserver && $('headSearch')) new ResizeObserver(() => paintTidy()).observe($('headSearch').closest('.head'));
+  $('hsQ')?.addEventListener('input', () => { $('q').value = $('hsQ').value; $('q').dispatchEvent(new Event('input')); });
+  $('headSearch')?.addEventListener('submit', e => { e.preventDefault(); searchAll($('hsQ').value); });
   $('hsLucky')?.addEventListener('click', async () => {
     const q = $('hsQ').value.trim(), b = $('hsLucky');
     b.disabled = true; b.textContent = 'Feeling lucky…';
     try { await feelingLucky(q); } finally { b.disabled = false; b.textContent = 'I’m feeling lucky'; }
     if (SR.luckyErr) selectView('search'); // the reason shows on the Search page
   });
-  window.addEventListener('resize', () => paintHeadSearch());
+  window.addEventListener('resize', () => paintTidy());
   function paintHeadQuote() {
     const el = $('headQuote'); if (!el) return;
     // no room beside the title in a narrow list column (reader open); none on iPhone (David, Dec 12: too small, takes space)
     const hw = el.closest('.head')?.clientWidth || innerWidth;
-    const q = S.view === 'today' && !S.q && !bigClock() && hw >= 520 && innerWidth > 760 && typeof quoteToday === 'function' ? quoteToday() : null;
+    const q = S.view === 'today' && (!S.q || headSearchOn()) && !bigClock() && hw >= 520 && innerWidth > 760 && typeof quoteToday === 'function' ? quoteToday() : null;
     el.hidden = !q;
     if (!q) return;
     const by = q.mine ? 'From a post you highlighted' + (q.by ? ' · ' + q.by : '') : (q.by || '');
