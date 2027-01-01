@@ -8411,13 +8411,14 @@
     });
   }
   // The email as plain text, for quoting in a reply or a forward (without the earlier email it quotes)
-  function mailText(it) {
+  function mailText(it, gaps) { // gaps: a blank line between paragraphs
     const f = mailFragment(it.id === S.readerId ? articleHtml : (MAIL.cardHtml[it.id] || ''));
     tidyMail(f, it);
     f.querySelectorAll('details.mail-quote, .mail-foot, [data-rr-att], .mail-web').forEach(n => n.remove());
     const box = document.createElement('div'); box.appendChild(f);
     box.querySelectorAll('br').forEach(b => b.replaceWith('\n'));
     box.querySelectorAll('p, div, li, tr, h1, h2, h3, h4, blockquote, table').forEach(b => b.append('\n'));
+    if (gaps) box.querySelectorAll('p').forEach(b => b.append('\n'));
     box.querySelectorAll('a[href^="http"]').forEach(a => { if (a.textContent.trim() && a.textContent.trim() !== a.href) a.append(` <${a.href}>`); });
     return box.textContent.replace(/[ \t ]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
   }
@@ -8492,9 +8493,10 @@
   const draftSet = (k, v) => { try { v ? localStorage.setItem(k, JSON.stringify(v)) : localStorage.removeItem(k); } catch {} };
   const mailHasDraft = id => !!(store.get(`mailDraft:${id}`) || store.get(`mailDraft:${id}:all`));
   // Addresses to suggest in To: people who wrote to you or were on their emails (not newsletters), and you
+  const mailRobot = a => /^(no-?reply|do-?not-?reply|donotreply|mailer-daemon|postmaster|bounces?|notifications?|notify|alerts?|orders?|receipts?|billing|invoices?|news|newsletters?|deals|offers|marketing|promo|info|support|help|hello|team|updates?|digest|scan|scanner|system|admin|automated|auto)([-+._].*)?$/i.test(a.split('@')[0]);
   function mailContacts() {
     // (and not the addresses machines send from: no-reply, alerts, orders, receipts and the like)
-    const robot = a => /^(no-?reply|do-?not-?reply|donotreply|mailer-daemon|postmaster|bounces?|notifications?|notify|alerts?|orders?|receipts?|billing|invoices?|news|newsletters?|deals|offers|marketing|promo|info|support|help|hello|team|updates?|digest|scan|scanner|system|admin|automated|auto)([-+._].*)?$/i.test(a.split('@')[0]);
+    const robot = mailRobot;
     const me = (MAIL.account?.address || '').toLowerCase(), seen = new Map();
     for (const it of S.items) {
       if (!isEmailItem(it)) continue;
@@ -9477,7 +9479,7 @@
     const tmp = document.createElement('div'); tmp.innerHTML = p.html;
     const { html, inline } = mailOutHtml(tmp);
     const sentTo = await invoke('email_send', { to: p.to, cc: p.cc || null, bcc: p.bcc || null, subject: p.subject, body: p.body, html, inline, files: out, replyItem: p.replyTo || null, draftId: p.server ? p.draftId : p.draftId });
-    draftSet(p.key, null);
+    draftSet(p.key, null); p.sent?.();
     if (p.replyTo) { const it = item(p.replyTo); if (it && MAIL.meta[it.link]) MAIL.meta[it.link].answered = true; }
     return `Sent to ${sentTo}${out.length ? ` with ${out.length === 1 ? 'a file' : `${out.length} files`}` : ''}.`;
   }
@@ -9487,13 +9489,14 @@
     mailSendFlush();
     const wait = (S.prefs.mailUndo ?? 10) * 1000;
     draftSet(p.key, null);
-    if (!wait) { status('Sending…'); mailSendNow(p).then(t => { status(t); if (S.view === 'email') renderList(); }).catch(e => { status(msg(e), true); openMailCompose({ restore: p }); }); return; }
+    if (!wait) { status('Sending…'); mailSendNow(p).then(t => { status(t); if (S.view === 'email') renderList(); }).catch(e => { status(msg(e), true); if (!p.back?.()) openMailCompose({ restore: p }); }); return; }
     const s = mailSending = { p, timer: setTimeout(() => mailSendFlush(), wait) };
     showBanner(`<span>Sending “${esc(clipT(p.subject || '(no subject)', 50))}”…</span><button class="btn" id="mailUndoSend">Undo Send</button>`, false, 'mail-undo-send');
     $('mailUndoSend').onclick = () => {
       if (mailSending !== s) return;
       clearTimeout(s.timer); mailSending = null; hideBanner();
-      draftSet(p.key, p); openMailCompose({ restore: p }); status('Not sent. It’s back where you left it.');
+      if (!p.back?.()) { draftSet(p.key, p); openMailCompose({ restore: p }); }
+      status('Not sent. It’s back where you left it.');
     };
   }
   function mailSendFlush() {
@@ -9501,7 +9504,7 @@
     mailSending = null; clearTimeout(s.timer);
     if ($('banner').dataset.kind === 'mail-undo-send') hideBanner();
     mailSendNow(s.p).then(t => { status(t); if (S.view === 'email') renderList(); })
-      .catch(e => { status(`Not sent: ${msg(e)}`, true); draftSet(s.p.key, s.p); openMailCompose({ restore: s.p }); });
+      .catch(e => { status(`Not sent: ${msg(e)}`, true); if (s.p.back?.()) return; draftSet(s.p.key, s.p); openMailCompose({ restore: s.p }); });
   }
   document.addEventListener('visibilitychange', () => { if (document.hidden) mailSendFlush(); });
   window.addEventListener('pagehide', () => mailSendFlush());
@@ -14075,7 +14078,7 @@
     } catch (e) {
       if (msgNeedsPw(e)) { MSG.needPw = true; MSG.chats = []; } else if (!quiet || !MSG.chats) MSG.err = msg(e);
     } finally { MSG.loading = false; }
-    renderRail();
+    pmFresh(); renderRail();
     if (S.view === 'chat') { renderHead(); renderList(); }
   }
   // Check again: says it's checking, then what it found (David, Nov 30: it looked like it did nothing)
@@ -23400,7 +23403,7 @@
   function wtPaint(f) {
     const box = $('wcTalk'), t = WT.get(f.id); if (!box || !t || box.dataset.feed !== String(f.id)) return;
     const k = box.contains(document.activeElement) ? [document.activeElement.dataset.wc, document.activeElement.dataset.k] : null;
-    box.innerHTML = wtHtml(f, t);
+    box.innerHTML = wtHtml(f, t); pmGoPaint(); pmThreadPaint();
     if (k) box.querySelector(`[data-wc="${k[0]}"]${k[1] ? `[data-k="${k[1]}"]` : ''}`)?.focus();
     placeWriterCard();
   }
@@ -23457,6 +23460,250 @@
     if (isWeb(e.url)) openWeb(e.url);
   }
 
+  // ---- Message them privately, from their card (David, Jan 1: "how to converse with people privately through the
+  // app", with bloggers). It goes as a Bluesky message (Plus, like Chat) or an email, whichever reaches them, and
+  // both read as one conversation. Nothing is sent, and no chat is started, until Send.
+  let PM = null; // the card that's open
+  const PMS = new Map(); // feed id → how they can be reached, kept for ten minutes
+  const PM_LOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
+  const PM_MAX = 1000, pmKey = p => `pmDraft:${p.who.id}`; // Bluesky's own limit
+  const pmName = p => firstName(p.who) || 'them';
+  const pmMailOn = () => !!MAIL.account && !bridgeAway() && !hiddenViews().has('email');
+  const pmDraft = p => draftGet(pmKey(p)) || {};
+  const pmKeep = (p, d) => { const n = { ...pmDraft(p), ...d }; draftSet(pmKey(p), (n.text || '').trim() || n.way ? n : null); };
+  async function pmStart(who, opts, el) {
+    const old = PMS.get(who.id), p = old && Date.now() - old.at < WT_FRESH && !old.looking ? old
+      : { who, at: Date.now(), looking: true, bsky: null, mail: null, contact: '', comments: false, msgs: null, older: '', err: '', bodies: new Map(), pend: [] };
+    p.el = el; p.open = false; p.pick = false; PM = p; PMS.set(who.id, p); pmGoPaint();
+    if (!p.looking) return;
+    const o = await opts.catch(() => null), me = (SOC.accounts.bluesky?.handle || '').replace(/^@/, '').toLowerCase();
+    p.contact = isWeb(o?.contact) ? o.contact : ''; p.comments = !!o?.comments;
+    // the address they give on their site; else the one they wrote to you from (never a no-reply one)
+    const mine = (MAIL.account?.address || '').toLowerCase(), host = wtHost(who);
+    let addr = plainAddress(o?.email?.address);
+    if (!addr && host) {
+      const from = S.items.filter(i => isEmailItem(i) && !isNewsletter(i) && !['trash', 'spam'].includes(mailFolderOf(i))).sort((a, b) => b.date.localeCompare(a.date))
+        .map(i => (mailMeta(i).from || '').toLowerCase()).find(a => a.endsWith('@' + host) && !mailRobot(a) && !/^(wordpress|comments?)@/.test(a));
+      addr = from || '';
+    }
+    if (addr && addr.toLowerCase() !== mine) p.mail = { addr };
+    const b = wtProfiles(who, o?.social || []).find(x => x.a.net === 'bluesky' && x.a.user !== me);
+    if (b) {
+      p.bsky = { handle: b.a.user, can: false, why: '' };
+      if (!SOC.accounts.bluesky) p.bsky.why = 'Connect Bluesky in Settings › Connections to use this.';
+      else try {
+        const r = await invoke('bsky_chat_reach', { handle: b.a.user });
+        Object.assign(p.bsky, { can: !!r?.can, person: r?.person, chat: r?.chat || null, why: r?.can ? '' : r?.needs_pw ? 'Your Bluesky App Password doesn’t allow messages. Chat shows how to make one that does.' : `${pmName(p)} doesn’t take Bluesky messages from you.` });
+      } catch { p.bsky.why = 'Bluesky couldn’t be checked just now.'; p.at = 0; }
+    }
+    p.looking = false;
+    if (PM === p) { pmGoPaint(); if (p.open) pmPaint(); }
+  }
+  const pmWays = p => [p.bsky?.can && 'bsky', p.mail && 'mail'].filter(Boolean);
+  // What it goes by: what you picked, else where you two last wrote, else Bluesky. Without Plus, email when there is one.
+  function pmWay(p) {
+    const w = pmWays(p); if (w.length < 2) return w[0] || '';
+    const d = pmDraft(p).way; if (w.includes(d)) return d;
+    if (!plusOk()) return 'mail';
+    const last = Date.parse((p.msgs || []).slice(-1)[0]?.at || p.bsky.chat?.last?.at || '') || 0, mail = Date.parse(pmMails(p)[0]?.d || '') || 0;
+    return mail > last ? 'mail' : 'bsky';
+  }
+  const pmMails = p => (WT.get(p.who.id)?.list || []).filter(e => e.src === 'mail');
+  function pmGoPaint() {
+    const box = $('pmGo'), p = PM; if (!box || !p) return;
+    const n = pmName(p), w = pmWay(p), two = pmWays(p).length > 1;
+    const why = p.bsky?.why && p.bsky.why !== `${n} doesn’t take Bluesky messages from you.` ? p.bsky.why : '';
+    const html = p.looking ? `<button type="button" class="pm-go" disabled>${PM_LOCK}Message ${esc(n)} privately</button><p class="pm-u" role="status">Looking for a private way to reach ${esc(n)}…</p>`
+      : w ? `<button type="button" class="pm-go" data-pm="open">${PM_LOCK}Message ${esc(n)} privately</button><p class="pm-u">${w === 'bsky' ? `Goes as a Bluesky message${plusOk() ? '' : ', part of Plus'}.${two ? ' Email works too.' : ''}` : `Goes as an email to ${esc(p.mail.addr)}.${two ? ' Bluesky works too.' : ''}`}</p>`
+      : `${p.contact ? `<button type="button" class="pm-go q" data-pm="contact">Write on ${esc(n)}’s contact page</button>` : ''}<p class="pm-u">${why ? `No email address found. ${esc(why)}` : p.bsky ? `${esc(n)} doesn’t share an email address or take Bluesky messages from you.` : `No private way to reach ${esc(n)} found on their site.`}${!p.contact && p.comments ? ' Their posts take comments.' : ''}</p>`;
+    if (box.innerHTML !== html) { const had = box.contains(document.activeElement); box.innerHTML = html; if (had) box.querySelector('button')?.focus(); placeWriterCard(); }
+  }
+  // ---- the conversation
+  async function pmOpen(p) {
+    // no mailbox here: your own email app writes it
+    if (pmWays(p).join() === 'mail' && !pmMailOn()) { pmOut(p, ''); return; }
+    if (pmWay(p) === 'bsky' && !plusOk() && !p.mail) { closeWriterCard(); openPlus('chat'); return; }
+    p.open = true; p.pick = false; p.el.classList.add('pm-on'); $('pmPane').hidden = false;
+    pmPaint(); pmFit(); setTimeout(() => { if (!IOS) $('pmText')?.focus(); }, 0);
+    pmLoadChat(p); pmSubject(p);
+  }
+  function pmBack(p) { p.open = false; p.el.classList.remove('pm-on'); $('pmPane').hidden = true; $('pmPane').innerHTML = ''; p.el.style.bottom = p.el.style.maxHeight = ''; pmGoPaint(); placeWriterCard(); $('pmGo').querySelector('button')?.focus(); }
+  const pmOut = (p, text) => invoke('open_external', { url: `mailto:${p.mail.addr}${text ? `?body=${encodeURIComponent(text)}` : ''}` }).catch(e => status(msg(e), true));
+  async function pmLoadChat(p, more) {
+    const c = p.bsky?.chat; if (!c || !plusOk()) return;
+    try {
+      const r = await invoke('bsky_chat_messages', { id: c.id, cursor: more ? p.older : null });
+      const got = r?.messages || [], had = p.msgs || [], ids = new Set(got.map(m => m.id));
+      // a check for new ones keeps the earlier pages already shown
+      const keep = had.filter(m => !ids.has(m.id) && (more || (got.length && m.at < got[0].at)));
+      if (more || !keep.length) p.older = r?.cursor || '';
+      p.msgs = more ? [...got, ...keep] : [...keep, ...got]; p.err = '';
+      if (!more && PM === p && p.open) {
+        invoke('bsky_chat_read', { id: c.id }).catch(() => {});
+        const mc = msgChat(c.id); if (mc?.unread) { mc.unread = 0; renderRail(); }
+      }
+    } catch (e) { p.err = msg(e); }
+    if (PM === p) { pmThreadPaint(more); pmFoot(p); }
+  }
+  // a message that came in while the conversation is open (Chat's own check, every three minutes)
+  function pmFresh() {
+    const p = PM, c = p?.open && p.bsky?.chat && msgChat(p.bsky.chat.id);
+    if (c?.last && p.msgs && !p.msgs.some(m => m.id === c.last.id)) pmLoadChat(p);
+  }
+  // An email answers the last one they wrote you, in the same thread; the first one says which post it's about
+  async function pmSubject(p) {
+    if (!p.mail || !pmMailOn()) return;
+    const last = pmMails(p).find(e => e.item && !e.me && item(e.item) && (mailMeta(item(e.item)).from || '').toLowerCase() === p.mail.addr.toLowerCase());
+    let sub = '', re = null;
+    if (last) try { const r = await invoke('email_reply_to', { itemId: last.item }); if (r?.subject && plainAddress(r.to).toLowerCase() === p.mail.addr.toLowerCase()) { sub = r.subject; re = last.item; } } catch {}
+    const at = item(S.readerId);
+    if (!sub && at && !isEmailItem(at) && wtFeeds(p.who).has(at.feed_id)) sub = `Re: ${headline(at)}`;
+    const was = p.sub; p.sub = { sub, re };
+    const box = $('pmSubj'); if (PM === p && box && (!box.value || box.value === was?.sub)) box.value = sub;
+  }
+  // What they said in an email, without the email it answers and without signatures
+  async function pmBody(p, id) {
+    if (p.bodies.has(id)) return; p.bodies.set(id, null);
+    const it = item(id); let t = '';
+    try {
+      const a = MAIL.cardHtml[id] || (await invoke('get_article', { itemId: id }))?.html || '';
+      if (a && !a.includes('id="rMailWait"')) { MAIL.cardHtml[id] = a; t = mailText(it, true); }
+    } catch {}
+    t = t.split(/\n(?:-- ?|—)\n|\nOn [^\n]{6,200} wrote:/)[0].trim();
+    p.bodies.set(id, t || it?.summary || '');
+    if (PM === p) pmThreadPaint();
+  }
+  function pmTimeline(p) {
+    const ms = (p.msgs || []).map(m => ({ d: m.at, me: m.mine, src: 'bsky', html: msgText(m) }));
+    // with earlier Bluesky messages still to load, older emails wait for them, so nothing seems missing in between
+    const from = p.older && ms.length ? Date.parse(ms[0].d) : 0;
+    let mails = pmMails(p).filter(e => Date.parse(e.d) >= from).slice(0, 30).map(e => {
+      const own = e.body ?? (e.item ? p.bodies.get(e.item) : null);
+      if (e.item && !p.bodies.has(e.item)) pmBody(p, e.item);
+      return { d: e.d, me: e.me, src: 'mail', e, sub: e.text, html: own ? linkText(own.length > 700 ? own.slice(0, 700).replace(/\s+\S*$/, '') + '…' : own) : '' };
+    });
+    return [...ms, ...mails, ...p.pend].sort((a, b) => Date.parse(a.d) - Date.parse(b.d));
+  }
+  function pmThreadPaint(stay) {
+    const box = $('pmThread'), p = PM; if (!box || !p?.open) return;
+    const end = box.scrollHeight - box.scrollTop - box.clientHeight < 40, was = box.scrollHeight, top = box.scrollTop;
+    let day = '';
+    const rows = pmTimeline(p), loading = p.bsky?.chat && plusOk() && !p.msgs && !p.err;
+    p.rows = rows;
+    box.innerHTML = `${p.older ? '<button type="button" class="linkish msg-older" data-pm="older">Show earlier messages</button>' : ''}${rows.map((m, k) => {
+      const dd = new Date(m.d).toDateString(), head = dd !== day ? `<div class="msg-day">${esc(msgDay(m.d))}</div>` : ''; day = dd;
+      const at = esc(new Date(m.d).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
+      const foot = m.wait ? `${m.src === 'mail' ? `Sending…${S.prefs.mailUndo === 0 ? '' : ' <button type="button" class="linkish" data-pm="undo">Undo</button>'}` : 'Sending…'}` : `${m.src === 'mail' ? 'Email' : 'Bluesky'} · ${at}${m.e && !m.e.pm ? ` · <button type="button" class="linkish" data-pm="mail" data-k="${k}">Open</button>` : ''}`;
+      return `${head}<div class="msg-b${m.me ? ' mine' : ''}">${m.src === 'mail' && m.sub ? `<small>${esc(clipT(m.sub, 80))}</small>` : ''}${m.html ? `<div class="msg-bt">${m.html}</div>` : ''}<span class="pm-v">${m.src === 'mail' ? ICON_MAIL : ICON_NET.bluesky}<span>${foot}</span></span></div>`; }).join('')}
+      ${!rows.length && !loading ? `<p class="pm-none">This is your first private message to ${esc(pmName(p))} from here.</p>` : ''}${loading ? '<p class="pm-none" role="status">Opening your Bluesky messages…</p>' : ''}${p.err ? `<p class="pm-none">${esc(p.err)}</p>` : ''}`;
+    if (stay) box.scrollTop = top + box.scrollHeight - was; else if (end || !p.seen) box.scrollTop = box.scrollHeight; else box.scrollTop = top;
+    p.seen = true; placeWriterCard();
+  }
+  function pmPaint() {
+    const p = PM, pane = $('pmPane'); if (!p?.open || !pane) return;
+    p.seen = false;
+    pane.innerHTML = `<div class="pm-h"><button type="button" class="pm-b" data-pm="back" aria-label="Back to ${esc(pmName(p))}’s card">‹</button>${nbFace(p.who, 'nb-av')}<div><b>${esc(p.who.title)}</b><span class="pm-s">${PM_LOCK}<span id="pmTo"></span></span></div><button type="button" class="gd-x" data-wc="close" aria-label="Close">×</button></div>
+      <div class="pm-t" id="pmThread" tabindex="0" aria-label="Your private messages"></div><div id="pmFoot"></div>`;
+    pmFoot(p); pmThreadPaint();
+  }
+  // The box you write in. Drawn again only when how it's sent changes, so what you're typing stays put.
+  function pmFoot(p, force) {
+    const box = $('pmFoot'); if (!box || !p.open) return;
+    const w = pmWay(p), key = [w, p.pick, p.busy].join(); if (!force && box.dataset.key === key) return;
+    const live = $('pmText'), at = live && document.activeElement === live ? [live.selectionStart, live.selectionEnd] : null;
+    if (live) pmKeep(p, { text: live.value, ...($('pmSubj') ? { sub: $('pmSubj').value } : {}) });
+    const d = pmDraft(p), n = pmName(p), name = { bsky: 'Bluesky message', mail: 'Email' };
+    $('pmTo').textContent = w === 'bsky' ? `Private, to @${p.bsky.handle}` : `Private, to ${p.mail.addr}`;
+    const opt = (k, ok, t, sub) => `<button type="button" role="radio" aria-checked="${k === w}" class="pm-o" data-pm="way" data-k="${k}"${ok ? '' : ' disabled'}>${k === 'mail' ? ICON_MAIL : ICON_NET.bluesky}<span><b>${t}</b><small>${esc(sub)}</small></span><span aria-hidden="true">${k === w ? '✓' : ''}</span></button>`;
+    const many = !!p.bsky && !!p.mail;
+    box.dataset.key = key;
+    box.innerHTML = `${p.pick ? `<div class="pm-m" role="radiogroup" aria-label="Send it by"><h6>Send it by</h6>
+        ${p.bsky ? opt('bsky', p.bsky.can, name.bsky, p.bsky.can ? `To @${p.bsky.handle}.${plusOk() ? '' : ' Part of Plus.'} Bluesky can read a message if it’s reported.` : p.bsky.why) : ''}
+        ${p.mail ? opt('mail', true, name.mail, `To ${p.mail.addr}${pmMailOn() ? `, from ${MAIL.account.address}` : ', in your own email app'}`) : ''}</div>` : ''}
+      <div class="pm-c">${w === 'mail' && pmMailOn() ? `<label class="pm-sub"><span>Subject</span><input id="pmSubj" type="text" value="${esc(d.sub || p.sub?.sub || '')}"></label>` : ''}
+        <textarea id="pmText" rows="2" placeholder="Write to ${esc(n)}" aria-label="Your private message to ${esc(n)}"${p.busy ? ' readonly' : ''}>${esc(d.text || '')}</textarea>
+        <div class="pm-f">${many ? `<button type="button" class="pm-w" data-pm="pick" aria-expanded="${!!p.pick}">${w === 'mail' ? ICON_MAIL : ICON_NET.bluesky}${name[w]} <span aria-hidden="true">▾</span></button>` : `<span class="pm-w one">${w === 'mail' ? ICON_MAIL : ICON_NET.bluesky}${name[w]}</span>`}
+          <span class="pm-n" id="pmCount" role="status"></span><button type="button" class="pm-send" data-pm="send"${p.busy ? ' disabled' : ''}>${p.busy ? 'Sending…' : 'Send'}</button></div></div>`;
+    pmGrow(); if (at) { const t = $('pmText'); t.focus({ preventScroll: true }); t.setSelectionRange(...at); }
+    placeWriterCard();
+  }
+  function pmGrow() {
+    const t = $('pmText'); if (!t || !PM) return;
+    t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 150) + 'px';
+    const n = [...t.value.trim()].length, c = $('pmCount');
+    if (c) c.textContent = pmWay(PM) === 'bsky' && n > PM_MAX - 100 ? `${n} of ${PM_MAX}` : '';
+    c?.classList.toggle('over', n > PM_MAX);
+    placeWriterCard(); // the card grows with what you write, and Send stays on screen
+  }
+  async function pmSend(p) {
+    const box = $('pmText'); if (!box || p.busy) return;
+    const text = box.value.trim(), w = pmWay(p); if (!text) { box.focus(); return; }
+    const sub = ($('pmSubj')?.value || '').trim();
+    pmKeep(p, { text: box.value, ...($('pmSubj') ? { sub: $('pmSubj').value } : {}) });
+    const clear = () => { const t = PM === p && $('pmText'); if (t) { t.value = ''; pmGrow(); } draftSet(pmKey(p), pmDraft(p).way ? { way: pmDraft(p).way } : null); };
+    const t = WT.get(p.who.id), said = e => { if (t) { t.list = t.list.filter(x => x.k !== e.k); wtAdd(t, [e]); } };
+    if (w === 'mail') {
+      if (!pmMailOn()) { pmOut(p, text); return; }
+      const sig = mailSig().trim(), now = new Date().toISOString(), same = !!p.sub?.re && sub === p.sub.sub;
+      const wait = { d: now, me: true, src: 'mail', sub, html: linkText(text), wait: true }, drop = () => { p.pend = p.pend.filter(x => x !== wait); };
+      p.pend.push(wait); clear();
+      if ($('pmSubj')) $('pmSubj').value = sub;
+      pmThreadPaint(); $('pmThread').scrollTop = 1e9;
+      mailSendSoon({ to: p.mail.addr, cc: '', bcc: '', subject: sub, body: withSig(text), html: `${textToHtml(text)}${sig ? `<p class="mc-sig">${mailEsc(sig)}</p>` : ''}`, replyTo: same ? p.sub.re : null, all: null, fwd: null, files: [], orig: [], draftId: '', key: `mailDraft:pm:${p.who.id}`, title: 'New Email', at: Date.now(),
+        sent: () => { drop(); said({ k: 'pm:' + now, d: now, me: true, src: 'mail', what: 'emailed', text: sub || clipT(text, 80), body: text, pm: true }); if (PM === p) wtPaint(p.who); },
+        // undone, or not sent: the words go back in this box when it's still open and empty, else the email window opens
+        back: () => { drop(); if (PM !== p || !p.open || $('pmText').value.trim()) return false; pmKeep(p, { text, sub, way: 'mail' }); $('pmText').value = text; pmFoot(p, true); pmThreadPaint(); $('pmText').focus(); return true; } });
+      return;
+    }
+    if (!plusOk()) { closeWriterCard(); openPlus('chat'); return; }
+    if ([...text].length > PM_MAX) { status(`Bluesky messages can be up to ${PM_MAX.toLocaleString()} characters. Shorten it, or send it as an email.`, true); return; }
+    p.busy = true; pmFoot(p);
+    try {
+      if (!p.bsky.chat) p.bsky.chat = await invoke('bsky_chat_start', { did: p.bsky.person.did, handle: p.bsky.person.handle || '' });
+      const c = p.bsky.chat, m = await invoke('bsky_chat_send', { id: c.id, text, request: !!(msgChat(c.id) || c).request, postUri: null, postCid: null });
+      c.request = false; c.last = m; p.msgs = [...(p.msgs || []), m]; clear();
+      if (MSG.chats) MSG.chats = [{ ...(msgChat(c.id) || c), request: false, last: m }, ...MSG.chats.filter(x => x.id !== c.id)]; // Chat shows it too
+      said({ k: 'chat:' + c.id, d: m.at, me: true, src: 'chat', what: 'wrote in Chat', text: m.text || text, chat: c.id });
+    } catch (e) { status(msg(e), true); if (PM === p) { p.err = `Not sent: ${msg(e)}`; } }
+    p.busy = false;
+    if (PM !== p || !p.open) return;
+    pmFoot(p); wtPaint(p.who); $('pmThread').scrollTop = 1e9; p.err = ''; $('pmText')?.focus();
+  }
+  // iPhone: the sheet sits on top of the keyboard, so Send stays in reach
+  function pmFit() {
+    const v = window.visualViewport, el = PM?.open && PM.el; if (!el || !v || !el.classList.contains('sheet-like')) return;
+    const gap = Math.max(0, innerHeight - v.height - v.offsetTop);
+    el.style.bottom = gap > 60 ? gap + 'px' : ''; el.style.maxHeight = gap > 60 ? v.height - 12 + 'px' : '';
+    if (gap > 60) $('pmThread').scrollTop = 1e9;
+  }
+  window.visualViewport?.addEventListener('resize', pmFit);
+  document.addEventListener('mousedown', e => { if (e.target.closest?.('[data-pm="send"]')) e.preventDefault(); }); // the cursor stays in the box
+  document.addEventListener('click', e => {
+    const b = e.target.closest?.('[data-pm]'), p = PM; if (!b || !p) return;
+    const k = b.dataset.pm;
+    if (k === 'open') pmOpen(p);
+    if (k === 'contact') { closeWriterCard(); openWeb(p.contact); }
+    if (k === 'back') pmBack(p);
+    if (k === 'older') pmLoadChat(p, true);
+    if (k === 'pick') { p.pick = !p.pick; pmFoot(p); }
+    if (k === 'way') {
+      p.pick = false;
+      if (b.dataset.k === 'bsky' && !plusOk()) { closeWriterCard(); openPlus('chat'); return; }
+      pmKeep(p, { text: $('pmText').value, way: b.dataset.k }); pmFoot(p, true); $('pmText').focus();
+    }
+    if (k === 'send') pmSend(p);
+    if (k === 'undo') $('mailUndoSend')?.onclick(); // not click(): a click outside the card would close it
+    if (k === 'mail') { const e2 = p.rows?.[+b.dataset.k]?.e; if (e2) { closeWriterCard(); wtOpen(e2); } }
+  });
+  document.addEventListener('input', e => { if (!PM || !/^pm(Text|Subj)$/.test(e.target.id)) return; pmKeep(PM, e.target.id === 'pmText' ? { text: e.target.value } : { sub: e.target.value }); pmGrow(); });
+  // Escape goes back a step (the picker, then the card), and leaves the story under it open
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || !PM?.open || !$('writerCard')) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (PM.pick) { PM.pick = false; pmFoot(PM); } else pmBack(PM);
+  }, true);
+  document.addEventListener('keydown', e => { if (PM && e.target.id === 'pmText' && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); pmSend(PM); } });
+
   // ---- 4 Writer card: the name over a post
   async function openWriterCard(fid, anchor) {
     const f = feedById(fid); if (!f) return;
@@ -23473,14 +23720,15 @@
     const el = document.createElement('div'); el.className = 'ux-wc'; el.id = 'writerCard'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', f.title);
     el.innerHTML = `${isPhone() ? '<div class="ux-grip"></div>' : ''}<div class="ux-wh">${nbFace(f, 'nb-av')}<div><h4>${esc(f.title)}</h4><small>${esc(host)}</small></div>
         <button type="button" class="gd-x" data-wc="close" aria-label="Close">×</button></div>
-      ${talks ? `<section class="wt" id="wcTalk" data-feed="${esc(who.id)}" aria-label="You and ${esc(f.title)}"></section>` : ''}
+      ${talks ? `<div id="pmGo"></div><section class="wt" id="wcTalk" data-feed="${esc(who.id)}" aria-label="You and ${esc(f.title)}"></section>` : ''}
       <div class="ux-st"><div><b>${per}</b><span>${perL}</span></div><div><b>${mine.length ? Math.round(read / mine.length * 100) : 0}%</b><span>of them you read</span></div><div><b>${hl}</b><span>${hl === 1 ? 'passage' : 'passages'} you highlighted</span></div></div>
       ${since ? `<div class="ux-row"><span>Their oldest post here</span><b>${esc(new Date(since).toLocaleDateString([], { month: 'long', year: 'numeric' }))}</b></div>` : ''}
       ${f.latest ? `<div class="ux-row"><span>Last post</span><b>${esc(agoWords(f.latest))}</b></div>` : ''}
       ${topTags.length ? `<div class="ux-row"><span>Writes about</span><b>${esc(topTags.join(', '))}</b></div>` : ''}
       <div class="ux-row" id="wcRoll"${isWeb(f.site) ? '' : ' hidden'}><span>On their blogroll</span><b>Looking…</b></div>
       <div class="ux-row" id="wcReach"><span>Best way to reach them</span><b>Looking…</b></div>
-      <div class="ux-acts"><button type="button" class="btn" data-wc="all">All their posts</button>${isWeb(f.site) ? '<button type="button" class="btn" data-wc="site">Visit their site</button>' : ''}</div>`;
+      <div class="ux-acts"><button type="button" class="btn" data-wc="all">All their posts</button>${isWeb(f.site) ? '<button type="button" class="btn" data-wc="site">Visit their site</button>' : ''}</div>
+      ${talks ? '<section class="pm" id="pmPane" hidden></section>' : ''}`;
     document.body.appendChild(el);
     if (isPhone()) { el.classList.add('sheet-like'); const dim = document.createElement('div'); dim.className = 'ux-dim'; dim.id = 'writerDim'; document.body.appendChild(dim); }
     else { const r = anchor.getBoundingClientRect(); wcAt = { left: r.left, top: r.bottom + 8 }; placeWriterCard(); }
@@ -23495,7 +23743,7 @@
     });
     const it = mine.sort((a, b) => b.date.localeCompare(a.date))[0];
     const opts = it ? invoke('reply_options', { itemId: it.id }) : Promise.resolve(null);
-    if (talks) wtLoad(who, opts);
+    if (talks) { $('wcReach').hidden = true; pmStart(who, opts, el); wtLoad(who, opts); }
     if (it) opts.then(o => {
       const w = [o.comments ? 'Comments' : '', o.email ? 'email' : '', o.contact ? 'their contact page' : ''].filter(Boolean);
       const t = document.querySelector('#wcReach b'); if (t) t.textContent = w.length ? w.join(', or ').replace(/^./, c => c.toUpperCase()) : 'Their site';
@@ -23516,7 +23764,7 @@
     el.style.left = Math.max(10, Math.min(wcAt.left, innerWidth - el.offsetWidth - 14)) + 'px';
     el.style.top = Math.max(10, Math.min(wcAt.top, innerHeight - el.offsetHeight - 10)) + 'px';
   }
-  function closeWriterCard() { $('writerCard')?.remove(); $('writerDim')?.remove(); }
+  function closeWriterCard() { PM = null; $('writerCard')?.remove(); $('writerDim')?.remove(); }
   document.addEventListener('click', e => {
     const w = e.target.closest('[data-wcard]');
     if (w) { e.preventDefault(); e.stopPropagation(); openWriterCard(+w.dataset.wcard, w); return; }

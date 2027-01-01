@@ -539,6 +539,37 @@ pub async fn bsky_chat_start(did: String, handle: Option<String>) -> Result<Valu
     }
 }
 
+/// Can you message this person on Bluesky, and the chat you already have with them. Nothing is started or sent: the
+/// writer card asks this before it offers a private message.
+#[tauri::command]
+pub async fn bsky_chat_reach(handle: String) -> Result<Value, String> {
+    let me = bsky_session(false).await?.did;
+    let p = bsky(true, "app.bsky.actor.getProfile", &[("actor", handle.trim().trim_start_matches('@').to_string())], None).await?;
+    let did = st(&p, "did");
+    if did.is_empty() {
+        return Err("That Bluesky account couldn't be found.".into());
+    }
+    let chat = match bsky(true, "chat.bsky.convo.getConvoAvailability", &[("members", did)], None).await {
+        Ok(v) => Some(v),
+        Err(e) if e == CHAT_NEEDS_PW => None,
+        Err(e) => return Err(e),
+    };
+    Ok(chat_reach(&p, chat.as_ref(), &me))
+}
+
+/// `chat`: what Bluesky says about chatting with them, or None when your App Password doesn't allow messages
+fn chat_reach(p: &Value, chat: Option<&Value>, me: &str) -> Value {
+    let person = chat_person(p);
+    let blocked = person["blocked"].as_bool() == Some(true) || st(p, "did") == me;
+    let convo = chat.filter(|v| v["convo"].is_object()).map(|v| chat_item(&v["convo"], me));
+    json!({
+        "can": !blocked && chat.is_some_and(|v| v["canChat"].as_bool() == Some(true)),
+        "needs_pw": chat.is_none(),
+        "chat": if blocked { None } else { convo },
+        "person": person,
+    })
+}
+
 /// One chat's messages, oldest first, with older ones a page at a time.
 #[tauri::command]
 pub async fn bsky_chat_messages(id: String, cursor: Option<String>) -> Result<Value, String> {
@@ -1369,6 +1400,25 @@ pub async fn social_moderate(network: String, action: String, person: String, po
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn who_can_be_messaged_on_bluesky() {
+        let p = json!({ "did": "did:b", "handle": "ben.example", "displayName": "Ben" });
+        let convo = json!({ "id": "c1", "members": [{ "did": "did:me", "handle": "me.example" }, p.clone()], "unreadCount": 1, "status": "request" });
+        let r = chat_reach(&p, Some(&json!({ "canChat": true, "convo": convo })), "did:me");
+        assert_eq!((r["can"].as_bool(), st(&r, "chat.id"), r["chat"]["request"].as_bool()), (Some(true), "c1".into(), Some(true)));
+        assert_eq!(r["chat"]["with"].as_array().unwrap().len(), 1);
+        // they don't take messages from you, and there's no chat yet
+        let r = chat_reach(&p, Some(&json!({ "canChat": false })), "did:me");
+        assert!(r["can"] == false && r["chat"].is_null() && r["needs_pw"] == false);
+        // your App Password doesn't allow messages
+        let r = chat_reach(&p, None, "did:me");
+        assert!(r["can"] == false && r["needs_pw"] == true);
+        // you blocked them, or it's you
+        let b = json!({ "did": "did:b", "handle": "ben.example", "viewer": { "blocking": "at://x" } });
+        assert!(chat_reach(&b, Some(&json!({ "canChat": true })), "did:me")["can"] == false);
+        assert!(chat_reach(&p, Some(&json!({ "canChat": true })), "did:b")["can"] == false);
+    }
 
     #[test]
     fn weeknotes_pictures_and_players_go_and_come_back() {
