@@ -6541,6 +6541,7 @@
     '|', ['spell', 'Check spelling', WR_SVG('<path d="M3 16l3.5-9 3.5 9M4.3 13h4.4"/><path d="M13 13.5l3 3 5.5-6.5"/>')]];
 
   async function wrLoad(force) {
+    if (S.view === 'site') loadSiteComments(true); // the card beside your drafts
     if (!wrSite() || WR.busy || (!force && WR.at && Date.now() - WR.at < 60e3)) return;
     WR.busy = true;
     try {
@@ -6704,8 +6705,8 @@
     const err = WR.err ? `<p class="wr-err" role="alert">${esc(WR.err)} <button class="b-link" type="button" data-wr="reload">Try again</button></p>` : '';
     return `<section class="brief myday writing site-tab" aria-label="${esc(name)}"><div class="md-top"><div class="md-top-row"><h2>${esc(wrHost())}</h2>
         <div class="md-modes"><button type="button" class="btn primary" data-wr="new" data-k="post">Write a post</button><button type="button" class="btn" data-wr="new" data-k="note">Write a note</button><button type="button" class="linkish" data-mkurl="${esc(wrSite().site)}">Open your site</button></div></div>
-      <p class="b-line">What’s on your site: your numbers, your drafts and what you posted lately. The folders in the sidebar list everything by kind and category.</p></div>
-      ${err}${yourBlogHtml()}<div class="md-quad">${wrDraftsHtml()}</div>${wrRecentHtml()}</section>`;
+      <p class="b-line">What’s on your site: your numbers, your drafts, ${onWp() ? 'the latest comments ' : ''}and what you posted lately. The folders in the sidebar list everything by kind and category.</p></div>
+      ${err}${yourBlogHtml()}<div class="md-quad${onWp() && WR.drafts && !WR.drafts.length ? ' no-drafts' : ''}">${wrDraftsHtml()}${siteTalkHtml()}</div>${wrRecentHtml()}</section>`;
   }
   function wrInviteHtml() {
     return `<section class="brief myday writing" aria-label="Writing"><section class="b-panel wr-invite"><p class="b-sub">The Reading Room Plus</p>
@@ -13724,6 +13725,37 @@
       <h3 class="sc-head">Recent</h3>
       ${recent.length ? recent.map(siteCmHtml).join('') : '<p class="note">No approved comments or Webmentions yet.</p>'}`;
   }
+  // Beside your drafts on the site tab (David, Jan 1: "un-utilized space next to drafts… recent comments?"): the newest
+  // few things people said on your site, ones waiting for approval first. Answered right there, with the same buttons
+  // and reply box as On your site; likes and plain links stay in the Café. WordPress only, like On your site.
+  const ST_MAX = 3;
+  function siteTalkHtml() {
+    if (!onWp()) return '';
+    if (!SOC.comments) setTimeout(() => loadSiteComments(true), 0);
+    const s = SOC.comments, here = c => !SC.gone.has(c.id) && (c.kind === 'comment' || (c.kind === 'mention' && (c.text || '').length > 2));
+    const all = [...(s?.held || []), ...(s?.comments || [])].filter(here), list = all.slice(0, ST_MAX);
+    const typing = SC.reply && !list.some(c => String(c.id) === SC.reply) && all.find(c => String(c.id) === SC.reply);
+    if (typing) list.push(typing); // newer ones arriving never take away the one you're answering
+    const b = (c, k, l) => `<button class="b-link" type="button" data-talk="sc" data-k="${k}" data-id="${c.id}">${l}</button>`;
+    const row = c => {
+      const held = c.status === 'hold', name = c.name || 'Someone', post = c.post_title || 'your post';
+      const canReply = s.moderate && (c.route !== 'webmention' || isWeb(c.source));
+      const who = `type="button" data-talk="sc" data-k="who" data-id="${c.id}"`, face = `${esc(name[0].toUpperCase())}`;
+      return `<li data-stc="${c.id}"${held ? ' class="held"' : ''}><button class="n-face" ${who} tabindex="-1" aria-hidden="true"><span class="nb-av md" style="--h:${hueFor(c.name)}">${isWeb(c.avatar) ? `<img class="nb-face-img" src="${esc(c.avatar)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}${face}</span></button>
+        <div class="st-main"><div class="st-by"><button class="n-name" ${who} title="See ${esc(c.name ? c.name + '’s' : 'their')} page and what you’ve said to each other"><b>${esc(name)}</b></button><time>${esc(fmtWhen(c.date))}</time></div>
+        ${c.text ? `<p class="st-text">${esc(c.text)}</p>` : ''}
+        <div class="st-foot"><p class="st-on">${held ? '<b>Waiting for approval</b> · ' : ''}${c.kind === 'mention' ? 'mentioned' : 'on'} <button class="linkish" type="button" data-talk="sc" data-k="post" data-url="${esc(c.link || c.post_link)}" title="Open it on your site">${esc(post)}</button></p>
+          ${canReply || held ? `<div class="st-acts">${held ? b(c, 'approved', 'Approve') : ''}${canReply ? b(c, 'reply', 'Reply') : ''}${held ? b(c, 'spam', 'Spam') : ''}</div>` : ''}</div>
+        ${SC.hint === String(c.id) ? '<p class="note sc-hint">Replied on your site. They may not see it unless they come back.</p>' : ''}${SC.reply === String(c.id) ? scReplyBox(c) : ''}</div></li>`;
+    };
+    const body = list.length ? `<ul class="st-list">${list.map(row).join('')}</ul>`
+      : !s ? '<p class="day-note">Looking at your site…</p>'
+      : SC.err ? `<p class="day-note">Your comments couldn’t be loaded. <button class="b-link" type="button" data-talk="sc" data-k="reload">Try again</button></p>`
+      : '<p class="day-note">No comments on your site yet. New ones show here.</p>';
+    return `<section class="b-panel wr-talk" aria-label="Recent comments"><div class="bp-head"><h3 class="b-sub">Recent comments</h3><span class="bp-meta">${siteWaiting() ? `${siteWaiting()} waiting` : ''}</span></div>${body}
+      ${list.length ? '<p class="day-note st-all"><button class="b-link" type="button" data-talk="sc" data-k="all">See them all in the Café</button></p>' : ''}</section>`;
+  }
+  const siteTalkPaint = () => { if (S.view === 'site' && !WR.sub) wrPaint(); };
   document.addEventListener('input', e => { if (e.target.id === 'scText' && SC.reply) setDraft('sc:' + SC.reply, e.target.value); });
   const scFind = id => [...(SOC.comments?.held || []), ...(SOC.comments?.comments || [])].find(c => String(c.id) === String(id));
   // take a comment off both lists; the waiting number only goes down if it was on the waiting one
@@ -13741,7 +13773,7 @@
     if (status === 'approved') SOC.comments.comments = [c, ...SOC.comments.comments].sort((a, b) => b.date.localeCompare(a.date));
     if (status === 'hold') SOC.comments.waiting = (SOC.comments.waiting || 0) + 1;
   }
-  const scPaint = () => { if (S.view === 'talk') { renderList(); renderRail(); } wfyRefresh(); };
+  const scPaint = () => { if (S.view === 'talk') { renderList(); renderRail(); } else if (S.view === 'site') { siteTalkPaint(); renderRail(); } wfyRefresh(); };
   // Spam and Trash: off the list at once; your site hears about it after 6 seconds, unless you press Undo
   function scLater(c, kind) {
     scFlush();
@@ -13801,6 +13833,8 @@
     const k = b.dataset.k;
     if (k === 'post') { openWeb(b.dataset.url); return; }
     if (k === 'visit') { scVisit(b.dataset.url, +b.dataset.year || 0); return; }
+    if (k === 'reload') { SC.err = ''; SOC.comments = null; siteTalkPaint(); loadSiteComments(); return; }
+    if (k === 'all') { SOC.tab = 'you'; SOC.youChip = siteModerates() ? 'comments' : ''; SOC.personFrom = null; selectView('talk'); $('main').scrollTo({ top: 0 }); return; }
     const c = scFind(b.dataset.id); if (!c) return;
     if (k === 'who') { openProfile('', c); return; }
     if (k === 'spam' || k === 'trash') { scLater(c, k); return; }
@@ -13893,10 +13927,20 @@
     const h = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
     return (isWeb(f.site) && h(f.site)) || h(f.url);
   };
+  // Just the comments on your site (the site tab asks for these alone). The newest request wins, and one that was
+  // for a site you've since switched away from is dropped. idle: not when one is already on its way, or came in the last minute.
+  function loadSiteComments(idle) {
+    const site = SOC.accounts.site?.site; if (!site || (idle && (!onWp() || SC.loading === site || (SOC.comments && Date.now() - (SC.at || 0) < 60e3)))) return;
+    const run = SC.run = (SC.run || 0) + 1, mine = () => run === SC.run && SOC.accounts.site?.site === site;
+    const done = () => { SC.loading = ''; SC.at = Date.now(); if (S.view === 'talk' || S.view === 'site') scPaint(); };
+    SC.loading = site;
+    invoke('site_comments').then(c => { if (!mine()) return; SOC.comments = c; SC.err = ''; youAlerts(); done(); })
+      .catch(e => { if (!mine()) return; SC.err = msg(e); if (!SOC.comments) SOC.comments = { comments: [], waiting: 0 }; done(); });
+  }
   // Your site's comments: when Conversations opens, and every 15 minutes for alerts
   function loadComments() {
     if (!SOC.accounts.site) return;
-    invoke('site_comments').then(c => { SOC.comments = c; youAlerts(); if (S.view === 'talk') { renderList(); renderRail(); } }).catch(() => { if (!SOC.comments) SOC.comments = { comments: [], waiting: 0 }; });
+    loadSiteComments();
     // New Fellow readers waiting for your approval, like comments (only answers for the list's owner)
     invoke('readers_waiting').then(w => { RDR.waiting = Array.isArray(w) ? w : null; youAlerts(); renderRail(); if (S.view === 'readers') { renderHead(); renderList(); } }).catch(() => {});
     if (SOC.accounts.tumblr) invoke('tumblr_activity').then(t => { SOC.tumblr = t || []; SOC.tumblrErr = ''; youAlerts(); if (S.view === 'talk') { renderList(); renderRail(); } })
@@ -14686,6 +14730,8 @@
     if (k === 'who') { openProfile(b.dataset.k); return; }
     if (k === 'person') { const p = PEOPLE.get(b.dataset.k); if (p) openProfile('', p); return; }
     if (k === 'nbwho') { if (!b.dataset.feed) { SOC.nbWho = ''; renderList(); return; }
+      // from a person's sheet opened on the site tab: over to the Café, with a way back
+      if (S.view === 'site') { SOC.personFrom = { view: 'site', title: siteTabName() }; SOC.person = b.dataset.feed; SOC.personShown = 15; SOC.tab = 'blogs'; SOC.keepPerson = true; selectView('talk'); $('main').scrollTo({ top: 0 }); return; }
       if (!SOC.person) SOC.personFrom = { tab: SOC.tab, chip: SOC.youChip, top: $('main').scrollTop };
       SOC.person = b.dataset.feed; SOC.personShown = 15; SOC.tab = 'blogs'; renderList(); $('main').scrollTo({ top: 0 }); return; }
     if (k === 'nbback') { personBack(); return; }

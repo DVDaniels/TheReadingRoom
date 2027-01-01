@@ -7280,6 +7280,26 @@ body.welcome[data-marks="count"] .nav .count, body.welcome[data-marks="count"] .
 .sc-text { white-space: pre-line; }
 .sc-hint { margin: 6px 0 0; }
 .sc-empty { padding: 14px 0; }
+/* Recent comments, beside your drafts on the site tab */
+.writing.site-tab .md-quad > :only-child { grid-column: 1 / -1; }
+/* nothing in Drafts: it takes a third, and the comments the rest */
+@container myday (min-width: 760px) { .writing.site-tab .md-quad.no-drafts { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); } }
+.wr-talk .st-list { list-style: none; margin: 0; padding: 0; }
+.wr-talk .st-list li { display: flex; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--b-line, var(--line)); }
+.wr-talk .st-list li:last-child { border-bottom: 0; }
+.wr-talk .st-list li.held { background: color-mix(in srgb, var(--saved) 7%, transparent); border-radius: 10px; border-bottom-color: transparent; margin: 0 -8px; padding-left: 8px; padding-right: 8px; }
+.wr-talk .st-main { flex: 1; min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
+.wr-talk .st-by { display: flex; align-items: baseline; gap: 8px; }
+.wr-talk .st-by .n-name { min-width: 0; text-align: left; }
+.wr-talk .st-by time { margin-left: auto; flex: none; font-size: 12px; color: var(--b-soft, var(--muted)); }
+.wr-talk .st-text { margin: 2px 0 0; line-height: 1.45; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.wr-talk li:has(.sc-rbox) .st-text { -webkit-line-clamp: none; }
+.wr-talk .st-foot { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; margin-top: 3px; }
+.wr-talk .st-on { margin: 0; flex: 1 1 auto; min-width: 0; max-width: 100%; font-size: 12.5px; color: var(--b-soft, var(--muted)); }
+.wr-talk .st-on .linkish { display: inline; font-size: inherit; text-align: left; }
+.wr-talk .st-acts { display: flex; gap: 14px; }
+.wr-talk .st-acts .b-link { font-size: 13px; }
+.wr-talk .st-all { margin-top: auto; padding-top: 6px; }
 #plusPanel #plusMsg:empty { display: none; }
 
 /* the quote of the day's very small share button (David, Dec 16) */
