@@ -513,6 +513,7 @@
     const badge = unreadMarks() === 'none' ? 0 : todayN, dot = !numbersOn() && badge > 0, key = dot ? 'dot' : badge;
     if (key !== lastBadge) { lastBadge = key; invoke('set_badge', { n: badge, dot }).catch(() => {}); }
     document.body.dataset.marks = unreadMarks();
+    paintTalkCounts();
     // Read · Explore · Library, each under a heading that folds it away. A folded heading shows the
     // group's total, and the view you're on stays visible even when its group is folded (Mac, iPad: the sidebar
     // sits beside the page). On iPhone the sidebar is its own screen, so a folded group hides everything (David, Nov 21).
@@ -548,7 +549,7 @@
       explore: [
         { view: 'search', label: 'Search', count: '', icon: ICONS.search },
         { view: 'discover', label: 'Discover', count: newSuggestions() || '', icon: ICONS.discover },
-        { view: 'talk', label: 'Café', count: (newYou() + newAnswers() + nbUnread().length) || '', icon: ICONS.talk },
+        { view: 'talk', label: 'Café', count: (c => c.you + c.blogs)(talkCounts()) || '', icon: ICONS.talk },
         { view: 'readers', label: 'Fellow readers', count: RDR.waiting?.length || '', icon: ICONS.readers },
         { view: 'trending', label: 'Trending', count: '', icon: ICONS.trending },
         { view: 'jobs', label: 'Help Wanted', count: newJobs() || '', icon: ICONS.jobs }],
@@ -1012,11 +1013,22 @@
     if (!tabsOn.some(([k]) => k === tab)) tab = 'blogs';
     return { tabsOn, tab };
   }
+  // The tabs' numbers alone, when the sidebar's change (a post read, You looked at), so the two never disagree
+  function paintTalkCounts() {
+    if (S.view !== 'talk' || !$('talkHead')) return;
+    const counts = talkCounts();
+    for (const b of $('talkHead').querySelectorAll('[data-tab]')) {
+      const n = counts[b.dataset.tab] || 0; let t = b.querySelector('.tcount');
+      if (!n) { t?.remove(); continue; }
+      if (!t) { t = document.createElement('span'); t.className = 'tcount'; b.append(t); }
+      t.textContent = n;
+    }
+  }
   function paintTalkHead() {
     const el = $('talkHead'); if (!el) return;
     el.hidden = S.view !== 'talk';
     if (el.hidden) { el.innerHTML = ''; return; }
-    const { tabsOn, tab } = talkTabsInfo(), counts = { you: newYou() };
+    const { tabsOn, tab } = talkTabsInfo(), counts = talkCounts();
     const checked = SOC.checkedAt ? (ago(SOC.checkedAt) === 'now' ? 'Checked just now' : `Checked ${ago(SOC.checkedAt)} ago`) : '';
     el.innerHTML = `<div class="ttabs" role="tablist">${tabsOn.map(([k, label]) => `<button role="tab" data-talk="tab" data-tab="${k}" aria-pressed="${tab === k && !SOC.person}">${label}${counts[k] ? `<span class="tcount">${counts[k]}</span>` : ''}</button>`).join('')}</div>
       <div class="th-acts">${anySocial() || SOC.accounts.site ? `<button class="btn primary" data-talk="newpost">${SOC.accounts.site ? 'New note' : 'New post'}</button>` : ''}
@@ -11198,7 +11210,13 @@
     if (ansIdx.k !== k) { const m = new Map(); for (const r of myReplies()) for (const a of answersTo(r)) if (!m.has(a.id)) m.set(a.id, r); ansIdx = { k, m }; }
     return ansIdx.m.get(i.id);
   }
-  const newAnswers = () => myReplies().reduce((n, r) => n + answersTo(r).filter(i => !i.read).length, 0);
+  const unreadAnswers = () => new Set(myReplies().flatMap(answersTo).filter(i => !i.read).map(i => i.id));
+  // The numbers on Café's tabs. The sidebar shows their sum, so every one it counts can be found under a tab
+  // (David, Jan 1: the sidebar said 3 and You said 1). An answer to you counts under You only, not twice.
+  function talkCounts() {
+    const ans = unreadAnswers();
+    return { you: newYou() + ans.size, blogs: nbUnread().filter(i => !ans.has(i.id)).length };
+  }
 
   // ---- Comments you leave on other people's blogs (David, Dec 16: he learned of an answer only by email). Kept in
   // prefs (synced), newest first: the post, your comment's number (#comment-123), what you wrote, and the answers
@@ -12419,7 +12437,8 @@
   // Your own site's comments count only while they wait for approval (David, Dec 15); an account that can't
   // moderate them keeps counting new ones, as before. Tumblr and Flickr count what's new.
   const siteModerates = () => !!SOC.comments?.moderate;
-  const siteWaiting = () => siteModerates() ? (SOC.comments.waiting || 0) : 0;
+  // (one marked as spam or trash stops counting at once, while Undo is still showing)
+  const siteWaiting = () => siteModerates() ? Math.max(0, (SOC.comments.waiting || 0) - (SOC.comments.held || []).filter(c => SC.gone.has(c.id)).length) : 0;
   const newComments = () => siteWaiting() + [...(siteModerates() ? [] : SOC.comments?.comments || []), ...(SOC.tumblr || []), ...(SOC.flickr || [])].filter(c => Date.parse(c.date) > socialSeen()).length;
   // People talking to you on Tumblr (Rust tumblr_activity): replies, reblogs with words, mentions and asks. No likes,
   // follows or plain reblogs (David, Nov 25: "keep conversations about people talking"). Answering happens on Tumblr.
@@ -13663,13 +13682,16 @@
     const held = c.status === 'hold';
     const who = `type="button" data-talk="sc" data-k="who" data-id="${c.id}" title="See ${esc(c.name || 'their')}${c.name ? '’s' : ''} page and what you’ve said to each other"`;
     const said = c.kind === 'comment' ? 'commented on' : (SC_SAID[c.kind] || 'mentioned');
-    const from = c.route === 'fediverse' ? ' · from the fediverse' : c.route === 'webmention' ? ' · from their site' : '';
+    const there = isWeb(c.there) ? c.there : '', via = there && c.there_name ? c.there_name : ''; // where it was written or pressed
+    const from = via ? ` · from ${esc(via)}` : c.route === 'fediverse' ? ' · from the fediverse' : c.route === 'webmention' ? ' · from their site' : '';
     const face = isWeb(c.avatar) ? `<span class="nb-av md"><img class="nb-face-img" src="${esc(c.avatar)}" alt="" loading="lazy" referrerpolicy="no-referrer">${esc((c.name || '?')[0].toUpperCase())}</span>`
       : `<span class="nb-av md" style="--h:${hueFor(c.name)}">${esc((c.name || '?')[0].toUpperCase())}</span>`;
     const site = isWeb(c.url) ? c.url : '';
     const canReply = ['comment', 'mention'].includes(c.kind) && (c.route !== 'webmention' || isWeb(c.source));
     const b = (k, l, cls = 'linkish') => `<button class="${cls}" data-talk="sc" data-k="${k}" data-id="${c.id}">${l}</button>`;
     const acts = [canReply ? b('reply', 'Reply') : '', held ? b('approved', 'Approve') : b('hold', 'Unapprove'), b('spam', 'Spam'), b('trash', 'Trash')];
+    // their site's link used to show as dead words, "Read it there" (David, Jan 1)
+    if (there) acts.push(`<button class="linkish" data-talk="sc" data-k="post" data-url="${esc(there)}">${via ? `See it on ${esc(via)}` : 'See the original'}</button>`);
     if (site) acts.push(`<button class="linkish" data-talk="sc" data-k="visit" data-url="${esc(site)}" data-year="${esc((c.date || '').slice(0, 4))}" title="Opens their site in the app, where you can follow it">Visit their site</button>`);
     const open = SC.reply === String(c.id);
     const hint = SC.hint === String(c.id) ? `<p class="note sc-hint">They may not see this. <button class="b-link" type="button" data-talk="sc" data-k="visit" data-url="${esc(site)}" data-year="${esc((c.date || '').slice(0, 4))}">Visit their site</button> to say hello.</p>` : '';
@@ -13704,30 +13726,32 @@
   }
   document.addEventListener('input', e => { if (e.target.id === 'scText' && SC.reply) setDraft('sc:' + SC.reply, e.target.value); });
   const scFind = id => [...(SOC.comments?.held || []), ...(SOC.comments?.comments || [])].find(c => String(c.id) === String(id));
+  // take a comment off both lists; the waiting number only goes down if it was on the waiting one
+  function scDrop(id) {
+    const s = SOC.comments, held = s.held || [];
+    s.held = held.filter(x => x.id !== id); s.comments = (s.comments || []).filter(x => x.id !== id);
+    s.waiting = Math.max(0, (s.waiting || 0) - (held.length - s.held.length));
+  }
   // move a comment between Waiting and Recent here, the way the site now has it
   function scPlace(c, status) {
     if (!SOC.comments) return;
-    SOC.comments.held = (SOC.comments.held || []).filter(x => x.id !== c.id);
-    SOC.comments.comments = (SOC.comments.comments || []).filter(x => x.id !== c.id);
-    const was = c.status; c.status = status;
+    scDrop(c.id);
+    c.status = status;
     if (status === 'hold') SOC.comments.held = [c, ...SOC.comments.held].sort((a, b) => b.date.localeCompare(a.date));
     if (status === 'approved') SOC.comments.comments = [c, ...SOC.comments.comments].sort((a, b) => b.date.localeCompare(a.date));
-    if (was === 'hold' && status !== 'hold') SOC.comments.waiting = Math.max(0, (SOC.comments.waiting || 1) - 1);
-    if (was !== 'hold' && status === 'hold') SOC.comments.waiting = (SOC.comments.waiting || 0) + 1;
+    if (status === 'hold') SOC.comments.waiting = (SOC.comments.waiting || 0) + 1;
   }
   const scPaint = () => { if (S.view === 'talk') { renderList(); renderRail(); } wfyRefresh(); };
   // Spam and Trash: off the list at once; your site hears about it after 6 seconds, unless you press Undo
   function scLater(c, kind) {
     scFlush();
     SC.gone.add(c.id); if (SC.reply === String(c.id)) SC.reply = '';
-    if (c.status === 'hold' && SOC.comments) SOC.comments.waiting = Math.max(0, (SOC.comments.waiting || 1) - 1);
     scPaint();
     showBanner(`<span>${kind === 'spam' ? 'Marked as spam' : 'Moved to the trash'}: ${esc(c.name || 'a comment')}’s comment.</span><button class="btn" id="scUndo">Undo</button>`, false, 'sc-undo');
     const p = SC.pending = { c, kind, timer: setTimeout(() => scFlush(), 6000) };
     $('scUndo').onclick = () => {
       if (SC.pending !== p) return;
       clearTimeout(p.timer); SC.pending = null; hideBanner(); SC.gone.delete(c.id);
-      if (c.status === 'hold' && SOC.comments) SOC.comments.waiting = (SOC.comments.waiting || 0) + 1;
       scPaint(); status(kind === 'spam' ? 'Not marked as spam.' : 'Not moved to the trash.');
     };
   }
@@ -13737,11 +13761,11 @@
     if ($('banner').dataset.kind === 'sc-undo') hideBanner();
     try {
       await invoke('site_comment_set', { id: p.c.id, status: p.kind });
-      if (SOC.comments) { SOC.comments.held = (SOC.comments.held || []).filter(x => x.id !== p.c.id); SOC.comments.comments = (SOC.comments.comments || []).filter(x => x.id !== p.c.id); }
+      if (SOC.comments) scDrop(p.c.id);
       SC.gone.delete(p.c.id);
       status(p.kind === 'spam' ? 'Marked as spam on your site. Find it under Comments › Spam there.' : 'Moved to the trash on your site. It stays there for 30 days.');
     } catch (e) {
-      SC.gone.delete(p.c.id); if (p.c.status === 'hold' && SOC.comments) SOC.comments.waiting = (SOC.comments.waiting || 0) + 1;
+      SC.gone.delete(p.c.id);
       status(`${p.kind === 'spam' ? 'Not marked as spam' : 'Not moved to the trash'}: ${msg(e)}`, true);
     }
     scPaint();
@@ -13823,9 +13847,9 @@
     </div>${pic}</article>`;
   }
   function youHtml() {
-    const chip = SOC.youChip || '';
+    const chip = SOC.youChip || '', newMine = myCmNew() + unreadAnswers().size; // under Your replies: answers to your comments, and to your replies
     const chips = `<div class="nb-chips">${YOU_CHIPS.filter(([k]) => k !== 'tumblr' || SOC.accounts.tumblr).filter(([k]) => k !== 'flickr' || SOC.accounts.flickr).filter(([k]) => k !== 'myreplies' || SOC.accounts.site || myComments().length).filter(([k]) => k !== 'comments' || (SOC.accounts.site && siteModerates())).filter(([k]) => !['replies', 'posts'].includes(k) || anySocial())
-      .map(([k, l]) => `<button class="nb-chip" data-talk="youchip" data-k="${k}" aria-pressed="${chip === k}">${l}${k === 'comments' && siteWaiting() ? ` <span class="tcount">${siteWaiting()}</span>` : ''}${k === 'myreplies' && myCmNew() ? ` <span class="tcount">${myCmNew()}</span>` : ''}</button>`).join('')}${alertsBtn('you', S.prefs.youAlerts !== false, 'Alerts')}</div>`;
+      .map(([k, l]) => `<button class="nb-chip" data-talk="youchip" data-k="${k}" aria-pressed="${chip === k}">${l}${k === 'comments' && siteWaiting() ? ` <span class="tcount">${siteWaiting()}</span>` : ''}${k === 'myreplies' && newMine ? ` <span class="tcount">${newMine}</span>` : ''}</button>`).join('')}${alertsBtn('you', S.prefs.youAlerts !== false, 'Alerts')}</div>`;
     const waiting = siteWaiting() && chip !== 'comments' ? `<button class="nb-ev wait" data-talk="youchip" data-k="comments">${siteWaiting()} ${siteWaiting() === 1 ? 'comment is' : 'comments are'} waiting for your approval</button>` : '';
     if (chip === 'myreplies') return chips + myRepliesHtml();
     if (chip === 'replies') return chips + repliesHtml();
