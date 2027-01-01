@@ -1,0 +1,59 @@
+Version 1.4.8, YouTube test build. Everything in the regular beta, plus YouTube for The Reading Room Plus.
+
+NEW ON THE MAC: A NOTE IN ITS OWN WINDOW
+- Drag the top of a note past the edge of the app, or press Pop out, and it becomes its own window. Read and scroll the article while you write.
+- While you're in the app the note stays on top of it. In another app it doesn't get in the way.
+- Back in the app puts it back. Your words, title, photo and checked boxes go with it both ways.
+
+FIXED ON THE MAC
+- Pressing an arrow key at the start or end of a text box no longer types an empty square.
+
+PLEASE TRY (MAC)
+- Open a story, start a note and drag it out of the app. Does it follow the pointer, and can you type right away?
+- Click and scroll in the app: does the note stay on top? Try it in full screen too.
+- Press Back in the app, then close a note's window with its red button and open the note again. Is everything still there?
+- In a note's title, press the left arrow a few times at the very start. Nothing should appear.
+
+CONNECT YOUR CHANNEL
+1. Turn on Plus. In TestFlight, buying is a free test purchase: nothing is charged.
+2. Settings › Connections › Connect YouTube. Sign in on Google's page and approve.
+3. Google is still reviewing the app, so "Google hasn't verified this app" is expected for now: tap Advanced, then continue.
+4. Paste the code the next page shows back into the app.
+Have more than one channel? Add another from the YouTube tab or Settings. Each keeps its own sign-in.
+
+NEW IN THE YOUTUBE TAB
+- Café, You: your YouTube channel now has its own row in your numbers tile.
+- Comments you post on YouTube from the app are kept for 30 days (it was 60), so replies to them show for 30 days.
+
+FROM THE REGULAR BETA, SINCE THE LAST YOUTUBE BUILD
+- A small dot instead of unread numbers. Café keeps its number. Want the numbers back? Settings > Appearance > Unread.
+- Videos has a calendar. Pick a day to see what was on and play it right there.
+- Videos: tap a channel's name or a favorite to open its page in the app.
+- Play next, under a YouTube video, plays the next one you haven't watched from that channel. It's off until you turn it on.
+- Live videos have a Chat button. Search YouTube from the Videos search.
+- On the Mac, Add my YouTube subscriptions (in Add a feed) follows channels from Google's file.
+- Sort my feeds, Tidy my folders and Feed checkup, all in Settings.
+- Saving a picture to Photos no longer closes the app on iPhone and iPad.
+- Café shows a post once when someone puts the same thing in two places.
+
+NEW: A YOUTUBE TAB (PLUS)
+Under Write in the sidebar, once your channel is connected. It opens on Home: your channel, then Your numbers as pictures (views, watch time and subscribers for the last 28 days, a chart of views each day, your most-watched videos, how people found you), then your videos as picture cards with Edit and Numbers. Pages: Home, Playlists, Comments, Channel. New comments on your videos show at the top, with Reply, and the YouTube row in the sidebar counts them.
+
+NEW: YOUTUBE COMMENTS
+- Comment on a YouTube video from the reply box: Comment as (your channel) posts it under the video.
+- Conversations › You has a YouTube chip: comments on your videos, replies under them, and replies to comments you posted from the app. Reply from there.
+- Each chip in Conversations › You shows how many are new since you last opened it.
+
+GOOD TO KNOW
+- Uploads go out as Public, Unlisted or Private, whichever you pick.
+- Every tester shares one daily allowance from YouTube. Uploads use the most, so upload short test videos.
+- The app checks your channels when it opens and every 15 minutes.
+
+PLEASE TRY
+- Connect your channel. Do your numbers and video cards show on Home?
+- In Videos, tap a channel's name. Does its page open, and is it that channel and not yours?
+- Upload a short video as Private. Does the sidebar show how far it is? Then edit it and delete it.
+- Comment on a video from the app, then reply to it from another account. Does the reply show under the YouTube chip?
+- Turn on Play next and let a video end. Does the next one start?
+
+Tell us what you find: readingroomapp.com/support

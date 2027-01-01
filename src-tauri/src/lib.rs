@@ -2321,6 +2321,10 @@ fn web_layout(w: &tauri::Window) {
     }
 }
 
+/// Arrow keys never type boxes into a text field, in the windows that show other sites too (see src/keys.js)
+#[cfg(desktop)]
+const KEYS_JS: &str = include_str!("../../src/keys.js");
+
 #[cfg(desktop)]
 #[tauri::command]
 async fn open_web(app: AppHandle, url: String) -> Result<(), String> {
@@ -2341,6 +2345,7 @@ async fn open_web(app: AppHandle, url: String) -> Result<(), String> {
     let bar = tauri::webview::WebviewBuilder::new("webbar", WebviewUrl::App("webbar.html".into()));
     let opener = app.clone();
     let page = tauri::webview::WebviewBuilder::new("webpage", WebviewUrl::External(u))
+        .initialization_script_for_all_frames(KEYS_JS) // comment boxes are often in a frame
         // It is Safari's engine: say so, or Google refuses to sign in here ("This browser or app may not be secure"),
         // and members-only YouTube videos need that sign-in (David, Nov 28).
         .user_agent(SAFARI_UA)
@@ -2497,6 +2502,7 @@ async fn open_share(app: AppHandle, url: String) -> Result<(), String> {
         let _ = w.close();
     }
     WebviewWindowBuilder::new(&app, "share", WebviewUrl::External(u))
+        .initialization_script_for_all_frames(KEYS_JS)
         .title("Share")
         .inner_size(620.0, 720.0)
         .center()
@@ -2527,6 +2533,7 @@ async fn open_live_chat(app: AppHandle, id: String) -> Result<(), String> {
     }
     let opener = app.clone();
     WebviewWindowBuilder::new(&app, "livechat", WebviewUrl::External(u))
+        .initialization_script_for_all_frames(KEYS_JS)
         .title("Live chat on YouTube")
         .inner_size(420.0, 720.0)
         .min_inner_size(320.0, 400.0)
@@ -2593,6 +2600,169 @@ async fn open_player(app: AppHandle, url: String, title: String) -> Result<(), S
 async fn open_player(_url: String, _title: String) -> Result<(), String> {
     Err("A video window is only on the Mac.".into())
 }
+
+/// The note in its own window (David, Jan 1, 2027: to write about an article with the article beside it). The window is
+/// the app's own page, told by NOTE_WIN to show only the note. `packet` is the note on its way to that window; `hold`
+/// is where the pointer held the note when it was dragged out of the app, so the window keeps under the pointer.
+#[derive(Default)]
+pub struct NoteWindow {
+    packet: Mutex<Option<serde_json::Value>>,
+    hold: Mutex<Option<(f64, f64)>>,
+}
+
+/// Where a window of size `w` goes: right of the app, else left of it, else at the screen's right edge, over the app.
+/// Rectangles are (x, y, width, height). A window taller than the screen is put at its top.
+fn beside(app: (f64, f64, f64, f64), screen: (f64, f64, f64, f64), w: (f64, f64)) -> (f64, f64) {
+    const GAP: f64 = 12.0;
+    let (sx, sy, sw, sh) = screen;
+    let right = app.0 + app.2 + GAP;
+    let left = app.0 - GAP - w.0;
+    let x = if right + w.0 <= sx + sw { right } else if left >= sx { left } else { (sx + sw - w.0 - GAP).max(sx) };
+    (x, app.1.min(sy + sh - w.1).max(sy))
+}
+
+/// The pointer on the screen, in points.
+#[cfg(desktop)]
+fn pointer(app: &AppHandle) -> Option<(f64, f64)> {
+    let p = app.cursor_position().ok()?;
+    let k = app.primary_monitor().ok()??.scale_factor();
+    Some((p.x / k, p.y / k))
+}
+
+#[cfg(desktop)]
+fn note_follow(app: &AppHandle) {
+    let hold = app.state::<NoteWindow>().hold.lock().ok().and_then(|g| *g);
+    if let (Some(w), Some(h), Some(p)) = (app.get_webview_window("note"), hold, pointer(app)) {
+        let _ = w.set_position(tauri::LogicalPosition::new(p.0 - h.0, p.1 - h.1));
+    }
+}
+
+/// While you're in the app the note stays above it, so a click on the article doesn't bury it. In another app it's an
+/// ordinary window, and doesn't cover that app.
+#[cfg(desktop)]
+fn note_float(app: &AppHandle) {
+    if app.get_webview_window("note").is_none() { return; }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        // going from one of the app's windows to another, neither has the focus for a moment
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        let here = app.windows().values().any(|w| w.is_focused().unwrap_or(false));
+        if let Some(n) = app.get_webview_window("note") { let _ = n.set_always_on_top(here); }
+    });
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+async fn note_window_open(app: AppHandle, packet: serde_json::Value, hold: Option<(f64, f64)>, size: Option<(f64, f64)>) -> Result<(), String> {
+    let st = app.state::<NoteWindow>();
+    *st.packet.lock().map_err(|e| e.to_string())? = Some(packet);
+    if let Some(w) = app.get_webview_window("note") {
+        let _ = app.emit_to("note", "note-next", ());
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+        return Ok(());
+    }
+    // the window has room at its top for the Mac's three buttons, which the note inside the app doesn't
+    let hold = hold.map(|(x, y)| (x, y + if cfg!(target_os = "macos") { 18.0 } else { 0.0 }));
+    *st.hold.lock().map_err(|e| e.to_string())? = hold;
+    let main = app.get_webview_window("main").ok_or("The window went missing.")?;
+    let (mut w, mut h) = size.unwrap_or((520.0, 720.0));
+    let mut at = (80.0, 80.0);
+    if let Ok(Some(m)) = main.current_monitor() {
+        let k = m.scale_factor();
+        let a = m.work_area();
+        let (pos, siz) = (a.position.to_logical::<f64>(k), a.size.to_logical::<f64>(k));
+        let screen = (pos.x, pos.y, siz.width, siz.height);
+        w = w.clamp(400.0, 760.0);
+        h = h.clamp(480.0, 900.0).min(screen.3);
+        let wk = main.scale_factor().unwrap_or(k);
+        if let (Ok(p), Ok(s)) = (main.outer_position(), main.outer_size()) {
+            let (p, s) = (p.to_logical::<f64>(wk), s.to_logical::<f64>(wk));
+            at = beside((p.x, p.y, s.width, s.height), screen, (w, h));
+        }
+    }
+    if let (Some(hold), Some(p)) = (hold, pointer(&app)) { at = (p.0 - hold.0, p.1 - hold.1); }
+    let b = WebviewWindowBuilder::new(&app, "note", WebviewUrl::App("index.html".into()))
+        .title("Note")
+        .initialization_script("window.__NOTE_WIN = true;")
+        .inner_size(w, h)
+        .min_inner_size(360.0, 400.0)
+        .position(at.0, at.1)
+        .always_on_top(true)
+        // dragged out, the button is still down: it gets the focus when it's let go (note_window_show)
+        .focused(hold.is_none())
+        .disable_drag_drop_handler();
+    #[cfg(target_os = "macos")]
+    let b = b.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
+    b.build().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// The note is being dragged out of the app: its window keeps up with the pointer.
+#[cfg(desktop)]
+#[tauri::command]
+async fn note_window_move(app: AppHandle) {
+    note_follow(&app);
+}
+
+/// Bring the note's window forward, ready to type in.
+#[cfg(desktop)]
+#[tauri::command]
+async fn note_window_show(app: AppHandle) {
+    if let Ok(mut h) = app.state::<NoteWindow>().hold.lock() { *h = None; }
+    if let Some(w) = app.get_webview_window("note") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+        let _ = AsRef::<tauri::Webview>::as_ref(&w).set_focus(); // the page in it too, so you can type at once
+        let _ = app.emit_to("note", "note-type", ());
+    }
+}
+
+/// The note's window asks for the note it was opened for (once: the words live in the page from then on).
+#[cfg(desktop)]
+#[tauri::command]
+async fn note_window_packet(app: AppHandle) -> Option<serde_json::Value> {
+    app.state::<NoteWindow>().packet.lock().ok().and_then(|mut g| g.take())
+}
+
+/// What the note's window has to say to the app: the words so far, that it's posted, or the note itself on its way back.
+#[cfg(desktop)]
+#[tauri::command]
+async fn note_window_tell(app: AppHandle, kind: String, data: serde_json::Value) {
+    let back = kind == "back";
+    let _ = app.emit_to("main", "note-window", serde_json::json!({ "kind": kind, "data": data }));
+    if back { show_main(&app); }
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+async fn note_window_close(app: AppHandle) {
+    if let Some(w) = app.get_webview_window("note") { let _ = w.close(); }
+}
+
+/// iPhone and iPad have one window per app; the note stays in it and nothing calls these.
+#[cfg(mobile)]
+#[tauri::command]
+async fn note_window_open() -> Result<(), String> {
+    Err("Not on this device.".into())
+}
+#[cfg(mobile)]
+#[tauri::command]
+async fn note_window_move() {}
+#[cfg(mobile)]
+#[tauri::command]
+async fn note_window_show() {}
+#[cfg(mobile)]
+#[tauri::command]
+async fn note_window_packet() {}
+#[cfg(mobile)]
+#[tauri::command]
+async fn note_window_tell() {}
+#[cfg(mobile)]
+#[tauri::command]
+async fn note_window_close() {}
 
 /// Hand a link to the Mac: web pages to your browser, mailto: to Mail.
 #[tauri::command]
@@ -4578,6 +4748,7 @@ pub fn run() {
             let conn = open_database(&handle)?;
             reopen_sync_folder(&conn);
             app.manage(PendingLink::default());
+            app.manage(NoteWindow::default());
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             alerts::install(app.handle());
             app.manage::<Shared>(Arc::new(AppState {
@@ -4680,7 +4851,16 @@ pub fn run() {
                     let _ = window.hide();
                 }
             }
-            #[cfg(not(target_os = "macos"))]
+            #[cfg(desktop)]
+            match event {
+                tauri::WindowEvent::Focused(_) => note_float(window.app_handle()),
+                // however the note's window went (Close, Post, its red button), the app hears of it
+                tauri::WindowEvent::Destroyed if window.label() == "note" => {
+                    let _ = window.app_handle().emit_to("main", "note-window", serde_json::json!({ "kind": "gone" }));
+                }
+                _ => {}
+            }
+            #[cfg(mobile)]
             let _ = (window, event);
         })
         .invoke_handler(tauri::generate_handler![
@@ -4974,6 +5154,12 @@ pub fn run() {
             open_share,
             open_live_chat,
             open_player,
+            note_window_open,
+            note_window_move,
+            note_window_show,
+            note_window_packet,
+            note_window_tell,
+            note_window_close,
             open_external,
             review::request_review,
             appicon::app_icon_set,
@@ -5057,5 +5243,29 @@ mod live_chat_tests {
     fn chat_only_for_a_video_id() {
         assert_eq!(live_chat_url("a-B_4567890").unwrap().as_str(), "https://www.youtube.com/live_chat?is_popout=1&v=a-B_4567890");
         assert!(live_chat_url("short").is_none() && live_chat_url("abc&evil=12").is_none() && live_chat_url("").is_none());
+    }
+}
+
+#[cfg(test)]
+mod note_window_tests {
+    use super::beside;
+
+    const SCREEN: (f64, f64, f64, f64) = (0.0, 25.0, 1728.0, 1050.0);
+
+    #[test]
+    fn goes_where_there_is_room() {
+        // right of the app when it fits there, left when only that side has room
+        assert_eq!(beside((40.0, 60.0, 1100.0, 800.0), SCREEN, (520.0, 720.0)), (1152.0, 60.0));
+        assert_eq!(beside((600.0, 60.0, 1100.0, 800.0), SCREEN, (520.0, 720.0)), (68.0, 60.0));
+    }
+
+    #[test]
+    fn stays_on_the_screen() {
+        // the app fills the screen: over its right edge
+        assert_eq!(beside((0.0, 25.0, 1728.0, 1050.0), SCREEN, (520.0, 720.0)), (1196.0, 25.0));
+        // the app sits low: the note comes up so its buttons show
+        assert_eq!(beside((40.0, 700.0, 1100.0, 800.0), SCREEN, (520.0, 720.0)).1, 355.0);
+        // a second screen to the left of the first
+        assert_eq!(beside((-1800.0, 50.0, 1000.0, 800.0), (-1920.0, 0.0, 1920.0, 1080.0), (520.0, 720.0)), (-788.0, 50.0));
     }
 }

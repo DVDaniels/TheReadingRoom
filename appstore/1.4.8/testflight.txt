@@ -1,0 +1,17 @@
+Version 1.4.8 (test build). Keep your note beside the article.
+
+NEW ON THE MAC: A NOTE IN ITS OWN WINDOW
+- Drag the top of a note past the edge of the app, or press Pop out, and it becomes its own window. Read and scroll the article while you write.
+- While you're in the app the note stays on top of it. In another app it doesn't get in the way.
+- Back in the app puts it back. Your words, title, photo and checked boxes go with it both ways.
+
+FIXED ON THE MAC
+- Pressing an arrow key at the start or end of a text box no longer types an empty square.
+
+PLEASE TRY (MAC)
+- Open a story, start a note and drag it out of the app. Does it follow the pointer, and can you type right away?
+- Click and scroll in the app: does the note stay on top? Try it in full screen too.
+- Press Back in the app, then close a note's window with its red button and open the note again. Is everything still there?
+- In a note's title, press the left arrow a few times at the very start. Nothing should appear.
+
+Tell us what you find: readingroomapp.com/support
