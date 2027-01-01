@@ -13078,9 +13078,9 @@
     const what = c.kind === 'yt-comment' ? `commented on ${on}` : c.kind === 'yt-reply' ? `replied to your comment on ${on}` : `replied in the comments on ${on}`;
     const chans = ytChans(), to = chans.length > 1 ? chans.find(x => x.channel === c.channel)?.name : '';
     const face = `<span class="nb-av md"><img class="nb-face-img" src="${esc(c.avatar)}" alt="" loading="lazy" referrerpolicy="no-referrer">${esc((c.name || '?').replace(/^@/, '')[0]?.toUpperCase() || '?')}</span>`;
-    const done = SOC.ytDone?.get(c.id);
-    return `<article class="yu-ev${Date.parse(c.date) > socialSeen() ? ' new' : ''}">${face}<div class="nb-main">
-      <div class="nb-by"><b>${esc(c.name)}</b><span>${what} · on YouTube${to ? ` (${esc(to)})` : ''}</span><time>${esc(fmtWhen(c.date))}</time></div>
+    const done = SOC.ytDone?.get(c.id), p = { name: c.name, url: c.author_url, avatar: c.avatar, date: c.date, on: isWeb(c.author_url) ? 'YouTube' : '' };
+    return `<article class="yu-ev${Date.parse(c.date) > socialSeen() ? ' new' : ''}">${personFace(p, face)}<div class="nb-main">
+      <div class="nb-by">${personName(p)}<span>${what} · on YouTube${to ? ` (${esc(to)})` : ''}</span><time>${esc(fmtWhen(c.date))}</time></div>
       ${c.text ? `<p class="nb-text">${esc(c.text.length > 400 ? c.text.slice(0, 390) + '…' : c.text)}</p>` : ''}
       <div class="nb-acts">${done ? `<span class="nb-rb-done">You replied: “${esc(clipT(done, 80))}”</span>` : `<button class="linkish" data-talk="ytreply" data-k="${esc(c.id)}">Reply</button>`}<button class="linkish" data-talk="xopen" data-url="${esc(c.link)}">Open on YouTube</button></div>
       <div class="n-box" data-ybox="${esc(c.id)}"></div>
@@ -24323,6 +24323,7 @@
     for (const n of SOC.conv?.replies || []) { const a = noteAcct(n); if (a && accts.has(a.net + ':' + a.id)) out.push(wtNote(n, false)); }
     for (const c of [...(SOC.comments?.held || []), ...(SOC.comments?.comments || [])]) if (wtTheirs(c, host, accts) || wtSame(c, f)) out.push(wtComment(c));
     for (const c of SOC.tumblr || []) if (wtTheirs(c, host, accts) || wtSame(c, f)) out.push({ k: 't:' + c.kind + c.link + c.date, d: c.date, me: false, src: 'comment', what: (TUMBLR_SAID[c.kind] || 'wrote to you').replace(/( to|^reblogged)$/, '$1 your post') + ' on Tumblr', about: c.post_title, text: c.text, url: c.link });
+    for (const c of SOC.yt || []) if (wtSame({ url: c.author_url, name: c.name }, f)) out.push({ k: 'yt:' + c.id, d: c.date, me: false, src: 'comment', what: c.kind === 'yt-comment' ? 'commented on your video' : 'replied on YouTube', about: c.video_title, text: c.text, url: c.link });
     for (const c of SOC.flickr || []) if (wtSame({ url: c.profile }, f)) out.push({ k: 'fl:' + c.id, d: c.date, me: false, src: 'comment', what: 'commented on your photo', about: c.photo, text: c.text, url: c.link });
     for (const i of S.items) {
       if (!isEmailItem(i) || isNewsletter(i)) continue;
