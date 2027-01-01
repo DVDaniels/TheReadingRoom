@@ -449,10 +449,14 @@
   const unreadIn = view => S.items.filter(i => !i.read && inScope(i, view) && !(mutesApply(view) && isMuted(i)) && !isFolded(i, view)).length;
 
   // ------------------------------------------------------------ render: sidebar
+  // Read later and Annotated have no number with the dot, but their icon glows softly while there is something in them
+  // (David, Jan 1: "I did not want the numbers but did want something to remind me")
+  const GLOWS = { saved: 'Something to read later', annotated: 'You have annotated stories' };
+  const glowing = (view, n) => unreadMarks() === 'dot' && !!GLOWS[view] && Number(n) > 0;
   const NOT_NEW = new Set(['saved', 'annotated', 'site', 'write']); // their numbers are what you keep there, not what's new
   function navButton(view, label, count, { icon = '', fav = null, err = '', title = '', ini = '', mark = '' } = {}) {
     const lead = ini ? `<span class="slim-ini" style="background:hsl(${hueFor(ini)} 35% 40%)">${esc((ini.trim()[0] || '?').toUpperCase())}</span>`
-      : icon ? `<span class="navicon">${icon}</span>`
+      : icon ? `<span class="navicon${glowing(view, count) ? ' glow' : ''}"${glowing(view, count) ? ` role="img" aria-label="${GLOWS[view]}"` : ''}>${icon}</span>`
       : fav ? `<span class="fav" style="background:hsl(${hueFor(fav.url)} 45% 42%)">${esc((fav.title || '?').trim()[0] || '?')}</span>` : '';
     const tail = err ? '<span class="err" aria-label="Problem with this feed"></span>' : `<span class="count">${countMark(count, String(view), !NOT_NEW.has(String(view)))}</span>`;
     return `<button data-view="${esc(String(view))}" aria-current="${String(S.view) === String(view)}" title="${esc(title || label)}"${fav ? ` draggable="true" data-feed="${fav.id}"` : ''}>${lead}<span class="name">${esc(label)}</span>${mark}${tail}</button>`;
@@ -549,6 +553,11 @@
     if (ARR.on) { paintArrange(laid, plusBadge); return; }
     $('views').innerHTML = laid.map(([g, clusters]) => group(g, navGroupName(g), clusters.flatMap(c => c.items), g === 'write' ? plusBadge : '')).join('<hr class="nav-gap">');
     navRenames();
+    // A folded group passes the glow on to its arrow, so folding Library doesn't hide the reminder
+    for (const [g, clusters] of laid) {
+      const head = $('views').querySelector(`.grp[data-group="${g}"][aria-expanded="false"] .grp-chev`);
+      if (head) head.classList.toggle('glow', clusters.some(c => c.items.some(it => it && !hid.has(it.view) && String(S.view) !== it.view && glowing(it.view, it.count))));
+    }
     // When one of Writing's folders or a favorite channel is picked, only that line is highlighted, not Writing or
     // Videos above it too (the icon-only sidebar hides those lines, so there the parent stays highlighted).
     if (!slim)
@@ -22661,7 +22670,7 @@
     bar.classList.toggle('tb-editing', TBE.edit);
     bar.innerHTML = views.map((v, i) => {
       const it = tbFind(v), n = Number(it.count) || 0;
-      return `<button type="button" data-tbv="${esc(v)}" data-tb-i="${i}" aria-current="${inBar && here === v}">${tbIcon(it)}<span class="tb-name">${esc(tbLabel(it))}</span>${tbMark(n, v)}</button>`;
+      return `<button type="button"${glowing(v, n) ? ` class="tb-glow" title="${GLOWS[v]}"` : ''} data-tbv="${esc(v)}" data-tb-i="${i}" aria-current="${inBar && here === v}">${tbIcon(it)}<span class="tb-name">${esc(tbLabel(it))}</span>${tbMark(n, v)}</button>`;
     }).join('') + `<button type="button" data-tbv="more" aria-current="${!inBar}" aria-haspopup="dialog">${TB_MORE}<span class="tb-name">More</span></button>`;
   }
   $('tabBar').addEventListener('click', e => {
@@ -22685,7 +22694,7 @@
   function closeMore() { if ($('moreSheet').hidden) return; $('moreSheet').hidden = true; TBE.edit = false; TBE.pick = ''; paintTabBar(); }
   function paintMore() {
     const bar = new Set(tbViews());
-    const tile = (attrs, icon, name, n, on, view = '') => `<button type="button" class="ms-tile${on ? ' picked' : ''}" ${attrs}><span class="ms-ic">${icon}</span><span class="ms-name">${esc(name)}</span>${tbMark(n, view)}</button>`;
+    const tile = (attrs, icon, name, n, on, view = '') => `<button type="button" class="ms-tile${on ? ' picked' : ''}" ${attrs}><span class="ms-ic${glowing(view, n) ? ' glow' : ''}"${glowing(view, n) ? ` role="img" aria-label="${GLOWS[view]}"` : ''}>${icon}</span><span class="ms-name">${esc(name)}</span>${tbMark(n, view)}</button>`;
     const groups = TABS_LAID.map(([g, items]) => {
       const left = TBE.edit ? items : items.filter(it => !bar.has(it.view));
       if (!left.length) return '';

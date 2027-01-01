@@ -7222,3 +7222,19 @@ html[data-theme="dark"] .pl.slow, html[data-theme="dark"] .pl.quiet, html[data-t
 .set-marks input { accent-color: var(--accent); margin: 0; }
 .set-marks > span { font-size: 13px; color: var(--muted); line-height: 1.4; }
 body.app-myday .set-marks { display: none; }
+
+/* ---------------------------------------------------------------- Read later and Annotated glow while they hold something (David, Jan 1) */
+:root { --glow: #D98A00; }
+/* green in Dark, amber in the others (David, Jan 1) */
+@media (prefers-color-scheme: dark) { html:not([data-theme]) { --glow: #4FE3B4; } }
+html[data-theme="dark"] { --glow: #4FE3B4; }
+html[data-skin="midnight"] { --glow: #FFD166; }
+.nav .navicon.glow, .nav .grp-chev.glow, .ms-ic.glow { color: var(--glow); }
+.nav .navicon.glow svg, .nav .grp-chev.glow svg, .ms-ic.glow svg, .tabbar .tb-glow svg {
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--glow) 75%, transparent)) drop-shadow(0 0 8px color-mix(in srgb, var(--glow) 55%, transparent)); }
+.nav .navicon.glow svg, .nav .grp-chev.glow svg { overflow: visible; }
+.tabbar .tb-glow:not([aria-current="true"]) svg { color: var(--glow); }
+.ms-ic.glow { box-shadow: 0 0 14px color-mix(in srgb, var(--glow) 35%, transparent); border-color: color-mix(in srgb, var(--glow) 45%, var(--line)); }
+/* the tab you're on is already highlighted */
+.nav button[aria-current="true"] .navicon.glow { color: inherit; }
+.nav button[aria-current="true"] .navicon.glow svg { filter: none; }
