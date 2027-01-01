@@ -1167,7 +1167,7 @@
     $('fAll').textContent = onVid ? 'All videos' : 'All';
     if (onVid !== ($('seg').firstElementChild === $('fUnread'))) $('seg').insertBefore(onVid ? $('fUnread') : $('fAll'), $('seg').firstElementChild);
     { const t = onVid ? 'Mark all watched' : 'Mark all read'; const b = $('markAll'); b.title = t; b.setAttribute('aria-label', t); b.dataset.moreLabel = t; }
-    if (!onMail) $('q').placeholder = onVid ? 'Search videos' : 'Search stories';
+    if (!onMail) $('q').placeholder = onVid ? 'Search videos' : S.view === 'books' ? 'Search books' : 'Search stories';
     $('seg').hidden = !usesUnreadFilter();
     $('markAll').hidden = !usesUnreadFilter();
     $('refresh').querySelector('.lbl').textContent = S.refreshing ? 'Refreshing…' : 'Refresh';
@@ -1347,7 +1347,8 @@
   let briefShown = new Set();
   const isHome = () => isSplit() && S.view === 'today' && !S.readerId && !S.q;
   function syncHome() {
-    document.body.classList.toggle('home', isHome() || isPeopleHome());
+    // searching on Today keeps the page's width, so the search box stays put while you type
+    document.body.classList.toggle('home', isHome() || isPeopleHome() || (isSplit() && S.view === 'today' && !!S.q && !S.readerId));
     document.body.classList.toggle('people-home', isPeopleHome());
     document.body.classList.toggle('today-view', S.view === 'today');
   }
@@ -2241,6 +2242,8 @@
     // a search belongs to the list it was typed in: going to another view starts without it (David, Nov 29: a search
     // followed him into Email)
     if (String(was) !== String(S.view) && (S.q || $('q').value)) { S.q = ''; $('q').value = ''; }
+    // ...and its box folds away too (David, Jan 1: opened elsewhere, it stayed open on Today and sat on the web search)
+    if (String(was) !== String(S.view)) { $('q').closest('.tools')?.classList.remove('q-keep'); if ($('hsQ')) $('hsQ').value = ''; }
     if ((S.view === 'write' || S.view === 'site') && String(was) !== String(S.view)) { try { wrLoad(); } catch {} } // drafts deleted or added in WordPress show up when you come back to Writing
     if (was === 'talk' && S.view !== 'talk') SOC.nbLeft = Date.now();
     if (S.view !== 'videos') S.vchan = LV.chan = null;
@@ -2462,7 +2465,7 @@
         <p>The sidebar has four parts: <b>Read</b>, <b>Write</b>, <b>Explore</b> and <b>Library</b>. Tabs you don’t use can be hidden in Settings › Sidebar.</p>
         <p style="margin-top:12px"><b>Read</b></p>
         <dl class="g-defs">
-          <dt>Today</dt><dd>A morning paper: a short briefing, then everything new from the last day. Under the briefing, <b>Waiting for you</b> lists only what’s for you: replies, comments and links to your posts, messages, emails from people and the post you were writing. Tap a line to go right to it. When nothing is waiting, it isn’t there.</dd>
+          <dt>Today</dt><dd>A morning paper: a short briefing, then everything new from the last day. Under the briefing, <b>Waiting for you</b> lists only what’s for you: replies, comments and links to your posts, messages, emails from people and the post you were writing. Tap a line to go right to it. When nothing is waiting, it isn’t there. On a wide window, the search box at the top does two jobs: type to narrow your stories, press Return to search the web.</dd>
           <dt>People</dt><dd>Only individuals writing on their own sites. Use “Choose who’s here” to say who counts.</dd>
           <dt>Videos</dt><dd>YouTube, PeerTube and other channels you follow, and video podcasts, kept out of Today. At the top is what those YouTube channels have live or premiering, now or next, with a bell for a reminder. Under it is a calendar: pick a day to see what was on, with a dot on what you haven’t watched. Live streams and premieres go back 30 days, <b>All</b> as far as the channels’ feeds do. Videos play in the app, and a small player keeps playing while you move around; drag it to any corner. Turn on <b>Play next</b> under a channel’s video to go on to its next one by itself. <b>Find channels</b>, in the same box, finds new ones by topic. Under it are your channels: tap one to see only its videos, or <b>All channels</b> to search them and pick your favorites.</dd>
           <dt>Morning Edition</dt><dd>Yesterday’s reading laid out as a front page.</dd>
@@ -2959,6 +2962,7 @@
     return list;
   }
   function bookHomeHtml() {
+    if ((B.q || '').trim()) return libraryHtml(true);
     const now = readingNowList(), next = allBooks().filter(b => shelfOf(b.slug) === 'next' && b.slug !== currentBook()), done = allBooks().filter(b => shelfOf(b.slug) === 'done').sort((a, b) => lastRead(b.slug).localeCompare(lastRead(a.slug)));
     const cont = b => { const p = bookPos(b.slug), pct = bookPct(b.slug);
       return `<div class="hm-cont"><button class="hm-cv" type="button" data-book="open" data-slug="${esc(b.slug)}" aria-label="${p ? 'Continue' : 'Start'} ${esc(b.title)}" title="${esc(b.title)} · ${esc(b.author)}">${bkCover(b)}</button>
@@ -2967,7 +2971,7 @@
     const small = (b, k) => `<div class="hm-small"><button class="hm-cv" type="button" data-book="page" data-slug="${esc(b.slug)}" aria-label="${esc(b.title)}" title="${esc(b.title)} · ${esc(b.author)}">${bkCover(b, true)}${bookIsNew(b) ? '<b class="bk-new">New</b>' : ''}${k === 'done' ? `<span class="bk-donebadge" title="Finished">${BI.check}</span>` : ''}</button>
         <div class="hm-meta"><span>${esc(b.author.split(' ').slice(-1)[0] || '')}</span><button type="button" class="hm-more" data-book="menu" data-slug="${esc(b.slug)}" aria-haspopup="menu" aria-label="More for ${esc(b.title)}">${BI.more}</button></div></div>`;
     const head = (t, lib) => `<h2 class="hm-h"><button type="button" class="hm-link" data-book="libgo" data-l="${lib}">${t}${BI.chev}</button></h2>`;
-    return `${head('Continue', 'now')}
+    return `<div class="hm-find">${bookSearchBox()}</div>${head('Continue', 'now')}
       ${now.length ? `<div class="hm-row hm-big" data-shelf="now">${now.map(cont).join('')}</div>` : `<p class="hm-empty">Nothing open right now. Pick a book from Want to Read, or find one in your Library.</p>`}
       ${head('Want to Read', 'next')}
       ${next.length ? `<div class="hm-row" data-shelf="next">${next.map(b => small(b, 'next')).join('')}</div>` : `<p class="hm-empty">Books you want to read next wait here. Use ••• on any book, then Want to Read.</p>`}
@@ -3005,7 +3009,10 @@
     if (s === 'author') return list.slice().sort((a, b) => (a.author.split(' ').pop() || '').localeCompare(b.author.split(' ').pop() || '') || key(a).localeCompare(key(b)));
     return list.slice().sort((a, b) => (lastRead(b.slug) || bookAddedAt(b)).localeCompare(lastRead(a.slug) || bookAddedAt(a)));
   }
-  function libraryHtml() {
+  // The one book search, on Home and in Library
+  const bookSearchBox = () => `<label class="lib-search">${BI.search}<input id="libSearch" type="search" placeholder="Search books" enterkeyhint="search" aria-label="Search your books and the Library of Congress" value="${esc(B.q || '')}" autocomplete="off" spellcheck="false"></label>`;
+  // On Home, what you search for takes the page's place until the box is empty again
+  function libraryHtml(home) {
     const k = libKey(), q = (B.q || '').trim().toLowerCase();
     let list = sortBooks(q ? allBooks() : libBooks(k));
     if (q) list = list.filter(b => `${b.title} ${b.author}`.toLowerCase().includes(q));
@@ -3015,8 +3022,8 @@
       ${B.newCol ? `<form class="lib-newcol" id="newColForm"><input id="newColName" placeholder="Name" maxlength="40" autocomplete="off"><button class="btn primary" type="submit">Add</button></form>` : `<button type="button" class="lib-add" data-book="newcol">${BI.plus}New collection</button>`}</nav>`;
     const sortName = { recent: 'Recent', title: 'Title', author: 'Author' }[libSort()];
     const shelfLook = store.get('booksLayout') === 'shelf';
-    const tools = `<div class="lib-top"><h2>${q ? 'Search' : esc(libName(k))}</h2>
-      <label class="lib-search">${BI.search}<input id="libSearch" type="search" placeholder="Search books" enterkeyhint="search" aria-label="Search your books and the Library of Congress" value="${esc(B.q || '')}" autocomplete="off" spellcheck="false"></label>
+    const tools = home ? `<div class="hm-find">${bookSearchBox()}</div>` : `<div class="lib-top"><h2>${q ? 'Search' : esc(libName(k))}</h2>
+      ${bookSearchBox()}
       <button class="btn" type="button" data-book="sort" aria-haspopup="menu">Sort: ${sortName}</button>
       ${k === 'all' && !q ? `<button class="btn" type="button" data-book="layout" data-l="${shelfLook ? 'grid' : 'shelf'}" aria-pressed="${shelfLook}" title="Covers standing on wooden shelves">${BI.lib}<span>Shelf look</span></button>` : ''}
       <button class="btn${B.edit ? ' primary' : ''}" type="button" data-book="edit">${B.edit ? 'Done' : 'Edit'}</button>
@@ -3033,7 +3040,7 @@
       <button class="btn" type="button" data-book="bulkcol" aria-haspopup="menu"${n ? '' : ' disabled'}>Add to collection…</button>
       ${k.startsWith('col:') ? `<button class="btn" type="button" data-book="bulkout"${n ? '' : ' disabled'}>Take out of ${esc(libName(k))}</button>` : ''}
       <button class="btn danger-x" type="button" data-book="bulkdel"${n && [...B.sel].some(x => !BOOKS.some(b => b.slug === x)) ? '' : ' disabled'}>Remove</button></div>` : '';
-    return `<div class="lib${isPhone() ? ' lib-phone' : ''}">${side}<div class="lib-main">${tools}${q ? `<h3 class="loc-h">Your books${list.length ? `<span>${list.length}</span>` : ''}</h3>` : ''}${grid}${editBar}${q && !B.edit ? locHtml() : ''}
+    return `<div class="${home ? 'lib-home' : `lib${isPhone() ? ' lib-phone' : ''}`}">${home ? '' : side}<div class="lib-main">${tools}${q ? `<h3 class="loc-h">Your books${list.length ? `<span>${list.length}</span>` : ''}</h3>` : ''}${grid}${editBar}${q && !B.edit ? locHtml() : ''}
       ${k === 'all' && !q ? `<div class="shelf-intro"><p>Free classics, beautifully produced by <a href="https://standardebooks.org/">Standard Ebooks</a> and free of copyright in the US, and the books you bring yourself. Each one reads without a connection, and the app remembers your place.</p></div>${addHtml()}` : ''}</div></div>`;
   }
   // ---- A book's page: the cover big, where you are, how long it is, your highlights
@@ -4054,7 +4061,7 @@
       return;
     }
     if (k === 'menu') { bookMenu(b, b.dataset.slug); return; }
-    if (k === 'mode') { B.mode = b.dataset.m; store.set('booksMode', B.mode); B.searching = false; B.edit = false; B.detail = B.locPage = null; renderHead(); renderList(); $('main').scrollTo({ top: 0 }); return; }
+    if (k === 'mode') { B.mode = b.dataset.m; store.set('booksMode', B.mode); B.q = ''; B.searching = false; B.edit = false; B.detail = B.locPage = null; renderHead(); renderList(); $('main').scrollTo({ top: 0 }); return; }
     if (k === 'choose') {
       const menu = $('replyMenu'), cur = currentBook();
       menu.innerHTML = `<p class="menu-head">Currently reading</p>${allBooks().map(x => `<button type="button" data-pick="${esc(x.slug)}"${x.slug === cur ? ' aria-current="true"' : ''}>${x.slug === cur ? '✓ ' : ''}${esc(x.title)}${(S.prefs.finished || {})[x.slug] ? ' (finished)' : ''}</button>`).join('')}`;
@@ -15720,10 +15727,10 @@
     if (shared) parts.push(shared);
     if (liked) parts.push(liked);
     if (reacts) parts.push(reacts);
-    const ty = thanksEndHtml(it);
+    const ty = thanksBtn(it);
     if (!parts.length && !like && !ty) { el.hidden = true; el.innerHTML = ''; return; }
     el.hidden = false;
-    el.innerHTML = ty + `${parts.length || SOC.cmOpen === it.id ? '<h2>The conversation</h2>' : ''}${parts.join('')}${like ? `<div class="nb-acts r-talk-acts">${like}<button class="linkish" data-talk="nbrbox" data-id="${esc(it.id)}">${replyLbl(it.id)}</button>${repostBtn(it)}${cm}</div>${cmtsHtml(it)}<div class="n-box" data-box="nb:${esc(it.id)}"></div>` : ''}`;
+    el.innerHTML = `${parts.length || SOC.cmOpen === it.id ? '<h2>The conversation</h2>' : ''}${parts.join('')}${!like && ty ? `<div class="nb-acts r-talk-acts">${ty}</div>` : ''}${like ? `<div class="nb-acts r-talk-acts">${like}<button class="linkish" data-talk="nbrbox" data-id="${esc(it.id)}">${replyLbl(it.id)}</button>${repostBtn(it)}${ty}${cm}</div>${cmtsHtml(it)}<div class="n-box" data-box="nb:${esc(it.id)}"></div>` : ''}`;
   }
 
   async function loadArticle(it, refetch = false) {
@@ -22011,7 +22018,7 @@
   // Day One's export brought in. Entries are kept on the device and, with sync on, as one small file each in the
   // sync folder (journal.rs), so the Mac and the iPhone keep the same journal. Part of Plus, under Write.
   const JN = { entries: null, synced: false, busy: false, err: '', mode: 'timeline', q: '', tag: '', jr: '*', starred: false,
-    open: null, edit: false, draft: null, cal: null, day: '', otd: null, mapSel: null, map: null, shown: 40,
+    open: null, edit: false, look: false, draft: null, cal: null, day: '', otd: null, mapSel: null, map: null, shown: 40,
     thumbs: new Map(), full: new Map(), placeQ: '', placeFound: null, at: 0, syncAt: 0, sort: 'new', has: new Set() };
   ICONS.journal = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h11a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6z"/><path d="M6 3v18M4 7h4M4 12h4M4 17h4"/><path d="M11 8h5"/></svg>';
   const JN_STAR = '<svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/></svg>';
@@ -22210,16 +22217,21 @@
     jnRecStop();
     jnFocusOff();
     const e = jnCurrent();
-    if (e && !jnEmpty(e)) jnSave(e); else clearTimeout(jnSaveTimer);
-    JN.open = null; JN.edit = false; JN.draft = null; JN.placeQ = ''; JN.placeFound = null;
+    if (JN.look) clearTimeout(jnSaveTimer); // (only read: nothing to save)
+    else if (e && !jnEmpty(e)) jnSave(e); else clearTimeout(jnSaveTimer);
+    JN.open = null; JN.edit = false; JN.look = false; JN.draft = null; JN.placeQ = ''; JN.placeFound = null;
   }
-  function jnClose() { jnLeave(); jnPaint(); }
+  function jnClose() {
+    const y = JN.look ? JN.lookY : null;
+    jnLeave(); jnPaint();
+    if (y) { $('main').scrollTop = y[0]; $('listView').scrollTop = y[1]; } // back where you were in the collage
+  }
   // ‹ and › on an open entry (David, Dec 14): step to the entry written before or after it without going back to the list.
   // It moves through the same entries the list shows (journal, tags, search, starred), in time order whatever the sort,
   // so ‹ is always earlier and › later. ← → on a Mac, or a swipe on iPhone and iPad, do the same.
   function jnSiblings(e) {
     if (!e?.id) return {};
-    let list = jnFiltered();
+    let list = JN.look ? jnOtdHits(jnFiltered()) : jnFiltered(); // (from On This Day: that day's other years)
     if (!list.some(x => x.id === e.id)) list = (JN.entries || []).filter(x => JN.jr === '*' || (x.journal || '') === JN.jr);
     if (!list.some(x => x.id === e.id)) list = JN.entries || [];
     list = [...list].sort((a, b) => jnDate(a) - jnDate(b) || String(a.id).localeCompare(String(b.id)));
@@ -22229,7 +22241,7 @@
   function jnGo(dir) {
     const e = jnCurrent(); if (!e?.id || JN.focus) return;
     const to = jnSiblings(e)[dir < 0 ? 'prev' : 'next']; if (!to) return;
-    jnLeave(); JN.open = to.id; JN.edit = false; JN.placeFound = null; jnPaint();
+    const look = JN.look; jnLeave(); JN.look = look; JN.open = to.id; JN.edit = false; JN.placeFound = null; jnPaint();
     $('main').scrollTo({ top: 0 }); $('listView').scrollTo({ top: 0 });
   }
   function jnNavHtml(e) {
@@ -22252,7 +22264,7 @@
   let jnStirT = 0;
   function jnFocusOff() { JN.focus = false; document.body.classList.remove('jn-focus', 'jn-stir'); }
   function jnSetFocus(on) {
-    const e = jnCurrent(); if (on && !e) return;
+    const e = jnCurrent(); if (on && (!e || JN.look)) return;
     JN.focus = !!on; document.body.classList.toggle('jn-focus', JN.focus); document.body.classList.remove('jn-stir');
     if (JN.focus) JN.edit = true;
     jnPaint();
@@ -22401,6 +22413,7 @@
     else if (JN.open != null && jnCurrent()) body = jnEntryHtml(jnCurrent());
     else { JN.open = null; body = jnHomeHtml(); }
     $('list').innerHTML = `<section class="brief myday journal${plusOk() ? '' : ' writing'}" aria-label="Journal">${body}</section>`;
+    jnCollageFit();
     $('main').scrollTop = y; $('listView').scrollTop = ly;
     const el = keepId && $(keepId);
     if (el) { if (el.isContentEditable) jnCaretEnd(el); else { el.focus(); if (sel) try { el.setSelectionRange(sel[0], sel[1]); } catch {} } }
@@ -22457,7 +22470,7 @@
           <button class="jn-ib jn-plus" type="button" data-jn="new" title="New entry" aria-label="New entry">${ic('<path d="M12 5v14M5 12h14"/>')}</button>
         </div></div>
       ${searchOpen ? `<div class="jn-searchrow"><input class="n-field jn-q" id="jnQ" type="search" placeholder="Search your journal" value="${esc(JN.q)}" autocomplete="off" aria-label="Search your journal"></div>` : ''}
-      ${jnNudgeHtml()}${JN.mode === 'timeline' ? jnPromptHtml() + jnCoverHtml() : ''}${jnJournalsHtml(jrs)}`;
+      ${JN.mode === 'otd' ? '' : jnNudgeHtml()}${JN.mode === 'timeline' ? jnCoverHtml() + jnPromptHtml() : ''}${jnJournalsHtml(jrs)}`;
     const tabs = '', filt = '';
     const err = JN.err ? `<p class="acct-note err">${esc(JN.err)}</p>` : '';
     if (!(JN.entries || []).length) return head + `<section class="b-panel jn-first"><h3>Start your journal</h3>
@@ -22503,12 +22516,13 @@
     const md = dayKey(new Date()).slice(5), y = String(new Date().getFullYear());
     const otd = all.filter(e => jnDay(e).slice(5) === md && !jnDay(e).startsWith(y)).length;
     const jr = JN.jr === '*' ? null : jnJournals().find(j => j.name === JN.jr);
-    const name = JN.jr === '*' ? 'All entries' : jnName(JN.jr), desc = JN.jr === '*' ? 'Every journal together' : jr?.desc || '';
+    const name = JN.jr === '*' ? 'All entries' : jnName(JN.jr), desc = jr?.desc || '';
     const color = JN.jr === '*' ? 'var(--muted)' : jnColor(JN.jr);
     const tile = (n, l, k) => `<button type="button" class="jn-stat"${k ? ` data-jnstat="${k}"` : ' disabled'}><span>${l}</span><b>${typeof n === 'number' ? n.toLocaleString() : n}</b></button>`;
-    return `<section class="jn-cover"><div class="jn-book" style="--jc:${esc(color)}" aria-hidden="true"></div>
-      <h2>${esc(name)}</h2>${span ? `<p class="jn-span">${span}</p>` : ''}${desc ? `<p class="jn-desc">${esc(desc)}</p>` : ''}
-      <div class="jn-statrow">${tile(st.entries, 'Entries')}${tile(st.cur, 'Current streak')}${tile(media, 'Media', 'media')}${tile(st.days, 'Days', 'calendar')}${tile(otd, 'On this day', 'otd')}</div></section>`;
+    // One row (David, Jan 1): the little book and the journal's name start the numbers, instead of a big cover above them
+    return `<section class="jn-cover"><div class="jn-id"><div class="jn-book" style="--jc:${esc(color)}" aria-hidden="true"></div>
+        <div class="jn-idt"><h2>${esc(name)}</h2>${span ? `<p class="jn-span">${span}</p>` : ''}${desc ? `<p class="jn-desc">${esc(desc)}</p>` : ''}</div></div>
+      <div class="jn-statrow">${tile(st.entries, 'Entries')}${tile(st.cur, '<i>Current </i>streak')}${tile(media, 'Media', 'media')}${tile(st.days, 'Days', 'calendar')}${tile(otd, 'On this day', 'otd')}</div></section>`;
   }
   function jnJournalsHtml(jrs) {
     if (jrs.length < 2) return '';
@@ -22520,17 +22534,30 @@
     const m = new Map(); for (const e of JN.entries || []) for (const t of e.tags || []) m.set(t, (m.get(t) || 0) + 1);
     return [...m].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   }
-  // On This Day shows each entry whole, as it reads (there are only a few; David, Dec 2); elsewhere a card is a summary
-  function jnCardFull(e) {
-    const d = jnDate(e);
-    const meta = [d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }), e.place?.name, jnWeatherText(e.weather)].filter(Boolean).map(esc).join(' · ');
-    const phs = (e.photos || []).map(p => `<img class="jn-thumb" alt="" data-jnph="${esc(p.name)}">`).join('');
-    return `<article class="jn-card jn-full" data-jnopen="${esc(e.id)}" style="--jc:${esc(jnColor(e.journal))}" title="Open this entry">
-      <span class="jn-when"><b>${d.getDate()}</b><small>${esc(d.toLocaleDateString(undefined, { weekday: 'short' }))}</small></span>
-      <div class="jn-body">${phs ? `<div class="jn-fullph">${phs}</div>` : ''}${jnCreditsHtml(e)}
-        <div class="jn-read">${String(e.text || '').trim() ? jnMd(e.text) : '<p class="jn-none">Nothing written.</p>'}</div>
-        <span class="jn-meta">${e.starred ? `<span class="jn-star on" title="Starred">${JN_STAR}</span>` : ''}${meta}${(e.tags || []).length ? ` · ${(e.tags || []).map(t => `<span class="jn-tag">${esc(t)}</span>`).join(' ')}` : ''}</span></div></article>`;
+  // On This Day is a collage (David, Jan 1: "I am reviewing them and not rewriting anything"): a tile for each entry with
+  // its year, photo and words, and its other photos as tiles of their own. Long ones fade out; a tile opens to read.
+  function jnTile(e, now, lead) {
+    const y = jnDate(e).getFullYear(), ph = e.photos || [], text = String(e.text || '').trim();
+    const when = `<span class="jc-when"><b>${y}</b><small>${plural(now - y, 'year')} ago</small></span>`;
+    const place = e.place?.name ? `<span class="jc-place">${JN_PIN}${esc(e.place.name)}</span>` : '';
+    const open = `data-jnopen="${esc(e.id)}" role="button" tabindex="0" style="--jc:${esc(jnColor(e.journal))}"`;
+    return `<article class="jc-tile${lead ? ' wide' : ''}" ${open} aria-label="${esc(`${y}: ${jnTitle(e).title || 'read this entry'}`)}"><div class="jc-in">
+        ${ph.length ? `<div class="jc-pic"><img alt="" data-jnph="${esc(ph[0].name)}" data-jnbig>${when}</div>` : when}
+        ${text ? `<div class="jn-read jc-text">${jnMd(text)}</div>` : ph.length ? '' : `<p class="jn-none">${(e.audio || []).length ? 'A voice recording.' : 'Nothing written.'}</p>`}${place}</div></article>`
+      + ph.slice(1, 7).map(p => `<div class="jc-tile jc-more" ${open} aria-label="Photo from ${y}"><div class="jc-in"><div class="jc-pic"><img alt="" data-jnph="${esc(p.name)}"><span class="jc-when"><b>${y}</b></span></div></div></div>`).join('');
   }
+  // Each tile takes as many of the grid's short rows as its own height needs, so the tiles pack together
+  function jnCollageFit() {
+    const box = document.querySelector('#list .jn-collage'); if (!box) return;
+    box.classList.toggle('slim', box.clientWidth < 484); // (iPhone, or a narrow window: two columns, entries across both)
+    const cs = getComputedStyle(box), gap = parseFloat(cs.columnGap) || 0, row = parseFloat(cs.gridAutoRows) || 8;
+    const tiles = [...box.children], hs = tiles.map(t => t.firstElementChild.offsetHeight);
+    tiles.forEach((t, i) => {
+      t.style.gridRowEnd = `span ${Math.ceil((hs[i] + gap) / row)}`;
+      const tx = t.querySelector('.jc-text'); if (tx) tx.classList.toggle('cut', tx.scrollHeight > tx.clientHeight + 4);
+    });
+  }
+  window.addEventListener('resize', () => { if (S.view === 'journal' && JN.mode === 'otd' && JN.open == null) jnCollageFit(); });
   function jnCard(e) {
     const d = jnDate(e), { title, rest } = jnTitle(e), ph = (e.photos || [])[0];
     const meta = [d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }), e.place?.name, jnWeatherText(e.weather)].filter(Boolean).map(esc).join(' · ');
@@ -22573,16 +22600,22 @@
       ${JN.day ? `<div class="jn-dayhead"><h3 class="jn-month">${esc(new Date(JN.day + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }))}</h3><button class="btn" type="button" data-jn="newday">Write for this day</button></div>
         <div class="jn-list">${sel.length ? sel.map(jnCard).join('') : '<p class="jn-none">Nothing written this day.</p>'}</div>` : ''}`;
   }
-  function jnOtdHtml(list) {
+  // the entries from this day in other years, the latest year first
+  function jnOtdHits(list) {
     const d = JN.otd || new Date(), md = `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
-    const hits = list.filter(e => jnDay(e).slice(5) === md && jnDate(e).getFullYear() < d.getFullYear());
-    const byYear = new Map(); for (const e of hits) { const y = jnDate(e).getFullYear(); byYear.set(y, [...(byYear.get(y) || []), e]); }
-    const years = [...byYear.keys()].sort((a, b) => b - a);
+    return list.filter(e => jnDay(e).slice(5) === md && jnDate(e).getFullYear() < d.getFullYear())
+      .sort((a, b) => jnDate(b).getFullYear() - jnDate(a).getFullYear() || jnDate(a) - jnDate(b));
+  }
+  function jnOtdHtml(list) {
+    const d = JN.otd || new Date(), hits = jnOtdHits(list), name = d.toLocaleDateString(undefined, { month: 'long', day: 'numeric' });
+    const lead = hits.find(e => (e.photos || []).length); // the latest one with a photo is the big tile
+    const years = new Set(hits.map(e => jnDate(e).getFullYear())).size;
     return `<div class="jn-calhead"><button class="btn icon-only" type="button" data-jnotd="-1" aria-label="The day before">‹</button>
-        <h3>${esc(d.toLocaleDateString(undefined, { month: 'long', day: 'numeric' }))}</h3><button class="btn icon-only" type="button" data-jnotd="1" aria-label="The day after">›</button>
-        ${dayKey(d) !== dayKey() ? '<button class="linkish" type="button" data-jnotd="0">Today</button>' : ''}</div>
-      ${years.length ? years.map(y => `<h3 class="jn-month">${plural(d.getFullYear() - y, 'year')} ago · ${y}</h3><div class="jn-list">${byYear.get(y).map(jnCardFull).join('')}</div>`).join('')
-        : `<p class="jn-none">Nothing from ${esc(d.toLocaleDateString(undefined, { month: 'long', day: 'numeric' }))} in years past yet. What you write today shows up here next year.</p>`}`;
+        <h3>${esc(name)}</h3><button class="btn icon-only" type="button" data-jnotd="1" aria-label="The day after">›</button>
+        ${dayKey(d) !== dayKey() ? '<button class="linkish" type="button" data-jnotd="0">Today</button>' : ''}
+        ${hits.length ? `<span class="jn-calc">${plural(hits.length, 'entry', 'entries')}${years > 1 ? ` from ${years} years` : ''}</span>` : ''}</div>
+      ${hits.length ? `<div class="jn-collage">${hits.map(e => jnTile(e, d.getFullYear(), e === lead)).join('')}</div>`
+        : `<p class="jn-none">Nothing from ${esc(name)} in years past yet. What you write today shows up here next year.</p>`}`;
   }
   // "Dec 1", or "Dec 1, 2019" for another year (on the Photos view's pictures, David, Dec 2)
   const jnShortDate = d => d.toLocaleDateString(undefined, d.getFullYear() === new Date().getFullYear() ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' });
@@ -22594,7 +22627,21 @@
   }
 
   // ---- one entry: read it, or write in it (new entries open ready to write)
+  // From On This Day an entry opens to read only: no click-to-write, no delete. Edit is there when you do want it.
+  function jnLookHtml(e) {
+    const d = jnDate(e), meta = [d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }), e.place?.label || e.place?.name, jnWeatherText(e.weather)].filter(Boolean).map(esc).join(' · ');
+    return `<div class="jn-entry jn-look" style="--jc:${esc(jnColor(e.journal))}">
+      <div class="jn-ebar"><button class="linkish jn-back" type="button" data-jn="back">← On this day</button>${jnNavHtml(e)}
+        <span class="jn-eacts"><button class="btn" type="button" data-jn="edit">Edit</button></span></div>
+      <div class="jn-emeta"><span class="jn-dateword">${esc(d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }))}</span><span class="jn-meta">${meta}</span></div>
+      ${(e.photos || []).length ? `<div class="jn-photos">${e.photos.map((p, i) => `<span class="jn-ph"><button type="button" class="jn-phopen" data-jnshow="${i}" aria-label="Show photo ${i + 1}"><img alt="" data-jnph="${esc(p.name)}"></button></span>`).join('')}</div>` : ''}
+      ${jnCreditsHtml(e)}${jnAudioHtml(e)}
+      <article class="jn-read">${String(e.text || '').trim() ? jnMd(e.text) : ''}</article>
+      ${(e.tags || []).length ? `<p class="jn-tagline">${e.tags.map(t => `<span class="jn-tag">${esc(t)}</span>`).join(' ')}</p>` : ''}
+      ${jnNavFootHtml(e)}</div>`;
+  }
   function jnEntryHtml(e) {
+    if (JN.look && !JN.edit) return jnLookHtml(e);
     const d = jnDate(e), jrs = jnJournals();
     const photos = (e.photos || []).map((p, i) => `<span class="jn-ph"><button type="button" class="jn-phopen" data-jnshow="${i}" aria-label="Show photo ${i + 1}"><img alt="" data-jnph="${esc(p.name)}"></button>${JN.edit ? `<button type="button" class="jn-phx" data-jnphx="${i}" aria-label="Take out photo ${i + 1}">×</button>` : ''}</span>`).join('');
     const tools = [['b', 'Bold', '<b>B</b>'], ['i', 'Italic', '<i>I</i>'], ['h1', 'Big heading', 'H1'], ['h2', 'Question heading', 'H2'], ['h3', 'Small heading', 'H3'], ['ul', 'List', '•'], ['todo', 'Checklist', '☐'], ['q', 'Quote', '❝'], ['link', 'Link', '🔗']];
@@ -22909,6 +22956,22 @@
         }
       }
     } finally { jnPhBusy = false; }
+    jnSharpen();
+  }
+  // the collage's big photos: the small copy first, then a sharper one (a few are kept)
+  const jnBigs = new Map();
+  async function jnSharpen() {
+    for (const img of document.querySelectorAll('#list img[data-jnbig]')) {
+      const name = img.dataset.jnph; img.removeAttribute('data-jnbig');
+      let url = jnBigs.get(name);
+      if (!url) {
+        if (!img.isConnected) return;
+        const full = await invoke('journal_photo', { name, thumb: false }).catch(() => null);
+        url = full && await jnShrink(full, 1200).catch(() => null); if (!url) continue;
+        if (jnBigs.size > 11) jnBigs.delete(jnBigs.keys().next().value); jnBigs.set(name, url);
+      }
+      img.src = url;
+    }
   }
   async function jnShowPhoto(e, i) {
     const p = (e.photos || [])[i]; if (!p) return;
@@ -23258,7 +23321,7 @@
     const hs = t.closest('[data-jnhas]'); if (hs) { const k = hs.dataset.jnhas; if (!k) { JN.has.clear(); JN.starred = false; JN.tag = ''; JN.q = ''; } else JN.has.has(k) ? JN.has.delete(k) : JN.has.add(k); JN.shown = 40; if (JN.mode === 'otd') JN.mode = 'timeline'; jnPaint(); if (k) { $('jnFilterMenu').hidden = false; } return; }
     const stb = t.closest('[data-jnstat]'); if (stb) { JN.mode = stb.dataset.jnstat; JN.shown = 40; jnPaint(); return; }
     const mode = t.closest('[data-jnmode]'); if (mode) { JN.mode = mode.dataset.jnmode; JN.shown = 40; jnPaint(); return; }
-    const open = t.closest('[data-jnopen]'); if (open && !(open.classList.contains('jn-full') && (t.closest('a') || window.getSelection()?.toString()))) { JN.open = open.dataset.jnopen; JN.edit = false; JN.placeFound = null; jnPaint(); $('main').scrollTo({ top: 0 }); $('listView').scrollTo({ top: 0 }); return; }
+    const open = t.closest('[data-jnopen]'); if (open) { JN.look = JN.mode === 'otd'; JN.lookY = [$('main').scrollTop, $('listView').scrollTop]; JN.open = open.dataset.jnopen; JN.edit = false; JN.placeFound = null; jnPaint(); $('main').scrollTo({ top: 0 }); $('listView').scrollTo({ top: 0 }); return; }
     const step = t.closest('[data-jnstep]'); if (step) { jnGo(+step.dataset.jnstep); return; }
     const tpl = t.closest('[data-jntpl]'); if (tpl) { if (menu) menu.hidden = true; jnFromTemplate(tpl.dataset.jntpl); return; }
     const day = t.closest('[data-jnday]'); if (day) { JN.day = JN.day === day.dataset.jnday ? '' : day.dataset.jnday; jnPaint(); return; }
@@ -23302,7 +23365,7 @@
     if (k === 'back') { jnClose(); return; }
     if (k === 'focus') { jnSetFocus(!JN.focus); return; }
     if (!e) return;
-    if (k === 'edit') { if (window.getSelection()?.toString() || t.closest('a')) return; JN.edit = true; jnPaint(); jnCaretEnd($('jnText')); return; }
+    if (k === 'edit') { if (window.getSelection()?.toString() || t.closest('a')) return; JN.look = false; JN.edit = true; jnPaint(); jnCaretEnd($('jnText')); return; }
     if (k === 'done') { JN.edit = false; await jnSave(e); if (JN.open === '' && !e.id) { jnClose(); return; } jnPaint(); return; }
     if (k === 'star') { e.starred = !e.starred; if (!jnEmpty(e)) jnSave(e); jnPaint(); return; }
     if (k === 'share') { const text = jnEntryText(e); if (IOS && navigator.share) { try { await navigator.share({ text }); } catch {} } else { try { await navigator.clipboard.writeText(text); jnSaid('Copied as text'); } catch { jnSaid('Couldn’t copy', true); } } return; }
@@ -23334,6 +23397,7 @@
     jnPaintMeta();
   }
   document.addEventListener('keydown', ev => {
+    if (S.view === 'journal' && (ev.key === 'Enter' || ev.key === ' ') && ev.target.matches?.('.jc-tile')) { ev.preventDefault(); ev.target.click(); return; }
     if (ev.target.id === 'jnPlaceQ' && ev.key === 'Enter') { ev.preventDefault(); jnFindPlace(); }
     if (S.view === 'journal' && ev.target.id === 'jnText' && (ev.metaKey || ev.ctrlKey) && ['b', 'i'].includes(ev.key.toLowerCase())) { ev.preventDefault(); jnFormat(ev.key.toLowerCase()); }
     if (S.view === 'journal' && JN.open != null && jnCurrent() && (ev.metaKey || ev.ctrlKey) && ev.shiftKey && ev.key.toLowerCase() === 'f') { ev.preventDefault(); jnSetFocus(!JN.focus); return; }
@@ -23563,6 +23627,9 @@
     const line = $('headLine'); if (line) line.hidden = big || S.view !== 'today';
   }
   function openQ() {
+    if (headSearchOn()) { $('hsQ').focus(); $('hsQ').select(); return; }
+    // Books has a search of its own: your books, and the Library of Congress. The story search finds nothing there.
+    if (S.view === 'books') { if (B.open) return; const f = $('libSearch'); if (f) { f.scrollIntoView({ block: 'nearest' }); f.focus(); f.select(); } else bookAction({ dataset: { book: 'tabsearch' } }); return; }
     const tools = $('q').closest('.tools'); tools.classList.add('q-keep'); paintTidy(); $('q').focus(); $('q').select();
   }
   // The round magnifier opens the story search in its place (it had no click handler, so it did nothing: David, Dec 12).
@@ -23576,7 +23643,7 @@
   function paintTidy() {
     const tools = $('q').closest('.tools'); if (!tools) return;
     const onMail = S.view === 'email' && !!MAIL.account;
-    const open = onMail || !!$('q').value || tools.classList.contains('q-keep');
+    const open = onMail || (!headSearchOn() && (!!$('q').value || tools.classList.contains('q-keep')));
     tools.classList.toggle('q-open', open);
     // Today has its own search at the top of the page (David, Dec 12: "remove that search altogether")
     $('qBtn').hidden = open || S.view === 'today';
@@ -23614,28 +23681,35 @@
     };
   }
   document.addEventListener('click', e => { const b = e.target.closest('[data-qshare]'); if (b) { e.preventDefault(); e.stopPropagation(); shareDayQuote(b); } }, true);
-  // Search with I'm feeling lucky in the middle of Today's header (David, Dec 12; wide windows only)
+  // Today's search, with I'm feeling lucky, in its header (David, Dec 12; wide windows only). One box for both searches
+  // (David, Jan 1: "Lets do the one box"): typing narrows the stories on the page, Return takes the words to Search.
+  // The words live in #q, as in every other list; in a narrow column (a story open beside it) #q itself shows them.
+  function headSearchOn() {
+    const head = $('headSearch')?.closest('.head');
+    return !!head && S.view === 'today' && !bigClock() && (head.clientWidth || innerWidth) >= 760;
+  }
   function paintHeadSearch() {
     const f = $('headSearch'); if (!f) return;
-    const head = f.closest('.head'), w = head?.clientWidth || innerWidth;
+    const head = f.closest('.head'), on = headSearchOn();
     // wide header: in the middle of the top row; medium: on the row with the buttons; narrow (iPhone): the Search tab
-    const on = S.view === 'today' && !S.q && !bigClock() && w >= 760;
-    f.hidden = !on; head?.classList.toggle('has-hs', on); head?.classList.toggle('hs-row', on && w < 1060);
+    f.hidden = !on; head.classList.toggle('has-hs', on); head.classList.toggle('hs-row', on && head.clientWidth < 1060);
+    if (on && document.activeElement !== $('hsQ')) $('hsQ').value = $('q').value;
   }
-  if (window.ResizeObserver && $('headSearch')) new ResizeObserver(() => { paintHeadSearch(); paintHeadQuote(); }).observe($('headSearch').closest('.head'));
-  $('headSearch')?.addEventListener('submit', e => { e.preventDefault(); const q = $('hsQ').value.trim(); if (q.length > 1) { $('hsQ').value = ''; searchAll(q); } });
+  if (window.ResizeObserver && $('headSearch')) new ResizeObserver(() => paintTidy()).observe($('headSearch').closest('.head'));
+  $('hsQ')?.addEventListener('input', () => { $('q').value = $('hsQ').value; $('q').dispatchEvent(new Event('input')); });
+  $('headSearch')?.addEventListener('submit', e => { e.preventDefault(); searchAll($('hsQ').value); });
   $('hsLucky')?.addEventListener('click', async () => {
     const q = $('hsQ').value.trim(), b = $('hsLucky');
     b.disabled = true; b.textContent = 'Feeling lucky…';
     try { await feelingLucky(q); } finally { b.disabled = false; b.textContent = 'I’m feeling lucky'; }
     if (SR.luckyErr) selectView('search'); // the reason shows on the Search page
   });
-  window.addEventListener('resize', () => paintHeadSearch());
+  window.addEventListener('resize', () => paintTidy());
   function paintHeadQuote() {
     const el = $('headQuote'); if (!el) return;
     // no room beside the title in a narrow list column (reader open); none on iPhone (David, Dec 12: too small, takes space)
     const hw = el.closest('.head')?.clientWidth || innerWidth;
-    const q = S.view === 'today' && !S.q && !bigClock() && hw >= 520 && innerWidth > 760 && typeof quoteToday === 'function' ? quoteToday() : null;
+    const q = S.view === 'today' && (!S.q || headSearchOn()) && !bigClock() && hw >= 520 && innerWidth > 760 && typeof quoteToday === 'function' ? quoteToday() : null;
     el.hidden = !q;
     if (!q) return;
     const by = q.mine ? 'From a post you highlighted' + (q.by ? ' · ' + q.by : '') : (q.by || '');
@@ -24000,15 +24074,49 @@
     const wk = Date.now() - 7 * DAY;
     return l.filter(x => x.at > wk);
   }
-  // A blog post, or a Mastodon or Bluesky post (a reply there reaches them); not email, not your own posts
-  function thanksOk(it) { return !!it && !isEmailItem(it) && isWeb(it.link) && !isOwn(it.feed_id); }
-  const tyWho = it => { const f = feedById(it.feed_id); return (it.byline || f?.title || '').trim(); };
-  // A heart at the end of the post, where you've just finished reading it (the reader's top bar is full)
-  function thanksEndHtml(it) {
-    if (!thanksOk(it)) return '';
-    const who = tyWho(it).split(/[ ,]/)[0];
-    return `<div class="ty-end"><button type="button" class="ty-endb" data-ty-open>${GD_HEART}<span>Say thanks${who ? ` to ${esc(who)}` : ''}</span></button></div>`;
+  // Only for someone's own site or account, never a news site (David, Jan 1: "Say thanks to New", under a newspaper's
+  // story). What you chose for a feed in People wins. Otherwise not People's own count (12 posts in 30 days): a blogger
+  // who writes most days is still one person. Clear publications are left out: known news addresses, names like an
+  // outlet's, several authors, or several posts a day with nothing to say it's one writer.
+  const NEWS_HOST = /(^|\.)((\w|-)*(news|times|herald|tribune|gazette)|nypost|washingtonpost|huffpost|pagesix|cnn|bbc|theguardian|reuters|bloomberg|politico|axios|npr|wsj|usatoday|dailymail|telegraph|independent|theatlantic|newyorker|vox|slate|theverge|wired|arstechnica|techcrunch|engadget|variety|tmz|people|espn|yahoo|msn|forbes|cnbc|time|newsweek)\.(com|org|net|co\.uk|co|uk)$/;
+  const PER_WRITER = 90; // in 30 days
+  const isName = s => !OUTLET.test(s) && /^\p{Lu}[\p{L}’'-]+(\s+\p{Lu}[\p{L}.’'-]*){1,3}$/u.test(s)
+    && !/^(the|new|a|an|guest|staff|team)\s|\s(staff|team|editors?|blog)$/i.test(s);
+  // The site carries the writer's name: kottke.org by Jason Kottke, "Kev Quirk" by Kev Quirk
+  function namedAfter(f, by) {
+    if (!isName(by)) return false;
+    const words = s => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean), w = words(by), last = w[w.length - 1];
+    const label = hostOfU(isWeb(f.site) ? f.site : f.url).split('.').slice(-2)[0].replace(/-/g, '');
+    return label === w.join('') || label === last || (last.length > 3 && words(f.title || '').includes(last));
   }
+  function byWriter(it) {
+    let f = feedById(it.feed_id); if (!f) return false;
+    // pages you saved come from anywhere: go by the feed you follow from that site, if there is one
+    if (f.url === 'saved:pages') f = S.feeds.find(x => x !== f && isWeb(x.site) && hostOfU(x.site) === hostOfU(it.link)) || f;
+    const chosen = (S.prefs.kinds || {})[f.url]; if (chosen) return chosen === 'person';
+    const handle = /bsky\.app\/profile\/([^/]+)\/rss$/.exec(f.url || '')?.[1] || '';
+    if (isJobFeed(f) || isNewsSearch(f) || NEWS_HOST.test(hostOfU(it.link)) || NEWS_HOST.test(handle.toLowerCase())) return false;
+    if (isSocialFeed(f)) return !OUTLET.test(f.title || '');
+    if (f.url === 'saved:pages') return true;
+    // bylines are known for the posts you've opened
+    const by = S.items.filter(i => i.feed_id === f.id && i.byline).map(i => i.byline.trim().replace(/^by\s+/i, ''));
+    if (by.some(n => namedAfter(f, n))) return true;
+    const authors = new Set(by.map(n => n.toLowerCase())).size;
+    if (OUTLET.test(f.title || '') || authors > 1) return false;
+    return (f.recent || 0) <= PER_WRITER || (authors === 1 && by.length > 2 && isName(by[0]));
+  }
+  // A blog post, or a Mastodon or Bluesky post (a reply there reaches them); not email, not your own posts
+  function thanksOk(it) { return !!it && !isEmailItem(it) && isWeb(it.link) && !isOwn(it.feed_id) && byWriter(it); }
+  const tyWho = it => { const f = feedById(it.feed_id); return (it.byline || (f?.url === 'saved:pages' ? '' : f?.title) || '').trim().replace(/^by\s+/i, ''); };
+  // What to call them: a first name only from a byline that reads like one person's name ("Ben Harlow");
+  // a site's name stays whole ("Daring Fireball", not "Daring")
+  function tyFirst(it) {
+    const who = tyWho(it), site = (feedById(it.feed_id)?.title || '').trim();
+    const name = who !== site && isName(who);
+    return name ? who.split(/\s/)[0] : who;
+  }
+  // In the row with Like, Reply and Repost, without a heart of its own: Like has that
+  const thanksBtn = it => thanksOk(it) ? `<button type="button" class="linkish" data-ty-open title="${esc(`Send ${tyFirst(it) || 'the writer'} a few words of your own`)}">Say thanks</button>` : '';
   // Their own posts about this one on Mastodon or Bluesky (they shared it), where a reply lands in front of them
   function thanksSharePosts(it, o) {
     const out = [], f = feedById(it.feed_id), pid = personId(it.feed_id);
@@ -24031,7 +24139,7 @@
   }
   // Every way this note can reach them, best first
   function thanksWays(it, o) {
-    const who = tyWho(it).split(/[ ,]/)[0] || 'them', ways = [];
+    const who = tyFirst(it) || 'them', ways = [];
     const mine = new Set([MAIL.account?.address, SOC.accounts.site?.email].filter(Boolean).map(a => a.toLowerCase()));
     const myHost = (() => { try { return new URL(SOC.accounts.site?.site || myFeed()?.site || '').hostname.replace(/^www\./, ''); } catch { return ''; } })();
     const kind = socialKind(it.link);
@@ -24063,7 +24171,7 @@
   }
   async function openThanks() {
     const it = item(S.readerId); if (!thanksOk(it)) return;
-    const f = feedById(it.feed_id), full = tyWho(it) || 'the writer', who = full.split(/[ ,]/)[0] || 'them';
+    const f = feedById(it.feed_id), full = tyWho(it) || 'the writer', who = tyFirst(it) || 'the writer';
     const wk = thanksWeek().length;
     const el = sheet('thanksSheet', `<div class="ty-top">${nbFace(f, 'nb-av md')}<div><h2>Thank ${esc(who)} for this post</h2>
         <p class="note">${esc(headline(it))}</p></div></div>
