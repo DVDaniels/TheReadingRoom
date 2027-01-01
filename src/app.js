@@ -1,11 +1,21 @@
 // The Reading Room — the window's behaviour. Talks to the Rust side through Tauri commands.
 (() => {
-  const { invoke: tauriInvoke } = window.__TAURI__.core;
+  // The note in its own window (David, Jan 1, 2027: "drag the note pop up out of the app and place it side by side with
+  // the app screen"). That window (Rust: note_window_open) loads this same page with __NOTE_WIN set and shows only the
+  // note. It must not act as a second copy of the app, so there it can only run what a note needs (anything else the page
+  // asks for at launch never answers), hears no menu or feed events, and saves nothing but the note.
+  const NOTE_WIN = !!window.__NOTE_WIN;
+  const NOTE_CMDS = new Set(['app_info', 'site_categories', 'site_note', 'tumblr_write', 'social_share_note', 'open_share', 'open_external', 'open_web', 'flickr_mine', 'flickr_picture', 'unsplash_search', 'unsplash_pick', 'note_window_packet', 'note_window_tell', 'note_window_ready', 'note_window_close']);
+  const NOTE_KEYS = /^(noteDraft:|shared:|noteX$|postTo$)/;
+  // here: a note is out in its own window (key: which one). said: its window told us how it ended
+  const NWIN = { open: false, key: '', said: false, closing: false, next: null, told: Promise.resolve() };
+  const tauriInvoke = (cmd, ...rest) => NOTE_WIN && !NOTE_CMDS.has(cmd) && !cmd.startsWith('plugin:iap|') ? new Promise(() => {}) : window.__TAURI__.core.invoke(cmd, ...rest);
   // Posting to your own site is part of The Reading Room Plus: site_note (Notes, reposts, replies, Weeknotes, What I read),
   // site_post and site_post_publish (full posts from Writing)
   // and liking (taking a like back stays free). Everything else goes straight through.
   const invoke = (cmd, args) => (cmd === 'site_note' || cmd === 'site_post' || cmd === 'site_post_publish' || cmd === 'tumblr_write' || cmd === 'tumblr_post' || cmd === 'tumblr_publish' || cmd === 'flickr_upload' || cmd === 'bsky_chat_send' || (cmd === 'site_like' && args?.on !== false)) && !plusOk() ? plusBlocked(cmd) : tauriInvoke(cmd, args);
-  const { listen } = window.__TAURI__.event;
+  const listen = (name, fn) => NOTE_WIN ? Promise.resolve(() => {}) : window.__TAURI__.event.listen(name, fn);
+  document.body.classList.toggle('note-win', NOTE_WIN);
   // My Day by The Reading Room: the planner on its own, as a separate app (its own bundle id and App Store page).
   // It opens myday.html, a copy of index.html marked data-app="myday" (tools/myday-page.sh makes it at build time).
   // Everything else about the page is the same code; this switch keeps it on My Day and leaves out the reading parts.
@@ -1266,7 +1276,11 @@
   // ------------------------------------------------------------ Today's briefing
   // A short note at the top of Today: what's new since you were last here, which feeds are busiest,
   // and what's waiting in Read later. Close it and it stays away until tomorrow.
-  const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
+  const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) {
+    if (NOTE_WIN && !NOTE_KEYS.test(k)) return;
+    try { localStorage.setItem(k, v); } catch {}
+    if (NOTE_WIN) noteTell('store', { k, v });
+  } };
   const lastVisit = Number(store.get('lastVisit')) || 0;
   const leave = () => store.set('lastVisit', String(Date.now()));
   document.addEventListener('visibilitychange', () => { if (document.hidden) leave(); });
@@ -1882,6 +1896,7 @@
   let rvReadStart = 0; // when the open story was opened (for the rating prompt, further down)
   let lastErrAt = 0; // when the app last showed an error (the rating prompt never follows one)
   function status(text, err) {
+    if (NOTE_WIN) { noteStatus(text, err); return; }
     const el = $('status'); el.textContent = text || ''; el.classList.toggle('err', !!err);
     if (text && err) lastErrAt = Date.now();
     clearTimeout(statusTimer);
@@ -7827,13 +7842,17 @@
   }
   /** Let a sheet float over the page instead of blocking it: drag it by its .sheet-grip, double-click the grip to
    *  put it back in the middle. Where it was left is remembered under `key`. Its bottom edge never leaves the window:
-   *  dragged low, the sheet gets shorter and its .sheet-body scrolls, so the buttons under it are always there (David, Dec 25). */
-  function floatSheet(el, key) {
+   *  dragged low, the sheet gets shorter and its .sheet-body scrolls, so the buttons under it are always there (David, Dec 25).
+   *  With `out` (the note, on a computer), dragging it over the window's edge hands it over: out.start makes it a window of its
+   *  own, which follows the pointer (out.move) until it's let go (out.drop). Nothing stops at the edge on the way (David,
+   *  Jan 1: a pause there reads as "it can't leave"): the sheet slides over it, and stays until its window can be seen. */
+  function floatSheet(el, key, out) {
     el.classList.add('floating');
     const sh = el.querySelector('.sheet'), grip = el.querySelector('.sheet-grip');
     let pos = { x: 0, y: 0 }; try { pos = { x: 0, y: 0, ...JSON.parse(store.get(key) || '{}') }; } catch {}
     const body = sh.querySelector('.sheet-body');
     let whole = true; // as it opens, all of it is on screen; once you drag it, it stays where you put it
+    let loose = false; // being dragged, and free to leave the window
     const natural = () => { sh.style.transform = sh.style.maxHeight = ''; };
     const place = (x, y, fit = whole) => {
       const at = body?.scrollTop;
@@ -7843,14 +7862,16 @@
       sh.style.transform = 'none'; const k = (far - sh.getBoundingClientRect().top) / 1000 || 1;
       natural(); const r = sh.getBoundingClientRect(); // where it sits in the middle
       const keep = 72, { width: vw, height: vh } = el.getBoundingClientRect();
-      x = Math.min(Math.max(x, keep - r.right), vw - keep - r.left);
-      if (fit || !sh.classList.contains('folded')) x = Math.max(Math.min(x, vw - 8 - r.right), 8 - r.left); // open, its buttons stay on screen; tucked away, it can go partly off the side
+      if (!loose) x = Math.min(Math.max(x, keep - r.right), vw - keep - r.left);
+      if (loose) { /* wherever the pointer takes it */ }
+      else if (fit || !sh.classList.contains('folded')) x = Math.max(Math.min(x, vw - 8 - r.right), 8 - r.left); // open, its buttons stay on screen; tucked away, it can go partly off the side
       if (fit) y = Math.min(y, vh - 8 - r.bottom); // all of it on screen
-      y = Math.min(Math.max(y, -r.top), vh - 8 - Math.min(r.height, 320 * k) - r.top);
+      const low = Math.min(r.height, 320 * k); // the shortest it gets
+      if (!loose) y = Math.min(Math.max(y, -r.top), vh - 8 - low - r.top);
       pos = { x: Math.round(x), y: Math.round(y) };
       let dy = pos.y;
       if (r.bottom + dy > vh - 8) { // too low for its full height: shorten it, and keep its top where it is
-        sh.style.maxHeight = `${Math.floor((vh - 8 - r.top - dy) / k)}px`;
+        sh.style.maxHeight = `${Math.floor(Math.max(vh - 8 - r.top - dy, low) / k)}px`;
         dy = Math.round(r.top + dy - sh.getBoundingClientRect().top);
       }
       sh.style.transform = pos.x || dy ? `translate(${pos.x / k}px, ${dy / k}px)` : '';
@@ -7866,8 +7887,23 @@
       e.preventDefault();
       const sx = e.clientX - pos.x, sy = e.clientY - pos.y;
       grip.setPointerCapture(e.pointerId); sh.classList.add('dragging'); whole = false;
-      grip.onpointermove = m => place(m.clientX - sx, m.clientY - sy);
-      grip.onpointerup = grip.onpointercancel = () => { grip.onpointermove = grip.onpointerup = grip.onpointercancel = null; sh.classList.remove('dragging'); save(); };
+      const box = sh.getBoundingClientRect(), hold = { x: e.clientX - box.left, y: e.clientY - box.top };
+      let gone = false;
+      loose = !!out?.can();
+      grip.onpointermove = m => {
+        if (!el.classList.contains('pulled')) place(m.clientX - sx, m.clientY - sy);
+        if (gone) { out.move(); return; }
+        if (!loose) return;
+        // out once the pointer leaves the window, or a good part of the note hangs over its side (so it also works when
+        // the app fills the screen and the pointer can't get past it)
+        const w = el.getBoundingClientRect(), s = sh.getBoundingClientRect(), over = 60;
+        if (m.clientX < w.left || m.clientX > w.right || m.clientY < w.top || m.clientY > w.bottom || s.right > w.right + over || s.left < w.left - over) { gone = true; out.start(hold); }
+      };
+      grip.onpointerup = grip.onpointercancel = async () => {
+        grip.onpointermove = grip.onpointerup = grip.onpointercancel = null; sh.classList.remove('dragging');
+        if (gone && await out.drop()) { loose = false; return; }
+        loose = false; place(pos.x, pos.y); save(); // not out: all the way back inside
+      };
     };
     grip.ondblclick = e => { if (e.target.closest('button')) return; place(0, 0); save(); };
     el._refloat = () => place(pos.x, pos.y);
@@ -9572,18 +9608,107 @@
     if (!rssClubAsk) rssClubAsk = invoke('site_categories').then(c => (c || []).some(x => x.slug === 'rss-club')).catch(() => { rssClubAsk = null; return false; });
     return rssClubAsk;
   }
+  const noteDraftKey = it => 'noteDraft:' + (it ? it.id : 'new');
+  // ---- The note's own window: what the two windows hand each other
+  const canPopNote = () => !NOTE_WIN && !MYDAY_APP && !!APP.platform && !APP.mobile && !IOS;
+  /** Everything a note needs in the other window: the story it's about, what's written, its photo, and how the app looks. */
+  const notePacket = (it, give, more) => ({ item: it || null, feed: (it && feedById(it.feed_id)) || null, highlights: it ? S.highlights.filter(h => h.item_id === it.id) : [],
+    draft: store.get(noteDraftKey(it)) || '', photo: NOTE_PH.get(noteDraftKey(it)) || '', noteX: store.get('noteX') || '', postTo: store.get('postTo') || '', give: give || null,
+    accounts: SOC.accounts, prefs: S.prefs, look: typePrefs, plus: { owned: PLUS.owned, exp: PLUS.exp }, ...more });
+  /** Put a handed-over note's words and photo where openNote looks for them. */
+  function noteUnpack(p) {
+    const k = noteDraftKey(p.item);
+    try { localStorage.setItem(k, p.draft || ''); localStorage.setItem('noteX', p.noteX || ''); localStorage.setItem('postTo', p.postTo || ''); } catch {}
+    if (p.photo) NOTE_PH.set(k, p.photo); else NOTE_PH.delete(k);
+  }
+  /** Open a note in its own window. hold: where the note was held when it was dragged out ({x, y}), and its size. */
+  async function noteOut(it, packet, hold, size) {
+    NWIN.open = true; NWIN.said = false; NWIN.key = noteDraftKey(it);
+    try { await invoke('note_window_open', { packet, hold: hold ? [hold.x, hold.y] : null, size: size ? [size.width, size.height] : null }); return true; }
+    catch (e) { NWIN.open = false; NWIN.key = ''; status(msg(e), true); return false; }
+  }
+  // While a note is open in the app its own window waits unseen, already loaded, so popping it out has no wait. Closed
+  // without popping out, that window goes after a minute.
+  let noteCool = 0;
+  function noteWarm() {
+    if (!canPopNote()) return;
+    clearTimeout(noteCool);
+    setTimeout(() => { if (!$('notePanel')?.hidden && !NWIN.open) invoke('note_window_warm').catch(() => {}); }, 300); // the note itself opens first
+    const cool = () => { if (NWIN.open) return; if ($('notePanel')?.hidden) invoke('note_window_cool').catch(() => {}); else noteCool = setTimeout(cool, 60000); };
+    noteCool = setTimeout(cool, 60000);
+  }
+  listen('note-window', e => {
+    const { kind, data: d } = e.payload || {};
+    if (kind === 'store' && NOTE_KEYS.test(d?.k || '')) store.set(d.k, d.v);
+    else if (kind === 'photo') { if (d.photo) NOTE_PH.set(d.k, d.photo); else NOTE_PH.delete(d.k); }
+    else if (kind === 'status') { NWIN.said = true; status(d.text, d.err); }
+    else if (kind === 'replies') freshReplies();
+    else if (kind === 'key') { NWIN.key = d; NWIN.said = false; }
+    else if (kind === 'back') {
+      NWIN.open = false; NWIN.said = true; noteUnpack(d);
+      openNote((d.item && item(d.item.id)) || d.item, { carried: true, nets: d.nets });
+    } else if (kind === 'gone') { // its window closed, by Close, Post or the red button
+      if (NWIN.open && !NWIN.said && (store.get(NWIN.key) || NOTE_PH.has(NWIN.key))) status('Your note is kept. Open Note again to pick up where you left off.');
+      NWIN.open = false; NWIN.key = '';
+      if ($('notePanel') && !$('notePanel').hidden) noteWarm(); // back in the app: a fresh window for the next time
+    }
+  });
+  const freshReplies = () => { if (NOTE_WIN) { noteTell('replies'); return; } setTimeout(() => { loadConversations(true); if (S.view === 'talk') renderList(); }, 4000); };
+  // In the note's window: tell the app, one thing at a time and in order, so closing never overtakes what was said
+  function noteTell(kind, data) { NWIN.told = NWIN.told.then(() => tauriInvoke('note_window_tell', { kind, data: data ?? null })).catch(() => {}); return NWIN.told; }
+  function noteStatus(text, err) {
+    if (NWIN.closing) { if (text) noteTell('status', { text, err: !!err }); return; }
+    const n = $('nNote'); if (n && text) { n.textContent = text; n.classList.toggle('err', !!err); }
+  }
+  /** The note is finished with. In the app its sheet goes; in its own window, the window closes (or takes the next note). */
+  function noteShut(el) {
+    el.hidden = true;
+    if (!NOTE_WIN) return;
+    NWIN.closing = true;
+    setTimeout(async () => { // after the last words (status) are on their way
+      await NWIN.told;
+      NWIN.closing = false;
+      if (NWIN.next) { const p = NWIN.next; NWIN.next = null; noteShow(p); } else tauriInvoke('note_window_close').catch(() => {});
+    }, 0);
+  }
+  /** In the note's window: show the note the app handed over. */
+  function noteShow(p) {
+    SOC.accounts = p.accounts || {}; S.prefs = p.prefs || {}; PLUS.accountsReady = true; Object.assign(PLUS, p.plus || {});
+    S.items = p.item ? [p.item] : []; S.feeds = p.feed ? [p.feed] : []; S.highlights = p.highlights || [];
+    typePrefs = { ...typePrefs, ...p.look }; applyType();
+    noteUnpack(p); noteTell('key', noteDraftKey(p.item));
+    openNote(p.item, { ...p.give, carried: p.carried, nets: p.nets });
+    tauriInvoke('note_window_ready').catch(() => {}); // it can be shown now. Not on a timer: an unseen page's timers run late
+  }
+  async function noteWindowStart() {
+    const ev = window.__TAURI__.event;
+    let up = false;
+    const next = async () => {
+      if (!up) return; // still starting: it asks once it's ready
+      const p = await tauriInvoke('note_window_packet').catch(() => null); if (!p) return;
+      if ($('notePanel')?.dataset.busy || NWIN.closing) NWIN.next = p; else noteShow(p); // it's posting: that finishes first
+    };
+    await ev.listen('note-look', e => { typePrefs = { ...typePrefs, ...e.payload }; applyType(); });
+    await ev.listen('note-next', next);
+    await ev.listen('note-type', () => { if (!document.activeElement || document.activeElement === document.body || document.activeElement.id === 'nText') { const t = $('nText'); t?.blur(); t?.focus(); } });
+    try { APP = await tauriInvoke('app_info'); } catch {} // which buttons a note has (Unsplash) and the Mac's title bar
+    document.body.classList.toggle('on-mac', APP.platform === 'macos');
+    up = true; next();
+  }
   function openNote(it, give) {
     const wp = SOC.accounts.site; if (!wp) { openAccounts(); return; }
-    const dkey = 'noteDraft:' + (it ? it.id : 'new');
+    const dkey = noteDraftKey(it);
+    // a note is already out in its own window: this one goes there too (the same one just comes to the front)
+    if (NWIN.open && !NOTE_WIN) { if (NWIN.key === dkey && !give) invoke('note_window_show').catch(() => {}); else noteOut(it, notePacket(it, give)); return; }
     let kept = null; try { kept = JSON.parse(store.get(dkey) || 'null'); } catch {}
     const nets = copyNets();
     const quote = it ? S.highlights.find(h => h.item_id === it.id)?.text || '' : '';
     const f = it && feedById(it.feed_id);
     let photo = '', uns = null; // uns: the credit of a photo picked from Unsplash ({by, by_url, link})
-    const el = sheet('notePanel', `<div class="sheet-grip" id="nGrip" title="Drag to move the note. Double-click to put it back in the middle.">
+    const el = sheet('notePanel', `<div class="sheet-grip" id="nGrip" title="${NOTE_WIN ? 'Drag to move the note' : 'Drag to move the note. Double-click to put it back in the middle.'}">
         <span class="grip-dots" aria-hidden="true"></span><div class="grip-t"><h2>${it ? 'Note about this' : 'New note'}</h2>
-        <small>Drag here to move it out of the way. The page behind still works.</small></div>
-        <button class="b-link n-fold" id="nFold" type="button">Tuck away</button></div>
+        <small>${NOTE_WIN ? 'Stays beside the app while you read.' : canPopNote() ? 'Drag here to move it, even outside the app. The page behind still works.' : 'Drag here to move it out of the way. The page behind still works.'}</small></div>
+        ${NOTE_WIN ? '<button class="b-link n-fold" id="nBack" type="button">Back in the app</button>' : `${canPopNote() ? '<button class="b-link n-fold" id="nOut" type="button" title="Give the note its own window, beside the app">Pop out</button>' : ''}<button class="b-link n-fold" id="nFold" type="button">Tuck away</button>`}</div>
       <div class="sheet-body">
       ${it ? `<div class="c-card">${isWeb(it.image) ? `<img src="${esc(it.image)}" alt="" referrerpolicy="no-referrer">` : ''}<div><b>${esc(headline(it))}</b><span>${esc(srcLabel(it) || f?.title || it.byline || '')}</span></div></div>` : ''}
       <input class="n-field n-title" id="nTitle" type="text" placeholder="Title (optional)" maxlength="200" autocomplete="off">
@@ -9644,7 +9769,10 @@
     text.addEventListener('input', count); el.querySelectorAll('.c-net input, #nSite').forEach(x => x.addEventListener('change', count));
     $('nLink').addEventListener('input', count);
     $('nRss').onchange = () => { rssSet($('nRss').checked); keep(); };
-    siteHasRssClub().then(ok => { rssOk = ok; if (ok && kept?.rss && !$('nRss').checked) { $('nRss').checked = true; rssSet(true); } count(); });
+    // moved between the app and its own window: the same copies stay ticked
+    const setNets = () => { if (give?.nets) el.querySelectorAll('.c-net input:not(#nX)').forEach(x => x.checked = give.nets.includes(x.value)); };
+    setNets();
+    siteHasRssClub().then(ok => { rssOk = ok; if (ok && kept?.rss && !$('nRss').checked) { $('nRss').checked = true; rssSet(true); setNets(); } count(); });
     $('nQuote')?.addEventListener('click', () => { text.value = `“${quote}”\n\n${text.value}`.trim() + (text.value ? '' : '\n\n'); text.focus(); count(); });
     $('nLinkBtn')?.addEventListener('click', () => { $('nLink').hidden = false; $('nLinkBtn').hidden = true; $('nLink').focus(); });
     $('nPhotoBtn').onclick = () => $('nPhoto').click();
@@ -9674,9 +9802,14 @@
     const keep = () => {
       const d = { title: $('nTitle').value, text: text.value, link: $('nLink').hidden ? '' : $('nLink').value, alt: $('nAlt').value, rss: $('nRss').checked, uns, unsWhere: unsWhere() };
       if (d.title.trim() || d.text.trim() || d.link.trim() || photo) store.set(dkey, JSON.stringify(d)); else store.set(dkey, '');
-      if (photo) NOTE_PH.set(dkey, photo); else NOTE_PH.delete(dkey);
+      keepPh(photo);
     };
-    const forget = () => { store.set(dkey, ''); NOTE_PH.delete(dkey); };
+    const keepPh = p => {
+      if ((NOTE_PH.get(dkey) || '') === (p || '')) return;
+      if (p) NOTE_PH.set(dkey, p); else NOTE_PH.delete(dkey);
+      if (NOTE_WIN) noteTell('photo', { k: dkey, photo: p || '' }); // the app keeps it too, in case this window is closed
+    };
+    const forget = () => { store.set(dkey, ''); keepPh(''); };
     el.oninput = keep;
     if (kept || NOTE_PH.has(dkey)) {
       $('nTitle').value = kept?.title || ''; text.value = kept?.text || '';
@@ -9685,40 +9818,66 @@
       if (ph && kept?.uns) { unsSet(kept.uns); const w = el.querySelector(`input[name="nUnsWhere"][value="${kept.unsWhere === 'both' ? 'both' : 'featured'}"]`); if (w) w.checked = true; }
       if (ph) { photo = ph; $('nPrev').src = ph; $('nPhotoBox').hidden = false; $('nPhotoBtn').hidden = true; if ($('nFlickrBtn')) $('nFlickrBtn').hidden = true; if ($('nUnsBtn')) $('nUnsBtn').hidden = true; }
       $('nAlt').value = kept?.alt || '';
-      $('nNote').innerHTML = 'Your unfinished note is back. <button class="b-link" id="nDiscard" type="button">Start over</button>';
-      $('nDiscard').onclick = () => { forget(); $('nTitle').value = text.value = $('nAlt').value = ''; photo = ''; unsSet(null); $('nPhotoBox').hidden = true; $('nPhotoBtn').hidden = false; say(''); count(); text.focus(); };
+      if (!give?.carried) $('nNote').innerHTML = 'Your unfinished note is back. <button class="b-link" id="nDiscard" type="button">Start over</button>';
+      if ($('nDiscard')) $('nDiscard').onclick = () => { forget(); $('nTitle').value = text.value = $('nAlt').value = ''; photo = ''; unsSet(null); $('nPhotoBox').hidden = true; $('nPhotoBtn').hidden = false; say(''); count(); text.focus(); };
     }
     if (give?.text && !text.value.trim()) { text.value = give.text; text.focus(); text.setSelectionRange(text.value.length, text.value.length); count(); }
     if (give?.photo) { flSet(give.photo, give.alt); text.focus(); }
     // The note floats: drag it aside and the video or article behind it still plays, scrolls and takes clicks
     // (David, Nov 24). So a tap outside no longer closes it; Close (or Escape) does, and keeps the note for next time.
-    floatSheet(el, 'notePos');
+    el.classList.remove('pulled'); delete el.dataset.busy;
+    // Out of the app and back: everything written goes along. Not while it's posting, or once it's partly posted
+    const pack = () => { keep(); return notePacket(it, null, { carried: true, nets: boxes() }); };
+    let outAsk = null, moving = false, moveAgain = false;
+    const out = canPopNote() ? {
+      can: () => !el.dataset.busy,
+      start(hold) { outAsk = noteOut(it, pack(), hold, el.querySelector('.sheet').getBoundingClientRect()).then(ok => { if (ok) el.classList.add('pulled'); return ok; }); }, // unseen from then on, but kept until you let go, so the drag goes on
+      async move() {
+        if (moving) { moveAgain = true; return; }
+        moving = true;
+        try { if (await outAsk) do { moveAgain = false; await invoke('note_window_move'); } while (moveAgain); } catch {}
+        moving = false;
+      },
+      async drop() {
+        const ok = await outAsk;
+        if (ok) { el.hidden = true; invoke('note_window_show').catch(() => {}); }
+        el.classList.remove('pulled');
+        return ok;
+      },
+    } : null;
+    if ($('nOut')) $('nOut').onclick = async () => { if (!out.can()) return; const was = el.querySelector('.sheet').getBoundingClientRect(); $('nOut').disabled = true; if (await noteOut(it, pack(), null, was)) { el.hidden = true; invoke('note_window_show').catch(() => {}); } else $('nOut').disabled = false; };
+    if (NOTE_WIN) {
+      el.classList.add('floating');
+      $('nBack').onclick = async () => { if (el.dataset.busy) return; const p = pack(); await noteTell('back', p); tauriInvoke('note_window_close').catch(() => {}); };
+      $('nGrip').onpointerdown = e => { if (!e.button && !e.target.closest('button')) { e.preventDefault(); window.__TAURI__.window.getCurrentWindow().startDragging().catch(() => {}); } };
+    } else { floatSheet(el, 'notePos', out); noteWarm(); }
     const fold = on => {
       el._resize(() => { el.querySelector('.sheet').classList.toggle('folded', on); $('nFold').textContent = on ? 'Open' : 'Tuck away'; }, !on);
       if (!on) text.focus();
     };
-    $('nFold').onclick = () => fold(!el.querySelector('.sheet').classList.contains('folded'));
+    if ($('nFold')) $('nFold').onclick = () => fold(!el.querySelector('.sheet').classList.contains('folded'));
     const closed = () => { if (store.get(dkey) || NOTE_PH.has(dkey)) status('Your note is kept. Open Note again to pick up where you left off.'); };
-    $('nCancel').onclick = () => { el.hidden = true; closed(); };
+    $('nCancel').onclick = () => { noteShut(el); closed(); };
     el.onmousedown = null;
-    el.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); el.hidden = true; closed(); } };
+    el.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); noteShut(el); closed(); } };
+    const busy = on => { if (on) el.dataset.busy = '1'; else delete el.dataset.busy; for (const b of [$('nOut'), $('nBack')]) if (b) b.disabled = on; };
     const go = async draft => {
       const words = text.value.trim(), alt = $('nAlt').value.trim(), picks = boxes();
       if (photo && !alt && !draft && !confirm('Post the photo without a description? People using screen readers won’t know what it shows.')) { $('nAlt').focus(); return; }
-      $('nPost').disabled = $('nDraft').disabled = true;
+      $('nPost').disabled = $('nDraft').disabled = true; busy(true);
       let home = '', onTumblrToo = false;
       try {
         if (toSite()) {
           say(draft ? 'Saving the draft…' : `Posting to ${rss() ? 'RSS Club on ' : ''}${wp.site.replace(/^https?:\/\//, '')}…`);
           const r = await invoke('site_note', { title: $('nTitle').value.trim(), text: words, link: link(), linkTitle: it ? headline(it) : '', photo, alt, draft, linkImage: it && isWeb(it.image) ? it.image : '', linkSite: it ? (srcLabel(it) || f?.title || '') : '', category: rss() ? 'rss-club' : null, featuredOnly: !!uns && unsWhere() === 'featured', credit: photo && uns ? uns : null });
-          if (draft && !toTumblr()) { forget(); el.hidden = true; status(`Saved as a draft on your site. Finish it in ${siteApp()} whenever you like.`); return; }
+          if (draft && !toTumblr()) { forget(); noteShut(el); status(`Saved as a draft on your site. Finish it in ${siteApp()} whenever you like.`); return; }
           home = r.url; forget();
         }
         // Post to Tumblr or Both: the full note on Tumblr (not a copy that links home)
         if (toTumblr()) {
           say(draft ? 'Saving the draft on Tumblr…' : 'Posting to Tumblr…');
           const r = await invoke('tumblr_write', { kind: 'note', title: $('nTitle').value.trim(), text: photo && uns ? `${words}\n\nPhoto by ${uns.by} on Unsplash: ${uns.link}`.trim() : words, photo, alt, draft, link: link(), linkTitle: it ? headline(it) : '' });
-          if (draft) { forget(); el.hidden = true; status(toSite() ? 'Saved as a draft on your site and on Tumblr.' : 'Saved to your Tumblr drafts.'); return; }
+          if (draft) { forget(); noteShut(el); status(toSite() ? 'Saved as a draft on your site and on Tumblr.' : 'Saved to your Tumblr drafts.'); return; }
           if (!home) home = r.url; onTumblrToo = true; forget();
         }
         let shared = [], bad = [], warned = [];
@@ -9754,13 +9913,13 @@
           $('nPost').disabled = true; $('nCancel').textContent = 'Close'; return;
         }
         if (warned.length) { say(`Posted to ${where.join(', ')}. ${warned.join(' ')}`, true); $('nPost').disabled = true; $('nCancel').textContent = 'Close'; return; }
-        forget(); el.hidden = true;
+        forget(); noteShut(el);
         const hostName = wp.site.replace(/^https?:\/\//, '');
         const xNote = toX ? ' X is open with your copy: press Post there.' : '';
-        if (onTumblrToo) { status(`Posted to ${where.join(', ').replace(/, ([^,]*)$/, ' and $1')}.${shared.length ? ' Replies will show in Café.' : ''}${xNote}`); if (shared.length) setTimeout(() => { loadConversations(true); if (S.view === 'talk') renderList(); }, 4000); return; }
+        if (onTumblrToo) { status(`Posted to ${where.join(', ').replace(/, ([^,]*)$/, ' and $1')}.${shared.length ? ' Replies will show in Café.' : ''}${xNote}`); if (shared.length) freshReplies(); return; }
         status(home ? `Posted to ${rss() ? 'RSS Club on ' : ''}${hostName}${shared.length ? `, then shared to ${shared.join(' and ')}` : ''}.${shared.length ? ' Replies will show in Café.' : ''}${xNote}` : shared.length ? `Posted to ${shared.join(' and ')}. Replies will show in Café.${xNote}` : xNote.trim());
-        if (shared.length) setTimeout(() => { loadConversations(true); if (S.view === 'talk') renderList(); }, 4000);
-      } catch (err) { say(msg(err), true); $('nPost').disabled = $('nDraft').disabled = false; }
+        if (shared.length) freshReplies();
+      } catch (err) { say(msg(err), true); $('nPost').disabled = $('nDraft').disabled = false; busy(false); }
     };
     $('nPost').onclick = () => go(false);
     $('nDraft').onclick = () => go(true);
@@ -15179,7 +15338,9 @@
     $('sizeNow').textContent = typePrefs.size;
     document.querySelectorAll('#widthSeg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.width === typePrefs.width)));
     document.querySelectorAll('#themeSeg button, #setThemeSeg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.theme === typePrefs.theme)));
+    if (NOTE_WIN) return;
     try { localStorage.setItem('readerPrefs', JSON.stringify(typePrefs)); } catch {}
+    if (NWIN.open) window.__TAURI__.event.emitTo?.('note', 'note-look', typePrefs).catch?.(() => {}); // a note in its own window follows
     window.__TAURI__.event.emit?.('app-theme', typePrefs.theme).catch?.(() => {}); // the web window's toolbar follows
   }
   applyType();
@@ -23116,5 +23277,5 @@
   const markStuck = () => $('listTop').classList.toggle('stuck', scrollerOf().scrollTop > 4);
   $('main').addEventListener('scroll', markStuck, { passive: true });
   $('listView').addEventListener('scroll', markStuck, { passive: true });
-  load();
+  if (NOTE_WIN) noteWindowStart(); else load();
 })();
