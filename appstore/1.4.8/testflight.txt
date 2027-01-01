@@ -1,6 +1,7 @@
 Version 1.4.8 (test build). A shorter Videos page, tidier Settings, and a note that slides out of the app.
 
 NEW EVERYWHERE
+- Notes posted to Tumblr show the story's picture on the link card.
 - Books: search the Library of Congress for free scanned books and read them here. In Library, type and press Return.
 - Indigo: a new dark theme, navy and violet, with its own app icon. Settings › Appearance.
 - Click a blogger's name above a post: their card shows your past conversations, and Message privately writes to them by Bluesky (Plus) or email.
