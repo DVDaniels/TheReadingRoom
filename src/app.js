@@ -28,6 +28,10 @@
     const plG = exp?.closest('.set-group'), firstG = document.querySelector('#settingsPanel .set-group'); if (plG && firstG && plG !== firstG) firstG.before(plG);
     const syncNote = document.getElementById('syncBtn')?.nextElementSibling; if (syncNote) syncNote.textContent = 'Your planner pages, goals, rituals and projects through iCloud Drive';
     // no Journal or markets in the planner app
+    // it has only four short sections, so the planner's own starts open
+    if (plG) { plG.open = true; plG.querySelector('summary svg').innerHTML = '<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/>'; }
+    const sub = (key, t) => { const el = document.querySelector(`#settingsPanel [data-set="${key}"] summary small`); if (el) el.textContent = t; };
+    sub('exp', 'Goals, rituals, calendar and reminders'); sub('look', 'Colors and text size'); sub('conn', 'Sync, and unlocking My Day'); sub('help', 'Support page and feedback');
     const look = document.querySelector('#settingsPanel .set-theme > span'); if (look) look.textContent = 'System follows your device’s light or dark setting. Each device keeps its own.';
     const day = document.getElementById('dayBtn'); if (day) { day.textContent = 'Calendar and reminders'; day.nextElementSibling.textContent = 'Events and reminders on your planner, and which reminders list your tasks go into'; }
     const gr = document.getElementById('mdGuideRow'); if (gr) gr.hidden = false;
@@ -451,10 +455,14 @@
   const unreadIn = view => S.items.filter(i => !i.read && inScope(i, view) && !(mutesApply(view) && isMuted(i)) && !isFolded(i, view)).length;
 
   // ------------------------------------------------------------ render: sidebar
+  // Read later and Annotated have no number with the dot, but their icon glows softly while there is something in them
+  // (David, Jan 1: "I did not want the numbers but did want something to remind me")
+  const GLOWS = { saved: 'Something to read later', annotated: 'You have annotated stories' };
+  const glowing = (view, n) => unreadMarks() === 'dot' && !!GLOWS[view] && Number(n) > 0;
   const NOT_NEW = new Set(['saved', 'annotated', 'site', 'write']); // their numbers are what you keep there, not what's new
   function navButton(view, label, count, { icon = '', fav = null, err = '', title = '', ini = '', mark = '' } = {}) {
     const lead = ini ? `<span class="slim-ini" style="background:hsl(${hueFor(ini)} 35% 40%)">${esc((ini.trim()[0] || '?').toUpperCase())}</span>`
-      : icon ? `<span class="navicon">${icon}</span>`
+      : icon ? `<span class="navicon${glowing(view, count) ? ' glow' : ''}"${glowing(view, count) ? ` role="img" aria-label="${GLOWS[view]}"` : ''}>${icon}</span>`
       : fav ? `<span class="fav" style="background:hsl(${hueFor(fav.url)} 45% 42%)">${esc((fav.title || '?').trim()[0] || '?')}</span>` : '';
     const tail = err ? '<span class="err" aria-label="Problem with this feed"></span>' : `<span class="count">${countMark(count, String(view), !NOT_NEW.has(String(view)))}</span>`;
     return `<button data-view="${esc(String(view))}" aria-current="${String(S.view) === String(view)}" title="${esc(title || label)}"${fav ? ` draggable="true" data-feed="${fav.id}"` : ''}>${lead}<span class="name">${esc(label)}</span>${mark}${tail}</button>`;
@@ -472,7 +480,7 @@
     const name = OPTIONAL_VIEWS.find(x => x[0] === v)?.[1] || v;
     if (!on && S.view === v) selectView('today');
     renderRail(); renderHead(); paintShowSettings();
-    const where = EXPERIMENTAL.includes(v) ? 'Settings › Experimental' : 'Settings › Appearance';
+    const where = EXPERIMENTAL.includes(v) ? 'Settings › Experimental' : 'Settings › Sidebar';
     status(on ? `${name} is back in the sidebar.` : `${name} is off. Turn it back on in ${where}.`);
     if (v === 'email' && on) checkMail(true);
   }
@@ -484,6 +492,7 @@
     const h = hiddenViews();
     const sw = ([v, label, what]) => `<label class="set-switch"><span><b>${label}</b><small>${what}</small></span><input type="checkbox" role="switch" data-show="${v}"${h.has(v) ? '' : ' checked'}></label>`;
     paintMarksSetting();
+    const now = $('setStartNow'); if (now) now.textContent = START_SETS.find(x => x[0] === startNow())?.[1] || 'Your own mix';
     const el = $('setShow'); if (el) el.innerHTML = OPTIONAL_VIEWS.filter(x => !EXPERIMENTAL.includes(x[0]) && (x[0] !== 'channel' || ytShown())).map(sw).join('');
     const ex = $('setExp'); if (ex) ex.innerHTML = EXPERIMENTAL.map(v => OPTIONAL_VIEWS.find(x => x[0] === v)).filter(Boolean).map(sw).join('');
     document.querySelectorAll('#expList [data-exp]').forEach(li => { li.hidden = h.has(li.dataset.exp); });
@@ -502,8 +511,10 @@
     // Read · Explore · Library, each under a heading that folds it away. A folded heading shows the
     // group's total, and the view you're on stays visible even when its group is folded (Mac, iPad: the sidebar
     // sits beside the page). On iPhone the sidebar is its own screen, so a folded group hides everything (David, Nov 21).
-    // Folding is off in the icon-only sidebar and the narrow chip strip, which show every view.
-    const canFold = !document.body.classList.contains('rail-slim') && !(phoneSize.matches && !document.documentElement.classList.contains('ios'));
+    // The icon-only sidebar keeps the same groups folded, each under a small arrow (David, Jan 1: shrinking it opened
+    // everything and the icons ran off the bottom). Folding is off only in the narrow chip strip, which shows every view.
+    const slim = document.body.classList.contains('rail-slim');
+    const canFold = !(phoneSize.matches && !document.documentElement.classList.contains('ios'));
     const hid = hiddenViews();
     const group = (id, name, all, badge = '') => {
       const items = all.filter(it => !hid.has(it.view) || String(S.view) === it.view);
@@ -512,7 +523,7 @@
       // folded, with dots: Café's number if it's in here and has one, else a dot for anything new
       const cafe = Number(items.find(it => it.view === 'talk')?.count) || 0;
       const shown = open ? items : isPhone() ? [] : items.filter(it => !it.sub && String(S.view) === it.view);
-      return `<button class="grp" type="button" data-group="${id}" aria-expanded="${open}" aria-label="${open ? 'Collapse' : 'Expand'} ${name}">`
+      return `<button class="grp" type="button" data-group="${id}" aria-expanded="${open}" aria-label="${open ? 'Collapse' : 'Expand'} ${name}"${slim ? ` title="${open ? 'Fold' : 'Show'} ${name}"` : ''}>`
         + `<span class="grp-chev">${ICONS.chev}</span><span class="grp-name">${name}</span>${badge}`
         + `<span class="count">${open || !total ? '' : cafe && !numbersOn() ? countMark(cafe, 'talk') : countMark(total)}</span></button>`
         + shown.map(it => it.html || navButton(it.view, it.label, it.count, { icon: it.icon })).join('');
@@ -549,9 +560,14 @@
     if (ARR.on) { paintArrange(laid, plusBadge); return; }
     $('views').innerHTML = laid.map(([g, clusters]) => group(g, navGroupName(g), clusters.flatMap(c => c.items), g === 'write' ? plusBadge : '')).join('<hr class="nav-gap">');
     navRenames();
+    // A folded group passes the glow on to its arrow, so folding Library doesn't hide the reminder
+    for (const [g, clusters] of laid) {
+      const head = $('views').querySelector(`.grp[data-group="${g}"][aria-expanded="false"] .grp-chev`);
+      if (head) head.classList.toggle('glow', clusters.some(c => c.items.some(it => it && !hid.has(it.view) && String(S.view) !== it.view && glowing(it.view, it.count))));
+    }
     // When one of Writing's folders or a favorite channel is picked, only that line is highlighted, not Writing or
     // Videos above it too (the icon-only sidebar hides those lines, so there the parent stays highlighted).
-    if (!document.body.classList.contains('rail-slim'))
+    if (!slim)
       for (const sub of $('views').querySelectorAll('.navsub[aria-current="true"]'))
         $('views').querySelector(`[data-view="${sub.dataset.wrsub != null ? (isSiteSub(sub.dataset.wrsub) ? 'site' : 'write') : sub.dataset.flsub != null ? 'flickr' : sub.dataset.mailsub != null ? 'email' : 'videos'}"]`)?.setAttribute('aria-current', 'false');
 
@@ -561,6 +577,7 @@
     if (fg) {
       fg.setAttribute('aria-expanded', String(feedsOpen));
       fg.setAttribute('aria-label', `${feedsOpen ? 'Collapse' : 'Expand'} Feeds`);
+      fg.title = slim ? `${feedsOpen ? 'Fold' : 'Show'} Feeds` : '';
       const total = unreadIn('all');
       fg.querySelector('.count').innerHTML = feedsOpen || !total ? '' : countMark(total);
     }
@@ -726,7 +743,7 @@
     if (on && isPhone()) setScreen('feeds');
     renderRail();
     if (on) document.querySelector('.rail').scrollTop = 0;
-    else status('Sidebar saved. Reset to default is in Settings › Appearance › Arrange sidebar.');
+    else status('Sidebar saved. Reset to default is in Settings › Sidebar › Arrange sidebar.');
   }
   $('arrangeBtn')?.addEventListener('click', () => arrangeSidebar(!ARR.on));
   $('setArrange')?.addEventListener('click', () => { closeSettings(); arrangeSidebar(true); });
@@ -1247,7 +1264,7 @@
     if (S.q) return ['No matches', 'Try a different word, or clear the search.'];
     if (S.view === 'email' && ['drafts', 'later'].includes(mailFolder())) return ['', ''];
     if (S.view === 'email') return MAIL.account ? (S.unreadOnly ? ['No unread email', 'Switch to “All” to see email you’ve read, or press Refresh.'] : ['No email yet', 'Press Refresh to check your inbox.']) : ['', ''];
-    if (S.view === 'videos' && musicOn()) return ['No music yet', 'Tap ♪ on any of Your channels above to mark it as music. Its videos show up here, ready to play one after another.'];
+    if (S.view === 'videos' && musicOn()) return ['No music yet', 'Tap ♪ next to a channel above to mark it as music. Its videos show up here, ready to play one after another.'];
     if (S.view === 'videos') return S.vchan && S.unreadOnly ? ['You’ve watched everything from this channel', 'Switch to “All videos” to see them again.'] : S.unreadOnly && S.items.some(isVideoItem) ? ['You’ve watched everything', 'Switch to “All videos” to see the ones you’ve watched.'] : ['No videos yet', 'Follow a channel to start with above, or paste any YouTube channel’s address, or a link to one of its videos, into Add feed. Channels the people you read share show up above too.'];
     if (S.view === 'saved') return S.laterF === 'done' ? ['Nothing done yet', 'Check off a story you’ve finished and it moves here.'] : S.laterF && S.items.some(i => i.saved) ? ['Nothing here', S.laterF === 'week' ? 'You haven’t saved anything this week.' : `Nothing to get to is labeled ${laterName(S.laterF)}.`] : ['Nothing saved yet', 'Press the bookmark on any story to keep it here.'];
     if (S.view === 'recent') return ['Nothing read yet', 'Stories you open show up here, newest first.'];
@@ -1759,7 +1776,7 @@
     if (isPeopleHome()) { $('list').innerHTML = peopleHomeHtml(visible()); return; }
     if (chInList()) { const html = `<section class="lvtoday" aria-label="Channel">${chHtml(chOpen())}</section>`; if (!lvRedraw(html)) $('list').innerHTML = html; return; }
     const all = visible(), list = all.slice(0, S.shown);
-    const brief = S.view === 'email' ? mailBarHtml() : S.view === 'videos' ? (musicOn() && musicList().length ? `<div class="mu-bar"><button class="btn primary" type="button" data-music="all">▶ Play all</button><button class="btn" type="button" data-music="shuffle">⤮ Shuffle</button></div>` : '') + (S.q || S.vchan || musicOn() ? '' : liveTodayHtml()) + myChannelsHtml() + (S.q || S.vchan || musicOn() ? '' : findChannelsHtml() + starterChannelsHtml() + sharedChannelsHtml()) : quietNoteHtml() + todayTopHtml() + waitingHtml();
+    const brief = S.view === 'email' ? mailBarHtml() : S.view === 'videos' ? (musicOn() && musicList().length ? `<div class="mu-bar"><button class="btn primary" type="button" data-music="all">▶ Play all</button><button class="btn" type="button" data-music="shuffle">⤮ Shuffle</button></div>` : '') + (S.q || S.vchan || musicOn() ? '' : (liveTodayHtml() || findFormHtml(true)) + findChannelsHtml() + starterChannelsHtml()) + myChannelsHtml() : quietNoteHtml() + todayTopHtml() + waitingHtml();
     const older = S.view === 'email' ? '' : olderHtml(new Set(all.map(i => i.id)));
     if (!list.length) {
       const [t, d] = emptyText();
@@ -2381,7 +2398,7 @@
         <p>The best way to find people is through people. Many writers keep a <b>blogroll</b>, a list of other blogs they read. <button class="b-link" data-view="discover">Discover</button> reads the blogrolls of everyone you follow and suggests who they recommend.</p>
         <p><b>Search for a topic.</b> Open <button class="b-link" data-view="search">Search</button> and type anything you care about, like <code>gardening</code> or <code>film photography</code>. Besides what you already follow, it shows blogs and personal sites writing about it, fresh posts from the small web, the news and what people are saying, with a <b>Follow</b> button on each site.</p>
         <p><b>Feeling adventurous?</b> Press <b>I’m feeling lucky</b> in Search. With a few words typed, it opens the best page about them on a personal site. With the box empty, it opens a random new post from someone you don’t follow yet. Each one opens right in the app; like it, and follow the writer.</p>
-        <p>You can also <button class="b-link" data-fr-start>pick writers by topic</button>, and find people who make videos with <b>Find channels</b> at the top of Videos.</p>
+        <p>You can also <button class="b-link" data-fr-start>pick writers by topic</button>, and find people who make videos with <b>Find channels</b> in the box at the top of Videos.</p>
         <p>A few directories of personal sites, too: <a href="https://ooh.directory/">ooh.directory</a>, <a href="https://blogroll.org/">blogroll.org</a>, <a href="https://personalsit.es/">personalsit.es</a> and <a href="https://indieblog.page/">indieblog.page</a>.</p></section>
 
       <section class="g-sec" id="g-posse"><h2>Start your own site</h2>
@@ -2442,12 +2459,12 @@
         <p style="margin-top:12px">An easy first step: write a /now page. It takes ten minutes, and you’ll update it whenever life changes.</p></section>
 
       <section class="g-sec"><h2>Getting around</h2>
-        <p>The sidebar has four parts: <b>Read</b>, <b>Write</b>, <b>Explore</b> and <b>Library</b>. Tabs you don’t use can be hidden in Settings › Show in the sidebar.</p>
+        <p>The sidebar has four parts: <b>Read</b>, <b>Write</b>, <b>Explore</b> and <b>Library</b>. Tabs you don’t use can be hidden in Settings › Sidebar.</p>
         <p style="margin-top:12px"><b>Read</b></p>
         <dl class="g-defs">
           <dt>Today</dt><dd>A morning paper: a short briefing, then everything new from the last day. Under the briefing, <b>Waiting for you</b> lists only what’s for you: replies, comments and links to your posts, messages, emails from people and the post you were writing. Tap a line to go right to it. When nothing is waiting, it isn’t there.</dd>
           <dt>People</dt><dd>Only individuals writing on their own sites. Use “Choose who’s here” to say who counts.</dd>
-          <dt>Videos</dt><dd>YouTube, PeerTube and other channels you follow, and video podcasts, kept out of Today. At the top is what those YouTube channels have live or premiering, now or next, with a bell for a reminder. Under it is a calendar: pick a day to see what was on, with a dot on what you haven’t watched. Live streams and premieres go back 30 days, <b>All videos</b> as far as the channels’ feeds do. Videos play in the app, and a small player keeps playing while you move around; drag it to any corner. Turn on <b>Play next</b> under a channel’s video to go on to its next one by itself. <b>Find channels</b> at the top finds new ones.</dd>
+          <dt>Videos</dt><dd>YouTube, PeerTube and other channels you follow, and video podcasts, kept out of Today. At the top is what those YouTube channels have live or premiering, now or next, with a bell for a reminder. Under it is a calendar: pick a day to see what was on, with a dot on what you haven’t watched. Live streams and premieres go back 30 days, <b>All</b> as far as the channels’ feeds do. Videos play in the app, and a small player keeps playing while you move around; drag it to any corner. Turn on <b>Play next</b> under a channel’s video to go on to its next one by itself. <b>Find channels</b>, in the same box, finds new ones by topic. Under it are your channels: tap one to see only its videos, or <b>All channels</b> to search them and pick your favorites.</dd>
           <dt>Morning Edition</dt><dd>Yesterday’s reading laid out as a front page.</dd>
           <dt>Email</dt><dd>Read and answer one mailbox of your own, beside everything else. Newsletters, stores and services are kept apart from people.</dd>
         </dl>
@@ -4891,9 +4908,9 @@
   }
 
   // ---- Channels your people share: YouTube videos in the posts of the people you read, grouped by the channel
-  // that made them (YouTube's oEmbed says who), most-shared first. Channels you already follow are left out.
-  const VID = { info: new Map(), asked: new Set(), busy: false, added: new Set(), err: {}, more: false };
-  document.addEventListener('click', e => { if (e.target.closest('[data-vmore]')) { VID.more = true; renderList(); } });
+  // that made them (YouTube's oEmbed says who), most-shared first. Channels you already follow are left out. In Discover
+  // only: David took it off Videos (Jan 1, 2027), which had grown too long above the videos themselves.
+  const VID = { info: new Map(), asked: new Set(), busy: false, added: new Set(), err: {} };
   const isYouTubeFeed = f => /youtube\.com\//.test(f?.url || '');
   function sharedVideos() {
     const since = Date.now() - 60 * DAY, out = new Map(); // video id → { feeds: Set, item, date }
@@ -4915,7 +4932,7 @@
     VID.busy = true; need.forEach(id => VID.asked.add(id));
     try { for (const v of await invoke('video_channels', { ids: need })) VID.info.set(v.id, v); } catch {}
     VID.busy = false;
-    if (S.view === 'videos' || S.view === 'discover') renderList();
+    if (S.view === 'discover') renderList();
   }
   function sharedChannelsHtml() {
     const shared = sharedVideos();
@@ -4930,13 +4947,11 @@
       v.feeds.forEach(x => c.feeds.add(x)); c.videos.push({ id, title: info.title, date: v.date });
       chans.set(info.channel_url, c);
     }
-    const all = [...chans.values()].sort((a, b) => b.feeds.size - a.feeds.size || b.videos.length - a.videos.length).slice(0, 6);
-    // in Videos a compact row of three (more on request), so the videos from your channels show without scrolling (Nov 23)
-    const inVid = S.view === 'videos', more = inVid && !VID.more && all.length > 3, list = more ? all.slice(0, 3) : all;
+    const list = [...chans.values()].sort((a, b) => b.feeds.size - a.feeds.size || b.videos.length - a.videos.length).slice(0, 6);
     if (!list.length) return VID.busy ? '<section class="vchans"><h3>Channels your people share</h3><p class="note">Looking up the videos in the posts you read…</p></section>' : '';
     // each person once, by name: a person with two feeds ("Posts", "Atom Feed") counts once (David, Nov 23)
     const who = c => { const names = [...new Set([...c.feeds].map(id => (feedById(personId(id)) || feedById(id))?.title).filter(Boolean))]; return names.length > 2 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more` : names.join(' and '); };
-    return `<section class="vchans${inVid ? ' compact' : ''}"><div class="vchans-head"><h3>Channels your people share</h3>${more ? `<button class="linkish" type="button" data-vmore>Show ${all.length - 3} more</button>` : ''}</div><p class="note" title="${esc(CUES.vchans)}">YouTube channels whose videos turned up in the posts of people you read.</p><div class="vchan-row">${list.map(c => {
+    return `<section class="vchans"><h3>Channels your people share</h3><p class="note" title="${esc(CUES.vchans)}">YouTube channels whose videos turned up in the posts of people you read.</p><div class="vchan-row">${list.map(c => {
       const v = c.videos.sort((a, b) => b.date.localeCompare(a.date))[0];
       return `<article class="vchan"><button class="vchan-pic" type="button" data-vplay="${esc(v.id)}" title="Play “${esc(v.title)}”"><img src="https://i.ytimg.com/vi/${esc(v.id)}/mqdefault.jpg" alt="" loading="lazy" referrerpolicy="no-referrer"></button>
         <div class="vchan-body"><b>${esc(c.name)}</b><span>Shared by ${esc(who(c))}</span>
@@ -4965,7 +4980,7 @@
   // ---- Find channels (David, Nov 30: "looking for more video content"): a topic → channels from personal sites
   // (Marginalia finds the sites, the app spots the owner's own YouTube or PeerTube channel on each) and on PeerTube
   // (Sepia Search). A few recent videos each, so you see what you'd get, and Follow.
-  const VF = { q: '', busy: false, res: null, err: '', more: false };
+  const VF = { q: '', busy: false, res: null, err: '', n: 0 };
   const vfFollowing = url => VID.added.has(url) || S.feeds.some(f => f.url === url);
   function findChannelsHtml() {
     const r = VF.res;
@@ -4978,24 +4993,26 @@
         ${c.kind === 'youtube' && c.site ? `<button class="linkish vf-site" type="button" data-vfopen="https://${esc(c.site)}/">Visit ${esc(c.site)}</button>` : ''}</div>`; };
     const group = (title, note, list, err) => !list.length && !err ? `<h4>${esc(title)}</h4><p class="note">None found for this topic.</p>`
       : `<h4>${esc(title)}</h4><p class="note">${esc(err || note)}</p>${list.length ? `<div class="vf-list">${list.map(chan).join('')}</div>` : ''}`;
-    return `<section class="vchans vfind"><div class="vchans-head"><h3>Find channels</h3>${r ? '<button class="linkish" type="button" data-vfclear>Clear</button>' : ''}</div>
-      <form class="vf-form" id="vfForm"><input id="vfQ" type="search" placeholder="A topic: woodworking, birding, synths…" value="${esc(VF.q)}" aria-label="Find channels about a topic" autocomplete="off">
-        <button class="btn" type="submit"${VF.busy ? ' disabled' : ''}>${VF.busy ? 'Looking…' : 'Find'}</button></form>
+    if (!r && !VF.busy && !VF.err) return '';
+    return `<section class="vchans vfind"><div class="vchans-head"><h3>${VF.busy || !VF.q ? 'Find channels' : `Channels about “${esc(VF.q)}”`}</h3><button class="linkish" type="button" data-vfclear>Close</button></div>
       ${VF.busy ? '<p class="note">Looking through personal sites and PeerTube. This takes a few seconds.</p>' : VF.err ? `<p class="note">${esc(VF.err)}</p>` : ''}
       ${r && !VF.busy ? group('From personal sites', 'People with their own website who also make videos, found with Marginalia, the search for the small web.', r.small, r.small_error)
         + group('On PeerTube', 'The independent video network, run by people and small groups. Found with Sepia Search.', r.peertube, r.peertube_error) : ''}</section>`;
   }
+  // The field itself: at the foot of the live and calendar box (David, Jan 1: "integrated much smaller"), or on its own
+  // line when that box isn't there
+  const findFormHtml = alone => `<form class="vf-form${alone ? ' alone' : ''}" id="vfForm" role="search"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input id="vfQ" type="search" enterkeyhint="search" placeholder="Find channels" title="Type a topic, like woodworking or birding, and press Return" value="${esc(VF.q)}" aria-label="Find channels about a topic" autocomplete="off"></form>`;
   async function findChannels(q) {
     q = (q || '').trim(); if (q.length < 2) { $('vfQ')?.focus(); return; }
-    VF.q = q; VF.busy = true; VF.err = ''; renderList();
-    try { VF.res = await invoke('find_channels', { query: q }); }
-    catch (e) { VF.err = msg(e); VF.res = null; }
-    finally { VF.busy = false; }
+    const n = ++VF.n; VF.q = q; VF.busy = true; VF.err = ''; VF.res = null; renderList();
+    let res = null, err = ''; try { res = await invoke('find_channels', { query: q }); } catch (e) { err = msg(e); }
+    if (n !== VF.n) return; // closed, or another topic asked for, in the meantime
+    VF.res = res; VF.err = err; VF.busy = false;
     if (S.view === 'videos') renderList();
   }
   document.addEventListener('submit', e => { if (e.target.id !== 'vfForm') return; e.preventDefault(); findChannels($('vfQ').value); });
   document.addEventListener('click', e => {
-    if (e.target.closest?.('[data-vfclear]')) { VF.res = null; VF.q = ''; VF.err = ''; renderList(); return; }
+    if (e.target.closest?.('[data-vfclear]')) { VF.n++; VF.busy = false; VF.res = null; VF.q = VF.err = ''; if ($('vfQ')) $('vfQ').value = ''; renderList(); return; }
     const o = e.target.closest?.('[data-vfopen]'); if (o && isWeb(o.dataset.vfopen)) invoke('open_external', { url: o.dataset.vfopen }).catch(err => status(msg(err), true));
   });
   async function followChannel(b) {
@@ -5004,7 +5021,10 @@
     catch (e) { VID.err[url] = msg(e); status(msg(e), true); b.disabled = false; b.textContent = 'Follow'; }
     renderList();
   }
-  // Your channels: every channel with videos here, favorites (starred) first. Tap one to see only its videos.
+  // Your channels: one line right above the videos (David, Jan 1: "needs an overhaul"). Favorites (starred) first, then
+  // the ones with something new; tap one to see only its videos. "All channels" opens the whole list, with a field to
+  // find one, ☆ for favorites and ♪ for Music.
+  const MC = { open: false, q: '' };
   const favChannels = () => Array.isArray(S.prefs.favChannels) ? S.prefs.favChannels : [];
   // ---- Your channel (Plus): your own YouTube channel, managed from Videos the way Writing posts to your site.
   // Rust: ychannel.rs (youtube_channel, youtube_upload). Until YouTube audits the app, uploads from it are Private.
@@ -5618,19 +5638,33 @@
       by.set(f.id, c);
     }
     if (by.size < 2 && !S.vchan && !musicOn()) return '';
-    const favs = favChannels(), rank = c => { const k = favs.indexOf(c.f.url); return k < 0 ? 1e6 : k; };
-    const list = [...by.values()].sort((a, b) => rank(a) - rank(b) || (b.latest.date || '').localeCompare(a.latest.date || ''));
-    const pic = c => { const id = ytId(c.latest.link || ''); const src = isWeb(c.latest.image) ? c.latest.image : id ? `https://i.ytimg.com/vi/${id}/mqdefault.jpg` : '';
-      return src ? `<img src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span class="mc-letter" style="--h:${tileFor(c.f).split('|')[0]}">${esc((c.f.title || '?').trim()[0] || '?')}</span>`; };
-    const mus = c => musicChannels().includes(c.f.url);
-    const tile = c => { const fav = favs.includes(c.f.url), on = String(S.vchan) === String(c.f.id);
-      return `<div class="mychan${on ? ' on' : ''}${fav ? ' is-fav' : ''}"><button class="mc-pick" type="button" data-vchan="${esc(c.f.id)}" title="${on ? 'Show every channel' : `Show only ${esc(c.f.title)}`}" aria-pressed="${on}">
-        <span class="mc-pic">${pic(c)}${c.n ? `<span class="mc-n">${c.n}</span>` : ''}</span><span class="mc-name">${esc(c.f.title)}</span></button>
-        <button class="mc-star" type="button" data-vfav="${esc(c.f.url)}" title="${fav ? 'Remove from favorites' : 'Favorite: keep this channel first'}" aria-label="${fav ? `Remove ${esc(c.f.title)} from favorites` : `Favorite ${esc(c.f.title)}`}" aria-pressed="${fav}">${fav ? '★' : '☆'}</button>${IOS ? '' : `<button class="mc-music" type="button" data-vmusic="${esc(c.f.url)}" title="${mus(c) ? 'Not music: take it out of Music' : 'This is music: add its videos to Music'}" aria-label="${mus(c) ? `Take ${esc(c.f.title)} out of Music` : `Add ${esc(c.f.title)} to Music`}" aria-pressed="${mus(c)}">♪</button>`}</div>`; };
-    const cur = S.vchan && feedById(S.vchan);
-    return `<section class="mychans"><div class="mc-head"><h3>Your channels</h3><span class="note" title="${esc(CUES.favchan)}">${musicOn() ? 'Tap ♪ on a channel to put its videos in Music, or to take them out.' : favs.length ? 'Your favorites come first.' : 'Tap ☆ to make a channel a favorite. Favorites come first.'}</span>${cur ? `<button class="linkish" type="button" data-vchan="">Show every channel</button>` : ''}</div>
-      <div class="mc-row">${list.map(tile).join('')}</div></section>`;
+    const favs = favChannels(), music = musicChannels(), rank = c => { const k = favs.indexOf(c.f.url); return k < 0 ? 1e6 : k; };
+    const all = [...by.values()].sort((a, b) => rank(a) - rank(b) || (b.latest.date || '').localeCompare(a.latest.date || ''));
+    const isOn = c => String(S.vchan) === String(c.f.id), isFav = c => favs.includes(c.f.url), isMus = c => music.includes(c.f.url);
+    const pic = c => { const id = ytId(c.latest.link || ''), src = isWeb(c.latest.image) ? c.latest.image : id ? `https://i.ytimg.com/vi/${id}/mqdefault.jpg` : '';
+      return `<span class="mc-pic">${src ? `<img src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span class="mc-letter" style="--h:${tileFor(c.f).split('|')[0]}">${esc((c.f.title || '?').trim()[0] || '?')}</span>`}</span>`; };
+    const dot = c => c.n ? '<i class="mc-dot" role="img" aria-label="Something you haven’t watched"></i>' : '';
+    const pick = (c, cls, inner) => `<button class="${cls}" type="button" data-vchan="${esc(c.f.id)}" data-lvkey="${esc(c.f.id)}" title="${isOn(c) ? 'Show every channel' : `Show only ${esc(c.f.title)}`}" aria-pressed="${isOn(c)}">${inner}</button>`;
+    // the line: the one you picked, favorites, then what's new, up to 12
+    const near = musicOn() ? all.filter(isMus) : [...all.filter(isOn), ...all.filter(c => !isOn(c) && (isFav(c) || c.n))].slice(0, 12);
+    const open = MC.open || (musicOn() && !near.length), cur = S.vchan && feedById(S.vchan);
+    const row = c => `<div class="mc-item" data-lvkey="${esc(c.f.id)}" data-mcname="${esc((c.f.title || '').toLowerCase())}"${MC.q && !(c.f.title || '').toLowerCase().includes(MC.q) ? ' hidden' : ''}>${pick(c, 'mc-pick', `${pic(c)}<span class="mc-who"><b>${esc(c.f.title)}</b><small>${dot(c)}${esc(lvDay(new Date(c.latest.date || 0).getTime()))}</small></span>`)}
+        ${IOS ? '' : `<button class="mc-act mc-music" type="button" data-vmusic="${esc(c.f.url)}" title="${isMus(c) ? 'Not music: take it out of Music' : 'This is music: add its videos to Music'}" aria-label="${isMus(c) ? `Take ${esc(c.f.title)} out of Music` : `Add ${esc(c.f.title)} to Music`}" aria-pressed="${isMus(c)}">♪</button>`}<button class="mc-act mc-star" type="button" data-vfav="${esc(c.f.url)}" title="${isFav(c) ? 'Remove from favorites' : 'Favorite: keep this channel first'}" aria-label="${isFav(c) ? `Remove ${esc(c.f.title)} from favorites` : `Favorite ${esc(c.f.title)}`}" aria-pressed="${isFav(c)}">${isFav(c) ? '★' : '☆'}</button></div>`;
+    return `<section class="mychans" aria-label="Your channels"><div class="mc-line"><button class="mc-chip mc-all" type="button" data-mcall aria-expanded="${open}" title="${esc(CUES.favchan)}">All channels<span aria-hidden="true">${open ? '▴' : '▾'}</span></button><div class="mc-row">${near.map(c => pick(c, 'mc-chip', `${pic(c)}<span class="mc-name">${isFav(c) ? '<span class="mc-fav" aria-label="Favorite">★</span> ' : ''}${esc(c.f.title)}</span>${dot(c)}`)).join('')}</div></div>
+      ${open ? `<div class="mc-panel"><div class="mc-find"><input id="mcQ" type="search" placeholder="Find one of your channels" aria-label="Find one of your channels" autocomplete="off" value="${esc(MC.q)}"><span class="note">☆ keeps a channel first${IOS ? '' : ', ♪ adds it to Music'}</span></div><div class="mc-list">${all.map(row).join('')}</div><p class="note mc-none"${MC.q && !all.some(c => (c.f.title || '').toLowerCase().includes(MC.q)) ? '' : ' hidden'}>No channel by that name.</p></div>` : ''}
+      ${cur ? `<div class="mc-cur"><span>Only <b>${esc(cur.title)}</b></span>${chCan(cur) ? `<button class="linkish" type="button" data-mcpage="${esc(cur.id)}">Open its page</button>` : ''}<button class="linkish" type="button" data-vchan="">Show all</button></div>` : ''}</section>`;
   }
+  document.addEventListener('click', e => {
+    if (e.target.closest?.('[data-mcall]')) { MC.open = !MC.open; MC.q = ''; renderList(); if (MC.open && !IOS) $('mcQ')?.focus({ preventScroll: true }); return; }
+    const p = e.target.closest?.('[data-mcpage]'); if (p) chGo(p.dataset.mcpage);
+  });
+  // typing only hides and shows rows, so the field is never redrawn under your fingers
+  document.addEventListener('input', e => {
+    if (e.target.id !== 'mcQ') return;
+    MC.q = e.target.value.trim().toLowerCase(); let n = 0;
+    for (const x of document.querySelectorAll('.mc-item')) { x.hidden = !!MC.q && !x.dataset.mcname.includes(MC.q); if (!x.hidden) n++; }
+    const none = document.querySelector('.mc-none'); if (none) none.hidden = n > 0;
+  });
   // Favorite channels also sit in the sidebar under Videos: one tap opens Videos showing just that channel
   // Favorite channels fold away under their own heading, like a feed folder (remembered on this device)
   const favsFolded = () => store.get('vfavFolded') === '1';
@@ -5686,7 +5720,7 @@
     S.prefs.favChannels = on ? favs.filter(u => u !== url) : [...favs, url];
     savePrefs();
     const f = S.feeds.find(x => x.url === url);
-    status(on ? `${f?.title || 'That channel'} is no longer a favorite.` : `${f?.title || 'That channel'} is a favorite. It stays first in Your channels and in the sidebar under Videos.`);
+    status(on ? `${f?.title || 'That channel'} is no longer a favorite.` : `${f?.title || 'That channel'} is a favorite. It stays first above your videos and in the sidebar under Videos.`);
     renderList(); renderRail();
   }
   // a shared video plays in a small window over the list
@@ -5727,7 +5761,7 @@
     const pt = e.target.closest('[data-ptplay]'); if (pt) { e.preventDefault(); playPeerTube(pt.dataset.ptplay, pt.dataset.vtitle); return; }
     const st = e.target.closest('[data-vfav]'); if (st) { e.preventDefault(); toggleFavChannel(st.dataset.vfav); return; }
     const mu = e.target.closest('[data-vmusic]'); if (mu) { e.preventDefault(); toggleMusicChannel(mu.dataset.vmusic); return; }
-    const ch = e.target.closest('[data-vchan]'); if (ch) { e.preventDefault(); const v = ch.dataset.vchan; S.vchan = v && String(S.vchan) !== v ? v : null; S.shown = 60; renderRail(); renderHead(); renderList(); $('listView').scrollTo({ top: 0 }); }
+    const ch = e.target.closest('[data-vchan]'); if (ch) { e.preventDefault(); const v = ch.dataset.vchan; S.vchan = v && String(S.vchan) !== v ? v : null; MC.open = false; MC.q = ''; S.shown = 60; renderRail(); renderHead(); renderList(); $('listView').scrollTo({ top: 0 }); }
   });
 
   // ---- Live today (David, Dec 24: "track my subscriptions that may go live"; Dec 25: "more lively", and premieres):
@@ -5819,16 +5853,13 @@
     if (t <= 0) return '<b class="lv-due">Starting any minute</b>';
     const d = Math.floor(t / 86400), h = Math.floor(t % 86400 / 3600), m = Math.floor(t % 3600 / 60);
     const parts = d ? [[d, 'day'], [h, 'hour'], [m, 'minute']] : h ? [[h, 'hour'], [m, 'minute']] : [[m, 'minute'], [t % 60, 'second']];
-    return parts.map(([n, w]) => `<span><b>${n}</b>${w}${n === 1 ? '' : 's'}</span>`).join('');
+    return `in ${parts.map(([n, w]) => `<b>${n}</b> ${w}${n === 1 ? '' : 's'}`).join(' ')}`;
   }
   setInterval(() => {
     const el = document.hidden ? null : document.querySelector('[data-lvcount]'); if (!el) return;
     const at = Number(el.dataset.lvcount), h = lvCountHtml(at); if (el.innerHTML !== h) el.innerHTML = h;
     if (at <= Date.now() && !el.dataset.asked) { el.dataset.asked = '1'; lvCheck(); }
   }, 1000);
-  // The big picture asks for YouTube's large still; older videos have none (YouTube sends a tiny gray one), so use the usual size
-  const lvBig = e => { const i = e.target; if (i.tagName === 'IMG' && i.dataset.lvbig && (e.type === 'error' || i.naturalWidth <= 120)) { const id = i.dataset.lvbig; LV_SMALL.add(id); delete i.dataset.lvbig; i.src = `https://i.ytimg.com/vi/${id}/hqdefault.jpg`; } };
-  document.addEventListener('load', lvBig, true); document.addEventListener('error', lvBig, true);
   const lvTag = x => x.s === 'live' ? `<i class="lv-tag">LIVE${x.p ? ' PREMIERE' : ''}</i>` : `<i class="lv-tag ${x.p ? 'prem' : 'sched'}">${x.p ? 'PREMIERE' : 'LIVE SOON'}</i>`;
   function lvBell(id, x, words) {
     const set = !!LV.rem[id];
@@ -5837,15 +5868,19 @@
   // where a video can play in place: its picture is swapped for the player (playNote)
   const lvSpot = (at, id, t) => `data-np="${at}:${esc(id)}" data-yt="${esc(id)}" data-src="" data-page="https://www.youtube.com/watch?v=${esc(id)}" data-vtitle="${esc(t || 'Video')}"`;
   const lvPlaying = () => npOn()?.closest('.lvtoday') ? npOn().dataset.np : '';
-  const LV_SMALL = new Set(); // videos with no large still
   const lvPlay = (id, x) => `type="button" data-lvplay="${esc(id)}" aria-label="${x.s === 'upcoming' ? 'Open' : 'Watch'} ${esc(x.t)}"`;
   // A live stream's chat, on YouTube: a small window of its own on the Mac, the YouTube app on iPhone and iPad
   const lvChatBtn = (id, cls) => `<button class="${cls}" type="button" data-lvchat="${esc(id)}" aria-label="Chat on YouTube" title="${IOS ? 'Open the stream on YouTube, with its chat' : 'Open this stream’s chat in a small window'}">Chat</button>`;
   const LV_STOP = '<button class="btn lv-stop" type="button" data-lvstop>Close</button>';
-  function lvHeroHtml([id, x]) {
-    const live = x.s === 'live', on = [lvChan(x), live && x.w ? `${lvNum(x.w)} watching` : '', live ? `started ${lvAgo(x.at)} ago` : `${lvDay(x.at)} at ${lvTime(x.at)}`].filter(Boolean).join(' · ');
-    return `<button class="lv-hero" data-lvkey="${esc(id)}" ${lvPlay(id, x)} ${lvSpot('top', id, x.t)}><img ${LV_SMALL.has(id) ? `src="https://i.ytimg.com/vi/${esc(id)}/hqdefault.jpg"` : `src="https://i.ytimg.com/vi/${esc(id)}/hq720.jpg" data-lvbig="${esc(id)}"`} alt="""" referrerpolicy="no-referrer"><span class="lv-top">${lvTag(x)}<span>YouTube</span></span><span class="lv-cap"><b>${esc(x.t)}</b><span>${esc(on)}</span></span></button>
-      <div class="lv-act">${lvPlaying() === 'top:' + id ? `<b>${esc(x.t)}</b>${live ? lvChatBtn(id, 'btn') : ''}${LV_STOP}` : live ? `<span class="lv-soon">On now</span>${lvChatBtn(id, 'btn')}<button class="btn primary" ${lvPlay(id, x)}>▶ Watch</button>` : `<div class="lv-count" data-lvcount="${x.at}" role="timer">${lvCountHtml(x.at)}</div>${x.at > Date.now() ? lvBell(id, x, true) : ''}`}</div>`;
+  // What's on now or next, in one slim row (David, Jan 1: "flexed in with the calendar"). It grows to the full width while it plays.
+  // Always three lines, so the page doesn't move when it takes turns.
+  function lvHeroHtml([id, x], turns, more) {
+    const live = x.s === 'live', playing = lvPlaying() === 'top:' + id, due = !live && x.at <= Date.now();
+    const on = [lvChan(x), live && x.w ? `${lvNum(x.w)} watching` : '', live ? '' : `${lvDay(x.at)} at ${lvTime(x.at)}`].filter(Boolean).join(' · ');
+    const many = turns.length > 1, words = many ? `${turns.findIndex(([k]) => k === id) + 1} of ${turns.length}` : `${more} more`;
+    return `<div class="lv-row lv-now" data-lvkey="${esc(id)}"><button class="lv-pic lv-hero" ${lvPlay(id, x)} ${lvSpot('top', id, x.t)}><img src="https://i.ytimg.com/vi/${esc(id)}/mqdefault.jpg" alt="" referrerpolicy="no-referrer"></button>
+      <div class="lv-body"><b title="${esc(x.t)}">${esc(x.t)}</b><span>${lvTag(x)}${esc(on)}</span>${live ? `<span>Started ${lvAgo(x.at)} ago</span>` : `<span class="lv-count" data-lvcount="${x.at}" role="timer">${lvCountHtml(x.at)}</span>`}</div>
+      <div class="lv-act">${more ? `<span class="lv-turn" role="group" aria-label="More that’s on or coming">${many && !playing ? '<button type="button" data-lvturn="-1" aria-label="Previous">‹</button>' : ''}<button class="lv-many" type="button" data-lvmore aria-expanded="${LV.more}" title="${LV.more ? 'Hide the list' : 'See them all'}">${words} <span aria-hidden="true">${LV.more ? '▴' : '▾'}</span></button>${many && !playing ? '<button type="button" data-lvturn="1" aria-label="Next">›</button>' : ''}</span>` : ''}<span class="lv-go">${live ? lvChatBtn(id, 'btn') : ''}${playing ? LV_STOP : live ? `<button class="btn primary" ${lvPlay(id, x)}>▶ Watch</button>` : due ? '' : lvBell(id, x, true)}</span></div></div>`;
   }
   const lvRowHtml = ([id, x]) => `<div class="lv-row" data-lvkey="${esc(id)}"><button class="lv-pic" ${lvPlay(id, x)} ${lvSpot('next', id, x.t)}><img src="https://i.ytimg.com/vi/${esc(id)}/mqdefault.jpg" alt="" loading="lazy" referrerpolicy="no-referrer"></button>
       <div class="lv-body"><b>${esc(x.t)}</b><span>${lvTag(x)}${x.s === 'live' ? (x.w ? `${esc(lvNum(x.w))} watching` : 'On now') : `${esc(lvDay(x.at))} ${esc(lvTime(x.at))}`}</span>${lvChanLink(lvFeed(x))}</div>
@@ -5894,7 +5929,7 @@
       if (LV.off === 0 || keys.some(k => k >= from && k <= to) || !keys.some(k => step < 0 ? k < from : k > to)) break;
     } while (true);
   }
-  const lvThumb = v => `<span class="lv-th${v.x && v.x.s !== 'ended' ? ` ${v.x.s}${v.x.p ? ' prem' : ''}` : v.seen ? ' seen' : ' new'}"><img src="https://i.ytimg.com/vi/${esc(v.id)}/mqdefault.jpg" alt="" loading="lazy" referrerpolicy="no-referrer"></span>`;
+  const lvThumb = (v, more) => `<span class="lv-th${v.x && v.x.s !== 'ended' ? ` ${v.x.s}${v.x.p ? ' prem' : ''}` : v.seen ? ' seen' : ' new'}"><img src="https://i.ytimg.com/vi/${esc(v.id)}/mqdefault.jpg" alt="" loading="lazy" referrerpolicy="no-referrer">${more ? `<em>+${more}</em>` : ''}</span>`;
   // A channel's name opens its page
   const lvChanLink = f => f ? `<button class="lv-chan" type="button" data-lvchan="${esc(f.id)}" title="Open ${esc(f.title)}’s page">${esc(f.title)}</button>` : '';
   function lvItemHtml(v) {
@@ -5909,44 +5944,43 @@
   // Not when the app's text is so big (⌘+) that the right side would be a sliver.
   const lvWide = () => isSplit() && innerWidth / (typePrefs.ui || 1) >= 1080;
   const lvBeside = () => LV.side && lvWide() && S.view === 'videos' && !S.q && !S.vchan && !musicOn() && lvOn();
-  const lvSeg = (name, a) => `<div class="lv-seg" role="group" aria-label="${name}">${a.map(([k, v, on, t]) => `<button type="button" data-lv${k}="${v}" aria-pressed="${on}">${t}</button>`).join('')}</div>`;
+  const lvSeg = (name, a) => `<div class="lv-seg ${a[0][0]}" role="group" aria-label="${name}">${a.map(([k, v, on, t]) => `<button type="button" data-lv${k}="${v}" aria-pressed="${on}">${t}</button>`).join('')}</div>`;
   // What's in the calendar: every video on show, by day, and which day is open
   function lvCal() {
     const every = lvAll(), some = every.some(v => v.x), plain = every.some(v => !v.x), all = LV.all || !some;
     const vids = all ? every : every.filter(v => v.x), R = lvRange(), today = lvPlus(Date.now(), 0), by = new Map();
     for (const v of vids) { const k = lvPlus(v.at, 0); if (by.has(k)) by.get(k).push(v); else by.set(k, [v]); }
-    const keys = [...by.keys()].filter(k => k >= R.from && k <= R.to).sort((a, b) => a - b);
-    // the open day: the one you picked; under the calendar also today, or the last day before it with something on
-    const sel = lvWide() ? (lvBeside() ? LV.sel : null) : LV.sel >= R.from && LV.sel <= R.to && LV.sel ? LV.sel : by.has(today) && keys.includes(today) ? today : keys.filter(k => k < today).pop() ?? keys[0] ?? null;
+    // the open day: only the one you picked, so your videos aren't pushed down the page (David, Jan 1)
+    const sel = lvWide() ? (lvBeside() ? LV.sel : null) : LV.sel && LV.sel >= R.from && LV.sel <= R.to ? LV.sel : null;
     const missed = vids.filter(v => (!v.seen || (LV.left && lvPlaying() === 'day:' + v.id)) && (!v.x || v.x.s === 'ended') && lvDays(v.at) >= -LV_BACK);
     return { every, all, both: some && plain, R, today, by, sel, missed };
   }
-  // The open day's videos (or everything not watched yet), ready to play. On the right side it has its own ×.
-  function lvOpenHtml({ all, both, by, sel, missed }, side) {
+  // The open day's videos (or everything not watched yet), ready to play, with a × to close it
+  function lvOpenHtml({ all, by, sel, missed }) {
     const open = LV.left ? missed.slice(0, LV.leftN) : by.get(sel) || [], near = sel != null && Math.abs(lvDays(sel)) < 2;
-    return `<div class="lv-sec lv-open"><div class="lv-head"><h4>${LV.left ? 'Not watched yet' : sel == null ? 'Nothing on these days' : near ? `${lvDay(sel)}<span>${esc(lvLong(sel))}</span>` : esc(lvLong(sel))}</h4>${side ? '<button class="icon lv-x" type="button" data-lvclose aria-label="Close" title="Close (Esc)">×</button>' : both ? lvKinds(all) : ''}</div>
-      ${open.map(lvItemHtml).join('') || (LV.left ? '<p class="note">You’ve watched everything from the last 30 days.</p>' : sel == null ? '' : `<p class="note">${all ? 'No videos' : 'Nothing live or premiering'} this day.</p>`)}
+    return `<div class="lv-sec lv-open"><div class="lv-head"><h4>${LV.left ? 'Not watched yet' : near ? `${lvDay(sel)}<span>${esc(lvLong(sel))}</span>` : esc(lvLong(sel))}</h4><button class="icon lv-x" type="button" data-lvclose aria-label="Close" title="Close">×</button></div>
+      ${open.map(lvItemHtml).join('') || (LV.left ? '<p class="note">You’ve watched everything from the last 30 days.</p>' : `<p class="note">${all ? 'No videos' : 'Nothing live or premiering'} this day.</p>`)}
       ${LV.left && missed.length > LV.leftN ? '<button class="linkish lv-more" type="button" data-lvleft="more">Show more</button>' : ''}</div>`;
   }
-  const lvKinds = all => lvSeg('Which videos', [['kind', 'live', !all, 'Live and premieres'], ['kind', 'all', all, 'All videos']]);
+  const lvKinds = all => lvSeg('Which videos', [['kind', 'live', !all, 'Live'], ['kind', 'all', all, 'All']]);
   function lvCalendarHtml() {
     const c = lvCal(), { every, all, both, R, today, by, sel, missed } = c, split = lvWide();
     if (!every.length) return '';
     const back = [...by.keys()].some(k => k < R.from), ahead = R.to < Math.max(today, ...by.keys()), left = LV.left && (!split || lvBeside());
     const cell = k => {
       const on = by.get(k) || [], d = new Date(k), out = k < R.from || k > R.to, todo = on.filter(v => !v.seen && (!v.x || v.x.s === 'ended')).length;
-      const show = LV.month ? [...on].sort((a, b) => a.seen - b.seen).slice(0, 1) : on.slice(0, 3), more = on.length - show.length;
+      const first = [...on].sort((a, b) => (b.x?.s === 'live') - (a.x?.s === 'live') || a.seen - b.seen)[0];
       const label = `${lvLong(k)}: ${on.length ? `${on.length} ${on.length === 1 ? 'video' : 'videos'}${todo ? `, ${todo} not watched` : ''}` : 'nothing'}`;
-      return `<button type="button" class="lv-day${k === today ? ' now' : ''}${out ? ' out' : ''}" data-lvday="${k}" aria-pressed="${k === sel && !left}" aria-label="${esc(label)}"${out || !on.length ? ' disabled' : ''}>${LV.month ? '' : `<span>${k === today ? 'Today' : esc(d.toLocaleDateString(undefined, { weekday: 'short' }))}</span>`}<b>${d.getDate()}</b>${out ? '' : show.map(lvThumb).join('')}${more && !out ? `<em>+${more}</em>` : ''}</button>`;
+      return `<button type="button" class="lv-day${k === today ? ' now' : ''}${out ? ' out' : ''}" data-lvday="${k}" aria-pressed="${k === sel && !left}" aria-label="${esc(label)}"${out || !on.length ? ' disabled' : ''}>${LV.month ? '' : `<span>${k === today ? 'Today' : esc(d.toLocaleDateString(undefined, { weekday: 'short' }))}</span>`}<b>${d.getDate()}</b>${out || !first ? '' : lvThumb(first, on.length - 1)}</button>`;
     };
     const from = R.grid ?? R.from, days = Array.from({ length: R.days }, (_, n) => lvPlus(from, n));
-    const title = LV.month ? `${esc(new Date(R.from).toLocaleDateString(undefined, { month: 'long' }))}<span>${new Date(R.from).getFullYear()}</span>`
+    const title = LV.month ? `${esc(new Date(R.from).toLocaleDateString(undefined, { month: 'long' }))}${lvYear(R.from) ? `<span>${new Date(R.from).getFullYear()}</span>` : ''}`
       : `${['Last week', 'This week', 'Next week'][LV.off + 1] || `${esc(lvWeek(R))}`}${Math.abs(LV.off) < 2 ? `<span>${esc(lvWeek(R))}</span>` : ''}`;
     const what = LV.month ? 'month' : 'week';
-    return `<div class="lv-sec"><div class="lv-head"><h4>${title}</h4>${lvSeg('Show a week or a month', [['span', 'week', !LV.month, 'Week'], ['span', 'month', LV.month, 'Month']])}<span class="lv-arrows"><button type="button" class="icon" data-lvgo="-1" aria-label="Earlier ${what}"${back ? '' : ' disabled'}>‹</button><button type="button" class="icon" data-lvgo="1" aria-label="Later ${what}"${ahead ? '' : ' disabled'}>›</button></span></div>
-      ${split && both ? `<div class="lv-kinds">${lvKinds(all)}</div>` : ''}${LV.month ? `<div class="lv-dows" aria-hidden="true">${days.slice(0, 7).map(k => `<span>${esc(new Date(k).toLocaleDateString(undefined, { weekday: 'short' }))}</span>`).join('')}</div>` : ''}<div class="${LV.month ? 'lv-month' : 'lv-week'}">${days.map(cell).join('')}</div></div>
-      ${split ? '' : lvOpenHtml(c)}
-      <div class="lv-foot">${LV.off < -1 ? `<button class="linkish" type="button" data-lvgo="0">Back to this ${what}</button>` : ''}<span>From YouTube, for the channels you follow. A stream that wasn’t scheduled shows up once it has started.</span>${left && !split ? '<button class="linkish" type="button" data-lvleft="off">Back to the calendar</button>' : missed.length && !left ? '<button class="linkish" type="button" data-lvleft="on">Everything you haven’t watched</button>' : ''}</div>`;
+    return `<div class="lv-sec"><div class="lv-head"><h4>${title}</h4>${both ? lvKinds(all) : ''}${lvSeg('Show a week or a month', [['span', 'week', !LV.month, 'Week'], ['span', 'month', LV.month, 'Month']])}<span class="lv-arrows"><button type="button" class="icon" data-lvgo="-1" aria-label="Earlier ${what}"${back ? '' : ' disabled'}>‹</button><button type="button" class="icon" data-lvgo="1" aria-label="Later ${what}"${ahead ? '' : ' disabled'}>›</button></span></div>
+      ${LV.month ? `<div class="lv-dows" aria-hidden="true">${days.slice(0, 7).map(k => `<span>${esc(new Date(k).toLocaleDateString(undefined, { weekday: 'short' }))}</span>`).join('')}</div>` : ''}<div class="${LV.month ? 'lv-month' : 'lv-week'}">${days.map(cell).join('')}</div></div>
+      ${split || (sel == null && !left) ? '' : lvOpenHtml(c)}
+      <div class="lv-foot">${findFormHtml()}${LV.off < -1 ? `<button class="linkish" type="button" data-lvgo="0">Back to this ${what}</button>` : missed.length && !left ? '<button class="linkish" type="button" data-lvleft="on">Unwatched</button>' : ''}<span title="From YouTube, for the channels you follow. A stream that wasn’t scheduled shows up once it has started."><i>From </i>YouTube</span></div>`;
   }
   // Videos is redrawn in place (David, Dec 25: "very jumpy"): only what changed is touched, so the pictures don't load
   // again, the page stays where it is, and a video playing in it plays on. False when it isn't on the page yet.
@@ -5971,7 +6005,7 @@
   function lvPaintSide(box) {
     let up = box.querySelector('.upnext');
     if (!lvBeside()) { if (up?.classList.contains('lv-side')) { if (up.contains(npOn())) leaveNoteVideo(); up.remove(); } return false; }
-    const ch = chOpen(), next = document.createElement('div'); next.innerHTML = ch ? chHtml(ch) : lvOpenHtml(lvCal(), true);
+    const ch = chOpen(), next = document.createElement('div'); next.innerHTML = ch ? chHtml(ch) : lvOpenHtml(lvCal());
     if (!up?.classList.contains('lv-side')) { up?.remove(); up = document.createElement('div'); up.className = 'upnext lvtoday lv-side'; box.appendChild(up); }
     lvKeepPlaying(up, next); lvMorph(up, next);
     box.classList.add('has-upnext');
@@ -6024,13 +6058,13 @@
       if (S.view !== 'videos' || (!byHand && !lvMayTurn())) return;
       LV.top = id; LV.topAt = Date.now() + (byHand ? 90e3 : 0); renderList();
     };
-    pic.onload = pic.onerror = () => { if (pic.naturalWidth <= 120) LV_SMALL.add(id); go(); }; setTimeout(go, 3000); pic.referrerPolicy = 'no-referrer';
-    pic.src = `https://i.ytimg.com/vi/${id}/${LV_SMALL.has(id) ? 'hqdefault' : 'hq720'}.jpg`;
+    pic.onload = pic.onerror = go; setTimeout(go, 3000); pic.referrerPolicy = 'no-referrer';
+    pic.src = `https://i.ytimg.com/vi/${id}/mqdefault.jpg`;
   }
   // Not while something plays, while you point at it or use its buttons, or while it's out of sight
   function lvMayTurn() {
-    const el = document.hidden || S.view !== 'videos' ? null : $('list').querySelector('.lvtoday .lv-hero');
-    if (!el || npOn() || !el.getClientRects().length || el.matches(':hover') || el.parentElement.querySelector('.lv-turn:hover, .lv-act:hover, .lv-hero:focus-visible, .lv-turn :focus-visible, .lv-act :focus-visible')) return false;
+    const el = document.hidden || S.view !== 'videos' ? null : $('list').querySelector('.lvtoday .lv-now');
+    if (!el || LV.more || npOn() || !el.getClientRects().length || el.matches(':hover') || el.querySelector(':focus-visible')) return false;
     return el.getBoundingClientRect().bottom > 120 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
   setInterval(() => {
@@ -6044,13 +6078,13 @@
     const now = Date.now(), next = lvNext(), turns = lvTurns(next), top = lvTop(turns);
     const cal = lvCalendarHtml(); if (!next.length && !cal) return '';
     // with turns to take, the list under it has them all and stays as it is while the top changes
-    const rest = turns.length > 1 ? next : next.slice(1), show = LV.more ? rest : rest.slice(0, 3);
-    return `<section class="lvtoday" aria-label="Live and premieres">${top ? lvHeroHtml(top) + (turns.length > 1 && lvPlaying() !== 'top:' + top[0] ? `<div class="lv-turn" role="group" aria-label="More at the top"><button type="button" data-lvturn="-1" aria-label="Previous">‹</button><span>${turns.indexOf(top) + 1} of ${turns.length}</span><button type="button" data-lvturn="1" aria-label="Next">›</button></div>` : '') : `<div class="lv-sec"><h3>Live and premieres</h3><p class="note">${LV.wait > now ? 'Couldn’t ask YouTube what’s on. The app tries again in a while.' : 'Nothing on or scheduled right now.'}</p></div>`}
-      ${rest.length ? `<div class="lv-sec"><h4>${rest.some(([, x]) => x.s === 'live') ? (turns.length > 1 ? 'On now, and up next' : 'Also on, and up next') : 'Up next'}</h4>${show.map(lvRowHtml).join('')}${rest.length > 3 ? `<button class="linkish lv-more" type="button" data-lvmore aria-expanded="${LV.more}">${LV.more ? 'Show fewer' : `Show ${rest.length - 3} more`}</button>` : ''}</div>` : ''}
-      ${cal}</section>`;
+    const rest = turns.length > 1 ? next : next.slice(1);
+    return `<section class="lvtoday" aria-label="Live, premieres and calendar">${top ? lvHeroHtml(top, turns, rest.length) : `<p class="note lv-none">${LV.wait > now ? 'Couldn’t ask YouTube what’s on. The app tries again in a while.' : 'Nothing live or scheduled right now.'}</p>`}
+      ${rest.length && LV.more ? `<div class="lv-sec lv-rest">${rest.map(lvRowHtml).join('')}</div>` : ''}
+      ${cal || `<div class="lv-foot">${findFormHtml()}<span>From YouTube</span></div>`}</section>`;
   }
   document.addEventListener('click', e => {
-    const b = e.target.closest?.('[data-lvplay], [data-lvrem], [data-lvmore], [data-lvday], [data-lvgo], [data-lvspan], [data-lvkind], [data-lvleft], [data-lvseen], [data-lvstop], [data-lvclose], [data-lvturn], [data-lvshare], [data-lvchan], [data-lvchat], [data-chback], [data-chmore], [data-chabout], [data-chyt], [data-chretry]'); if (!b) return;
+    const b = e.target.closest?.('[data-lvplay], [data-lvrem], [data-lvmore], [data-lvday], [data-lvgo], [data-lvspan], [data-lvkind], [data-lvleft], [data-lvseen], [data-lvstop], [data-lvclose], [data-lvturn], [data-lvshare], [data-lvchan], [data-lvchat], [data-chback], [data-chmore], [data-chabout], [data-chyt], [data-chalso], [data-chretry]'); if (!b) return;
     e.preventDefault();
     const D = b.dataset;
     if (D.lvstop !== undefined) { const el = npOn(); if (el) el.replaceWith(el._btn); renderList(); return; }
@@ -6061,6 +6095,7 @@
     if (D.chmore !== undefined || D.chretry !== undefined) { const f = chOpen(); if (f) chLoad(f, D.chmore !== undefined); return; }
     if (D.chabout !== undefined) { LV.chAbout = !LV.chAbout; renderList(); return; }
     if (D.chyt) { openWeb(D.chyt); return; }
+    if (D.chalso) { invoke('open_external', { url: D.chalso }).catch(err => status(msg(err), true)); return; } // their own app, where there is one
     if (D.lvshare) { // the same menu a story has (David, Dec 25: "I would want to share videos from here")
       const v = lvAll().find(x => x.id === D.lvshare) || (chOpen() && chVideos(chOpen()).find(x => x.id === D.lvshare)); if (!v) return;
       openShareMenu(b, v.item || { id: 'yt-' + v.id, feed_id: v.f.id, title: v.t, link: `https://www.youtube.com/watch?v=${v.id}`, image: `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`, byline: v.f.title });
@@ -6080,12 +6115,12 @@
       const id = b.dataset.lvrem, x = LV.v[id]; if (!x) return;
       if (LV.rem[id]) { lvRemind(id, false); status('Reminder canceled.'); } else { const at = lvRemind(id, true); status(`You’ll get an alert at ${lvTime(at)}${lvDays(at) ? ` on ${new Date(at).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}` : ''}.`); }
       lvSave();
-    } else if (D.lvday) { LV.chan = null; LV.sel = Number(D.lvday); LV.left = false; if (lvWide()) { lvSide(true); return; } }
+    } else if (D.lvday) { const k = Number(D.lvday); LV.chan = null; LV.sel = !lvWide() && LV.sel === k && !LV.left ? null : k; LV.left = false; if (lvWide()) { lvSide(true); return; } }
     // a day open on the right side stays open while you look through the calendar
     else if (D.lvgo) { if (D.lvgo === '0') LV.off = 0; else lvGo(Number(D.lvgo)); if (!lvBeside()) { LV.sel = null; LV.left = false; } }
     else if (D.lvspan) { LV.month = D.lvspan === 'month'; LV.off = 0; if (!lvBeside()) { LV.sel = null; LV.left = false; } lvSave(); }
     else if (D.lvkind) { LV.all = D.lvkind === 'all'; if (!LV.all && lvDays(lvRange().to) < -LV_BACK) LV.off = 0; lvSave(); }
-    else if (D.lvleft) { if (D.lvleft === 'more') LV.leftN += 20; else { LV.chan = null; LV.left = D.lvleft === 'on'; LV.leftN = 20; if (LV.left && lvWide()) { lvSide(true); return; } } }
+    else if (D.lvleft) { if (D.lvleft === 'more') LV.leftN += 20; else { LV.chan = null; LV.left = true; LV.leftN = 20; if (lvWide()) { lvSide(true); return; } } }
     else LV.more = !LV.more;
     renderList();
   });
@@ -6132,8 +6167,33 @@
     return `<div class="cp-v${v.seen && !v.x ? ' seen' : ''}" data-lvkey="${esc(v.id)}"><button class="lv-pic" ${play} ${lvSpot('chan', v.id, v.t)} aria-label="${soon ? 'Open' : 'Watch'} ${esc(v.t)}"><img src="https://i.ytimg.com/vi/${esc(v.id)}/mqdefault.jpg" alt="" loading="lazy" referrerpolicy="no-referrer">${v.d ? `<i>${lvLen(v.d)}</i>` : ''}</button>
       <div class="lv-body"><b>${know && !v.seen ? '<span class="lv-dot" role="img" aria-label="Not watched"></span>' : ''}${esc(v.t)}</b><span>${v.x ? lvTag(v.x) : ''}${esc(bits)}</span><div class="lv-links">${lvPlaying() === 'chan:' + v.id ? '<button class="linkish lv-share" type="button" data-lvstop>Close</button>' : ''}${know ? `<button class="linkish lv-mark" type="button" data-lvseen="${esc(v.id)}" aria-label="Mark ${v.seen ? 'unwatched' : 'watched'}: ${esc(v.t)}">Mark ${v.seen ? 'unwatched' : 'watched'}</button>` : ''}${live ? lvChatBtn(v.id, 'linkish lv-share') : ''}<button class="linkish lv-share" type="button" data-lvshare="${esc(v.id)}" aria-haspopup="menu" aria-label="Share ${esc(v.t)}">Share</button></div>${PN.key === 'chan:' + v.id ? `<div class="pn">${pnCount()}</div>` : ''}</div></div>`;
   }
+  // Where else a channel is (David, Jan 1: "some channels lead people to telegram and to Patreon"). YouTube's API doesn't
+  // give apps a channel's own list of links, so they come from what it writes: its About text, or else an address in
+  // at least two of its videos' descriptions, so a guest's or a sponsor's isn't taken for the channel's.
+  // (No lookbehind in these patterns: Safari before 16.4 can't read it, and the whole app would fail to start.)
+  const CH_ALSO = [
+    { k: 'telegram', name: 'Telegram', svg: '<svg viewBox="0 0 24 24" fill="currentColor" width="15" height="15" aria-hidden="true"><path d="M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z"/></svg>',
+      find: t => [...t.matchAll(/(?:^|[^\w@.\/-])(?:https?:\/\/)?(?:www\.)?(?:t|telegram)\.me\/(?:s\/)?(joinchat\/[\w-]{10,}|\+[\w-]{10,}|[a-z]\w{3,31})(?![\w-])/gi)].map(m => m[1])
+        .filter(n => !/^(share|addstickers|addemoji|addlist|addtheme|proxy|socks|login|invoice|setlanguage|joinchat|boost|contact|giftcode|msg|iv|confirmphone)$|^\w*bot$/i.test(n)).map(n => 'https://t.me/' + n) },
+    { k: 'patreon', name: 'Patreon', svg: '<svg viewBox="0 0 24 24" fill="currentColor" width="15" height="15" aria-hidden="true"><path d="M22.957 7.21c-.004-3.064-2.391-5.576-5.191-6.482-3.478-1.125-8.064-.962-11.384.604C2.357 3.231 1.093 7.391 1.046 11.54c-.039 3.411.302 12.396 5.369 12.46 3.765.047 4.326-4.804 6.068-7.141 1.24-1.662 2.836-2.132 4.801-2.618 3.376-.836 5.678-3.501 5.673-7.031Z"/></svg>',
+      find: t => [...t.matchAll(/(?:^|[^\w@.\/-])(?:https?:\/\/)?(?:www\.)?patreon\.com\/(user\?u=\d+|(?:(?:c|cw|join|checkout)\/)?[a-z0-9][\w-]*)/gi)].map(m => m[1].replace(/^(c|cw|join|checkout)\//i, ''))
+        .filter(n => !/^(c|cw|join|checkout|user|posts|post|home|login|signup|search|explore|about|pricing|policy|legal|create|creators|apps?|product|messages|settings|notifications|collection|file|bepatron|oauth2?|portal|m|media-u)$/i.test(n)).map(n => 'https://www.patreon.com/' + n) },
+  ];
+  function chAlso(f, about) {
+    const texts = new Map(); for (const i of S.items) if (i.feed_id === f.id && i.summary) texts.set(ytId(i.link) || i.id, i.summary);
+    return CH_ALSO.map(n => {
+      let url = n.find(about || '')[0];
+      if (!url) {
+        const in_ = new Map(); // address → { url, how many videos have it }
+        for (const t of texts.values()) for (const [k, u] of new Map(n.find(t).map(u => [u.toLowerCase(), u]))) { const x = in_.get(k) || { url: u, n: 0 }; x.n++; in_.set(k, x); }
+        const top = [...in_.values()].sort((a, b) => b.n - a.n)[0]; if (top?.n > 1) url = top.url;
+      }
+      return url ? { ...n, url } : null;
+    }).filter(Boolean);
+  }
   function chHtml(f) {
     const c = CH.get(f.url) || {}, a = c.about, vids = chVideos(f), fav = favChannels().includes(f.url), side = lvBeside();
+    const also = chAlso(f, a?.text);
     const name = a?.title || f.title, id = /(?:channel_id=|playlist_id=UU(?:LF|SH)?)([\w-]+)/.exec(f.url)?.[1] || '';
     const page = id ? `https://www.youtube.com/channel/${id.startsWith('UC') && f.url.includes('channel_id=') ? id : 'UC' + id}` : f.site;
     const facts = a ? [a.handle, a.subscribers != null ? `${lvNum(a.subscribers)} ${a.subscribers === 1 ? 'subscriber' : 'subscribers'}` : '', a.videos ? `${a.videos.toLocaleString()} ${a.videos === 1 ? 'video' : 'videos'}` : ''].filter(Boolean).join(' · ') : c.busy ? 'Asking YouTube…' : '';
@@ -6143,6 +6203,7 @@
         <div><h3>${esc(name)}</h3><span>${esc(facts)}</span></div></div>
       ${a?.text ? `<p class="cp-text${LV.chAbout ? ' all' : ''}">${esc(a.text)}</p>${a.text.length > 160 || a.text.includes('\n') ? `<button class="linkish cp-more" type="button" data-chabout aria-expanded="${!!LV.chAbout}">${LV.chAbout ? 'Less' : 'More about this channel'}</button>` : ''}` : ''}
       <div class="cp-acts"><span class="cp-on">✓ Following</span><button class="btn" type="button" data-vfav="${esc(f.url)}" aria-pressed="${fav}">${fav ? '★ Favorite' : '☆ Favorite'}</button>${isWeb(page) ? `<button class="btn" type="button" data-chyt="${esc(page)}">Open on YouTube ↗</button>` : ''}</div>
+      ${also.length ? `<div class="cp-acts cp-also"><span class="cp-on">Also on</span>${also.map(n => `<button class="btn" type="button" data-chalso="${esc(n.url)}" title="${esc(n.url.replace('https://', '').replace('www.', ''))}">${n.svg}${n.name} ↗</button>`).join('')}</div>` : ''}
       ${c.err ? `<p class="note">${esc(c.err)} ${a ? '' : 'These are the videos its feed brought.'} <button class="linkish" type="button" data-ch${a ? 'more' : 'retry'}>Try again</button></p>` : ''}
       <h4>Videos</h4>${vids.length > 1 ? `<div class="pn">${pnSwitch()}</div>` : ''}${vids.length ? `<div class="cp-grid">${vids.map(chVideoHtml).join('')}</div>` : c.busy ? '' : '<p class="note">No videos yet.</p>'}
       ${a && c.next && !c.err ? `<button class="btn cp-next" type="button" data-chmore${c.busy ? ' disabled' : ''}>${c.busy ? 'Getting more…' : 'Show more videos'}</button>` : ''}
@@ -6244,13 +6305,35 @@
     return (RDR.list || []).filter(r => r && isWeb(r.site) && rdrHost(r.site) !== mine && !hidden.has(rdrHost(r.site)));
   }
   const rdrIsNew = r => r.joined && Date.now() - new Date(r.joined).getTime() < 7 * 864e5;
+  // Is your own blog on the list? Your entry can be approved up to an hour before the public file has it.
+  const rdrOnList = () => { const mine = rdrHost(RDR.me?.site || rdrMine().site); return RDR.me?.status === 'listed' || (!!mine && (RDR.list || []).some(r => r && rdrHost(r.site) === mine)); };
   function fellowSub() {
-    if (!RDR.list) return 'People who read with The Reading Room and keep a blog of their own';
-    const p = rdrPeople(), k = p.filter(rdrIsNew).length;
-    return `${p.length} ${p.length === 1 ? 'person reads' : 'people read'} with The Reading Room${k ? ` · ${k} new this week` : ''}`;
+    if (!RDR.list || (RDR.err && !RDR.list.length)) return 'People who read with The Reading Room and keep a blog of their own';
+    // You count too, and so does anyone you've hidden: this is how many are on the list, not how many cards are below
+    const mine = rdrHost(RDR.me?.site || rdrMine().site), me = rdrOnList();
+    const n = RDR.list.filter(r => r && isWeb(r.site) && rdrHost(r.site) !== mine).length + (me ? 1 : 0), k = rdrPeople().filter(rdrIsNew).length;
+    if (!n) return 'No one is on the list yet';
+    if (me && n === 1) return '1 person on the list: you';
+    return `${n} ${n === 1 ? 'person' : 'people'} on the list${me ? ', including you' : ''}${k ? ` · ${k} new this week` : ''}`;
+  }
+  // What being on the list does for you (David, Jan 1, 2027: "I am not sure myself"). Open until you fold it.
+  function rdrWhyHtml() {
+    return `<details class="rd-why"${store.get('rdrWhyShut') === '1' ? '' : ' open'}><summary>What you get from being on the list</summary>
+      <ul>
+        <li><b>People find your blog.</b> Everyone who opens this tab sees it, and it’s on the public page at <a href="https://readingroomapp.com/lists/readers/">readingroomapp.com/lists/readers</a>.</li>
+        <li><b>Some follow you without looking for you.</b> Anyone who follows the whole list gets your new posts too.</li>
+        <li><b>You meet people like you.</b> Everyone here keeps a blog and reads with the same app, so they’re good people to follow and write to.</li>
+      </ul>
+      <p>It’s free, and the rest of the app works the same whether you join or not. You can follow anyone here without joining, even if you don’t have a blog.</p></details>`;
+  }
+  function rdrEmptyNote() {
+    const mine = rdrHost(RDR.me?.site || rdrMine().site);
+    if ((RDR.list || []).some(r => r && isWeb(r.site) && rdrHost(r.site) !== mine)) return 'You’ve hidden everyone else on the list. New readers show up here as they join.';
+    if (rdrOnList()) return 'You’re the first one here. When other readers join, they show up below for you to follow.';
+    return RDR.me ? 'No one else is on the list yet. When other readers join, they show up here for you to follow.' : 'No one is on the list yet. Add your blog and be the first one people find.';
   }
   function fellowHtml() {
-    if (!RDR.list) { setTimeout(() => loadFellows(), 0); return rdrWaitingHtml() + rdrMeCard() + `<p class="note">Loading the list…</p>`; }
+    if (!RDR.list) { setTimeout(() => loadFellows(), 0); return rdrWaitingHtml() + rdrMeCard() + rdrWhyHtml() + `<p class="note">Loading the list…</p>`; }
     if (Date.now() - RDR.at > 30 * 60e3) setTimeout(() => loadFellows(), 0);
     const people = rdrPeople();
     const counts = {};
@@ -6260,9 +6343,9 @@
     const shown = RDR.topic ? people.filter(r => (r.topics || []).includes(RDR.topic)) : people;
     const fresh = shown.filter(rdrIsNew), rest = shown.filter(r => !rdrIsNew(r));
     const following = (S.lists || []).some(l => l.url === RDR_OPML);
-    return rdrWaitingHtml() + rdrMeCard()
+    return rdrWaitingHtml() + rdrMeCard() + rdrWhyHtml()
       + (RDR.err && !people.length ? `<p class="note">${esc(RDR.err)} <button class="linkish" type="button" data-rdr="retry">Try again</button></p>` : '')
-      + (!RDR.err && !people.length ? `<p class="note">No one else is on the list yet. Add your blog and be the first one people find.</p>` : '')
+      + (!RDR.err && !people.length ? `<p class="note">${rdrEmptyNote()}</p>` : '')
       + (people.length ? `<div class="rd-all">${following ? '<span class="t-on">✓ Following everyone</span>' : `<button class="btn" type="button" data-rdr="followall">Follow everyone (${people.length})</button><span class="note">Lands in a “Fellow readers” folder, and new readers are added for you.</span>`}</div>` : '')
       + (topics.length > 1 ? `<div class="nb-chips rd-chips"><button class="nb-chip" type="button" data-rdr="topic" data-k="" aria-pressed="${!RDR.topic}">Everyone</button>${topics.map(t => `<button class="nb-chip" type="button" data-rdr="topic" data-k="${esc(t)}" aria-pressed="${RDR.topic === t}">${esc(t)} <span class="tcount">${counts[t]}</span></button>`).join('')}</div>` : '')
       + (fresh.length ? `<h2 class="sec-h">New this week</h2>` + fresh.map(rdrCard).join('') : '')
@@ -6335,6 +6418,7 @@
       renderList();
     }
   }
+  document.addEventListener('toggle', e => { if (e.target.matches?.('.rd-why')) store.set('rdrWhyShut', e.target.open ? '' : '1'); }, true);
   document.addEventListener('click', e => { const b = e.target.closest('[data-rdr]'); if (b) { e.preventDefault(); rdrAction(b); } });
   // ---- Kagi Small Web: the newest posts from an open list of personal sites, with a Follow button for each site
   function smallHit(p) {
@@ -8661,6 +8745,13 @@
     if (!confirm(`Remove all ${u.count} saved episodes and videos (${mb(u.bytes)}) from this ${deviceName()}? You can save them again any time.`)) return;
     await invoke('offline_clear').catch(e => status(msg(e), true)); OFF.map = {}; OFF.save(); renderList(); status('Removed everything saved for offline.');
   });
+  // Its sections fold (David, Jan 1, 2027): all closed when the app starts, and the ones you open stay open until you quit.
+  // openSettings('look') opens it at one section (data-set in index.html).
+  function openSettings(sec) {
+    $('settingsBtn').onclick();
+    const d = sec && document.querySelector(`#settingsPanel details[data-set="${sec}"]`); if (!d) return;
+    d.open = true; d.scrollIntoView({ block: 'start' }); d.querySelector('summary').focus({ preventScroll: true });
+  }
   $('settingsBtn').onclick = () => { paintShowSettings(); paintOfflineSetting(); $('setVer').textContent = APP.version ? `${MYDAY_APP ? 'My Day' : 'The Reading Room'} ${APP.version}` : ''; $('settingsPanel').hidden = false; $('settingsPanel').querySelector('.sheet').scrollTop = 0; $('settingsDone').focus({ preventScroll: true }); };
   $('settingsPanel').addEventListener('mousedown', e => { if (e.target.id === 'settingsPanel') closeSettings(); });
   $('settingsDone').onclick = e => { e.stopPropagation(); closeSettings(); };
@@ -8674,8 +8765,7 @@
   $('rateBtn').onclick = () => openOut('https://apps.apple.com/app/id6828213191?action=write-review');
   $('supportBtn').onclick = () => openOut('https://readingroomapp.com/support/');
   $('settingsPanel').addEventListener('click', e => {
-    const t = e.target.closest('button[data-theme]'); // a button: in Midnight the page itself carries data-theme="dark"
-    if (t) { typePrefs.theme = t.dataset.theme; applyType(); return; } // Appearance changes in place; Settings stays open
+    if (e.target.closest('.seg')) { typeClick(e); return; } // colors and text change in place; Settings stays open
     if (e.target.closest('[data-appicon]')) return; // the App icon choice also stays open
     if (e.target.closest('button')) closeSettings();
   });
@@ -10186,7 +10276,7 @@
   }
 
   // ---- posting a story with your note
-  const LIMIT = { bluesky: 300, mastodon: 500, gab: 3000 };
+  const LIMIT = { bluesky: 300, mastodon: 500, gab: 3000, tumblr: 4000 };
 
   // ---- Notes: short posts that go to your own site first, then copies to Bluesky and Mastodon that link home.
   // A photo is shrunk here (Bluesky takes pictures under 1 MB), goes in the note and becomes its featured image.
@@ -10557,9 +10647,12 @@
     try { await invoke('open_share', { url: `https://x.com/intent/post?${q}` }); } catch (e) { status(msg(e), true); }
   }
   function openCompose(it, prefer, all) {
-    if (!anySocial()) { openAccounts(); return; }
-    const nets = SOC_NETS.filter(n => SOC.accounts[n]);
-    const chosen = new Set(all ? nets : prefer && SOC.accounts[prefer] ? [prefer] : nets.slice(0, 1));
+    if (prefer === 'tumblr' ? !SOC.accounts.tumblr : !anySocial()) {
+      openAccounts(); if (prefer === 'tumblr') status('Connect your Tumblr first, then share it.'); return;
+    }
+    // Tumblr is offered beside them (David, Jan 1), ticked only when you pick it: posting there is part of Plus
+    const nets = [...SOC_NETS, 'tumblr'].filter(n => SOC.accounts[n]);
+    const chosen = new Set(all ? nets.filter(n => n !== 'tumblr') : prefer && SOC.accounts[prefer] ? [prefer] : nets.slice(0, 1));
     const f = it && feedById(it.feed_id);
     const quote = it ? S.highlights.find(h => h.item_id === it.id)?.text || '' : '';
     const el = sheet('composePanel', `<h2>${it ? 'Share with your thoughts' : 'New post'}</h2>
@@ -10573,8 +10666,8 @@
     const text = $('cText'), boxes = () => [...el.querySelectorAll('.c-net input:checked')].map(x => x.value);
     const count = () => {
       const n = [...text.value].length, picks = boxes();
-      const room = Math.min(...picks.map(p => LIMIT[p] - (mastoLike(p) && it ? 25 : 0)), 999);
-      $('cCount').textContent = picks.length ? `${room - n}` : '';
+      const room = Math.min(...picks.map(p => LIMIT[p] - (mastoLike(p) && it ? 25 : 0)));
+      $('cCount').textContent = picks.length && room - n < 1000 ? `${room - n}` : ''; // Tumblr alone has room to spare
       $('cCount').classList.toggle('over', n > room);
       $('cPost').disabled = !picks.length || n > room;
     };
@@ -10582,6 +10675,7 @@
     $('cQuote')?.addEventListener('click', () => { text.value = `“${quote}”\n\n${text.value}`.trim() + (text.value ? '' : '\n\n'); text.focus(); count(); });
     $('cCancel').onclick = () => { el.hidden = true; };
     $('cPost').onclick = async () => {
+      if (boxes().includes('tumblr') && !plusOk()) { openPlus('tumblr'); return; }
       $('cPost').disabled = true; $('cNote').textContent = 'Posting…'; $('cNote').classList.remove('err');
       const res = await invoke('social_post', { networks: boxes(), text: text.value, link: it ? it.link : '', title: it ? headline(it) : '', description: it ? (it.summary || '').slice(0, 280) : '', image: it && isWeb(it.image) ? it.image : '' });
       const bad = res.filter(r => r.error);
@@ -10625,12 +10719,78 @@
   const postWordsOf = p => p.heading && p.link && p.text.startsWith(p.heading + '\n') ? p.text.slice(p.heading.length + 1) : p.text;
   // a blog post that came over the fediverse: its title in bold over its words
   const noteWords = n => n.heading && n.text.startsWith(n.heading + '\n') ? `<b class="n-title">${esc(n.heading)}</b>${linkText(n.text.slice(n.heading.length + 1))}` : linkText(n.text);
+  // Who wrote a note: their picture and name open their profile (David, Jan 1), over the conversation, so a reply
+  // you're typing is still there when you close it
+  const WHO = new Map(); // network:id → what the note already told us, shown while the rest loads
+  const whoAttrs = (n, a) => { const k = `${n.network}:${a.id}`; WHO.set(k, a); return `type="button" data-talk="who" data-k="${esc(k)}" title="See ${esc(a.name || a.handle)}’s profile"`; };
+  const faceHtml = (a, cls) => isWeb(a.avatar) ? `<img class="${cls}" src="${esc(a.avatar)}" alt="" referrerpolicy="no-referrer">` : `<span class="${cls} fav" style="background:hsl(${hueFor(a.handle)} 45% 42%)">${esc((a.name || '?')[0])}</span>`;
+  let profRun = 0;
+  function openProfile(key) {
+    const known = WHO.get(key); if (!known) return;
+    const at = key.indexOf(':'), net = key.slice(0, at), id = key.slice(at + 1), run = ++profRun;
+    const back = document.activeElement, typing = document.querySelector('.n-form textarea');
+    let p = null, err = '', busy = '', blogBusy = '', note = '';
+    const close = () => { el.hidden = true; const t = typing?.isConnected ? typing : back?.isConnected ? back : null; t?.focus({ preventScroll: true }); };
+    const num = (v, one, many) => `<span><b>${Number(v || 0).toLocaleString()}</b> ${v === 1 ? one : many}</span>`;
+    // the blog you already read by this person, if there is one
+    const feedOf = () => {
+      const r = (SOC.readers || []).find(x => x.network === net && x.person.id === id), f = r && feedById(r.feedId); if (f) return feedById(personId(f.id)) || f;
+      const h = p?.blog && bareHost(hostOfU(p.blog)); if (!h) return null;
+      const g = S.feeds.find(x => kindOf(x) === 'person' && !isEmailFeed(x) && [hostOfU(x.site), hostOfU(x.url)].some(y => y && bareHost(y) === h));
+      return g ? feedById(personId(g.id)) || g : null;
+    };
+    const html = () => {
+      const a = p?.person || known, f = feedOf(), me = isMe(a);
+      const follow = !p || me ? '' : p.following ? '<button class="btn" type="button" disabled>Following</button>'
+        : p.requested ? '<button class="btn" type="button" disabled>Asked to follow</button>'
+        : `<button class="btn primary" type="button" id="pfFollow"${busy ? ' disabled' : ''}>${busy || (p.locked ? 'Ask to follow' : p.follows_you ? 'Follow back' : 'Follow')}</button>`;
+      const blog = me ? '' : f ? `<button class="btn" type="button" data-talk="nbwho" data-feed="${esc(f.id)}">Their page in the app</button>`
+        : p?.blog ? `<button class="btn" type="button" id="pfBlog"${blogBusy ? ' disabled' : ''}>${blogBusy || 'Read their blog'}</button>` : '';
+      return `<button class="pf-x" type="button" id="pfClose" aria-label="Close" title="Close (Esc)">×</button>
+        <header class="pf-head">${faceHtml(a, 'pf-av')}<div><h2>${esc(a.name || a.handle)}</h2><p class="pf-at">${ICON_NET[net]} <span>${esc(a.handle)}</span>${p?.follows_you ? '<em>Follows you</em>' : ''}</p></div></header>
+        ${p?.about || a.bio ? `<div class="pf-bio">${linkText(p?.about || a.bio)}</div>` : ''}
+        ${p ? `<div class="pf-nums">${num(p.posts, 'post', 'posts')}${num(p.followers, 'follower', 'followers')}${num(p.following_count, 'following', 'following')}</div>` : err ? `<p role="alert">${esc(err)}</p>` : '<p role="status">Getting their profile…</p>'}
+        ${p?.fields?.length ? `<dl class="pf-fields">${p.fields.map(x => `<div><dt>${esc(x.name)}</dt><dd>${isWeb(x.url) ? `<button class="linkish" type="button" data-talk="open" data-url="${esc(x.url)}">${esc(x.value.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''))}</button>` : esc(x.value)}${x.verified ? ' <span class="pf-ok" title="Checked by their server: this site links back to them">✓</span>' : ''}</dd></div>`).join('')}</dl>` : ''}
+        <div class="pf-acts">${follow}${blog}<button class="btn" type="button" data-talk="open" data-url="${esc(a.url)}">Open on ${NET[net]}</button></div>
+        ${note ? `<p role="alert">${esc(note)}</p>` : ''}
+        ${p?.recent?.length ? `<section class="pf-posts"><h3>Latest posts</h3>${p.recent.map(n => `<div class="pf-post"><div class="n-text">${noteWords(n)}</div>${isWeb(n.image) ? `<button class="n-picb" type="button" data-talk="open" data-url="${esc(n.url)}" aria-label="Open on ${NET[net]}"><img class="n-pic" src="${esc(n.image)}" alt="${esc(n.image_alt || '')}" loading="lazy" referrerpolicy="no-referrer">${n.video ? PLAY_BADGE : ''}</button>` : ''}<button class="linkish" type="button" data-talk="open" data-url="${esc(n.url)}" title="Open on ${NET[net]}">${esc(fmtWhen(n.created_at))}</button></div>`).join('')}</section>` : ''}`;
+    };
+    let el;
+    const draw = first => {
+      if (!first && (run !== profRun || el.hidden)) return;
+      const top = first ? 0 : el.querySelector('.sheet').scrollTop, had = first ? '' : document.activeElement?.id;
+      el = sheet('profSheet', html(), `${known.name || known.handle}’s profile`);
+      el.querySelector('.sheet').scrollTop = top;
+      (had && el.contains($(had)) && !$(had).disabled ? $(had) : $('pfClose')).focus({ preventScroll: true });
+    };
+    draw(true);
+    el.onkeydown = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
+    el.onclick = e => {
+      if (e.target === el || e.target.closest('#pfClose')) { close(); return; }
+      if (e.target.closest('[data-talk="nbwho"]')) { el.hidden = true; return; } // goes to their page (the draft is kept)
+      if (e.target.closest('#pfFollow')) {
+        busy = p.locked ? 'Asking…' : 'Following…'; note = ''; draw();
+        invoke('social_follow', { network: net, person: id }).then(() => {
+          if (p.locked) p.requested = true; else {
+            p.following = true;
+            for (const x of [...(SOC.followers || []), ...(SOC.readers || [])]) if (x.network === net && x.person.id === id) x.following = true;
+          }
+        }).catch(x => { note = msg(x); }).finally(() => { busy = ''; draw(); });
+      }
+      if (e.target.closest('#pfBlog')) {
+        blogBusy = 'Adding…'; note = ''; draw();
+        invoke('add_feed', { url: p.blog, title: null, folderId: null }).then(r => { status(`Following ${r.title}. Their posts are in All and People.`); return load(); })
+          .catch(x => { note = msg(x); }).finally(() => { blogBusy = ''; draw(); });
+      }
+    };
+    invoke('social_person', { network: net, person: id }).then(r => { if (r) p = r; else err = 'Their profile couldn’t be loaded.'; }).catch(x => { err = msg(x); }).finally(() => draw());
+  }
   function noteHtml(n, opts = {}) {
     const a = n.author; opts.mine = opts.mine || isMe(a);
     return `<div class="n-note${opts.reply ? ' n-reply' : ''}" style="--d:${Math.min(n.depth || 0, 6)}">
-      ${isWeb(a.avatar) ? `<img class="n-av" src="${esc(a.avatar)}" alt="" referrerpolicy="no-referrer">` : `<span class="n-av fav" style="background:hsl(${hueFor(a.handle)} 45% 42%)">${esc((a.name || '?')[0])}</span>`}
+      ${a.id ? `<button class="n-face" ${whoAttrs(n, a)} tabindex="-1" aria-hidden="true">${faceHtml(a, 'n-av')}</button>` : faceHtml(a, 'n-av')}
       <div class="n-main">
-        <div class="n-who"><b>${esc(a.name)}</b> <span>${esc(a.handle)}</span> <span class="n-net">${ICON_NET[n.network]}</span> <time>${esc(fmtWhen(n.created_at))}</time></div>
+        <div class="n-who">${a.id ? `<button class="n-name" ${whoAttrs(n, a)}><b>${esc(a.name)}</b> <span>${esc(a.handle)}</span></button>` : `<b>${esc(a.name)}</b> <span>${esc(a.handle)}</span>`} <span class="n-net">${ICON_NET[n.network]}</span> <time>${esc(fmtWhen(n.created_at))}</time></div>
         <div class="n-text">${noteWords(n)}</div>
         ${notePic(n)}
         ${quoteHtml(n.quote)}
@@ -11984,7 +12144,7 @@
     trend: 'Trending in your neighborhood: names, topics and links that several of the people you read wrote about this week, more than they usually do. Worked out on this device from the posts you already have. Tap one to see their posts together.',
     mypage: 'Your page: your posts and notes, who talks with you and who links to you, the same page each person you read has.',
     ytc: site => `Comment on ${site}: copies what you wrote and opens the video on ${site}. Paste it into the comments there. ${site} doesn’t take replies from other sites, so this is how your words get under the video.`,
-    favchan: 'Your channels: every channel you follow that has videos here. The number is how many you haven’t watched. Tap a channel to see only its videos; tap it again for all. Tap ☆ to make it a favorite, and favorites stay first.',
+    favchan: 'Your channels: every channel you follow that has videos here. A dot means something you haven’t watched. Tap a channel to see only its videos; tap it again for all. All channels lists every one: tap ☆ there to make it a favorite, and favorites stay first.',
     vchans: 'Channels your people share: YouTube channels whose videos the people you read put in their posts lately, most shared first. Follow one and its new videos show up in Videos.',
     mini: 'Back to the story. The video or episode keeps playing here while you browse; × stops it.',
     miniFirst: 'Still playing: it moved to the corner so you can keep browsing. Drag it by its title bar to another corner; tap the title to go back to the story.',
@@ -15006,6 +15166,7 @@
     const b = e.target.closest('[data-talk]'); if (!b) return;
     const k = b.dataset.talk;
     if (k === 'nplay') { playNote(b); return; }
+    if (k === 'who') { openProfile(b.dataset.k); return; }
     if (k === 'nbwho') { if (!b.dataset.feed) { SOC.nbWho = ''; renderList(); return; }
       if (!SOC.person) SOC.personFrom = { tab: SOC.tab, chip: SOC.youChip, top: $('main').scrollTop };
       SOC.person = b.dataset.feed; SOC.personShown = 15; SOC.tab = 'blogs'; renderList(); $('main').scrollTo({ top: 0 }); return; }
@@ -15288,7 +15449,7 @@
         <p class="mu-p">From the channels you marked with ♪. They play one after another in the small player in the corner, which keeps going while you read anywhere in the app.</p>
         ${songs.length ? `<div class="mu-acts"><button class="btn primary" type="button" data-music="all">▶ Play all</button><button class="btn" type="button" data-music="shuffle">⤮ Shuffle</button></div>
         <ol class="un-list mu-list">${songs.slice(0, 60).map(i => `<li${ytId(i.link) === playing ? ' class="on"' : ''}><button type="button" data-music="${esc(i.id)}" title="Play from here">${pic(i) ? `<img src="${esc(pic(i))}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<span class="un-noimg"></span>'}<span><b>${esc(headline(i))}</b><small>${esc(chan(i))} · ${esc(ago(i.date))}</small></span>${ytId(i.link) === playing ? '<span class="mu-now" aria-label="Playing">♪</span>' : ''}</button></li>`).join('')}</ol>`
-        : '<p class="un-hint">Tap ♪ on any of Your channels on the left to add its videos here.</p>'}`;
+        : '<p class="un-hint">Tap ♪ next to a channel on the left to add its videos here.</p>'}`;
       return;
     }
     const list = S.view === 'videos' ? visible().filter(i => isVideoItem(i) && !i.read) : [];
@@ -16057,10 +16218,10 @@
     const zoomed = root.style.zoom; root.style.zoom = typePrefs.ui === 1 ? '' : String(typePrefs.ui); // text size for the whole app
     if (root.style.zoom !== zoomed && S.view === 'videos') setTimeout(renderList, 0); // a picked day moves beside the calendar, or under it
     document.querySelectorAll('.overlay.floating:not([hidden])').forEach(el => el._refloat?.()); // an open note still fits
-    document.querySelectorAll('#fontSeg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.font === typePrefs.font)));
-    document.querySelectorAll('#uiSeg button').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.ui) === typePrefs.ui)));
-    $('sizeNow').textContent = typePrefs.size;
-    document.querySelectorAll('#widthSeg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.width === typePrefs.width)));
+    document.querySelectorAll('#fontSeg button, #setText [data-font]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.font === typePrefs.font)));
+    document.querySelectorAll('#uiSeg button, #setText [data-ui]').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.ui) === typePrefs.ui)));
+    $('sizeNow').textContent = $('setSizeNow').textContent = typePrefs.size;
+    document.querySelectorAll('#widthSeg button, #setText [data-width]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.width === typePrefs.width)));
     document.querySelectorAll('#themeSeg button, #setThemeSeg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.theme === typePrefs.theme)));
     if (NOTE_WIN) return;
     try { localStorage.setItem('readerPrefs', JSON.stringify(typePrefs)); } catch {}
@@ -16090,7 +16251,8 @@
   });
   paintAppIcon();
   if (appIcon() === 'midnight') invoke('app_icon_set', { name: 'midnight' }).catch(() => {});
-  $('typeMenu').addEventListener('click', e => {
+  // the Aa menu, and the same choices in Settings › Appearance
+  function typeClick(e) {
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.size) typePrefs.size = Math.max(14, Math.min(28, typePrefs.size + Number(b.dataset.size)));
     if (b.dataset.width) typePrefs.width = b.dataset.width;
@@ -16098,7 +16260,8 @@
     if (b.dataset.font) typePrefs.font = b.dataset.font;
     if (b.dataset.ui) typePrefs.ui = Number(b.dataset.ui);
     applyType();
-  });
+  }
+  $('typeMenu').addEventListener('click', typeClick);
 
   // Read later in the sidebar always opens on All
   document.addEventListener('click', e => { if (e.target.closest('#views [data-view="saved"], [data-view="saved"].b-link')) S.laterF = ''; }, true);
@@ -16159,7 +16322,7 @@
   function openShareMenu(anchor, it) {
     if (!it) return;
     // iPhone and iPad: the system share sheet (Messages, Mail, X, LinkedIn, Copy and the rest).
-    if (IOS && navigator.share && isWeb(it.link) && !anySocial()) {
+    if (IOS && navigator.share && isWeb(it.link) && !anySocial() && !SOC.accounts.tumblr) {
       navigator.share({ title: it.title, url: it.link }).catch(e => { if (e?.name !== 'AbortError') status(msg(e), true); });
       return;
     }
@@ -16175,10 +16338,10 @@
   }
   async function share(kind) {
     const it = shareItem; $('shareMenu').hidden = true; if (!it || !isWeb(it.link)) return;
-    if (['dayone', 'note', 'bluesky', 'mastodon', 'email'].includes(kind) && String(it.id).startsWith('flickr-') && flViewOpen()) flViewClose(); // the sheet opens over the tab
+    if (['dayone', 'note', 'bluesky', 'mastodon', 'tumblr', 'email'].includes(kind) && String(it.id).startsWith('flickr-') && flViewOpen()) flViewClose(); // the sheet opens over the tab
     if (kind === 'dayone') { journalItem(it); return; }
     if (kind === 'note') { if (SOC.accounts.site) openNote(it); else { openAccounts().then(() => $('wpSite')?.focus()); status('Connect your site first, then write your note.'); } return; }
-    if (kind === 'bluesky' || kind === 'mastodon') { openCompose(it, kind); return; }
+    if (kind === 'bluesky' || kind === 'mastodon' || kind === 'tumblr') { openCompose(it, kind); return; }
     if (kind === 'chat') { openChatPicker({ link: it.link, title: headline(it) }); return; }
     if (kind === 'sheet') { navigator.share?.({ title: it.title, url: it.link }).catch(() => {}); return; }
     const u = encodeURIComponent(it.link), t = encodeURIComponent(it.title);
@@ -16664,7 +16827,7 @@
     $('railToggle').setAttribute('aria-label', on ? 'Show the full sidebar' : 'Show only icons in the sidebar');
     if (chosen) try { localStorage.setItem('railSlim', on ? '1' : ''); } catch {}
     if (typeof layoutBook === 'function' && S.view === 'books' && B.open) setTimeout(layoutBook, 220);
-    try { renderRail(); } catch {} // folded groups open up in the icon-only sidebar
+    try { renderRail(); } catch {} // the icon-only sidebar draws its groups a little differently
   }
   phoneSize.addEventListener('change', () => { try { renderRail(); } catch {} });
   // On an iPad the sidebar folds to icons in portrait and opens out in landscape, until you choose with the button
@@ -17290,11 +17453,12 @@
   // evening) is these questions as headings, in your order, set in Your day › Day One. Under a few of them the app
   // puts what it already knows, matched by the words in the question so they still fill in when you reword them:
   // "happen" gets the calendar and the notes you put down, "read / hear / listen /
-  // watch" what you read, watched and highlighted, "next / goal / tomorrow" your goals.
-  // The rest stay empty for you. (No Big 3 anywhere on My Day since Nov 21.)
+  // watch" what you read, watched and highlighted.
+  // The rest stay empty for you. (No Big 3 anywhere on My Day since Nov 21; no goals list in the entry since
+  // Jan 1, 2027: David always deleted it.)
   const DAYONE_Q = ['What happened in the past day?', 'What were my biggest wins?', 'What lessons did I learn?', 'What am I thankful for right now?', 'How am I feeling right now?', 'What did I read or hear?', 'What stood out?', 'What can I do next to move forward on my goals?'];
   const doQuestions = () => { const q = (doPrefs().questions || []).map(x => String(x).trim()).filter(Boolean); return q.length ? q.slice(0, 20) : DAYONE_Q; };
-  const qKind = q => /happen/i.test(q) ? 'happened' : /\bwins?\b/i.test(q) ? '' : /\b(read|hear|heard|listen|watch)/i.test(q) ? 'read' : /\b(next|goals?|tomorrow)\b/i.test(q) ? 'next' : '';
+  const qKind = q => /happen/i.test(q) ? 'happened' : /\bwins?\b/i.test(q) ? '' : /\b(read|hear|heard|listen|watch)/i.test(q) ? 'read' : '';
   // d = midnight of the day the page is about; day = that day's Calendar/Reminders answer (or null)
   function questionPage(d, day) {
     const from = d.getTime(), to = addDays(d, 1).getTime(), inDay = t => { const x = Date.parse(t || ''); return x >= from && x < to; };
@@ -17306,9 +17470,7 @@
     const how = i => isVideoItem(i) ? 'Watched: ' : i.audio ? 'Listened to: ' : '';
     const read = seen.slice(0, 10).map(i => `- ${how(i)}[${headline(i)}](${i.link}) — ${cardWriter(i)}`);
     for (const h of S.highlights.filter(h => inDay(h.created_at)).slice(0, 5)) read.push(`> ${h.text.replace(/\s+/g, ' ').trim()}${(() => { const it = S.items.find(i => i.id === h.item_id); return it ? ` — ${cardWriter(it)}` : ''; })()}`);
-    const goals = cmp().goals.map(g => `- ${goalLine(g)}`);
-    const next = goals.length ? ['Goals:', ...goals] : [];
-    const fill = { happened, read, next }; // wins are yours to write: finished reminders aren't listed (David, Nov 21)
+    const fill = { happened, read }; // wins are yours to write: finished reminders aren't listed (David, Nov 21)
     const out = [`# ${d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}`];
     for (const q of doQuestions()) { const k = qKind(q), body = k ? fill[k] : []; out.push(`## ${q}` + (body.length ? '\n' + body.join('\n') : '\n')); if (k) fill[k] = []; }
     return out.join('\n\n');
@@ -17370,7 +17532,7 @@
       <p class="note" style="margin-bottom:4px">The morning page from My Day is about:</p>
       <div class="day-pick" role="radiogroup" aria-label="The morning page is about"><label><input type="radio" name="doPage" value="yesterday"${o.page !== 'today' ? ' checked' : ''}>Yesterday <small>for writing the next morning: your questions, with yesterday’s events and reading filled in</small></label><label><input type="radio" name="doPage" value="today"${o.page === 'today' ? ' checked' : ''}>Today <small>today’s weather, events, what’s due, markets and what you read yesterday</small></label></div>
       <p class="note">Yesterday’s page is dated yesterday in your Journal.</p>
-      <label class="do-q" for="doQ">Your journal questions <span class="hint">(one per line; they head yesterday’s page and the evening page, and the app fills in what happened, what you read or heard, and what’s next)</span></label>
+      <label class="do-q" for="doQ">Your journal questions <span class="hint">(one per line; they head yesterday’s page and the evening page, and the app fills in what happened and what you read or heard)</span></label>
       <textarea id="doQ" rows="8">${esc(doQuestions().join('\n'))}</textarea>
       <p class="note"><button class="b-link" type="button" id="doQReset">Use the starting questions</button></p>${MYDAY_APP ? '</div>' : ''}
       <p class="acct-note" id="dayNote" aria-live="polite"></p>
@@ -20076,7 +20238,7 @@
       ${(() => { const n = mdNudge(); return `<label class="c-net mh-nudge"><input type="checkbox" id="mhAm"${n.am.on ? ' checked' : ''}>Remind me to plan my day at <input type="time" id="mhAmT" class="n-field" value="${esc(n.am.t)}"></label>
       <label class="c-net mh-nudge"><input type="checkbox" id="mhPm"${n.pm.on ? ' checked' : ''}>Remind me to write my win at <input type="time" id="mhPmT" class="n-field" value="${esc(n.pm.t)}"></label>`; })()}
       <p class="note">A notification on this ${IOS ? 'iPhone or iPad' : 'Mac'} each day. The first time, it asks you to allow notifications. Set each device on its own.</p>
-      <p class="note"${MYDAY_APP ? ' hidden' : ''}>Don’t need My Day? Turn it off in Settings › Show in the sidebar. Nothing is deleted. <button class="b-link" type="button" data-mh="settings">Open Settings</button></p>
+      <p class="note"${MYDAY_APP ? ' hidden' : ''}>Don’t need My Day? Turn it off in Settings › Experimental. Nothing is deleted. <button class="b-link" type="button" data-mh="settings">Open Settings</button></p>
       <div class="row sheet-foot"><button class="btn primary" type="button" id="mhDone">Done</button></div>`, 'My Day settings');
     const save = () => { const n0 = JSON.stringify(mdNudge()), n = { am: { on: $('mhAm').checked, t: $('mhAmT').value || '08:00' }, pm: { on: $('mhPm').checked, t: $('mhPmT').value || '21:00' } }; if (JSON.stringify(n) !== n0) { store.set('mdNudge', JSON.stringify(n)); mdNudgeApply(); if (n.am.on || n.pm.on) status('Daily reminder set on this device.'); } S.prefs.mydayMorning = $('mhMorning').checked; S.prefs.mydayUntil = Number($('mhUntil').value) || 10; $('mhUntil').disabled = !$('mhMorning').checked; savePrefs(); if (S.view === 'myday') mdRender(); };
     el.onchange = save;
@@ -23377,7 +23539,7 @@
     bar.classList.toggle('tb-editing', TBE.edit);
     bar.innerHTML = views.map((v, i) => {
       const it = tbFind(v), n = Number(it.count) || 0;
-      return `<button type="button" data-tbv="${esc(v)}" data-tb-i="${i}" aria-current="${inBar && here === v}">${tbIcon(it)}<span class="tb-name">${esc(tbLabel(it))}</span>${tbMark(n, v)}</button>`;
+      return `<button type="button"${glowing(v, n) ? ` class="tb-glow" title="${GLOWS[v]}"` : ''} data-tbv="${esc(v)}" data-tb-i="${i}" aria-current="${inBar && here === v}">${tbIcon(it)}<span class="tb-name">${esc(tbLabel(it))}</span>${tbMark(n, v)}</button>`;
     }).join('') + `<button type="button" data-tbv="more" aria-current="${!inBar}" aria-haspopup="dialog">${TB_MORE}<span class="tb-name">More</span></button>`;
   }
   $('tabBar').addEventListener('click', e => {
@@ -23401,7 +23563,7 @@
   function closeMore() { if ($('moreSheet').hidden) return; $('moreSheet').hidden = true; TBE.edit = false; TBE.pick = ''; paintTabBar(); }
   function paintMore() {
     const bar = new Set(tbViews());
-    const tile = (attrs, icon, name, n, on, view = '') => `<button type="button" class="ms-tile${on ? ' picked' : ''}" ${attrs}><span class="ms-ic">${icon}</span><span class="ms-name">${esc(name)}</span>${tbMark(n, view)}</button>`;
+    const tile = (attrs, icon, name, n, on, view = '') => `<button type="button" class="ms-tile${on ? ' picked' : ''}" ${attrs}><span class="ms-ic${glowing(view, n) ? ' glow' : ''}"${glowing(view, n) ? ` role="img" aria-label="${GLOWS[view]}"` : ''}>${icon}</span><span class="ms-name">${esc(name)}</span>${tbMark(n, view)}</button>`;
     const groups = TABS_LAID.map(([g, items]) => {
       const left = TBE.edit ? items : items.filter(it => !bar.has(it.view));
       if (!left.length) return '';
@@ -23446,7 +23608,11 @@
       ['Refresh all feeds', 'check update reload', () => refresh(), mac ? '⌘R' : ''],
       usesUnreadFilter() ? ['Mark everything here read', 'mark all read clear', () => $('markAll').click(), ''] : null,
       have.has('write') ? ['Write a blog post', 'new post writing note', () => selectView('write'), ''] : null,
-      ['Settings', 'preferences options', () => $('settingsBtn').click(), ''],
+      ['Settings', 'preferences options', () => openSettings(), ''],
+      ['Settings: Appearance', 'font size text size article font width colors theme app icon unread dot numbers', () => openSettings('look'), ''],
+      ['Settings: Sidebar', 'show hide tabs turn off', () => openSettings('side'), ''],
+      ['Settings: Connections', 'mastodon bluesky wordpress site account plus sync icloud', () => openSettings('conn'), ''],
+      ['Settings: Experimental', 'my day email morning edition help wanted', () => openSettings('exp'), ''],
       ['Arrange the sidebar', 'move rename tabs icons order', () => { $('arrangeBtn')?.click(); }, ''],
       ['Choose what you see…', 'start simple just reading everything hide tabs sidebar', () => openStart(false), ''],
       [glassOn() ? 'Turn off the glass look' : 'Turn on the glass look', 'glass look panels appearance modern', () => { store.set('glass', glassOn() ? '0' : ''); applyGlass(); }, ''],
@@ -23520,7 +23686,7 @@
   applyGlass();
 
   // ---- Start simple: "What do you want to see?" after the first-run writer picks, and any time from Settings.
-  // Each choice is a set of hidden tabs (S.prefs.hiddenViews, the same switches as Settings › Show in the sidebar).
+  // Each choice is a set of hidden tabs (S.prefs.hiddenViews, the same switches as Settings › Sidebar).
   const START_ALL = OPTIONAL_VIEWS.map(([v]) => v);
   const START_SETS = [
     ['reading', 'Just reading', 'Blogs and the people who write them, and the Café where they answer each other.', ['Today', 'People', 'Café', 'Search', 'Discover', 'Read later'], []],

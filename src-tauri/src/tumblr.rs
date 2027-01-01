@@ -823,12 +823,25 @@ pub async fn stats() -> Result<Value, String> {
     }))
 }
 
+/// A link as a card. With no title, only the address goes: Tumblr then reads the page itself and fills in the card's
+/// title, words and picture (it does that only when nothing but the address is given).
+fn link_card(link: &str, title: &str) -> Value {
+    let mut card = json!({ "type": "link", "url": link });
+    if !title.trim().is_empty() {
+        card["title"] = json!(title.trim());
+    }
+    card
+}
+
 /// A copy on Tumblr of a note you posted at home (the "Tumblr" choice beside Bluesky and Mastodon): your words,
 /// the photo if there is one, and the link home as a card.
 pub async fn share(text: &str, link: &str, title: &str, photo: &str, alt: &str) -> Result<String, String> {
     let mut content = blocks("", text);
     if link.starts_with("http") {
-        content.push(json!({ "type": "link", "url": link, "title": title.trim() }));
+        content.push(link_card(link, title));
+    }
+    if content.is_empty() && photo.is_empty() {
+        return Err("Write something first.".into());
     }
     let s = secret_get(KEY).ok_or("Connect Tumblr first.")?;
     let saved = save(None, content, &[], photo, alt, false).await?;
@@ -838,6 +851,12 @@ pub async fn share(text: &str, link: &str, title: &str, photo: &str, alt: &str) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shared_story_sends_only_its_address() {
+        assert_eq!(link_card("https://a.example/post", " "), json!({ "type": "link", "url": "https://a.example/post" }));
+        assert_eq!(link_card("https://a.example/post", "Hello")["title"], "Hello");
+    }
 
     #[test]
     fn tags_as_typed() {
