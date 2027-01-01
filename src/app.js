@@ -12378,7 +12378,9 @@
       else if (to) { replies++; events.push(`<button class="nb-ev" data-open="${esc(i.id)}"><b>${nbName(i)}</b> replied to <b>${isOwn(to.feed_id) ? 'you' : nbName(to)}</b></button>`); }
       else if (m) events.push(`<button class="nb-ev" data-open="${esc(i.id)}"><b>${nbName(i)}</b> mentioned <b>${nbFeedName(m.f)}</b></button>`);
     }
-    const yours = (SOC.conv?.posts || []).reduce((s, p) => s + (p.replies || 0), 0);
+    // New replies to you on Mastodon and Bluesky, until you've looked at You. It used to add up every reply your recent
+    // posts ever had, so it never went away (David, Jan 1). Mastodon calls a reply a mention; one that answers a post is a reply.
+    const yours = (SOC.conv?.replies || []).filter(r => Date.parse(r.created_at) > socialSeen() && (r.kind === 'reply' || (r.kind === 'mention' && r.network !== 'bluesky' && r.parent_id))).length;
     const nows = nowChanges(cut).slice(0, 3).map(({ f, k, n: c }) => `<button class="nb-ev now" data-talk="nowpage" data-k="${esc(k)}">${nbFace(f, 'nb-av sm')}<span><b>${esc(f.title)}</b> updated their /now page${c.added?.[0] ? `: <i>${esc(clipT(c.added[0], 70))}</i>` : ''}</span></button>`);
     const head = n ? `${n} new ${n === 1 ? 'post' : 'posts'} from ${ppl.size} ${ppl.size === 1 ? 'person' : 'people'}${first ? ' this week' : ''}` : `Nothing new yet${first ? '' : '. Here’s the last two weeks.'}`;
     // The news, as counts; click one to see who
@@ -12387,7 +12389,7 @@
     const talkLabel = [replies ? count(replies, 'blog reply', 'blog replies') : '', links ? count(links, 'mention', 'mentions') : ''].filter(Boolean).join(', ');
     const news = [
       events.length ? `<button data-talk="nbnews" data-k="talk" aria-expanded="${open === 'talk'}">${talkLabel}</button>` : '',
-      yours ? `<button data-talk="tab" data-tab="posts" title="Replies to your posts on Mastodon and Bluesky">${count(yours, 'reply', 'replies')} to you</button>` : '',
+      yours ? `<button data-talk="tab" data-tab="replies" title="See the new replies to you on Mastodon and Bluesky">${count(yours, 'new reply', 'new replies')} to you</button>` : '',
       nows.length ? `<button data-talk="nbnews" data-k="now" aria-expanded="${open === 'now'}">${count(nows.length, '/now update', '/now updates')}</button>` : '',
     ].filter(Boolean);
     const detail = open === 'talk' && events.length ? `<div class="nb-evs">${events.slice(0, 6).join('')}${events.length > 6 ? `<button class="nb-ev more" data-talk="nbonly" data-k="talk">${events.length - 6} more conversations</button>` : ''}</div>`
