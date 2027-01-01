@@ -7125,6 +7125,38 @@ body.welcome[data-marks="count"] .nav .count, body.welcome[data-marks="count"] .
 .wt-a { display: block; font-size: 12px; color: var(--muted); line-height: 1.4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wt-n { margin: 6px 0; font-size: 12.5px; line-height: 1.4; color: var(--muted); }
 .wt-m { font-size: 13px; margin: 2px 0 6px; }
+/* message them privately: the button on the card, and the conversation that takes the card's place */
+.pm-go { display: flex; width: 100%; box-sizing: border-box; align-items: center; justify-content: center; gap: 8px; margin: 14px 0 0; padding: 11px 14px; border: 0; border-radius: 12px; background: var(--accent); color: var(--on-accent, #fff); font: inherit; font-weight: 600; font-size: 14.5px; line-height: 1.25; cursor: pointer; }
+.pm-go svg { width: 16px; height: 16px; flex: none; } .pm-go:disabled { opacity: .55; cursor: default; }
+.pm-go.q { background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--ink); }
+.pm-u { margin: 7px 0 0; text-align: center; font-size: 12.5px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
+.ux-wc.pm-on > :not(#pmPane):not(.ux-grip) { display: none; }
+/* short windows and the iPhone keyboard: the messages give way, the box and Send don't */
+.ux-wc.pm-on { display: flex; flex-direction: column; overflow: hidden; } .ux-wc.pm-on > .ux-grip { flex: none; }
+.ux-wc.pm-on > #pmPane { display: flex; flex-direction: column; min-height: 0; } .pm-h, #pmFoot { flex: none; }
+.pm-h { display: flex; align-items: center; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--line); position: relative; }
+.pm-h .nb-av { width: 38px; height: 38px; flex: none; } .pm-h > div { min-width: 0; flex: 1; padding-right: 30px; }
+.pm-h b { display: block; font-family: var(--font-read); font-weight: 600; font-size: 17px; line-height: 1.25; }
+.pm-h .gd-x { top: 2px; right: -6px; }
+.pm-s { display: flex; align-items: center; gap: 5px; font-size: 12.5px; color: var(--muted); } .pm-s svg { width: 12px; height: 12px; flex: none; } .pm-s span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pm-b { all: unset; cursor: pointer; font-size: 24px; line-height: 1; padding: 6px 10px 8px; margin: 0 -6px 0 -10px; border-radius: 8px; } .pm-b:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+.pm-t { display: flex; flex-direction: column; gap: 7px; padding: 8px 0 12px; flex: 0 1 auto; min-height: 48px; max-height: min(46vh, 400px); overflow-y: auto; overscroll-behavior: contain; }
+.pm-t > * { flex: none; } .pm-t .msg-bt { font-size: 14.5px; } .pm-t .msg-b small { font-size: 11.5px; }
+.pm-v { display: flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--muted); padding: 0 8px; } .pm-v svg { width: 12px; height: 12px; flex: none; } .pm-v .linkish { font-size: inherit; }
+.pm-none { margin: 12px 0; text-align: center; font-size: 13px; line-height: 1.45; color: var(--muted); }
+.pm-c { border: 1px solid var(--line); border-radius: 16px; background: var(--bg); padding: 10px 12px 9px; } .pm-c:focus-within { border-color: var(--accent); }
+/* (the dark looks color every text box: these sit in a box of their own) */
+.ux-wc .pm-c textarea, .ux-wc .pm-c input { background: none !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; }
+.pm-c textarea, .pm-c input { all: unset; box-sizing: border-box; display: block; width: 100%; font-size: 14.5px; line-height: 1.45; color: var(--ink); overflow-wrap: anywhere; white-space: pre-wrap; } .pm-c textarea { min-height: 44px; overflow-y: auto; } .pm-c input { white-space: nowrap; flex: 1; }
+.pm-c textarea::placeholder { color: var(--muted); } .sheet-like .pm-c textarea, .sheet-like .pm-c input { font-size: 16px; }
+.pm-sub { display: flex; align-items: baseline; gap: 8px; font-size: 13.5px; padding-bottom: 7px; margin-bottom: 8px; border-bottom: 1px solid var(--line); } .pm-sub span { color: var(--muted); }
+.pm-f { display: flex; align-items: center; gap: 8px; margin-top: 8px; } .pm-n { flex: 1; text-align: right; font-size: 12px; color: var(--muted); } .pm-n.over { color: var(--danger); font-weight: 600; }
+.pm-w { display: flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: none; color: var(--ink); font: inherit; font-size: 13px; line-height: 1; border-radius: 99px; padding: 8px 11px; cursor: pointer; white-space: nowrap; } .pm-w svg { width: 14px; height: 14px; } .pm-w.one { border-color: transparent; padding-left: 2px; color: var(--muted); cursor: default; }
+.pm-send { border: 0; border-radius: 99px; background: var(--accent); color: var(--on-accent, #fff); font: inherit; font-weight: 600; font-size: 13.5px; line-height: 1; padding: 10px 16px; cursor: pointer; } .pm-send:disabled { opacity: .55; }
+.pm-m { border: 1px solid var(--line); border-radius: 16px; background: var(--surface); box-shadow: 0 14px 40px -14px rgba(0, 0, 0, .5); padding: 6px; margin-bottom: 8px; } .pm-m h6 { margin: 7px 10px 5px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.pm-o { all: unset; box-sizing: border-box; width: 100%; cursor: pointer; display: grid; grid-template-columns: 20px minmax(0, 1fr) 18px; gap: 10px; padding: 9px 10px; border-radius: 11px; } .pm-o[aria-checked="true"], .pm-o:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); } .pm-o:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); } .pm-o:disabled { opacity: .6; cursor: default; background: none; }
+.pm-o svg { width: 18px; height: 18px; margin-top: 1px; } .pm-o b { display: block; font-size: 14px; font-weight: 600; } .pm-o small { display: block; font-size: 12.5px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
+.pm-go:focus-visible, .pm-w:focus-visible, .pm-send:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .ux-st { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 14px 0 8px; }
 .ux-st div { background: color-mix(in srgb, var(--ink) 4%, transparent); border-radius: 12px; padding: 10px; }
 .ux-st b { display: block; font-family: var(--font-read); font-weight: 600; font-size: 19px; }
