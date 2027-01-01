@@ -1260,7 +1260,7 @@
     if (S.q) return ['No matches', 'Try a different word, or clear the search.'];
     if (S.view === 'email' && ['drafts', 'later'].includes(mailFolder())) return ['', ''];
     if (S.view === 'email') return MAIL.account ? (S.unreadOnly ? ['No unread email', 'Switch to “All” to see email you’ve read, or press Refresh.'] : ['No email yet', 'Press Refresh to check your inbox.']) : ['', ''];
-    if (S.view === 'videos' && musicOn()) return ['No music yet', 'Tap ♪ on any of Your channels above to mark it as music. Its videos show up here, ready to play one after another.'];
+    if (S.view === 'videos' && musicOn()) return ['No music yet', 'Tap ♪ next to a channel above to mark it as music. Its videos show up here, ready to play one after another.'];
     if (S.view === 'videos') return S.vchan && S.unreadOnly ? ['You’ve watched everything from this channel', 'Switch to “All videos” to see them again.'] : S.unreadOnly && S.items.some(isVideoItem) ? ['You’ve watched everything', 'Switch to “All videos” to see the ones you’ve watched.'] : ['No videos yet', 'Follow a channel to start with above, or paste any YouTube channel’s address, or a link to one of its videos, into Add feed. Channels the people you read share show up above too.'];
     if (S.view === 'saved') return S.laterF === 'done' ? ['Nothing done yet', 'Check off a story you’ve finished and it moves here.'] : S.laterF && S.items.some(i => i.saved) ? ['Nothing here', S.laterF === 'week' ? 'You haven’t saved anything this week.' : `Nothing to get to is labeled ${laterName(S.laterF)}.`] : ['Nothing saved yet', 'Press the bookmark on any story to keep it here.'];
     if (S.view === 'recent') return ['Nothing read yet', 'Stories you open show up here, newest first.'];
@@ -1771,7 +1771,7 @@
     if (isPeopleHome()) { $('list').innerHTML = peopleHomeHtml(visible()); return; }
     if (chInList()) { const html = `<section class="lvtoday" aria-label="Channel">${chHtml(chOpen())}</section>`; if (!lvRedraw(html)) $('list').innerHTML = html; return; }
     const all = visible(), list = all.slice(0, S.shown);
-    const brief = S.view === 'email' ? mailBarHtml() : S.view === 'videos' ? (musicOn() && musicList().length ? `<div class="mu-bar"><button class="btn primary" type="button" data-music="all">▶ Play all</button><button class="btn" type="button" data-music="shuffle">⤮ Shuffle</button></div>` : '') + (S.q || S.vchan || musicOn() ? '' : liveTodayHtml()) + myChannelsHtml() + (S.q || S.vchan || musicOn() ? '' : findChannelsHtml() + starterChannelsHtml() + sharedChannelsHtml()) : quietNoteHtml() + todayTopHtml() + waitingHtml();
+    const brief = S.view === 'email' ? mailBarHtml() : S.view === 'videos' ? (musicOn() && musicList().length ? `<div class="mu-bar"><button class="btn primary" type="button" data-music="all">▶ Play all</button><button class="btn" type="button" data-music="shuffle">⤮ Shuffle</button></div>` : '') + (S.q || S.vchan || musicOn() ? '' : (liveTodayHtml() || findFormHtml(true)) + findChannelsHtml() + starterChannelsHtml()) + myChannelsHtml() : quietNoteHtml() + todayTopHtml() + waitingHtml();
     const older = S.view === 'email' ? '' : olderHtml(new Set(all.map(i => i.id)));
     if (!list.length) {
       const [t, d] = emptyText();
@@ -2392,7 +2392,7 @@
         <p>The best way to find people is through people. Many writers keep a <b>blogroll</b>, a list of other blogs they read. <button class="b-link" data-view="discover">Discover</button> reads the blogrolls of everyone you follow and suggests who they recommend.</p>
         <p><b>Search for a topic.</b> Open <button class="b-link" data-view="search">Search</button> and type anything you care about, like <code>gardening</code> or <code>film photography</code>. Besides what you already follow, it shows blogs and personal sites writing about it, fresh posts from the small web, the news and what people are saying, with a <b>Follow</b> button on each site.</p>
         <p><b>Feeling adventurous?</b> Press <b>I’m feeling lucky</b> in Search. With a few words typed, it opens the best page about them on a personal site. With the box empty, it opens a random new post from someone you don’t follow yet. Each one opens right in the app; like it, and follow the writer.</p>
-        <p>You can also <button class="b-link" data-fr-start>pick writers by topic</button>, and find people who make videos with <b>Find channels</b> at the top of Videos.</p>
+        <p>You can also <button class="b-link" data-fr-start>pick writers by topic</button>, and find people who make videos with <b>Find channels</b> in the box at the top of Videos.</p>
         <p>A few directories of personal sites, too: <a href="https://ooh.directory/">ooh.directory</a>, <a href="https://blogroll.org/">blogroll.org</a>, <a href="https://personalsit.es/">personalsit.es</a> and <a href="https://indieblog.page/">indieblog.page</a>.</p></section>
 
       <section class="g-sec" id="g-posse"><h2>Start your own site</h2>
@@ -2458,7 +2458,7 @@
         <dl class="g-defs">
           <dt>Today</dt><dd>A morning paper: a short briefing, then everything new from the last day. Under the briefing, <b>Waiting for you</b> lists only what’s for you: replies, comments and links to your posts, messages, emails from people and the post you were writing. Tap a line to go right to it. When nothing is waiting, it isn’t there.</dd>
           <dt>People</dt><dd>Only individuals writing on their own sites. Use “Choose who’s here” to say who counts.</dd>
-          <dt>Videos</dt><dd>YouTube, PeerTube and other channels you follow, and video podcasts, kept out of Today. At the top is what those YouTube channels have live or premiering, now or next, with a bell for a reminder. Under it is a calendar: pick a day to see what was on, with a dot on what you haven’t watched. Live streams and premieres go back 30 days, <b>All videos</b> as far as the channels’ feeds do. Videos play in the app, and a small player keeps playing while you move around; drag it to any corner. Turn on <b>Play next</b> under a channel’s video to go on to its next one by itself. <b>Find channels</b> at the top finds new ones.</dd>
+          <dt>Videos</dt><dd>YouTube, PeerTube and other channels you follow, and video podcasts, kept out of Today. At the top is what those YouTube channels have live or premiering, now or next, with a bell for a reminder. Under it is a calendar: pick a day to see what was on, with a dot on what you haven’t watched. Live streams and premieres go back 30 days, <b>All</b> as far as the channels’ feeds do. Videos play in the app, and a small player keeps playing while you move around; drag it to any corner. Turn on <b>Play next</b> under a channel’s video to go on to its next one by itself. <b>Find channels</b>, in the same box, finds new ones by topic. Under it are your channels: tap one to see only its videos, or <b>All channels</b> to search them and pick your favorites.</dd>
           <dt>Morning Edition</dt><dd>Yesterday’s reading laid out as a front page.</dd>
           <dt>Email</dt><dd>Read and answer one mailbox of your own, beside everything else. Newsletters, stores and services are kept apart from people.</dd>
         </dl>
@@ -4902,9 +4902,9 @@
   }
 
   // ---- Channels your people share: YouTube videos in the posts of the people you read, grouped by the channel
-  // that made them (YouTube's oEmbed says who), most-shared first. Channels you already follow are left out.
-  const VID = { info: new Map(), asked: new Set(), busy: false, added: new Set(), err: {}, more: false };
-  document.addEventListener('click', e => { if (e.target.closest('[data-vmore]')) { VID.more = true; renderList(); } });
+  // that made them (YouTube's oEmbed says who), most-shared first. Channels you already follow are left out. In Discover
+  // only: David took it off Videos (Jan 1, 2027), which had grown too long above the videos themselves.
+  const VID = { info: new Map(), asked: new Set(), busy: false, added: new Set(), err: {} };
   const isYouTubeFeed = f => /youtube\.com\//.test(f?.url || '');
   function sharedVideos() {
     const since = Date.now() - 60 * DAY, out = new Map(); // video id → { feeds: Set, item, date }
@@ -4926,7 +4926,7 @@
     VID.busy = true; need.forEach(id => VID.asked.add(id));
     try { for (const v of await invoke('video_channels', { ids: need })) VID.info.set(v.id, v); } catch {}
     VID.busy = false;
-    if (S.view === 'videos' || S.view === 'discover') renderList();
+    if (S.view === 'discover') renderList();
   }
   function sharedChannelsHtml() {
     const shared = sharedVideos();
@@ -4941,13 +4941,11 @@
       v.feeds.forEach(x => c.feeds.add(x)); c.videos.push({ id, title: info.title, date: v.date });
       chans.set(info.channel_url, c);
     }
-    const all = [...chans.values()].sort((a, b) => b.feeds.size - a.feeds.size || b.videos.length - a.videos.length).slice(0, 6);
-    // in Videos a compact row of three (more on request), so the videos from your channels show without scrolling (Nov 23)
-    const inVid = S.view === 'videos', more = inVid && !VID.more && all.length > 3, list = more ? all.slice(0, 3) : all;
+    const list = [...chans.values()].sort((a, b) => b.feeds.size - a.feeds.size || b.videos.length - a.videos.length).slice(0, 6);
     if (!list.length) return VID.busy ? '<section class="vchans"><h3>Channels your people share</h3><p class="note">Looking up the videos in the posts you read…</p></section>' : '';
     // each person once, by name: a person with two feeds ("Posts", "Atom Feed") counts once (David, Nov 23)
     const who = c => { const names = [...new Set([...c.feeds].map(id => (feedById(personId(id)) || feedById(id))?.title).filter(Boolean))]; return names.length > 2 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more` : names.join(' and '); };
-    return `<section class="vchans${inVid ? ' compact' : ''}"><div class="vchans-head"><h3>Channels your people share</h3>${more ? `<button class="linkish" type="button" data-vmore>Show ${all.length - 3} more</button>` : ''}</div><p class="note" title="${esc(CUES.vchans)}">YouTube channels whose videos turned up in the posts of people you read.</p><div class="vchan-row">${list.map(c => {
+    return `<section class="vchans"><h3>Channels your people share</h3><p class="note" title="${esc(CUES.vchans)}">YouTube channels whose videos turned up in the posts of people you read.</p><div class="vchan-row">${list.map(c => {
       const v = c.videos.sort((a, b) => b.date.localeCompare(a.date))[0];
       return `<article class="vchan"><button class="vchan-pic" type="button" data-vplay="${esc(v.id)}" title="Play “${esc(v.title)}”"><img src="https://i.ytimg.com/vi/${esc(v.id)}/mqdefault.jpg" alt="" loading="lazy" referrerpolicy="no-referrer"></button>
         <div class="vchan-body"><b>${esc(c.name)}</b><span>Shared by ${esc(who(c))}</span>
@@ -4976,7 +4974,7 @@
   // ---- Find channels (David, Nov 30: "looking for more video content"): a topic → channels from personal sites
   // (Marginalia finds the sites, the app spots the owner's own YouTube or PeerTube channel on each) and on PeerTube
   // (Sepia Search). A few recent videos each, so you see what you'd get, and Follow.
-  const VF = { q: '', busy: false, res: null, err: '', more: false };
+  const VF = { q: '', busy: false, res: null, err: '', n: 0 };
   const vfFollowing = url => VID.added.has(url) || S.feeds.some(f => f.url === url);
   function findChannelsHtml() {
     const r = VF.res;
@@ -4989,24 +4987,26 @@
         ${c.kind === 'youtube' && c.site ? `<button class="linkish vf-site" type="button" data-vfopen="https://${esc(c.site)}/">Visit ${esc(c.site)}</button>` : ''}</div>`; };
     const group = (title, note, list, err) => !list.length && !err ? `<h4>${esc(title)}</h4><p class="note">None found for this topic.</p>`
       : `<h4>${esc(title)}</h4><p class="note">${esc(err || note)}</p>${list.length ? `<div class="vf-list">${list.map(chan).join('')}</div>` : ''}`;
-    return `<section class="vchans vfind"><div class="vchans-head"><h3>Find channels</h3>${r ? '<button class="linkish" type="button" data-vfclear>Clear</button>' : ''}</div>
-      <form class="vf-form" id="vfForm"><input id="vfQ" type="search" placeholder="A topic: woodworking, birding, synths…" value="${esc(VF.q)}" aria-label="Find channels about a topic" autocomplete="off">
-        <button class="btn" type="submit"${VF.busy ? ' disabled' : ''}>${VF.busy ? 'Looking…' : 'Find'}</button></form>
+    if (!r && !VF.busy && !VF.err) return '';
+    return `<section class="vchans vfind"><div class="vchans-head"><h3>${VF.busy || !VF.q ? 'Find channels' : `Channels about “${esc(VF.q)}”`}</h3><button class="linkish" type="button" data-vfclear>Close</button></div>
       ${VF.busy ? '<p class="note">Looking through personal sites and PeerTube. This takes a few seconds.</p>' : VF.err ? `<p class="note">${esc(VF.err)}</p>` : ''}
       ${r && !VF.busy ? group('From personal sites', 'People with their own website who also make videos, found with Marginalia, the search for the small web.', r.small, r.small_error)
         + group('On PeerTube', 'The independent video network, run by people and small groups. Found with Sepia Search.', r.peertube, r.peertube_error) : ''}</section>`;
   }
+  // The field itself: at the foot of the live and calendar box (David, Jan 1: "integrated much smaller"), or on its own
+  // line when that box isn't there
+  const findFormHtml = alone => `<form class="vf-form${alone ? ' alone' : ''}" id="vfForm" role="search"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input id="vfQ" type="search" enterkeyhint="search" placeholder="Find channels" title="Type a topic, like woodworking or birding, and press Return" value="${esc(VF.q)}" aria-label="Find channels about a topic" autocomplete="off"></form>`;
   async function findChannels(q) {
     q = (q || '').trim(); if (q.length < 2) { $('vfQ')?.focus(); return; }
-    VF.q = q; VF.busy = true; VF.err = ''; renderList();
-    try { VF.res = await invoke('find_channels', { query: q }); }
-    catch (e) { VF.err = msg(e); VF.res = null; }
-    finally { VF.busy = false; }
+    const n = ++VF.n; VF.q = q; VF.busy = true; VF.err = ''; VF.res = null; renderList();
+    let res = null, err = ''; try { res = await invoke('find_channels', { query: q }); } catch (e) { err = msg(e); }
+    if (n !== VF.n) return; // closed, or another topic asked for, in the meantime
+    VF.res = res; VF.err = err; VF.busy = false;
     if (S.view === 'videos') renderList();
   }
   document.addEventListener('submit', e => { if (e.target.id !== 'vfForm') return; e.preventDefault(); findChannels($('vfQ').value); });
   document.addEventListener('click', e => {
-    if (e.target.closest?.('[data-vfclear]')) { VF.res = null; VF.q = ''; VF.err = ''; renderList(); return; }
+    if (e.target.closest?.('[data-vfclear]')) { VF.n++; VF.busy = false; VF.res = null; VF.q = VF.err = ''; if ($('vfQ')) $('vfQ').value = ''; renderList(); return; }
     const o = e.target.closest?.('[data-vfopen]'); if (o && isWeb(o.dataset.vfopen)) invoke('open_external', { url: o.dataset.vfopen }).catch(err => status(msg(err), true));
   });
   async function followChannel(b) {
@@ -5015,7 +5015,10 @@
     catch (e) { VID.err[url] = msg(e); status(msg(e), true); b.disabled = false; b.textContent = 'Follow'; }
     renderList();
   }
-  // Your channels: every channel with videos here, favorites (starred) first. Tap one to see only its videos.
+  // Your channels: one line right above the videos (David, Jan 1: "needs an overhaul"). Favorites (starred) first, then
+  // the ones with something new; tap one to see only its videos. "All channels" opens the whole list, with a field to
+  // find one, ☆ for favorites and ♪ for Music.
+  const MC = { open: false, q: '' };
   const favChannels = () => Array.isArray(S.prefs.favChannels) ? S.prefs.favChannels : [];
   // ---- Music (Mac, David, Dec 12): channels you mark with ♪ make up Videos › Music, which plays as a playlist in
   // the corner player while you read. Kept in prefs (S.prefs.musicChannels: feed addresses), so it syncs.
@@ -5041,19 +5044,33 @@
       by.set(f.id, c);
     }
     if (by.size < 2 && !S.vchan && !musicOn()) return '';
-    const favs = favChannels(), rank = c => { const k = favs.indexOf(c.f.url); return k < 0 ? 1e6 : k; };
-    const list = [...by.values()].sort((a, b) => rank(a) - rank(b) || (b.latest.date || '').localeCompare(a.latest.date || ''));
-    const pic = c => { const id = ytId(c.latest.link || ''); const src = isWeb(c.latest.image) ? c.latest.image : id ? `https://i.ytimg.com/vi/${id}/mqdefault.jpg` : '';
-      return src ? `<img src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span class="mc-letter" style="--h:${tileFor(c.f).split('|')[0]}">${esc((c.f.title || '?').trim()[0] || '?')}</span>`; };
-    const mus = c => musicChannels().includes(c.f.url);
-    const tile = c => { const fav = favs.includes(c.f.url), on = String(S.vchan) === String(c.f.id);
-      return `<div class="mychan${on ? ' on' : ''}${fav ? ' is-fav' : ''}"><button class="mc-pick" type="button" data-vchan="${esc(c.f.id)}" title="${on ? 'Show every channel' : `Show only ${esc(c.f.title)}`}" aria-pressed="${on}">
-        <span class="mc-pic">${pic(c)}${c.n ? `<span class="mc-n">${c.n}</span>` : ''}</span><span class="mc-name">${esc(c.f.title)}</span></button>
-        <button class="mc-star" type="button" data-vfav="${esc(c.f.url)}" title="${fav ? 'Remove from favorites' : 'Favorite: keep this channel first'}" aria-label="${fav ? `Remove ${esc(c.f.title)} from favorites` : `Favorite ${esc(c.f.title)}`}" aria-pressed="${fav}">${fav ? '★' : '☆'}</button>${IOS ? '' : `<button class="mc-music" type="button" data-vmusic="${esc(c.f.url)}" title="${mus(c) ? 'Not music: take it out of Music' : 'This is music: add its videos to Music'}" aria-label="${mus(c) ? `Take ${esc(c.f.title)} out of Music` : `Add ${esc(c.f.title)} to Music`}" aria-pressed="${mus(c)}">♪</button>`}</div>`; };
-    const cur = S.vchan && feedById(S.vchan);
-    return `<section class="mychans"><div class="mc-head"><h3>Your channels</h3><span class="note" title="${esc(CUES.favchan)}">${musicOn() ? 'Tap ♪ on a channel to put its videos in Music, or to take them out.' : favs.length ? 'Your favorites come first.' : 'Tap ☆ to make a channel a favorite. Favorites come first.'}</span>${cur ? `<button class="linkish" type="button" data-vchan="">Show every channel</button>` : ''}</div>
-      <div class="mc-row">${list.map(tile).join('')}</div></section>`;
+    const favs = favChannels(), music = musicChannels(), rank = c => { const k = favs.indexOf(c.f.url); return k < 0 ? 1e6 : k; };
+    const all = [...by.values()].sort((a, b) => rank(a) - rank(b) || (b.latest.date || '').localeCompare(a.latest.date || ''));
+    const isOn = c => String(S.vchan) === String(c.f.id), isFav = c => favs.includes(c.f.url), isMus = c => music.includes(c.f.url);
+    const pic = c => { const id = ytId(c.latest.link || ''), src = isWeb(c.latest.image) ? c.latest.image : id ? `https://i.ytimg.com/vi/${id}/mqdefault.jpg` : '';
+      return `<span class="mc-pic">${src ? `<img src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span class="mc-letter" style="--h:${tileFor(c.f).split('|')[0]}">${esc((c.f.title || '?').trim()[0] || '?')}</span>`}</span>`; };
+    const dot = c => c.n ? '<i class="mc-dot" role="img" aria-label="Something you haven’t watched"></i>' : '';
+    const pick = (c, cls, inner) => `<button class="${cls}" type="button" data-vchan="${esc(c.f.id)}" data-lvkey="${esc(c.f.id)}" title="${isOn(c) ? 'Show every channel' : `Show only ${esc(c.f.title)}`}" aria-pressed="${isOn(c)}">${inner}</button>`;
+    // the line: the one you picked, favorites, then what's new, up to 12
+    const near = musicOn() ? all.filter(isMus) : [...all.filter(isOn), ...all.filter(c => !isOn(c) && (isFav(c) || c.n))].slice(0, 12);
+    const open = MC.open || (musicOn() && !near.length), cur = S.vchan && feedById(S.vchan);
+    const row = c => `<div class="mc-item" data-lvkey="${esc(c.f.id)}" data-mcname="${esc((c.f.title || '').toLowerCase())}"${MC.q && !(c.f.title || '').toLowerCase().includes(MC.q) ? ' hidden' : ''}>${pick(c, 'mc-pick', `${pic(c)}<span class="mc-who"><b>${esc(c.f.title)}</b><small>${dot(c)}${esc(lvDay(new Date(c.latest.date || 0).getTime()))}</small></span>`)}
+        ${IOS ? '' : `<button class="mc-act mc-music" type="button" data-vmusic="${esc(c.f.url)}" title="${isMus(c) ? 'Not music: take it out of Music' : 'This is music: add its videos to Music'}" aria-label="${isMus(c) ? `Take ${esc(c.f.title)} out of Music` : `Add ${esc(c.f.title)} to Music`}" aria-pressed="${isMus(c)}">♪</button>`}<button class="mc-act mc-star" type="button" data-vfav="${esc(c.f.url)}" title="${isFav(c) ? 'Remove from favorites' : 'Favorite: keep this channel first'}" aria-label="${isFav(c) ? `Remove ${esc(c.f.title)} from favorites` : `Favorite ${esc(c.f.title)}`}" aria-pressed="${isFav(c)}">${isFav(c) ? '★' : '☆'}</button></div>`;
+    return `<section class="mychans" aria-label="Your channels"><div class="mc-line"><button class="mc-chip mc-all" type="button" data-mcall aria-expanded="${open}" title="${esc(CUES.favchan)}">All channels<span aria-hidden="true">${open ? '▴' : '▾'}</span></button><div class="mc-row">${near.map(c => pick(c, 'mc-chip', `${pic(c)}<span class="mc-name">${isFav(c) ? '<span class="mc-fav" aria-label="Favorite">★</span> ' : ''}${esc(c.f.title)}</span>${dot(c)}`)).join('')}</div></div>
+      ${open ? `<div class="mc-panel"><div class="mc-find"><input id="mcQ" type="search" placeholder="Find one of your channels" aria-label="Find one of your channels" autocomplete="off" value="${esc(MC.q)}"><span class="note">☆ keeps a channel first${IOS ? '' : ', ♪ adds it to Music'}</span></div><div class="mc-list">${all.map(row).join('')}</div><p class="note mc-none"${MC.q && !all.some(c => (c.f.title || '').toLowerCase().includes(MC.q)) ? '' : ' hidden'}>No channel by that name.</p></div>` : ''}
+      ${cur ? `<div class="mc-cur"><span>Only <b>${esc(cur.title)}</b></span>${chCan(cur) ? `<button class="linkish" type="button" data-mcpage="${esc(cur.id)}">Open its page</button>` : ''}<button class="linkish" type="button" data-vchan="">Show all</button></div>` : ''}</section>`;
   }
+  document.addEventListener('click', e => {
+    if (e.target.closest?.('[data-mcall]')) { MC.open = !MC.open; MC.q = ''; renderList(); if (MC.open && !IOS) $('mcQ')?.focus({ preventScroll: true }); return; }
+    const p = e.target.closest?.('[data-mcpage]'); if (p) chGo(p.dataset.mcpage);
+  });
+  // typing only hides and shows rows, so the field is never redrawn under your fingers
+  document.addEventListener('input', e => {
+    if (e.target.id !== 'mcQ') return;
+    MC.q = e.target.value.trim().toLowerCase(); let n = 0;
+    for (const x of document.querySelectorAll('.mc-item')) { x.hidden = !!MC.q && !x.dataset.mcname.includes(MC.q); if (!x.hidden) n++; }
+    const none = document.querySelector('.mc-none'); if (none) none.hidden = n > 0;
+  });
   // Favorite channels also sit in the sidebar under Videos: one tap opens Videos showing just that channel
   // Favorite channels fold away under their own heading, like a feed folder (remembered on this device)
   const favsFolded = () => store.get('vfavFolded') === '1';
@@ -5109,7 +5126,7 @@
     S.prefs.favChannels = on ? favs.filter(u => u !== url) : [...favs, url];
     savePrefs();
     const f = S.feeds.find(x => x.url === url);
-    status(on ? `${f?.title || 'That channel'} is no longer a favorite.` : `${f?.title || 'That channel'} is a favorite. It stays first in Your channels and in the sidebar under Videos.`);
+    status(on ? `${f?.title || 'That channel'} is no longer a favorite.` : `${f?.title || 'That channel'} is a favorite. It stays first above your videos and in the sidebar under Videos.`);
     renderList(); renderRail();
   }
   // a shared video plays in a small window over the list
@@ -5150,7 +5167,7 @@
     const pt = e.target.closest('[data-ptplay]'); if (pt) { e.preventDefault(); playPeerTube(pt.dataset.ptplay, pt.dataset.vtitle); return; }
     const st = e.target.closest('[data-vfav]'); if (st) { e.preventDefault(); toggleFavChannel(st.dataset.vfav); return; }
     const mu = e.target.closest('[data-vmusic]'); if (mu) { e.preventDefault(); toggleMusicChannel(mu.dataset.vmusic); return; }
-    const ch = e.target.closest('[data-vchan]'); if (ch) { e.preventDefault(); const v = ch.dataset.vchan; S.vchan = v && String(S.vchan) !== v ? v : null; S.shown = 60; renderRail(); renderHead(); renderList(); $('listView').scrollTo({ top: 0 }); }
+    const ch = e.target.closest('[data-vchan]'); if (ch) { e.preventDefault(); const v = ch.dataset.vchan; S.vchan = v && String(S.vchan) !== v ? v : null; MC.open = false; MC.q = ''; S.shown = 60; renderRail(); renderHead(); renderList(); $('listView').scrollTo({ top: 0 }); }
   });
 
   // ---- Live today (David, Dec 24: "track my subscriptions that may go live"; Dec 25: "more lively", and premieres):
@@ -5242,16 +5259,13 @@
     if (t <= 0) return '<b class="lv-due">Starting any minute</b>';
     const d = Math.floor(t / 86400), h = Math.floor(t % 86400 / 3600), m = Math.floor(t % 3600 / 60);
     const parts = d ? [[d, 'day'], [h, 'hour'], [m, 'minute']] : h ? [[h, 'hour'], [m, 'minute']] : [[m, 'minute'], [t % 60, 'second']];
-    return parts.map(([n, w]) => `<span><b>${n}</b>${w}${n === 1 ? '' : 's'}</span>`).join('');
+    return `in ${parts.map(([n, w]) => `<b>${n}</b> ${w}${n === 1 ? '' : 's'}`).join(' ')}`;
   }
   setInterval(() => {
     const el = document.hidden ? null : document.querySelector('[data-lvcount]'); if (!el) return;
     const at = Number(el.dataset.lvcount), h = lvCountHtml(at); if (el.innerHTML !== h) el.innerHTML = h;
     if (at <= Date.now() && !el.dataset.asked) { el.dataset.asked = '1'; lvCheck(); }
   }, 1000);
-  // The big picture asks for YouTube's large still; older videos have none (YouTube sends a tiny gray one), so use the usual size
-  const lvBig = e => { const i = e.target; if (i.tagName === 'IMG' && i.dataset.lvbig && (e.type === 'error' || i.naturalWidth <= 120)) { const id = i.dataset.lvbig; LV_SMALL.add(id); delete i.dataset.lvbig; i.src = `https://i.ytimg.com/vi/${id}/hqdefault.jpg`; } };
-  document.addEventListener('load', lvBig, true); document.addEventListener('error', lvBig, true);
   const lvTag = x => x.s === 'live' ? `<i class="lv-tag">LIVE${x.p ? ' PREMIERE' : ''}</i>` : `<i class="lv-tag ${x.p ? 'prem' : 'sched'}">${x.p ? 'PREMIERE' : 'LIVE SOON'}</i>`;
   function lvBell(id, x, words) {
     const set = !!LV.rem[id];
@@ -5260,15 +5274,19 @@
   // where a video can play in place: its picture is swapped for the player (playNote)
   const lvSpot = (at, id, t) => `data-np="${at}:${esc(id)}" data-yt="${esc(id)}" data-src="" data-page="https://www.youtube.com/watch?v=${esc(id)}" data-vtitle="${esc(t || 'Video')}"`;
   const lvPlaying = () => npOn()?.closest('.lvtoday') ? npOn().dataset.np : '';
-  const LV_SMALL = new Set(); // videos with no large still
   const lvPlay = (id, x) => `type="button" data-lvplay="${esc(id)}" aria-label="${x.s === 'upcoming' ? 'Open' : 'Watch'} ${esc(x.t)}"`;
   // A live stream's chat, on YouTube: a small window of its own on the Mac, the YouTube app on iPhone and iPad
   const lvChatBtn = (id, cls) => `<button class="${cls}" type="button" data-lvchat="${esc(id)}" aria-label="Chat on YouTube" title="${IOS ? 'Open the stream on YouTube, with its chat' : 'Open this stream’s chat in a small window'}">Chat</button>`;
   const LV_STOP = '<button class="btn lv-stop" type="button" data-lvstop>Close</button>';
-  function lvHeroHtml([id, x]) {
-    const live = x.s === 'live', on = [lvChan(x), live && x.w ? `${lvNum(x.w)} watching` : '', live ? `started ${lvAgo(x.at)} ago` : `${lvDay(x.at)} at ${lvTime(x.at)}`].filter(Boolean).join(' · ');
-    return `<button class="lv-hero" data-lvkey="${esc(id)}" ${lvPlay(id, x)} ${lvSpot('top', id, x.t)}><img ${LV_SMALL.has(id) ? `src="https://i.ytimg.com/vi/${esc(id)}/hqdefault.jpg"` : `src="https://i.ytimg.com/vi/${esc(id)}/hq720.jpg" data-lvbig="${esc(id)}"`} alt="""" referrerpolicy="no-referrer"><span class="lv-top">${lvTag(x)}<span>YouTube</span></span><span class="lv-cap"><b>${esc(x.t)}</b><span>${esc(on)}</span></span></button>
-      <div class="lv-act">${lvPlaying() === 'top:' + id ? `<b>${esc(x.t)}</b>${live ? lvChatBtn(id, 'btn') : ''}${LV_STOP}` : live ? `<span class="lv-soon">On now</span>${lvChatBtn(id, 'btn')}<button class="btn primary" ${lvPlay(id, x)}>▶ Watch</button>` : `<div class="lv-count" data-lvcount="${x.at}" role="timer">${lvCountHtml(x.at)}</div>${x.at > Date.now() ? lvBell(id, x, true) : ''}`}</div>`;
+  // What's on now or next, in one slim row (David, Jan 1: "flexed in with the calendar"). It grows to the full width while it plays.
+  // Always three lines, so the page doesn't move when it takes turns.
+  function lvHeroHtml([id, x], turns, more) {
+    const live = x.s === 'live', playing = lvPlaying() === 'top:' + id, due = !live && x.at <= Date.now();
+    const on = [lvChan(x), live && x.w ? `${lvNum(x.w)} watching` : '', live ? '' : `${lvDay(x.at)} at ${lvTime(x.at)}`].filter(Boolean).join(' · ');
+    const many = turns.length > 1, words = many ? `${turns.findIndex(([k]) => k === id) + 1} of ${turns.length}` : `${more} more`;
+    return `<div class="lv-row lv-now" data-lvkey="${esc(id)}"><button class="lv-pic lv-hero" ${lvPlay(id, x)} ${lvSpot('top', id, x.t)}><img src="https://i.ytimg.com/vi/${esc(id)}/mqdefault.jpg" alt="" referrerpolicy="no-referrer"></button>
+      <div class="lv-body"><b title="${esc(x.t)}">${esc(x.t)}</b><span>${lvTag(x)}${esc(on)}</span>${live ? `<span>Started ${lvAgo(x.at)} ago</span>` : `<span class="lv-count" data-lvcount="${x.at}" role="timer">${lvCountHtml(x.at)}</span>`}</div>
+      <div class="lv-act">${more ? `<span class="lv-turn" role="group" aria-label="More that’s on or coming">${many && !playing ? '<button type="button" data-lvturn="-1" aria-label="Previous">‹</button>' : ''}<button class="lv-many" type="button" data-lvmore aria-expanded="${LV.more}" title="${LV.more ? 'Hide the list' : 'See them all'}">${words} <span aria-hidden="true">${LV.more ? '▴' : '▾'}</span></button>${many && !playing ? '<button type="button" data-lvturn="1" aria-label="Next">›</button>' : ''}</span>` : ''}<span class="lv-go">${live ? lvChatBtn(id, 'btn') : ''}${playing ? LV_STOP : live ? `<button class="btn primary" ${lvPlay(id, x)}>▶ Watch</button>` : due ? '' : lvBell(id, x, true)}</span></div></div>`;
   }
   const lvRowHtml = ([id, x]) => `<div class="lv-row" data-lvkey="${esc(id)}"><button class="lv-pic" ${lvPlay(id, x)} ${lvSpot('next', id, x.t)}><img src="https://i.ytimg.com/vi/${esc(id)}/mqdefault.jpg" alt="" loading="lazy" referrerpolicy="no-referrer"></button>
       <div class="lv-body"><b>${esc(x.t)}</b><span>${lvTag(x)}${x.s === 'live' ? (x.w ? `${esc(lvNum(x.w))} watching` : 'On now') : `${esc(lvDay(x.at))} ${esc(lvTime(x.at))}`}</span>${lvChanLink(lvFeed(x))}</div>
@@ -5317,7 +5335,7 @@
       if (LV.off === 0 || keys.some(k => k >= from && k <= to) || !keys.some(k => step < 0 ? k < from : k > to)) break;
     } while (true);
   }
-  const lvThumb = v => `<span class="lv-th${v.x && v.x.s !== 'ended' ? ` ${v.x.s}${v.x.p ? ' prem' : ''}` : v.seen ? ' seen' : ' new'}"><img src="https://i.ytimg.com/vi/${esc(v.id)}/mqdefault.jpg" alt="" loading="lazy" referrerpolicy="no-referrer"></span>`;
+  const lvThumb = (v, more) => `<span class="lv-th${v.x && v.x.s !== 'ended' ? ` ${v.x.s}${v.x.p ? ' prem' : ''}` : v.seen ? ' seen' : ' new'}"><img src="https://i.ytimg.com/vi/${esc(v.id)}/mqdefault.jpg" alt="" loading="lazy" referrerpolicy="no-referrer">${more ? `<em>+${more}</em>` : ''}</span>`;
   // A channel's name opens its page
   const lvChanLink = f => f ? `<button class="lv-chan" type="button" data-lvchan="${esc(f.id)}" title="Open ${esc(f.title)}’s page">${esc(f.title)}</button>` : '';
   function lvItemHtml(v) {
@@ -5332,44 +5350,43 @@
   // Not when the app's text is so big (⌘+) that the right side would be a sliver.
   const lvWide = () => isSplit() && innerWidth / (typePrefs.ui || 1) >= 1080;
   const lvBeside = () => LV.side && lvWide() && S.view === 'videos' && !S.q && !S.vchan && !musicOn() && lvOn();
-  const lvSeg = (name, a) => `<div class="lv-seg" role="group" aria-label="${name}">${a.map(([k, v, on, t]) => `<button type="button" data-lv${k}="${v}" aria-pressed="${on}">${t}</button>`).join('')}</div>`;
+  const lvSeg = (name, a) => `<div class="lv-seg ${a[0][0]}" role="group" aria-label="${name}">${a.map(([k, v, on, t]) => `<button type="button" data-lv${k}="${v}" aria-pressed="${on}">${t}</button>`).join('')}</div>`;
   // What's in the calendar: every video on show, by day, and which day is open
   function lvCal() {
     const every = lvAll(), some = every.some(v => v.x), plain = every.some(v => !v.x), all = LV.all || !some;
     const vids = all ? every : every.filter(v => v.x), R = lvRange(), today = lvPlus(Date.now(), 0), by = new Map();
     for (const v of vids) { const k = lvPlus(v.at, 0); if (by.has(k)) by.get(k).push(v); else by.set(k, [v]); }
-    const keys = [...by.keys()].filter(k => k >= R.from && k <= R.to).sort((a, b) => a - b);
-    // the open day: the one you picked; under the calendar also today, or the last day before it with something on
-    const sel = lvWide() ? (lvBeside() ? LV.sel : null) : LV.sel >= R.from && LV.sel <= R.to && LV.sel ? LV.sel : by.has(today) && keys.includes(today) ? today : keys.filter(k => k < today).pop() ?? keys[0] ?? null;
+    // the open day: only the one you picked, so your videos aren't pushed down the page (David, Jan 1)
+    const sel = lvWide() ? (lvBeside() ? LV.sel : null) : LV.sel && LV.sel >= R.from && LV.sel <= R.to ? LV.sel : null;
     const missed = vids.filter(v => (!v.seen || (LV.left && lvPlaying() === 'day:' + v.id)) && (!v.x || v.x.s === 'ended') && lvDays(v.at) >= -LV_BACK);
     return { every, all, both: some && plain, R, today, by, sel, missed };
   }
-  // The open day's videos (or everything not watched yet), ready to play. On the right side it has its own ×.
-  function lvOpenHtml({ all, both, by, sel, missed }, side) {
+  // The open day's videos (or everything not watched yet), ready to play, with a × to close it
+  function lvOpenHtml({ all, by, sel, missed }) {
     const open = LV.left ? missed.slice(0, LV.leftN) : by.get(sel) || [], near = sel != null && Math.abs(lvDays(sel)) < 2;
-    return `<div class="lv-sec lv-open"><div class="lv-head"><h4>${LV.left ? 'Not watched yet' : sel == null ? 'Nothing on these days' : near ? `${lvDay(sel)}<span>${esc(lvLong(sel))}</span>` : esc(lvLong(sel))}</h4>${side ? '<button class="icon lv-x" type="button" data-lvclose aria-label="Close" title="Close (Esc)">×</button>' : both ? lvKinds(all) : ''}</div>
-      ${open.map(lvItemHtml).join('') || (LV.left ? '<p class="note">You’ve watched everything from the last 30 days.</p>' : sel == null ? '' : `<p class="note">${all ? 'No videos' : 'Nothing live or premiering'} this day.</p>`)}
+    return `<div class="lv-sec lv-open"><div class="lv-head"><h4>${LV.left ? 'Not watched yet' : near ? `${lvDay(sel)}<span>${esc(lvLong(sel))}</span>` : esc(lvLong(sel))}</h4><button class="icon lv-x" type="button" data-lvclose aria-label="Close" title="Close">×</button></div>
+      ${open.map(lvItemHtml).join('') || (LV.left ? '<p class="note">You’ve watched everything from the last 30 days.</p>' : `<p class="note">${all ? 'No videos' : 'Nothing live or premiering'} this day.</p>`)}
       ${LV.left && missed.length > LV.leftN ? '<button class="linkish lv-more" type="button" data-lvleft="more">Show more</button>' : ''}</div>`;
   }
-  const lvKinds = all => lvSeg('Which videos', [['kind', 'live', !all, 'Live and premieres'], ['kind', 'all', all, 'All videos']]);
+  const lvKinds = all => lvSeg('Which videos', [['kind', 'live', !all, 'Live'], ['kind', 'all', all, 'All']]);
   function lvCalendarHtml() {
     const c = lvCal(), { every, all, both, R, today, by, sel, missed } = c, split = lvWide();
     if (!every.length) return '';
     const back = [...by.keys()].some(k => k < R.from), ahead = R.to < Math.max(today, ...by.keys()), left = LV.left && (!split || lvBeside());
     const cell = k => {
       const on = by.get(k) || [], d = new Date(k), out = k < R.from || k > R.to, todo = on.filter(v => !v.seen && (!v.x || v.x.s === 'ended')).length;
-      const show = LV.month ? [...on].sort((a, b) => a.seen - b.seen).slice(0, 1) : on.slice(0, 3), more = on.length - show.length;
+      const first = [...on].sort((a, b) => (b.x?.s === 'live') - (a.x?.s === 'live') || a.seen - b.seen)[0];
       const label = `${lvLong(k)}: ${on.length ? `${on.length} ${on.length === 1 ? 'video' : 'videos'}${todo ? `, ${todo} not watched` : ''}` : 'nothing'}`;
-      return `<button type="button" class="lv-day${k === today ? ' now' : ''}${out ? ' out' : ''}" data-lvday="${k}" aria-pressed="${k === sel && !left}" aria-label="${esc(label)}"${out || !on.length ? ' disabled' : ''}>${LV.month ? '' : `<span>${k === today ? 'Today' : esc(d.toLocaleDateString(undefined, { weekday: 'short' }))}</span>`}<b>${d.getDate()}</b>${out ? '' : show.map(lvThumb).join('')}${more && !out ? `<em>+${more}</em>` : ''}</button>`;
+      return `<button type="button" class="lv-day${k === today ? ' now' : ''}${out ? ' out' : ''}" data-lvday="${k}" aria-pressed="${k === sel && !left}" aria-label="${esc(label)}"${out || !on.length ? ' disabled' : ''}>${LV.month ? '' : `<span>${k === today ? 'Today' : esc(d.toLocaleDateString(undefined, { weekday: 'short' }))}</span>`}<b>${d.getDate()}</b>${out || !first ? '' : lvThumb(first, on.length - 1)}</button>`;
     };
     const from = R.grid ?? R.from, days = Array.from({ length: R.days }, (_, n) => lvPlus(from, n));
-    const title = LV.month ? `${esc(new Date(R.from).toLocaleDateString(undefined, { month: 'long' }))}<span>${new Date(R.from).getFullYear()}</span>`
+    const title = LV.month ? `${esc(new Date(R.from).toLocaleDateString(undefined, { month: 'long' }))}${lvYear(R.from) ? `<span>${new Date(R.from).getFullYear()}</span>` : ''}`
       : `${['Last week', 'This week', 'Next week'][LV.off + 1] || `${esc(lvWeek(R))}`}${Math.abs(LV.off) < 2 ? `<span>${esc(lvWeek(R))}</span>` : ''}`;
     const what = LV.month ? 'month' : 'week';
-    return `<div class="lv-sec"><div class="lv-head"><h4>${title}</h4>${lvSeg('Show a week or a month', [['span', 'week', !LV.month, 'Week'], ['span', 'month', LV.month, 'Month']])}<span class="lv-arrows"><button type="button" class="icon" data-lvgo="-1" aria-label="Earlier ${what}"${back ? '' : ' disabled'}>‹</button><button type="button" class="icon" data-lvgo="1" aria-label="Later ${what}"${ahead ? '' : ' disabled'}>›</button></span></div>
-      ${split && both ? `<div class="lv-kinds">${lvKinds(all)}</div>` : ''}${LV.month ? `<div class="lv-dows" aria-hidden="true">${days.slice(0, 7).map(k => `<span>${esc(new Date(k).toLocaleDateString(undefined, { weekday: 'short' }))}</span>`).join('')}</div>` : ''}<div class="${LV.month ? 'lv-month' : 'lv-week'}">${days.map(cell).join('')}</div></div>
-      ${split ? '' : lvOpenHtml(c)}
-      <div class="lv-foot">${LV.off < -1 ? `<button class="linkish" type="button" data-lvgo="0">Back to this ${what}</button>` : ''}<span>From YouTube, for the channels you follow. A stream that wasn’t scheduled shows up once it has started.</span>${left && !split ? '<button class="linkish" type="button" data-lvleft="off">Back to the calendar</button>' : missed.length && !left ? '<button class="linkish" type="button" data-lvleft="on">Everything you haven’t watched</button>' : ''}</div>`;
+    return `<div class="lv-sec"><div class="lv-head"><h4>${title}</h4>${both ? lvKinds(all) : ''}${lvSeg('Show a week or a month', [['span', 'week', !LV.month, 'Week'], ['span', 'month', LV.month, 'Month']])}<span class="lv-arrows"><button type="button" class="icon" data-lvgo="-1" aria-label="Earlier ${what}"${back ? '' : ' disabled'}>‹</button><button type="button" class="icon" data-lvgo="1" aria-label="Later ${what}"${ahead ? '' : ' disabled'}>›</button></span></div>
+      ${LV.month ? `<div class="lv-dows" aria-hidden="true">${days.slice(0, 7).map(k => `<span>${esc(new Date(k).toLocaleDateString(undefined, { weekday: 'short' }))}</span>`).join('')}</div>` : ''}<div class="${LV.month ? 'lv-month' : 'lv-week'}">${days.map(cell).join('')}</div></div>
+      ${split || (sel == null && !left) ? '' : lvOpenHtml(c)}
+      <div class="lv-foot">${findFormHtml()}${LV.off < -1 ? `<button class="linkish" type="button" data-lvgo="0">Back to this ${what}</button>` : missed.length && !left ? '<button class="linkish" type="button" data-lvleft="on">Unwatched</button>' : ''}<span title="From YouTube, for the channels you follow. A stream that wasn’t scheduled shows up once it has started."><i>From </i>YouTube</span></div>`;
   }
   // Videos is redrawn in place (David, Dec 25: "very jumpy"): only what changed is touched, so the pictures don't load
   // again, the page stays where it is, and a video playing in it plays on. False when it isn't on the page yet.
@@ -5394,7 +5411,7 @@
   function lvPaintSide(box) {
     let up = box.querySelector('.upnext');
     if (!lvBeside()) { if (up?.classList.contains('lv-side')) { if (up.contains(npOn())) leaveNoteVideo(); up.remove(); } return false; }
-    const ch = chOpen(), next = document.createElement('div'); next.innerHTML = ch ? chHtml(ch) : lvOpenHtml(lvCal(), true);
+    const ch = chOpen(), next = document.createElement('div'); next.innerHTML = ch ? chHtml(ch) : lvOpenHtml(lvCal());
     if (!up?.classList.contains('lv-side')) { up?.remove(); up = document.createElement('div'); up.className = 'upnext lvtoday lv-side'; box.appendChild(up); }
     lvKeepPlaying(up, next); lvMorph(up, next);
     box.classList.add('has-upnext');
@@ -5447,13 +5464,13 @@
       if (S.view !== 'videos' || (!byHand && !lvMayTurn())) return;
       LV.top = id; LV.topAt = Date.now() + (byHand ? 90e3 : 0); renderList();
     };
-    pic.onload = pic.onerror = () => { if (pic.naturalWidth <= 120) LV_SMALL.add(id); go(); }; setTimeout(go, 3000); pic.referrerPolicy = 'no-referrer';
-    pic.src = `https://i.ytimg.com/vi/${id}/${LV_SMALL.has(id) ? 'hqdefault' : 'hq720'}.jpg`;
+    pic.onload = pic.onerror = go; setTimeout(go, 3000); pic.referrerPolicy = 'no-referrer';
+    pic.src = `https://i.ytimg.com/vi/${id}/mqdefault.jpg`;
   }
   // Not while something plays, while you point at it or use its buttons, or while it's out of sight
   function lvMayTurn() {
-    const el = document.hidden || S.view !== 'videos' ? null : $('list').querySelector('.lvtoday .lv-hero');
-    if (!el || npOn() || !el.getClientRects().length || el.matches(':hover') || el.parentElement.querySelector('.lv-turn:hover, .lv-act:hover, .lv-hero:focus-visible, .lv-turn :focus-visible, .lv-act :focus-visible')) return false;
+    const el = document.hidden || S.view !== 'videos' ? null : $('list').querySelector('.lvtoday .lv-now');
+    if (!el || LV.more || npOn() || !el.getClientRects().length || el.matches(':hover') || el.querySelector(':focus-visible')) return false;
     return el.getBoundingClientRect().bottom > 120 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
   setInterval(() => {
@@ -5467,10 +5484,10 @@
     const now = Date.now(), next = lvNext(), turns = lvTurns(next), top = lvTop(turns);
     const cal = lvCalendarHtml(); if (!next.length && !cal) return '';
     // with turns to take, the list under it has them all and stays as it is while the top changes
-    const rest = turns.length > 1 ? next : next.slice(1), show = LV.more ? rest : rest.slice(0, 3);
-    return `<section class="lvtoday" aria-label="Live and premieres">${top ? lvHeroHtml(top) + (turns.length > 1 && lvPlaying() !== 'top:' + top[0] ? `<div class="lv-turn" role="group" aria-label="More at the top"><button type="button" data-lvturn="-1" aria-label="Previous">‹</button><span>${turns.indexOf(top) + 1} of ${turns.length}</span><button type="button" data-lvturn="1" aria-label="Next">›</button></div>` : '') : `<div class="lv-sec"><h3>Live and premieres</h3><p class="note">${LV.wait > now ? 'Couldn’t ask YouTube what’s on. The app tries again in a while.' : 'Nothing on or scheduled right now.'}</p></div>`}
-      ${rest.length ? `<div class="lv-sec"><h4>${rest.some(([, x]) => x.s === 'live') ? (turns.length > 1 ? 'On now, and up next' : 'Also on, and up next') : 'Up next'}</h4>${show.map(lvRowHtml).join('')}${rest.length > 3 ? `<button class="linkish lv-more" type="button" data-lvmore aria-expanded="${LV.more}">${LV.more ? 'Show fewer' : `Show ${rest.length - 3} more`}</button>` : ''}</div>` : ''}
-      ${cal}</section>`;
+    const rest = turns.length > 1 ? next : next.slice(1);
+    return `<section class="lvtoday" aria-label="Live, premieres and calendar">${top ? lvHeroHtml(top, turns, rest.length) : `<p class="note lv-none">${LV.wait > now ? 'Couldn’t ask YouTube what’s on. The app tries again in a while.' : 'Nothing live or scheduled right now.'}</p>`}
+      ${rest.length && LV.more ? `<div class="lv-sec lv-rest">${rest.map(lvRowHtml).join('')}</div>` : ''}
+      ${cal || `<div class="lv-foot">${findFormHtml()}<span>From YouTube</span></div>`}</section>`;
   }
   document.addEventListener('click', e => {
     const b = e.target.closest?.('[data-lvplay], [data-lvrem], [data-lvmore], [data-lvday], [data-lvgo], [data-lvspan], [data-lvkind], [data-lvleft], [data-lvseen], [data-lvstop], [data-lvclose], [data-lvturn], [data-lvshare], [data-lvchan], [data-lvchat], [data-chback], [data-chmore], [data-chabout], [data-chyt], [data-chalso], [data-chretry]'); if (!b) return;
@@ -5504,12 +5521,12 @@
       const id = b.dataset.lvrem, x = LV.v[id]; if (!x) return;
       if (LV.rem[id]) { lvRemind(id, false); status('Reminder canceled.'); } else { const at = lvRemind(id, true); status(`You’ll get an alert at ${lvTime(at)}${lvDays(at) ? ` on ${new Date(at).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}` : ''}.`); }
       lvSave();
-    } else if (D.lvday) { LV.chan = null; LV.sel = Number(D.lvday); LV.left = false; if (lvWide()) { lvSide(true); return; } }
+    } else if (D.lvday) { const k = Number(D.lvday); LV.chan = null; LV.sel = !lvWide() && LV.sel === k && !LV.left ? null : k; LV.left = false; if (lvWide()) { lvSide(true); return; } }
     // a day open on the right side stays open while you look through the calendar
     else if (D.lvgo) { if (D.lvgo === '0') LV.off = 0; else lvGo(Number(D.lvgo)); if (!lvBeside()) { LV.sel = null; LV.left = false; } }
     else if (D.lvspan) { LV.month = D.lvspan === 'month'; LV.off = 0; if (!lvBeside()) { LV.sel = null; LV.left = false; } lvSave(); }
     else if (D.lvkind) { LV.all = D.lvkind === 'all'; if (!LV.all && lvDays(lvRange().to) < -LV_BACK) LV.off = 0; lvSave(); }
-    else if (D.lvleft) { if (D.lvleft === 'more') LV.leftN += 20; else { LV.chan = null; LV.left = D.lvleft === 'on'; LV.leftN = 20; if (LV.left && lvWide()) { lvSide(true); return; } } }
+    else if (D.lvleft) { if (D.lvleft === 'more') LV.leftN += 20; else { LV.chan = null; LV.left = true; LV.leftN = 20; if (lvWide()) { lvSide(true); return; } } }
     else LV.more = !LV.more;
     renderList();
   });
@@ -11504,7 +11521,7 @@
     trend: 'Trending in your neighborhood: names, topics and links that several of the people you read wrote about this week, more than they usually do. Worked out on this device from the posts you already have. Tap one to see their posts together.',
     mypage: 'Your page: your posts and notes, who talks with you and who links to you, the same page each person you read has.',
     ytc: site => `Comment on ${site}: copies what you wrote and opens the video on ${site}. Paste it into the comments there. ${site} doesn’t take replies from other sites, so this is how your words get under the video.`,
-    favchan: 'Your channels: every channel you follow that has videos here. The number is how many you haven’t watched. Tap a channel to see only its videos; tap it again for all. Tap ☆ to make it a favorite, and favorites stay first.',
+    favchan: 'Your channels: every channel you follow that has videos here. A dot means something you haven’t watched. Tap a channel to see only its videos; tap it again for all. All channels lists every one: tap ☆ there to make it a favorite, and favorites stay first.',
     vchans: 'Channels your people share: YouTube channels whose videos the people you read put in their posts lately, most shared first. Follow one and its new videos show up in Videos.',
     mini: 'Back to the story. The video or episode keeps playing here while you browse; × stops it.',
     miniFirst: 'Still playing: it moved to the corner so you can keep browsing. Drag it by its title bar to another corner; tap the title to go back to the story.',
@@ -14708,7 +14725,7 @@
         <p class="mu-p">From the channels you marked with ♪. They play one after another in the small player in the corner, which keeps going while you read anywhere in the app.</p>
         ${songs.length ? `<div class="mu-acts"><button class="btn primary" type="button" data-music="all">▶ Play all</button><button class="btn" type="button" data-music="shuffle">⤮ Shuffle</button></div>
         <ol class="un-list mu-list">${songs.slice(0, 60).map(i => `<li${ytId(i.link) === playing ? ' class="on"' : ''}><button type="button" data-music="${esc(i.id)}" title="Play from here">${pic(i) ? `<img src="${esc(pic(i))}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<span class="un-noimg"></span>'}<span><b>${esc(headline(i))}</b><small>${esc(chan(i))} · ${esc(ago(i.date))}</small></span>${ytId(i.link) === playing ? '<span class="mu-now" aria-label="Playing">♪</span>' : ''}</button></li>`).join('')}</ol>`
-        : '<p class="un-hint">Tap ♪ on any of Your channels on the left to add its videos here.</p>'}`;
+        : '<p class="un-hint">Tap ♪ next to a channel on the left to add its videos here.</p>'}`;
       return;
     }
     const list = S.view === 'videos' ? visible().filter(i => isVideoItem(i) && !i.read) : [];
