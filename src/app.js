@@ -5635,13 +5635,35 @@
     return (RDR.list || []).filter(r => r && isWeb(r.site) && rdrHost(r.site) !== mine && !hidden.has(rdrHost(r.site)));
   }
   const rdrIsNew = r => r.joined && Date.now() - new Date(r.joined).getTime() < 7 * 864e5;
+  // Is your own blog on the list? Your entry can be approved up to an hour before the public file has it.
+  const rdrOnList = () => { const mine = rdrHost(RDR.me?.site || rdrMine().site); return RDR.me?.status === 'listed' || (!!mine && (RDR.list || []).some(r => r && rdrHost(r.site) === mine)); };
   function fellowSub() {
-    if (!RDR.list) return 'People who read with The Reading Room and keep a blog of their own';
-    const p = rdrPeople(), k = p.filter(rdrIsNew).length;
-    return `${p.length} ${p.length === 1 ? 'person reads' : 'people read'} with The Reading Room${k ? ` · ${k} new this week` : ''}`;
+    if (!RDR.list || (RDR.err && !RDR.list.length)) return 'People who read with The Reading Room and keep a blog of their own';
+    // You count too, and so does anyone you've hidden: this is how many are on the list, not how many cards are below
+    const mine = rdrHost(RDR.me?.site || rdrMine().site), me = rdrOnList();
+    const n = RDR.list.filter(r => r && isWeb(r.site) && rdrHost(r.site) !== mine).length + (me ? 1 : 0), k = rdrPeople().filter(rdrIsNew).length;
+    if (!n) return 'No one is on the list yet';
+    if (me && n === 1) return '1 person on the list: you';
+    return `${n} ${n === 1 ? 'person' : 'people'} on the list${me ? ', including you' : ''}${k ? ` · ${k} new this week` : ''}`;
+  }
+  // What being on the list does for you (David, Jan 1, 2027: "I am not sure myself"). Open until you fold it.
+  function rdrWhyHtml() {
+    return `<details class="rd-why"${store.get('rdrWhyShut') === '1' ? '' : ' open'}><summary>What you get from being on the list</summary>
+      <ul>
+        <li><b>People find your blog.</b> Everyone who opens this tab sees it, and it’s on the public page at <a href="https://readingroomapp.com/lists/readers/">readingroomapp.com/lists/readers</a>.</li>
+        <li><b>Some follow you without looking for you.</b> Anyone who follows the whole list gets your new posts too.</li>
+        <li><b>You meet people like you.</b> Everyone here keeps a blog and reads with the same app, so they’re good people to follow and write to.</li>
+      </ul>
+      <p>It’s free, and the rest of the app works the same whether you join or not. You can follow anyone here without joining, even if you don’t have a blog.</p></details>`;
+  }
+  function rdrEmptyNote() {
+    const mine = rdrHost(RDR.me?.site || rdrMine().site);
+    if ((RDR.list || []).some(r => r && isWeb(r.site) && rdrHost(r.site) !== mine)) return 'You’ve hidden everyone else on the list. New readers show up here as they join.';
+    if (rdrOnList()) return 'You’re the first one here. When other readers join, they show up below for you to follow.';
+    return RDR.me ? 'No one else is on the list yet. When other readers join, they show up here for you to follow.' : 'No one is on the list yet. Add your blog and be the first one people find.';
   }
   function fellowHtml() {
-    if (!RDR.list) { setTimeout(() => loadFellows(), 0); return rdrWaitingHtml() + rdrMeCard() + `<p class="note">Loading the list…</p>`; }
+    if (!RDR.list) { setTimeout(() => loadFellows(), 0); return rdrWaitingHtml() + rdrMeCard() + rdrWhyHtml() + `<p class="note">Loading the list…</p>`; }
     if (Date.now() - RDR.at > 30 * 60e3) setTimeout(() => loadFellows(), 0);
     const people = rdrPeople();
     const counts = {};
@@ -5651,9 +5673,9 @@
     const shown = RDR.topic ? people.filter(r => (r.topics || []).includes(RDR.topic)) : people;
     const fresh = shown.filter(rdrIsNew), rest = shown.filter(r => !rdrIsNew(r));
     const following = (S.lists || []).some(l => l.url === RDR_OPML);
-    return rdrWaitingHtml() + rdrMeCard()
+    return rdrWaitingHtml() + rdrMeCard() + rdrWhyHtml()
       + (RDR.err && !people.length ? `<p class="note">${esc(RDR.err)} <button class="linkish" type="button" data-rdr="retry">Try again</button></p>` : '')
-      + (!RDR.err && !people.length ? `<p class="note">No one else is on the list yet. Add your blog and be the first one people find.</p>` : '')
+      + (!RDR.err && !people.length ? `<p class="note">${rdrEmptyNote()}</p>` : '')
       + (people.length ? `<div class="rd-all">${following ? '<span class="t-on">✓ Following everyone</span>' : `<button class="btn" type="button" data-rdr="followall">Follow everyone (${people.length})</button><span class="note">Lands in a “Fellow readers” folder, and new readers are added for you.</span>`}</div>` : '')
       + (topics.length > 1 ? `<div class="nb-chips rd-chips"><button class="nb-chip" type="button" data-rdr="topic" data-k="" aria-pressed="${!RDR.topic}">Everyone</button>${topics.map(t => `<button class="nb-chip" type="button" data-rdr="topic" data-k="${esc(t)}" aria-pressed="${RDR.topic === t}">${esc(t)} <span class="tcount">${counts[t]}</span></button>`).join('')}</div>` : '')
       + (fresh.length ? `<h2 class="sec-h">New this week</h2>` + fresh.map(rdrCard).join('') : '')
@@ -5726,6 +5748,7 @@
       renderList();
     }
   }
+  document.addEventListener('toggle', e => { if (e.target.matches?.('.rd-why')) store.set('rdrWhyShut', e.target.open ? '' : '1'); }, true);
   document.addEventListener('click', e => { const b = e.target.closest('[data-rdr]'); if (b) { e.preventDefault(); rdrAction(b); } });
   // ---- Kagi Small Web: the newest posts from an open list of personal sites, with a Follow button for each site
   function smallHit(p) {
