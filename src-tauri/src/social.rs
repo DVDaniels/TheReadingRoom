@@ -1050,6 +1050,8 @@ pub async fn social_post(networks: Vec<String>, text: String, link: String, titl
                     .await
                     .map(|v| st(&v, "url"))
             }).await,
+            // a story shared from the Share menu: your words, and the story as a card that Tumblr fills in from its page
+            "tumblr" => crate::tumblr::share(text.trim(), &link, "", "", "").await,
             _ => Err("Unknown network.".into()),
         };
         out.push(match r {
