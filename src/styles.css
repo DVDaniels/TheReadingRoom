@@ -7466,3 +7466,8 @@ html:not([data-skin]) .typemenu #themeSeg button:nth-child(n+4) { border-top: 1p
 .loc-wait .btn { margin-top: 10px; }
 .loc-bar { width: min(320px, 70vw); height: 6px; margin: 14px auto 8px; border-radius: 3px; background: var(--line); overflow: hidden; }
 .loc-bar i { display: block; height: 100%; border-radius: 3px; background: var(--accent); transition: width .2s; }
+/* The same search on Books' Home */
+.hm-find { margin: 0 0 26px; }
+.hm-find .lib-search { max-width: 420px; }
+.hm-find .lib-search input { flex: 1; width: 100%; min-width: 0; }
+@media (max-width: 760px) { .hm-find .lib-search { max-width: none; } }
