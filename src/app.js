@@ -18,6 +18,10 @@
     const plG = exp?.closest('.set-group'), firstG = document.querySelector('#settingsPanel .set-group'); if (plG && firstG && plG !== firstG) firstG.before(plG);
     const syncNote = document.getElementById('syncBtn')?.nextElementSibling; if (syncNote) syncNote.textContent = 'Your planner pages, goals, rituals and projects through iCloud Drive';
     // no Journal or markets in the planner app
+    // it has only four short sections, so the planner's own starts open
+    if (plG) { plG.open = true; plG.querySelector('summary svg').innerHTML = '<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/>'; }
+    const sub = (key, t) => { const el = document.querySelector(`#settingsPanel [data-set="${key}"] summary small`); if (el) el.textContent = t; };
+    sub('exp', 'Goals, rituals, calendar and reminders'); sub('look', 'Colors and text size'); sub('conn', 'Sync, and unlocking My Day'); sub('help', 'Support page and feedback');
     const look = document.querySelector('#settingsPanel .set-theme > span'); if (look) look.textContent = 'System follows your device’s light or dark setting. Each device keeps its own.';
     const day = document.getElementById('dayBtn'); if (day) { day.textContent = 'Calendar and reminders'; day.nextElementSibling.textContent = 'Events and reminders on your planner, and which reminders list your tasks go into'; }
     const gr = document.getElementById('mdGuideRow'); if (gr) gr.hidden = false;
@@ -460,7 +464,7 @@
     const name = OPTIONAL_VIEWS.find(x => x[0] === v)?.[1] || v;
     if (!on && S.view === v) selectView('today');
     renderRail(); renderHead(); paintShowSettings();
-    const where = EXPERIMENTAL.includes(v) ? 'Settings › Experimental' : 'Settings › Appearance';
+    const where = EXPERIMENTAL.includes(v) ? 'Settings › Experimental' : 'Settings › Sidebar';
     status(on ? `${name} is back in the sidebar.` : `${name} is off. Turn it back on in ${where}.`);
     if (v === 'email' && on) checkMail(true);
   }
@@ -472,6 +476,7 @@
     const h = hiddenViews();
     const sw = ([v, label, what]) => `<label class="set-switch"><span><b>${label}</b><small>${what}</small></span><input type="checkbox" role="switch" data-show="${v}"${h.has(v) ? '' : ' checked'}></label>`;
     paintMarksSetting();
+    const now = $('setStartNow'); if (now) now.textContent = START_SETS.find(x => x[0] === startNow())?.[1] || 'Your own mix';
     const el = $('setShow'); if (el) el.innerHTML = OPTIONAL_VIEWS.filter(x => !EXPERIMENTAL.includes(x[0])).map(sw).join('');
     const ex = $('setExp'); if (ex) ex.innerHTML = EXPERIMENTAL.map(v => OPTIONAL_VIEWS.find(x => x[0] === v)).filter(Boolean).map(sw).join('');
     document.querySelectorAll('#expList [data-exp]').forEach(li => { li.hidden = h.has(li.dataset.exp); });
@@ -714,7 +719,7 @@
     if (on && isPhone()) setScreen('feeds');
     renderRail();
     if (on) document.querySelector('.rail').scrollTop = 0;
-    else status('Sidebar saved. Reset to default is in Settings › Appearance › Arrange sidebar.');
+    else status('Sidebar saved. Reset to default is in Settings › Sidebar › Arrange sidebar.');
   }
   $('arrangeBtn')?.addEventListener('click', () => arrangeSidebar(!ARR.on));
   $('setArrange')?.addEventListener('click', () => { closeSettings(); arrangeSidebar(true); });
@@ -2421,7 +2426,7 @@
         <p style="margin-top:12px">An easy first step: write a /now page. It takes ten minutes, and you’ll update it whenever life changes.</p></section>
 
       <section class="g-sec"><h2>Getting around</h2>
-        <p>The sidebar has four parts: <b>Read</b>, <b>Write</b>, <b>Explore</b> and <b>Library</b>. Tabs you don’t use can be hidden in Settings › Show in the sidebar.</p>
+        <p>The sidebar has four parts: <b>Read</b>, <b>Write</b>, <b>Explore</b> and <b>Library</b>. Tabs you don’t use can be hidden in Settings › Sidebar.</p>
         <p style="margin-top:12px"><b>Read</b></p>
         <dl class="g-defs">
           <dt>Today</dt><dd>A morning paper: a short briefing, then everything new from the last day. Under the briefing, <b>Waiting for you</b> lists only what’s for you: replies, comments and links to your posts, messages, emails from people and the post you were writing. Tap a line to go right to it. When nothing is waiting, it isn’t there.</dd>
@@ -8002,6 +8007,13 @@
     if (!confirm(`Remove all ${u.count} saved episodes and videos (${mb(u.bytes)}) from this ${deviceName()}? You can save them again any time.`)) return;
     await invoke('offline_clear').catch(e => status(msg(e), true)); OFF.map = {}; OFF.save(); renderList(); status('Removed everything saved for offline.');
   });
+  // Its sections fold (David, Jan 1, 2027): all closed when the app starts, and the ones you open stay open until you quit.
+  // openSettings('look') opens it at one section (data-set in index.html).
+  function openSettings(sec) {
+    $('settingsBtn').onclick();
+    const d = sec && document.querySelector(`#settingsPanel details[data-set="${sec}"]`); if (!d) return;
+    d.open = true; d.scrollIntoView({ block: 'start' }); d.querySelector('summary').focus({ preventScroll: true });
+  }
   $('settingsBtn').onclick = () => { paintShowSettings(); paintOfflineSetting(); $('setVer').textContent = APP.version ? `${MYDAY_APP ? 'My Day' : 'The Reading Room'} ${APP.version}` : ''; $('settingsPanel').hidden = false; $('settingsPanel').querySelector('.sheet').scrollTop = 0; $('settingsDone').focus({ preventScroll: true }); };
   $('settingsPanel').addEventListener('mousedown', e => { if (e.target.id === 'settingsPanel') closeSettings(); });
   $('settingsDone').onclick = e => { e.stopPropagation(); closeSettings(); };
@@ -8015,8 +8027,7 @@
   $('rateBtn').onclick = () => openOut('https://apps.apple.com/app/id6828213191?action=write-review');
   $('supportBtn').onclick = () => openOut('https://readingroomapp.com/support/');
   $('settingsPanel').addEventListener('click', e => {
-    const t = e.target.closest('button[data-theme]'); // a button: in Midnight the page itself carries data-theme="dark"
-    if (t) { typePrefs.theme = t.dataset.theme; applyType(); return; } // Appearance changes in place; Settings stays open
+    if (e.target.closest('.seg')) { typeClick(e); return; } // colors and text change in place; Settings stays open
     if (e.target.closest('[data-appicon]')) return; // the App icon choice also stays open
     if (e.target.closest('button')) closeSettings();
   });
@@ -15174,10 +15185,10 @@
     const zoomed = root.style.zoom; root.style.zoom = typePrefs.ui === 1 ? '' : String(typePrefs.ui); // text size for the whole app
     if (root.style.zoom !== zoomed && S.view === 'videos') setTimeout(renderList, 0); // a picked day moves beside the calendar, or under it
     document.querySelectorAll('.overlay.floating:not([hidden])').forEach(el => el._refloat?.()); // an open note still fits
-    document.querySelectorAll('#fontSeg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.font === typePrefs.font)));
-    document.querySelectorAll('#uiSeg button').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.ui) === typePrefs.ui)));
-    $('sizeNow').textContent = typePrefs.size;
-    document.querySelectorAll('#widthSeg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.width === typePrefs.width)));
+    document.querySelectorAll('#fontSeg button, #setText [data-font]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.font === typePrefs.font)));
+    document.querySelectorAll('#uiSeg button, #setText [data-ui]').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.ui) === typePrefs.ui)));
+    $('sizeNow').textContent = $('setSizeNow').textContent = typePrefs.size;
+    document.querySelectorAll('#widthSeg button, #setText [data-width]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.width === typePrefs.width)));
     document.querySelectorAll('#themeSeg button, #setThemeSeg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.theme === typePrefs.theme)));
     try { localStorage.setItem('readerPrefs', JSON.stringify(typePrefs)); } catch {}
     window.__TAURI__.event.emit?.('app-theme', typePrefs.theme).catch?.(() => {}); // the web window's toolbar follows
@@ -15205,7 +15216,8 @@
   });
   paintAppIcon();
   if (appIcon() === 'midnight') invoke('app_icon_set', { name: 'midnight' }).catch(() => {});
-  $('typeMenu').addEventListener('click', e => {
+  // the Aa menu, and the same choices in Settings › Appearance
+  function typeClick(e) {
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.size) typePrefs.size = Math.max(14, Math.min(28, typePrefs.size + Number(b.dataset.size)));
     if (b.dataset.width) typePrefs.width = b.dataset.width;
@@ -15213,7 +15225,8 @@
     if (b.dataset.font) typePrefs.font = b.dataset.font;
     if (b.dataset.ui) typePrefs.ui = Number(b.dataset.ui);
     applyType();
-  });
+  }
+  $('typeMenu').addEventListener('click', typeClick);
 
   // Read later in the sidebar always opens on All
   document.addEventListener('click', e => { if (e.target.closest('#views [data-view="saved"], [data-view="saved"].b-link')) S.laterF = ''; }, true);
@@ -19126,7 +19139,7 @@
       ${(() => { const n = mdNudge(); return `<label class="c-net mh-nudge"><input type="checkbox" id="mhAm"${n.am.on ? ' checked' : ''}>Remind me to plan my day at <input type="time" id="mhAmT" class="n-field" value="${esc(n.am.t)}"></label>
       <label class="c-net mh-nudge"><input type="checkbox" id="mhPm"${n.pm.on ? ' checked' : ''}>Remind me to write my win at <input type="time" id="mhPmT" class="n-field" value="${esc(n.pm.t)}"></label>`; })()}
       <p class="note">A notification on this ${IOS ? 'iPhone or iPad' : 'Mac'} each day. The first time, it asks you to allow notifications. Set each device on its own.</p>
-      <p class="note"${MYDAY_APP ? ' hidden' : ''}>Don’t need My Day? Turn it off in Settings › Show in the sidebar. Nothing is deleted. <button class="b-link" type="button" data-mh="settings">Open Settings</button></p>
+      <p class="note"${MYDAY_APP ? ' hidden' : ''}>Don’t need My Day? Turn it off in Settings › Experimental. Nothing is deleted. <button class="b-link" type="button" data-mh="settings">Open Settings</button></p>
       <div class="row sheet-foot"><button class="btn primary" type="button" id="mhDone">Done</button></div>`, 'My Day settings');
     const save = () => { const n0 = JSON.stringify(mdNudge()), n = { am: { on: $('mhAm').checked, t: $('mhAmT').value || '08:00' }, pm: { on: $('mhPm').checked, t: $('mhPmT').value || '21:00' } }; if (JSON.stringify(n) !== n0) { store.set('mdNudge', JSON.stringify(n)); mdNudgeApply(); if (n.am.on || n.pm.on) status('Daily reminder set on this device.'); } S.prefs.mydayMorning = $('mhMorning').checked; S.prefs.mydayUntil = Number($('mhUntil').value) || 10; $('mhUntil').disabled = !$('mhMorning').checked; savePrefs(); if (S.view === 'myday') mdRender(); };
     el.onchange = save;
@@ -22496,7 +22509,11 @@
       ['Refresh all feeds', 'check update reload', () => refresh(), mac ? '⌘R' : ''],
       usesUnreadFilter() ? ['Mark everything here read', 'mark all read clear', () => $('markAll').click(), ''] : null,
       have.has('write') ? ['Write a blog post', 'new post writing note', () => selectView('write'), ''] : null,
-      ['Settings', 'preferences options', () => $('settingsBtn').click(), ''],
+      ['Settings', 'preferences options', () => openSettings(), ''],
+      ['Settings: Appearance', 'font size text size article font width colors theme app icon unread dot numbers', () => openSettings('look'), ''],
+      ['Settings: Sidebar', 'show hide tabs turn off', () => openSettings('side'), ''],
+      ['Settings: Connections', 'mastodon bluesky wordpress site account plus sync icloud', () => openSettings('conn'), ''],
+      ['Settings: Experimental', 'my day email morning edition help wanted', () => openSettings('exp'), ''],
       ['Arrange the sidebar', 'move rename tabs icons order', () => { $('arrangeBtn')?.click(); }, ''],
       ['Choose what you see…', 'start simple just reading everything hide tabs sidebar', () => openStart(false), ''],
       [glassOn() ? 'Turn off the glass look' : 'Turn on the glass look', 'glass look panels appearance modern', () => { store.set('glass', glassOn() ? '0' : ''); applyGlass(); }, ''],
@@ -22570,7 +22587,7 @@
   applyGlass();
 
   // ---- Start simple: "What do you want to see?" after the first-run writer picks, and any time from Settings.
-  // Each choice is a set of hidden tabs (S.prefs.hiddenViews, the same switches as Settings › Show in the sidebar).
+  // Each choice is a set of hidden tabs (S.prefs.hiddenViews, the same switches as Settings › Sidebar).
   const START_ALL = OPTIONAL_VIEWS.map(([v]) => v);
   const START_SETS = [
     ['reading', 'Just reading', 'Blogs and the people who write them, and the Café where they answer each other.', ['Today', 'People', 'Café', 'Search', 'Discover', 'Read later'], []],
