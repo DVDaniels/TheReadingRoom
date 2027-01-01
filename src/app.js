@@ -9677,7 +9677,7 @@
     const dkey = noteDraftKey(it);
     // a note is already out in its own window: this one goes there too (the same one just comes to the front)
     if (NWIN.open && !NOTE_WIN) { if (NWIN.key === dkey && !give) invoke('note_window_show').catch(() => {}); else noteOut(it, notePacket(it, give)); return; }
-    let kept = null; try { kept = JSON.parse(store.get(dkey) || 'null'); } catch {}
+    let kept = null; try { kept = JSON.parse((store.get(dkey) || 'null').replace(/[\uF700-\uF747]/g, '')); } catch {}
     const nets = copyNets();
     const quote = it ? S.highlights.find(h => h.item_id === it.id)?.text || '' : '';
     const f = it && feedById(it.feed_id);

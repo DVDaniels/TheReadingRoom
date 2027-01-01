@@ -2320,6 +2320,10 @@ fn web_layout(w: &tauri::Window) {
     }
 }
 
+/// Arrow keys never type boxes into a text field, in the windows that show other sites too (see src/keys.js)
+#[cfg(desktop)]
+const KEYS_JS: &str = include_str!("../../src/keys.js");
+
 #[cfg(desktop)]
 #[tauri::command]
 async fn open_web(app: AppHandle, url: String) -> Result<(), String> {
@@ -2340,6 +2344,7 @@ async fn open_web(app: AppHandle, url: String) -> Result<(), String> {
     let bar = tauri::webview::WebviewBuilder::new("webbar", WebviewUrl::App("webbar.html".into()));
     let opener = app.clone();
     let page = tauri::webview::WebviewBuilder::new("webpage", WebviewUrl::External(u))
+        .initialization_script_for_all_frames(KEYS_JS) // comment boxes are often in a frame
         // It is Safari's engine: say so, or Google refuses to sign in here ("This browser or app may not be secure"),
         // and members-only YouTube videos need that sign-in (David, Nov 28).
         .user_agent(SAFARI_UA)
@@ -2496,6 +2501,7 @@ async fn open_share(app: AppHandle, url: String) -> Result<(), String> {
         let _ = w.close();
     }
     WebviewWindowBuilder::new(&app, "share", WebviewUrl::External(u))
+        .initialization_script_for_all_frames(KEYS_JS)
         .title("Share")
         .inner_size(620.0, 720.0)
         .center()
@@ -2526,6 +2532,7 @@ async fn open_live_chat(app: AppHandle, id: String) -> Result<(), String> {
     }
     let opener = app.clone();
     WebviewWindowBuilder::new(&app, "livechat", WebviewUrl::External(u))
+        .initialization_script_for_all_frames(KEYS_JS)
         .title("Live chat on YouTube")
         .inner_size(420.0, 720.0)
         .min_inner_size(320.0, 400.0)
