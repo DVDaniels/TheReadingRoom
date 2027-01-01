@@ -7174,8 +7174,9 @@ body.app-myday .set-marks { display: none; }
 
 /* ---------------------------------------------------------------- Read later and Annotated glow while they hold something (David, Jan 1) */
 :root { --glow: #D98A00; }
-@media (prefers-color-scheme: dark) { html:not([data-theme]) { --glow: #FFC24D; } }
-html[data-theme="dark"] { --glow: #FFC24D; }
+/* green in Dark, amber in the others (David, Jan 1) */
+@media (prefers-color-scheme: dark) { html:not([data-theme]) { --glow: #4FE3B4; } }
+html[data-theme="dark"] { --glow: #4FE3B4; }
 html[data-skin="midnight"] { --glow: #FFD166; }
 .nav .navicon.glow, .nav .grp-chev.glow, .ms-ic.glow { color: var(--glow); }
 .nav .navicon.glow svg, .nav .grp-chev.glow svg, .ms-ic.glow svg, .tabbar .tb-glow svg {
