@@ -9575,7 +9575,7 @@
   function openNote(it, give) {
     const wp = SOC.accounts.site; if (!wp) { openAccounts(); return; }
     const dkey = 'noteDraft:' + (it ? it.id : 'new');
-    let kept = null; try { kept = JSON.parse(store.get(dkey) || 'null'); } catch {}
+    let kept = null; try { kept = JSON.parse((store.get(dkey) || 'null').replace(/[\uF700-\uF747]/g, '')); } catch {}
     const nets = copyNets();
     const quote = it ? S.highlights.find(h => h.item_id === it.id)?.text || '' : '';
     const f = it && feedById(it.feed_id);
