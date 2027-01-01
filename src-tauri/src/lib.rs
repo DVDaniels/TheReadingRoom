@@ -5172,6 +5172,7 @@ pub fn run() {
             social::site_post_view,
             social::site_post_restore,
             social::site_post_gone,
+            social::site_repost_of,
             offline::offline_save,
             youtube::video_channels,
             youtube::youtube_live,
