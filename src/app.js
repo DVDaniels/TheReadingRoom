@@ -10682,18 +10682,18 @@
       const words = text.value.trim(), alt = $('nAlt').value.trim(), picks = boxes();
       if (photo && !alt && !draft && !confirm('Post the photo without a description? People using screen readers won’t know what it shows.')) { $('nAlt').focus(); return; }
       $('nPost').disabled = $('nDraft').disabled = true; busy(true);
-      let home = '', onTumblrToo = false;
+      let home = '', onTumblrToo = false, card = null; // card: the linked post's picture, once it's on your site, for Tumblr's link card
       try {
         if (toSite()) {
           say(draft ? 'Saving the draft…' : `Posting to ${rss() ? 'RSS Club on ' : ''}${wp.site.replace(/^https?:\/\//, '')}…`);
           const r = await invoke('site_note', { title: $('nTitle').value.trim(), text: words, link: link(), linkTitle: it ? headline(it) : '', photo, alt, draft, linkImage: it && isWeb(it.image) ? it.image : '', linkSite: it ? (srcLabel(it) || f?.title || '') : '', category: rss() ? 'rss-club' : null, featuredOnly: !!uns && unsWhere() === 'featured', credit: photo && uns ? uns : null });
           if (draft && !toTumblr()) { forget(); noteShut(el); status(`Saved as a draft on your site. Finish it in ${siteApp()} whenever you like.`); return; }
-          home = r.url; forget();
+          home = r.url; card = r.card || null; forget();
         }
         // Post to Tumblr or Both: the full note on Tumblr (not a copy that links home)
         if (toTumblr()) {
           say(draft ? 'Saving the draft on Tumblr…' : 'Posting to Tumblr…');
-          const r = await invoke('tumblr_write', { kind: 'note', title: $('nTitle').value.trim(), text: photo && uns ? `${words}\n\nPhoto by ${uns.by} on Unsplash: ${uns.link}`.trim() : words, photo, alt, draft, link: link(), linkTitle: it ? headline(it) : '' });
+          const r = await invoke('tumblr_write', { kind: 'note', title: $('nTitle').value.trim(), text: photo && uns ? `${words}\n\nPhoto by ${uns.by} on Unsplash: ${uns.link}`.trim() : words, photo, alt, draft, link: link(), linkTitle: it ? headline(it) : '', linkImage: it && isWeb(it.image) ? it.image : '', card });
           if (draft) { forget(); noteShut(el); status(toSite() ? 'Saved as a draft on your site and on Tumblr.' : 'Saved to your Tumblr drafts.'); return; }
           if (!home) home = r.url; onTumblrToo = true; forget();
         }
@@ -10714,7 +10714,7 @@
           }
           const res = await invoke('social_share_note', { networks: picks, text: copy, link: home || link(), title: home ? (t || `A note on ${wp.name || 'my site'}`) : (it ? headline(it) : ''), photo: cphoto, alt: cphoto ? alt : '', video: home ? link() : '', videoTitle: it ? headline(it) : '',
             // the post the note is about becomes the copy's card (Bluesky) or preview (Mastodon); the link home goes in the words
-            about: home ? link() : '', aboutTitle: it ? headline(it) : '', aboutSite: it ? (srcLabel(it) || f?.title || (String(it.id).startsWith('flickr-person-') ? 'Flickr' : '')) : '', aboutImage: it && isWeb(it.image) ? it.image : '' });
+            about: home ? link() : '', aboutTitle: it ? headline(it) : '', aboutSite: it ? (srcLabel(it) || f?.title || (String(it.id).startsWith('flickr-person-') ? 'Flickr' : '')) : '', aboutImage: it && isWeb(it.image) ? it.image : '', card });
           shared = res.filter(r => !r.error).map(r => NET[r.network]); bad = res.filter(r => r.error);
           warned = res.filter(r => !r.error && r.warning).map(r => `${NET[r.network]}: ${r.warning}`);
         }

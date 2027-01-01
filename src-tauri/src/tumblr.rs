@@ -13,7 +13,7 @@
 //! Tumblr's post ids are too big for the app's interface to hold exactly (JavaScript numbers), so each one gets a
 //! small number of its own here, remembered with the sign-in.
 
-use crate::social::{call, client, explain, photo_bytes, secret_delete, secret_get, secret_set, social_accounts, st, with_json, Accounts, SiteNote};
+use crate::social::{call, client, explain, photo_bytes, secret_delete, secret_get, secret_set, social_accounts, st, with_json, Accounts, CardPicture, SiteNote};
 use serde_json::{json, Value};
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -26,6 +26,15 @@ const KEY: &str = "tumblr";
 const IDS: &str = "tumblr.ids";
 /// The tags that stand in for WordPress's Notes and Weeknotes categories, with the ids the interface uses for them
 const TAGS: [(i64, &str, &str); 2] = [(1, "notes", "Notes"), (2, "weeknotes", "Weeknotes")];
+
+/// Tumblr's API, or a pretend one while testing.
+fn base() -> String {
+    #[cfg(test)]
+    if let Ok(u) = tests::SERVER.try_with(|u| u.clone()) {
+        return u;
+    }
+    API.into()
+}
 
 fn app_key() -> Result<(&'static str, &'static str), String> {
     let k = option_env!("TUMBLR_KEY").unwrap_or("").trim();
@@ -138,6 +147,10 @@ fn expires_at(tok: &Value) -> i64 {
 
 /// A sign-in that's good for the next minute, renewed with the refresh token when it's about to run out.
 async fn token(force: bool) -> Result<(String, String), String> {
+    #[cfg(test)]
+    if tests::SERVER.try_with(|_| ()).is_ok() {
+        return Ok(("t".into(), "me".into()));
+    }
     let mut s = secret_get(KEY).ok_or("Connect Tumblr first.")?;
     let fresh = s["expires"].as_i64().unwrap_or(0) > chrono::Utc::now().timestamp() + 60;
     if fresh && !force {
@@ -167,7 +180,7 @@ async fn token(force: bool) -> Result<(String, String), String> {
 async fn api(method: reqwest::Method, path: &str, body: Option<&Value>) -> Result<Value, String> {
     for attempt in 0..2 {
         let (tok, blog) = token(attempt > 0).await?;
-        let mut req = client().request(method.clone(), format!("{API}{}", path.replace("{blog}", &blog))).bearer_auth(&tok);
+        let mut req = client().request(method.clone(), format!("{}{}", base(), path.replace("{blog}", &blog))).bearer_auth(&tok);
         if let Some(b) = body {
             req = with_json(req, b);
         }
@@ -463,9 +476,26 @@ async fn save(id: Option<&str>, content: Vec<Value>, tags: &[&str], photo: &str,
 async fn save_as(id: Option<&str>, content: Vec<Value>, tags: &[&str], photo: &str, alt: &str, state: &str, publish_on: Option<&str>) -> Result<SiteNote, String> {
     let draft = state != "published";
     let s = secret_get(KEY).ok_or("Connect Tumblr first.")?;
-    let mut content = content;
-    let bytes = if photo.is_empty() { None } else { Some(photo_bytes(photo)?) };
-    if bytes.is_some() {
+    let tid = deliver(id, content, tags, photo, alt, state, publish_on).await?;
+    let id = local_id(&tid);
+    flush_ids();
+    Ok(SiteNote { url: if draft { String::new() } else { post_url(&st(&s, "url"), &tid) }, id, ..Default::default() })
+}
+
+/// A picture sent along with a post, under the name its block gives it ("identifier").
+struct Part {
+    name: &'static str,
+    mime: String,
+    bytes: Vec<u8>,
+}
+
+/// Send the post and give back its id. A link card's picture goes as an address (the copy on your site). If Tumblr
+/// turns that away, or takes the post but leaves the picture out, the picture itself is sent for the card; if that
+/// doesn't work either, it goes above the card as a picture of its own. The note is posted whatever happens to it.
+async fn deliver(id: Option<&str>, mut content: Vec<Value>, tags: &[&str], photo: &str, alt: &str, state: &str, publish_on: Option<&str>) -> Result<String, String> {
+    let mut parts = Vec::new();
+    if !photo.is_empty() {
+        parts.push(Part { name: "photo", mime: "image/jpeg".into(), bytes: photo_bytes(photo)? });
         let mut img = json!({ "type": "image", "media": [{ "type": "image/jpeg", "identifier": "photo" }] });
         if !alt.trim().is_empty() {
             img["alt_text"] = json!(alt.trim());
@@ -474,47 +504,120 @@ async fn save_as(id: Option<&str>, content: Vec<Value>, tags: &[&str], photo: &s
         let at = usize::from(content.first().is_some_and(|b| st(b, "subtype") == "heading1"));
         content.insert(at, img);
     }
-    let mut body = json!({ "content": content, "state": state, "tags": tags.join(",") });
-    if let Some(at) = publish_on.filter(|a| !a.trim().is_empty()) {
-        body["publish_on"] = json!(at.trim());
+    let body = |content: &[Value]| {
+        let mut b = json!({ "content": content, "state": state, "tags": tags.join(",") });
+        if let Some(at) = publish_on.filter(|a| !a.trim().is_empty()) {
+            b["publish_on"] = json!(at.trim());
+        }
+        b
+    };
+    let card = content.iter().position(|b| st(b, "type") == "link" && b["poster"].is_array());
+    let first = send(id, &body(&content), &parts).await;
+    let Some(at) = card else { return first.map_err(tumblr_fail) };
+    // after a post that went up without its picture, the tries below change that post; otherwise they make it
+    let (mut tid, mut posted) = match first {
+        Ok(t) => {
+            if card_has_picture(&t).await {
+                return Ok(t);
+            }
+            (Some(t), true)
+        }
+        // only when Tumblr says the post itself is wrong: nothing was posted, so trying again can't post it twice
+        Err((400 | 415 | 422, _)) => (id.map(String::from), false),
+        Err(e) => return Err(tumblr_fail(e)),
+    };
+    let mut media = content[at]["poster"][0].clone();
+    let mut plain = content.clone();
+    if let Some(o) = plain[at].as_object_mut() {
+        o.remove("poster");
     }
+    let mut tries = Vec::new();
+    if let Some((bytes, _)) = crate::social::fetch_picture(&st(&media, "url")).await {
+        parts.push(Part { name: "card", mime: st(&media, "type"), bytes });
+        if let Some(o) = media.as_object_mut() {
+            o.remove("url");
+        }
+        media["identifier"] = json!("card");
+        let mut c = plain.clone();
+        c[at]["poster"] = json!([media]);
+        tries.push(c);
+    }
+    let mut above = plain.clone();
+    above.insert(at, json!({ "type": "image", "media": [media], "alt_text": st(&plain[at], "title") }));
+    tries.push(above);
+    let last = tries.len() - 1;
+    for (i, c) in tries.iter().enumerate() {
+        if let Ok(t) = send(tid.as_deref(), &body(c), &parts).await {
+            tid = Some(t.clone());
+            posted = true;
+            if i == last || card_has_picture(&t).await {
+                return Ok(t);
+            }
+        }
+    }
+    match tid {
+        Some(t) if posted => Ok(t),
+        _ => {
+            parts.retain(|p| p.name != "card");
+            send(id, &body(&plain), &parts).await.map_err(tumblr_fail)
+        }
+    }
+}
+
+/// Whether the post's link card kept its picture. When Tumblr can't be asked, the post is left as it is.
+async fn card_has_picture(tid: &str) -> bool {
+    for wait in [0, 2] {
+        tokio::time::sleep(Duration::from_secs(wait)).await;
+        let Ok(p) = api(reqwest::Method::GET, &format!("/blog/{{blog}}/posts/{tid}?post_format=npf"), None).await else { return true };
+        let p = if p["content"].is_array() { p } else { p["post"].clone() };
+        let Some(blocks) = p["content"].as_array() else { return true };
+        if blocks.iter().any(|b| st(b, "type") == "link" && b["poster"].as_array().is_some_and(|a| !a.is_empty())) {
+            return true;
+        }
+    }
+    false
+}
+
+/// One try at making (or, with an id, changing) a post: as JSON, or as a form when pictures go with it.
+async fn send(id: Option<&str>, body: &Value, parts: &[Part]) -> Result<String, (u16, String)> {
     let path = match id { Some(i) => format!("/blog/{{blog}}/posts/{i}"), None => "/blog/{blog}/posts".into() };
     let method = if id.is_some() { reqwest::Method::PUT } else { reqwest::Method::POST };
-    let r = match bytes {
-        None => api(method, &path, Some(&body)).await?,
-        Some(b) => {
-            // with a photo the post goes as a form
-            let mut out = Err(String::new());
-            for attempt in 0..2 {
-                let (tok, blog) = token(attempt > 0).await?;
-                // built by hand (as for Mastodon's photos): the post itself, and the photo as the part it names
-                let boundary = format!("rr{}", chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0));
-                let mut form = Vec::new();
-                form.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"json\"\r\nContent-Type: application/json\r\n\r\n{body}\r\n").as_bytes());
-                form.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"photo\"; filename=\"photo.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n").as_bytes());
-                form.extend_from_slice(&b);
-                form.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
-                let req = client().request(method.clone(), format!("{API}{}", path.replace("{blog}", &blog))).bearer_auth(&tok)
-                    .header("Content-Type", format!("multipart/form-data; boundary={boundary}")).body(form).timeout(Duration::from_secs(90));
-                match call(req).await {
-                    Ok(v) => { out = Ok(v["response"].clone()); break; }
-                    Err(e) if e.0 == 401 && attempt == 0 => continue,
-                    Err(e) => { out = Err(tumblr_fail(e)); break; }
-                }
+    let text = body.to_string();
+    let parts: Vec<&Part> = parts.iter().filter(|p| text.contains(&format!("\"identifier\":\"{}\"", p.name))).collect();
+    for attempt in 0..2 {
+        let (tok, blog) = token(attempt > 0).await.map_err(|e| (0, e))?;
+        let mut req = client().request(method.clone(), format!("{}{}", base(), path.replace("{blog}", &blog))).bearer_auth(&tok);
+        if parts.is_empty() {
+            req = with_json(req, body);
+        } else {
+            // built by hand (as for Mastodon's photos): the post itself, and each picture as the part it names
+            let boundary = format!("rr{}", chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0));
+            let mut form = format!("--{boundary}\r\nContent-Disposition: form-data; name=\"json\"\r\nContent-Type: application/json\r\n\r\n{text}\r\n").into_bytes();
+            for p in &parts {
+                let ext = match p.mime.as_str() { "image/png" => "png", "image/gif" => "gif", "image/webp" => "webp", _ => "jpg" };
+                form.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{0}\"; filename=\"{0}.{ext}\"\r\nContent-Type: {1}\r\n\r\n", p.name, p.mime).as_bytes());
+                form.extend_from_slice(&p.bytes);
+                form.extend_from_slice(b"\r\n");
             }
-            out?
+            form.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+            req = req.header("Content-Type", format!("multipart/form-data; boundary={boundary}")).body(form).timeout(Duration::from_secs(90));
         }
-    };
-    let tid = [st(&r, "id_string"), st(&r, "id")].into_iter().find(|x| !x.is_empty()).or_else(|| id.map(String::from)).unwrap_or_default();
-    let id = local_id(&tid);
-    flush_ids();
-    Ok(SiteNote { url: if draft { String::new() } else { post_url(&st(&s, "url"), &tid) }, id, ..Default::default() })
+        match call(req).await {
+            Ok(v) => {
+                let r = &v["response"];
+                return Ok([st(r, "id_string"), st(r, "id")].into_iter().find(|x| !x.is_empty()).or_else(|| id.map(String::from)).unwrap_or_default());
+            }
+            Err(e) if e.0 == 401 && attempt == 0 => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err((401, String::new()))
 }
 
 // ------------------------------------------------------------------ Writing's commands, for Tumblr
 
 /// site_note: a Note (tagged "notes"), Weeknotes (tagged "weeknotes"), a reply or a repost of a post you read.
-pub async fn note(title: String, text: String, link: String, link_title: String, photo: String, alt: String, draft: bool, repost: bool, reply: bool, category: Option<String>) -> Result<SiteNote, String> {
+pub async fn note(title: String, text: String, link: String, link_title: String, photo: String, alt: String, draft: bool, repost: bool, reply: bool, category: Option<String>, card: Option<CardPicture>) -> Result<SiteNote, String> {
     if title.trim().is_empty() && text.trim().is_empty() && link.trim().is_empty() && photo.is_empty() {
         return Err("Write something first.".into());
     }
@@ -524,7 +627,7 @@ pub async fn note(title: String, text: String, link: String, link_title: String,
         if reply {
             content.insert(0, text_block(&format!("In reply to [{}]({link})", if link_title.trim().is_empty() { "this post" } else { link_title.trim() }), None));
         } else {
-            content.push(json!({ "type": "link", "url": link, "title": link_title.trim() }));
+            content.push(link_card(&link, &link_title, card.as_ref()));
         }
     }
     let tag = match category.as_deref() { Some("weeknotes") => "weeknotes", _ if repost || reply => "", _ => "notes" };
@@ -542,10 +645,13 @@ pub async fn note(title: String, text: String, link: String, link_title: String,
 /// Writing to Tumblr when your home is another site ("Post to: Tumblr" or "Both"): a full post on Tumblr, not a
 /// copy that links home. kind "post" is a post; "note" is tagged notes; "weeknotes" is tagged weeknotes.
 #[tauri::command]
-pub async fn tumblr_write(kind: String, title: String, text: String, photo: String, alt: String, draft: bool, link: Option<String>, link_title: Option<String>) -> Result<SiteNote, String> {
+pub async fn tumblr_write(kind: String, title: String, text: String, photo: String, alt: String, draft: bool, link: Option<String>, link_title: Option<String>, link_image: Option<String>, card: Option<CardPicture>) -> Result<SiteNote, String> {
     match kind.as_str() {
         "post" => post(None, title, text, photo, alt, draft, Some("post".into())).await,
-        _ => note(title, text, link.unwrap_or_default(), link_title.unwrap_or_default(), photo, alt, draft, false, false, if kind == "weeknotes" { Some("weeknotes".into()) } else { None }).await,
+        _ => {
+            let card = crate::social::card_picture(card, link_image.as_deref().unwrap_or("").trim()).await;
+            note(title, text, link.unwrap_or_default(), link_title.unwrap_or_default(), photo, alt, draft, false, false, if kind == "weeknotes" { Some("weeknotes".into()) } else { None }, card).await
+        }
     }
 }
 
@@ -825,20 +931,29 @@ pub async fn stats() -> Result<Value, String> {
 
 /// A link as a card. With no title, only the address goes: Tumblr then reads the page itself and fills in the card's
 /// title, words and picture (it does that only when nothing but the address is given).
-fn link_card(link: &str, title: &str) -> Value {
+/// With a title, Tumblr doesn't look, so the picture has to go along too ("poster").
+fn link_card(link: &str, title: &str, pic: Option<&CardPicture>) -> Value {
     let mut card = json!({ "type": "link", "url": link });
     if !title.trim().is_empty() {
         card["title"] = json!(title.trim());
+        if let Some(p) = pic {
+            let mut m = json!({ "url": p.url, "type": p.mime });
+            if p.width > 0 && p.height > 0 {
+                m["width"] = json!(p.width);
+                m["height"] = json!(p.height);
+            }
+            card["poster"] = json!([m]);
+        }
     }
     card
 }
 
 /// A copy on Tumblr of a note you posted at home (the "Tumblr" choice beside Bluesky and Mastodon): your words,
 /// the photo if there is one, and the link home as a card.
-pub async fn share(text: &str, link: &str, title: &str, photo: &str, alt: &str) -> Result<String, String> {
+pub async fn share(text: &str, link: &str, title: &str, photo: &str, alt: &str, card: Option<CardPicture>) -> Result<String, String> {
     let mut content = blocks("", text);
     if link.starts_with("http") {
-        content.push(link_card(link, title));
+        content.push(link_card(link, title, card.as_ref()));
     }
     if content.is_empty() && photo.is_empty() {
         return Err("Write something first.".into());
@@ -849,13 +964,128 @@ pub async fn share(text: &str, link: &str, title: &str, photo: &str, alt: &str) 
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+    use std::sync::{Arc, Mutex as StdMutex};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    tokio::task_local! { pub(super) static SERVER: String; }
+    /// The start of a 1200×630 PNG and an 800×450 JPEG: enough to tell what they are.
+    pub(crate) const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\x04\xb0\0\0\x02\x76\x08\x02\0\0\0";
+    pub(crate) const JPEG: &[u8] = b"\xff\xd8\xff\xe0\0\x10JFIF\0\x01\x01\0\0\x01\0\x01\0\0\xff\xc0\0\x11\x08\x01\xc2\x03\x20\x03\x01\x11\0\x02\x11\0\x03\x11\0\xff\xd9";
+
+    /// How the pretend Tumblr treats a card's picture
+    #[derive(Clone, Copy, PartialEq)]
+    enum Mood { Takes, RefusesAddress, DropsAddress, RefusesAll, DropsAll }
+
+    /// A pretend Tumblr and a site with the two pictures. Gives back each post made or changed: the method, the
+    /// content it was sent and the whole request, so the pictures in it can be looked for.
+    async fn pretend(mood: Mood) -> (String, Arc<StdMutex<Vec<(String, Value, Vec<u8>)>>>) {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let at = format!("http://{}", l.local_addr().unwrap());
+        let log = Arc::new(StdMutex::new(Vec::<(String, Value, Vec<u8>)>::new()));
+        let seen = log.clone();
+        tokio::spawn(async move {
+            let mut kept = Value::Null;
+            while let Ok((mut c, _)) = l.accept().await {
+                let (mut raw, mut buf) = (Vec::new(), [0u8; 4096]);
+                let (head, body) = loop {
+                    let n = c.read(&mut buf).await.unwrap();
+                    raw.extend_from_slice(&buf[..n]);
+                    let Some(i) = raw.windows(4).position(|w| w == b"\r\n\r\n") else { continue };
+                    let head = String::from_utf8_lossy(&raw[..i]).to_string();
+                    let len = head.lines().find_map(|l| l.to_lowercase().strip_prefix("content-length: ").map(|n| n.parse::<usize>().unwrap())).unwrap_or(0);
+                    if raw.len() >= i + 4 + len { break (head, raw[i + 4..].to_vec()); }
+                };
+                let (mut code, mut kind) = (200, "application/json");
+                let out;
+                if head.starts_with("GET /p.png") { kind = "image/png"; out = PNG.to_vec(); }
+                else if head.starts_with("GET /p.jpg") { kind = "image/jpeg"; out = JPEG.to_vec(); }
+                else if head.starts_with("GET ") { out = json!({ "response": { "content": kept } }).to_string().into_bytes(); }
+                else {
+                    let words = String::from_utf8_lossy(&body).to_string();
+                    let start = words.find('{').unwrap();
+                    let sent: Value = serde_json::Deserializer::from_str(&words[start..]).into_iter().next().unwrap().unwrap();
+                    let poster = sent["content"].as_array().unwrap().iter().find_map(|b| b["poster"].get(0).cloned());
+                    let address = poster.as_ref().is_some_and(|p| p["url"].is_string());
+                    let bad = poster.is_some() && (mood == Mood::RefusesAll || (mood == Mood::RefusesAddress && address));
+                    let drop = mood == Mood::DropsAll || (mood == Mood::DropsAddress && address);
+                    seen.lock().unwrap().push((head.split(' ').next().unwrap().into(), sent["content"].clone(), body));
+                    if bad { code = 400; out = br#"{"meta":{"status":400,"msg":"Bad Request"}}"#.to_vec(); }
+                    else {
+                        kept = sent["content"].clone();
+                        if drop { for b in kept.as_array_mut().unwrap() { b.as_object_mut().unwrap().remove("poster"); } }
+                        out = br#"{"response":{"id":"77"}}"#.to_vec();
+                    }
+                }
+                c.write_all(format!("HTTP/1.1 {code} X\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", out.len()).as_bytes()).await.unwrap();
+                c.write_all(&out).await.unwrap();
+            }
+        });
+        (at, log)
+    }
+
+    async fn post_note(mood: Mood, file: &str) -> Vec<(String, Value, Vec<u8>)> {
+        let (at, log) = pretend(mood).await;
+        let pic = if file.is_empty() { None } else { crate::social::card_picture(None, &format!("{at}/{file}")).await };
+        assert_eq!(pic.is_some(), !file.is_empty());
+        let mut content = blocks("", "My words");
+        content.push(link_card("https://a.example/post", "A post", pic.as_ref()));
+        let id = SERVER.scope(at, deliver(None, content, &["notes"], "", "", "published", None)).await.unwrap();
+        assert_eq!(id, "77");
+        let v = log.lock().unwrap().clone();
+        v
+    }
+    fn has(hay: &[u8], needle: &[u8]) -> bool { hay.windows(needle.len()).any(|w| w == needle) }
+
+    #[tokio::test]
+    async fn card_picture_png_and_jpeg() {
+        for (file, mime, w, h) in [("p.png", "image/png", 1200, 630), ("p.jpg", "image/jpeg", 800, 450)] {
+            let log = post_note(Mood::Takes, file).await;
+            assert_eq!(log.len(), 1);
+            let p = &log[0].1[1]["poster"];
+            assert_eq!(p.as_array().unwrap().len(), 1);
+            assert!(p[0]["url"].as_str().unwrap().ends_with(file));
+            assert_eq!((p[0]["type"].as_str(), p[0]["width"].as_u64(), p[0]["height"].as_u64()), (Some(mime), Some(w), Some(h)));
+        }
+    }
+
+    #[tokio::test]
+    async fn card_without_a_picture_goes_as_before() {
+        let log = post_note(Mood::Takes, "").await;
+        assert_eq!(log.len(), 1);
+        assert_eq!(log[0].1[1], json!({ "type": "link", "url": "https://a.example/post", "title": "A post" }));
+    }
+
+    #[tokio::test]
+    async fn card_picture_is_sent_when_its_address_isnt_taken() {
+        for (file, mime, bytes) in [("p.png", "image/png", PNG), ("p.jpg", "image/jpeg", JPEG)] {
+            // refused: nothing went up, so the post is made again; dropped: the post that went up is changed
+            for (mood, method) in [(Mood::RefusesAddress, "POST"), (Mood::DropsAddress, "PUT")] {
+                let log = post_note(mood, file).await;
+                assert_eq!(log.iter().map(|l| l.0.as_str()).collect::<Vec<_>>(), ["POST", method]);
+                let p = &log[1].1[1]["poster"][0];
+                assert_eq!((p["identifier"].as_str(), p["type"].as_str(), p["url"].is_null()), (Some("card"), Some(mime), true));
+                assert!(has(&log[1].2, bytes) && has(&log[1].2, format!("name=\"card\"; filename=\"card.{}\"\r\nContent-Type: {mime}", &file[2..]).as_bytes()));
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn card_picture_goes_above_when_the_card_wont_have_it() {
+        for (mood, methods) in [(Mood::RefusesAll, ["POST", "POST", "POST"]), (Mood::DropsAll, ["POST", "PUT", "PUT"])] {
+            let log = post_note(mood, "p.png").await;
+            assert_eq!(log.iter().map(|l| l.0.as_str()).collect::<Vec<_>>(), methods);
+            let c = &log[2].1;
+            assert_eq!((c[1]["type"].as_str(), c[1]["media"][0]["identifier"].as_str(), c[2]["type"].as_str()), (Some("image"), Some("card"), Some("link")));
+            assert!(c[2]["poster"].is_null() && has(&log[2].2, PNG));
+        }
+    }
 
     #[test]
     fn a_shared_story_sends_only_its_address() {
-        assert_eq!(link_card("https://a.example/post", " "), json!({ "type": "link", "url": "https://a.example/post" }));
-        assert_eq!(link_card("https://a.example/post", "Hello")["title"], "Hello");
+        assert_eq!(link_card("https://a.example/post", " ", None), json!({ "type": "link", "url": "https://a.example/post" }));
+        assert_eq!(link_card("https://a.example/post", "Hello", None), json!({ "type": "link", "url": "https://a.example/post", "title": "Hello" }));
     }
 
     #[test]

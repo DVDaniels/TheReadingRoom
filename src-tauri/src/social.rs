@@ -1085,7 +1085,7 @@ pub async fn social_post(networks: Vec<String>, text: String, link: String, titl
                     .map(|v| st(&v, "url"))
             }).await,
             // a story shared from the Share menu: your words, and the story as a card that Tumblr fills in from its page
-            "tumblr" => crate::tumblr::share(text.trim(), &link, "", "", "").await,
+            "tumblr" => crate::tumblr::share(text.trim(), &link, "", "", "", None).await,
             _ => Err("Unknown network.".into()),
         };
         out.push(match r {
@@ -3152,6 +3152,64 @@ pub struct SiteNote {
     pub told_error: String,
     /// For a reply to a fediverse post: the post's address, when the note went with the ActivityPub Reply block
     pub thread: Option<String>,
+    /// The linked post's picture as your site now has it, for the same note's link card on Tumblr
+    pub card: Option<CardPicture>,
+}
+
+/// A picture for a link card on Tumblr: its address, real kind and size (0 when unknown).
+#[derive(Serialize, serde::Deserialize, Default, Clone, Debug, PartialEq)]
+pub struct CardPicture {
+    pub url: String,
+    #[serde(rename = "type")]
+    pub mime: String,
+    #[serde(default)]
+    pub width: u64,
+    #[serde(default)]
+    pub height: u64,
+}
+
+impl CardPicture {
+    /// From the picture itself: what it really is and how big, whatever its name or server says.
+    fn read(url: &str, bytes: &[u8], said: &str) -> Self {
+        let mime = match imagesize::image_type(bytes) {
+            Ok(imagesize::ImageType::Png) => "image/png",
+            Ok(imagesize::ImageType::Jpeg) => "image/jpeg",
+            Ok(imagesize::ImageType::Gif) => "image/gif",
+            Ok(imagesize::ImageType::Webp) => "image/webp",
+            _ => said,
+        };
+        let (width, height) = imagesize::blob_size(bytes).map(|d| (d.width as u64, d.height as u64)).unwrap_or((0, 0));
+        Self { url: url.into(), mime: mime.into(), width, height }
+    }
+
+    /// From WordPress's answer to the upload. WordPress can shrink or convert what it's sent, so its own numbers win.
+    fn uploaded(m: &Value, bytes: &[u8], said: &str) -> Option<Self> {
+        let url = st(m, "source_url");
+        if !url.starts_with("http") {
+            return None;
+        }
+        let mut c = Self::read(&url, bytes, said);
+        let mime = st(m, "mime_type");
+        if mime.starts_with("image/") {
+            c.mime = mime;
+        }
+        if let (Some(w), Some(h)) = (m["media_details"]["width"].as_u64(), m["media_details"]["height"].as_u64()) {
+            (c.width, c.height) = (w, h);
+        }
+        Some(c)
+    }
+}
+
+/// The picture for a note's link card on Tumblr: the copy just put on your site, or else the linked post's own.
+pub(crate) async fn card_picture(on_site: Option<CardPicture>, image: &str) -> Option<CardPicture> {
+    if let Some(c) = on_site.filter(|c| c.url.starts_with("http")) {
+        return Some(c);
+    }
+    if !image.starts_with("http") {
+        return None;
+    }
+    let (bytes, kind) = fetch_picture(image).await?;
+    Some(CardPicture::read(image, &bytes, &kind))
 }
 
 fn esc_html(s: &str) -> String {
@@ -3589,8 +3647,10 @@ pub async fn site_note(title: Option<String>, text: String, link: String, link_t
         return crate::micropub::note(title.unwrap_or_default(), text, link.clone(), link_title, photo, alt, draft, repost.unwrap_or(false), reply.unwrap_or(false), category).await;
     }
     if crate::tumblr::is_home() {
-        let _ = (link_image, link_site, featured_only);
-        return crate::tumblr::note(title.unwrap_or_default(), text, link.clone(), link_title, photo, alt, draft, repost.unwrap_or(false), reply.unwrap_or(false), category).await;
+        let _ = (link_site, featured_only);
+        // a reply names the post in its words, so only the others have a card to put the picture on
+        let card = if reply.unwrap_or(false) { None } else { card_picture(None, link_image.as_deref().unwrap_or("").trim()).await };
+        return crate::tumblr::note(title.unwrap_or_default(), text, link.clone(), link_title, photo, alt, draft, repost.unwrap_or(false), reply.unwrap_or(false), category, card).await;
     }
     let repost = repost.unwrap_or(false) && link.starts_with("http");
     // a reply answers the post's author (u-in-reply-to); a repost passes it along; otherwise the note is about it (a bookmark)
@@ -3616,6 +3676,7 @@ pub async fn site_note(title: Option<String>, text: String, link: String, link_t
         }
     }
     let (mut media_id, mut image) = (0i64, String::new());
+    let mut card = None;
     if !photo.is_empty() {
         let bytes = photo_bytes(&photo)?;
         let name = format!("note-{}.jpg", chrono::Utc::now().format("%Y%m%d-%H%M%S"));
@@ -3672,9 +3733,9 @@ pub async fn site_note(title: Option<String>, text: String, link: String, link_t
                 let ext = match kind.as_str() { "image/png" => "png", "image/webp" => "webp", "image/gif" => "gif", _ => "jpg" };
                 let name = format!("note-link-{}.{ext}", chrono::Utc::now().format("%Y%m%d-%H%M%S"));
                 let up = wp_req(&s, reqwest::Method::POST, "/wp/v2/media")
-                    .header("Content-Type", kind)
+                    .header("Content-Type", &kind)
                     .header("Content-Disposition", format!("attachment; filename=\"{name}\""))
-                    .body(bytes)
+                    .body(bytes.clone())
                     .timeout(Duration::from_secs(90));
                 if let Ok(m) = call(up).await {
                     let id = m["id"].as_i64().unwrap_or(0);
@@ -3686,6 +3747,7 @@ pub async fn site_note(title: Option<String>, text: String, link: String, link_t
                         }))).await;
                     }
                     pic = (id, st(&m, "source_url"));
+                    card = CardPicture::uploaded(&m, &bytes, &kind);
                 }
             }
         }
@@ -3702,7 +3764,7 @@ pub async fn site_note(title: Option<String>, text: String, link: String, link_t
         post["featured_media"] = json!(media_id);
     }
     let p = wp(reqwest::Method::POST, "/wp/v2/posts", Some(post)).await?;
-    let mut out = SiteNote { url: st(&p, "link"), id: p["id"].as_i64().unwrap_or(0), image, thread, ..Default::default() };
+    let mut out = SiteNote { url: st(&p, "link"), id: p["id"].as_i64().unwrap_or(0), image, thread, card, ..Default::default() };
     // a published reply or repost tells the post's site with a Webmention, as a like does
     // (if your site's own Webmention plugin sends one too, their site counts it once)
     if !draft && matches!(card_kind, CardKind::Reply | CardKind::Repost) && out.url.starts_with("http") {
@@ -4011,7 +4073,7 @@ pub async fn site_post_publish(id: i64) -> Result<SiteNote, String> {
 }
 
 /// Download a post's picture to put on your site: an image under 10 MB, or nothing.
-async fn fetch_picture(url: &str) -> Option<(Vec<u8>, String)> {
+pub(crate) async fn fetch_picture(url: &str) -> Option<(Vec<u8>, String)> {
     let resp = client().get(url).timeout(Duration::from_secs(30)).send().await.ok()?;
     if !resp.status().is_success() {
         return None;
@@ -4135,7 +4197,7 @@ fn copy_with_links(text: &str, links: &[&str], limit: usize, link_cost: Option<u
 /// link home to the note in the words.
 #[allow(clippy::too_many_arguments)]
 #[tauri::command]
-pub async fn social_share_note(networks: Vec<String>, text: String, link: String, title: String, photo: String, alt: String, video: Option<String>, video_title: Option<String>, about: Option<String>, about_title: Option<String>, about_site: Option<String>, about_image: Option<String>) -> Vec<Posted> {
+pub async fn social_share_note(networks: Vec<String>, text: String, link: String, title: String, photo: String, alt: String, video: Option<String>, video_title: Option<String>, about: Option<String>, about_title: Option<String>, about_site: Option<String>, about_image: Option<String>, card: Option<CardPicture>) -> Vec<Posted> {
     let bytes = if photo.is_empty() { None } else { photo_bytes(&photo).ok() };
     let video = note_video(&text, video.as_deref().unwrap_or("")).filter(|v| v != &link);
     // the post your note is about (not a video, which has its own way): the copy's card shows it,
@@ -4216,7 +4278,11 @@ pub async fn social_share_note(networks: Vec<String>, text: String, link: String
             })
             .await,
             // a copy on Tumblr when your home is a WordPress site: your words, the photo, and the link home as a card
-            "tumblr" => crate::tumblr::share(&text, &link, &title, &photo, &alt).await,
+            "tumblr" => {
+                // the note's own photo is already in the copy; otherwise the card gets the linked post's picture
+                let card = if photo.is_empty() { card_picture(card.clone(), about_image.as_deref().unwrap_or("").trim()).await } else { None };
+                crate::tumblr::share(&text, &link, &title, &photo, &alt, card).await
+            }
             _ => Err("Unknown network.".into()),
         };
         out.push(match r {
@@ -4259,6 +4325,22 @@ mod note_tests {
 #[cfg(test)]
 mod quote_tests {
     use super::*;
+
+    #[test]
+    fn card_picture_says_what_it_really_is() {
+        use super::CardPicture;
+        let (png, jpeg) = (crate::tumblr::tests::PNG, crate::tumblr::tests::JPEG);
+        // a server that calls a PNG a JPEG doesn't fool it
+        let c = CardPicture::read("https://a.example/p", png, "image/jpeg");
+        assert_eq!((c.mime.as_str(), c.width, c.height), ("image/png", 1200, 630));
+        let c = CardPicture::read("https://a.example/p", jpeg, "image/png");
+        assert_eq!((c.mime.as_str(), c.width, c.height), ("image/jpeg", 800, 450));
+        // WordPress shrank it: its own size and address are used
+        let m = serde_json::json!({ "source_url": "https://s.example/note-link-scaled.png", "mime_type": "image/png", "media_details": { "width": 600, "height": 315 } });
+        let c = CardPicture::uploaded(&m, png, "image/png").unwrap();
+        assert_eq!(serde_json::to_value(&c).unwrap(), serde_json::json!({ "url": "https://s.example/note-link-scaled.png", "type": "image/png", "width": 600, "height": 315 }));
+        assert!(CardPicture::uploaded(&serde_json::json!({}), png, "image/png").is_none());
+    }
 
     #[test]
     fn bluesky_quote_with_link_card() {

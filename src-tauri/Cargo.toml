@@ -32,6 +32,8 @@ futures = "0.3"
 tokio = { version = "1", features = ["time", "sync", "macros", "net", "io-util"] }
 url = "2"
 base64 = "0.22"
+# what kind of picture a file is and its size, for link cards on Tumblr
+imagesize = "0.14"
 keyring = { version = "3", features = ["apple-native"] }
 libc = "0.2"
 # Email: read one mailbox over IMAP, reply over SMTP (email.rs)
