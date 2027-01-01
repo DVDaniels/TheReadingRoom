@@ -5064,7 +5064,7 @@
     if (!feeds.length) return [];
     const open = !favsFolded();
     const unw = open ? 0 : S.items.filter(i => !i.read && isVideoItem(i) && feeds.some(f => f.id === i.feed_id)).length;
-    const head = { view: 'videos', sub: true, html: `<div class="folder favfold"><button class="chev" type="button" data-vfavfold aria-expanded="${open}" aria-label="${open ? 'Hide' : 'Show'} favorite channels">${ICONS.chev}</button><button class="favhead" type="button" data-vfavfold title="${open ? 'Hide' : 'Show'} your favorite channels"><span class="name">Favorite channels</span><span class="count">${unw ? countMark(unw) : ''}</span></button></div>` };
+    const head = { view: 'videos', sub: true, html: `<div class="folder favfold"><button class="favhead" type="button" data-vfavfold title="${open ? 'Hide' : 'Show'} your favorite channels"><span class="name">Favorite channels</span><span class="count">${unw ? countMark(unw) : ''}</span></button><button class="chev" type="button" data-vfavfold aria-expanded="${open}" aria-label="${open ? 'Hide' : 'Show'} favorite channels">${ICONS.chev}</button></div>` };
     if (!open) return [head];
     return [head, ...feeds.map(f => {
       const n = S.items.filter(i => !i.read && i.feed_id === f.id && isVideoItem(i)).length;

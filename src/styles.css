@@ -2602,17 +2602,42 @@ html.ios .miniplayer { right: 12px; bottom: calc(env(safe-area-inset-bottom, 0px
 .nav button.navsub .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 html.ios .nav button.navsub { padding-left: 46px; }
 @media (min-width: 761px) { body.rail-slim .nav button.navsub { display: none !important; } }
-.nav .favfold { padding-left: 14px; }
-.nav .favfold .favhead { flex: 1; min-width: 0; padding: 5px 10px 5px 4px; font-size: 12px; font-weight: 600; letter-spacing: .02em; color: var(--muted); }
+.nav .favfold .favhead { flex: 1; min-width: 0; padding: 5px 10px 5px 46px; font-size: 12px; font-weight: 600; letter-spacing: .02em; color: var(--muted); }
 .nav .favfold .favhead .count { font-weight: 400; letter-spacing: 0; }
 .nav button.navsub { padding-left: 46px; }
-html.ios .nav .favfold { padding-left: 18px; }
 html.ios .nav button.navsub { padding-left: 58px; }
 @media (min-width: 761px) { body.rail-slim .nav .favfold { display: none !important; } }
 /* Videos row with favorites: the chevron at its right end folds the favorites into Videos */
 .nav .vidrow > button[data-view] { flex: 1; min-width: 0; padding-left: 10px; }
-.nav .vidrow .chev { margin-right: 2px; }
+.nav .vidrow .chev, .nav .favfold .chev { margin-right: 2px; }
 html.ios .rail .nav .vidrow > button[data-view] { padding-left: 10px; }
+/* The right edge of the sidebar is two columns (David, Jan 1): fold arrows at the edge, and the dots (or numbers) just
+   inside them. A line with no arrow leaves that space empty, so its dot still sits under the others.
+   --rail-arrow = the arrow button plus its 2px margin. Not in the icon-only sidebar or the narrow chip strip. */
+.rail { --rail-arrow: 26px; }
+@media (min-width: 761px) {
+  body:not(.rail-slim):not(.arranging) .rail .nav button:is([data-view], [data-wpgo], .grp, .navsub) { padding-right: calc(10px + var(--rail-arrow)); }
+  body:not(.rail-slim):not(.arranging) .rail .nav .vidrow > button[data-view] { padding-right: 10px; }
+}
+@media (max-width: 760px) {
+  html.ios .rail { --rail-arrow: 34px; }
+  html.ios body:not(.arranging) .rail .nav button:is([data-view], [data-wpgo], .grp, .navsub) { padding-right: calc(10px + var(--rail-arrow)); }
+  html.ios body:not(.arranging) .rail .nav .vidrow > button[data-view] { padding-right: 10px; }
+}
+html.ios .rail .nav .favfold .favhead { padding-left: 58px; }
+/* "On your site" holds its arrow inside the button: same two columns */
+.rail .nav button.wr-navhead.wr-cathead { padding-right: calc(var(--rail-arrow) / 2 - 6px); }
+.rail .nav .wr-cathead .count + .wr-catchev { margin-left: calc(var(--rail-arrow) / 2 - 4px); }
+/* smaller dots and the "problem" dot are centered on the usual 7px one */
+.infolder .new-dot, .navsub .new-dot { margin-right: .5px; }
+.nav .err { margin-right: -.5px; }
+/* Midnight's and iPad's roomier line padding was also landing on the arrows and group headings, pushing them sideways */
+html .rail .nav .folder .chev { padding: 0; }
+html[data-skin="midnight"] .nav button.grp { padding-left: 4px; }
+html[data-skin="midnight"]:not(.ios) .nav button.navsub { padding-left: 46px; }
+/* feed folder arrows sit right under the group headings' arrows */
+.rail #feeds .folder > .chev { margin: 0 -1px 0 1px; }
+@media (max-width: 760px) { html.ios .rail #feeds .folder > .chev { margin: 0 3px 0 -3px; } }
 
 /* Markets on Today */
 .b-panel { margin: 12px 0 4px; padding: 12px 14px 12px; border: 1px solid var(--b-line, var(--line)); border-radius: 12px; background: color-mix(in srgb, var(--b-bg, var(--bg)) 70%, var(--surface, transparent)); }
