@@ -1,0 +1,10 @@
+The page stays put while your feeds update, and a small dot takes the place of unread numbers.
+
+FIXED
+• New stories, replies and pictures no longer push what you're reading down the page. You'll notice it most in the Café.
+• Going back from a story returns you to the one you opened, even if new ones came in while you were reading.
+• Pictures that can't load no longer make the page jump.
+
+NEW
+• A small dot in the sidebar and the tab bar tells you there's something new. The Café keeps its number.
+• Miss the numbers? Settings > Appearance > Unread lets you choose a dot, numbers or nothing. It syncs to your other devices.
