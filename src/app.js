@@ -2621,6 +2621,9 @@
   // Books you added yourself (EPUB or PDF files): their slug is local/<id>, and the file lives on your devices, not on a website
   const isLocal = slug => (slug || '').startsWith('local/');
   const isPdf = b => !!b && b.kind === 'pdf';
+  // A free scan from the Library of Congress: a PDF that's downloaded when you open it, and can be downloaded again any time
+  const isLoc = b => !!b && !!b.loc;
+  const ownCopy = b => isLocal(b.slug) && !isLoc(b);
   // Your own additions: any Standard Ebooks book, by its link. Synced.
   const allBooks = () => [...BOOKS, ...((S.prefs.myBooks || []).filter(m => !BOOKS.some(b => b.slug === m.slug)))];
   const bookOf = slug => allBooks().find(b => b.slug === slug);
@@ -2645,7 +2648,7 @@
     } catch (e) { B.addErr = msg(e).replace('the book', 'that book'); }
     B.adding = false; renderList();
   }
-  const coverOf = b => isLocal(b.slug) ? (B.covers[b.slug] || '') : (B.seCovers[b.slug] || '');
+  const coverOf = b => isLocal(b.slug) ? (B.covers[b.slug] || b.loc?.cover || '') : (B.seCovers[b.slug] || '');
   const BAD_COVERS = new Set();
   const coverImg = (b, lazy) => coverOf(b) && !BAD_COVERS.has(coverOf(b)) ? `<img src="${esc(coverOf(b))}" alt=""${lazy ? ' loading="lazy"' : ''} referrerpolicy="no-referrer">` : '';
   // Where you are in a book, in words: parts for books, pages for PDFs
@@ -2931,19 +2934,21 @@
     return `<div class="seg2 bk-modes" role="tablist" aria-label="Books">${[['home', 'Home'], ['library', 'Library'], ['listen', 'Listen']].map(([k, t]) => `<button type="button" data-book="mode" data-m="${k}" aria-pressed="${m === k}">${t}</button>`).join('')}</div>`;
   }
   // iPhone: Home, Library, Listen and Search in a bar at the bottom, like Apple Books
+  // The app's own tab bar sits in the same place, and covered this one: with it on, Home, Library and Listen go at the top instead
+  const booksBottomBar = () => isPhone() && !document.body.classList.contains('has-tabbar');
   function bookTabBar() {
-    if (!isPhone()) return '';
+    if (!booksBottomBar()) return '';
     const m = bookMode(), t = (k, label, icon, on) => `<button type="button" data-book="${k === 'search' ? 'tabsearch' : 'mode'}" data-m="${k}"${on ? ' aria-current="page"' : ''}>${icon}<span>${label}</span></button>`;
     return `<nav class="bk-tabbar" aria-label="Books">${t('home', 'Home', BI.home, m === 'home')}${t('library', 'Library', BI.lib, m === 'library' && !B.searching)}${t('listen', 'Listen', BI.listen, m === 'listen')}${t('search', 'Search', BI.search, m === 'library' && B.searching)}</nav>`;
   }
   function shelfHtml() {
     loadCovers(); askStorefront();
-    const m = bookMode(), top = isPhone() ? '' : modeTabs();
+    const m = bookMode(), top = booksBottomBar() ? '' : modeTabs();
     let body;
     if (m === 'listen') body = goalHtml() + listenHtml();
     else if (m === 'library') body = libraryHtml();
     else body = bookHomeHtml();
-    return `<div class="bk-shell${isPhone() ? ' bk-phone' : ''}">${top}${body}</div>${bookTabBar()}${B.detail && bookOf(B.detail) ? bookPageHtml(B.detail) : ''}`;
+    return `<div class="bk-shell${isPhone() ? ' bk-phone' : ''}">${top}${body}</div>${bookTabBar()}${B.detail && bookOf(B.detail) ? bookPageHtml(B.detail) : B.locPage ? locPageHtml(B.locPage) : ''}`;
   }
   // A cover with its spine shadow; the picture, or the title in type when there's none
   const bkCover = (b, lazy) => `<span class="bk-cv" style="--hue:${bookHue(b)}">${coverImg(b, lazy)}<span class="cv-fallback"><b>${esc(b.title)}</b><i>${esc(b.author)}</i></span></span>`;
@@ -2988,8 +2993,8 @@
     const all = allBooks();
     if (k === 'all') return all;
     if (k === 'next' || k === 'now' || k === 'done') return all.filter(b => shelfOf(b.slug) === k || (k === 'now' && b.slug === currentBook() && shelfOf(b.slug) !== 'done'));
-    if (k === 'free') return all.filter(b => !isLocal(b.slug));
-    if (k === 'own') return all.filter(b => isLocal(b.slug));
+    if (k === 'free') return all.filter(b => !ownCopy(b));
+    if (k === 'own') return all.filter(ownCopy);
     if (k === 'pdf') return all.filter(isPdf);
     const c = bookCols().find(x => 'col:' + x.id === k); return c ? c.slugs.map(bookOf).filter(Boolean) : [];
   }
@@ -3002,7 +3007,7 @@
   }
   function libraryHtml() {
     const k = libKey(), q = (B.q || '').trim().toLowerCase();
-    let list = sortBooks(libBooks(k));
+    let list = sortBooks(q ? allBooks() : libBooks(k));
     if (q) list = list.filter(b => `${b.title} ${b.author}`.toLowerCase().includes(q));
     const side = `<nav class="lib-side" aria-label="Collections"><p>Library</p>${LIB_BUILTIN.map(([id, t]) => { const n = libBooks(id).length; return id === 'pdf' && !n ? '' : `<button type="button" data-book="lib" data-l="${id}"${k === id ? ' aria-current="true"' : ''}>${t}<span>${n}</span></button>`; }).join('')}
       <button type="button" data-book="mode" data-m="listen">Audiobooks<span>${allAudio().length}</span></button>
@@ -3010,25 +3015,25 @@
       ${B.newCol ? `<form class="lib-newcol" id="newColForm"><input id="newColName" placeholder="Name" maxlength="40" autocomplete="off"><button class="btn primary" type="submit">Add</button></form>` : `<button type="button" class="lib-add" data-book="newcol">${BI.plus}New collection</button>`}</nav>`;
     const sortName = { recent: 'Recent', title: 'Title', author: 'Author' }[libSort()];
     const shelfLook = store.get('booksLayout') === 'shelf';
-    const tools = `<div class="lib-top"><h2>${esc(libName(k))}</h2>
-      <label class="lib-search">${BI.search}<input id="libSearch" type="search" placeholder="Search your library" value="${esc(B.q || '')}" autocomplete="off" spellcheck="false"></label>
+    const tools = `<div class="lib-top"><h2>${q ? 'Search' : esc(libName(k))}</h2>
+      <label class="lib-search">${BI.search}<input id="libSearch" type="search" placeholder="Search books" enterkeyhint="search" aria-label="Search your books and the Library of Congress" value="${esc(B.q || '')}" autocomplete="off" spellcheck="false"></label>
       <button class="btn" type="button" data-book="sort" aria-haspopup="menu">Sort: ${sortName}</button>
       ${k === 'all' && !q ? `<button class="btn" type="button" data-book="layout" data-l="${shelfLook ? 'grid' : 'shelf'}" aria-pressed="${shelfLook}" title="Covers standing on wooden shelves">${BI.lib}<span>Shelf look</span></button>` : ''}
       <button class="btn${B.edit ? ' primary' : ''}" type="button" data-book="edit">${B.edit ? 'Done' : 'Edit'}</button>
       ${k.startsWith('col:') ? `<button class="btn" type="button" data-book="colmenu" data-id="${esc(k.slice(4))}" aria-haspopup="menu" aria-label="Rename or delete this collection">${BI.more}</button>` : ''}</div>`;
     const cell = b => { const p = bookPos(b.slug), done = shelfOf(b.slug) === 'done', sel = B.edit && B.sel?.has(b.slug);
       return `<div class="lib-book${sel ? ' sel' : ''}"><button class="hm-cv" type="button" data-book="${B.edit ? 'pick' : 'page'}" data-slug="${esc(b.slug)}" aria-label="${esc(b.title)}"${B.edit ? ` aria-pressed="${!!sel}"` : ''} title="${esc(b.title)} · ${esc(b.author)}">${bkCover(b, true)}${bookIsNew(b) ? '<b class="bk-new">New</b>' : ''}${B.edit ? `<span class="lib-tick">${sel ? BI.check : ''}</span>` : ''}</button>
-        <div class="hm-meta">${done ? `<span class="lib-done">${BI.check}Finished</span>` : p ? `<span>${bookPct(b.slug)}%</span>` : `<span>${isPdf(b) ? 'PDF' : ''}</span>`}<button type="button" class="hm-more" data-book="menu" data-slug="${esc(b.slug)}" aria-haspopup="menu" aria-label="More for ${esc(b.title)}">${BI.more}</button></div></div>`; };
+        <div class="hm-meta">${done ? `<span class="lib-done">${BI.check}Finished</span>` : p ? `<span>${bookPct(b.slug)}%</span>` : `<span>${isLoc(b) ? 'Scan' : isPdf(b) ? 'PDF' : ''}</span>`}<button type="button" class="hm-more" data-book="menu" data-slug="${esc(b.slug)}" aria-haspopup="menu" aria-label="More for ${esc(b.title)}">${BI.more}</button></div></div>`; };
     const grid = shelfLook && !q && k === 'all' ? bookcaseHtml(null)
       : list.length ? `<div class="lib-grid">${list.map(cell).join('')}</div>`
-      : `<p class="hm-empty">${q ? `No books match “${esc(B.q)}”.` : k.startsWith('col:') ? 'This collection is empty. Use ••• on a book, then Add to collection.' : 'No books here yet.'}</p>`;
+      : `<p class="hm-empty">${q ? `None of your books match “${esc(B.q.trim())}”.` : k.startsWith('col:') ? 'This collection is empty. Use ••• on a book, then Add to collection.' : 'No books here yet.'}</p>`;
     const n = B.edit ? (B.sel?.size || 0) : 0;
     const editBar = B.edit ? `<div class="lib-editbar" role="toolbar" aria-label="Selected books"><span>${n ? `${n} selected` : 'Choose books'}</span>
       ${['next', 'now', 'done'].map(t => `<button class="btn" type="button" data-book="bulk" data-to="${t}"${n ? '' : ' disabled'}>${SHELF_NAMES[t]}</button>`).join('')}
       <button class="btn" type="button" data-book="bulkcol" aria-haspopup="menu"${n ? '' : ' disabled'}>Add to collection…</button>
       ${k.startsWith('col:') ? `<button class="btn" type="button" data-book="bulkout"${n ? '' : ' disabled'}>Take out of ${esc(libName(k))}</button>` : ''}
       <button class="btn danger-x" type="button" data-book="bulkdel"${n && [...B.sel].some(x => !BOOKS.some(b => b.slug === x)) ? '' : ' disabled'}>Remove</button></div>` : '';
-    return `<div class="lib${isPhone() ? ' lib-phone' : ''}">${side}<div class="lib-main">${tools}${grid}${editBar}
+    return `<div class="lib${isPhone() ? ' lib-phone' : ''}">${side}<div class="lib-main">${tools}${q ? `<h3 class="loc-h">Your books${list.length ? `<span>${list.length}</span>` : ''}</h3>` : ''}${grid}${editBar}${q && !B.edit ? locHtml() : ''}
       ${k === 'all' && !q ? `<div class="shelf-intro"><p>Free classics, beautifully produced by <a href="https://standardebooks.org/">Standard Ebooks</a> and free of copyright in the US, and the books you bring yourself. Each one reads without a connection, and the app remembers your place.</p></div>${addHtml()}` : ''}</div></div>`;
   }
   // ---- A book's page: the cover big, where you are, how long it is, your highlights
@@ -3039,25 +3044,112 @@
     const mins = words ? Math.round(words / 230) : 0, left = words ? Math.round(words * (1 - pct / 100) / 230) : 0;
     const hrs = m => m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}` : `${m} min`;
     const cols = bookCols().filter(c => c.slugs.includes(slug));
-    const kind = isLocal(slug) ? (isPdf(b) ? 'Your PDF' : 'Your book') : 'Free classic · Standard Ebooks';
+    const loc = b.loc, kind = loc ? 'Free scan · Library of Congress' : isLocal(slug) ? (isPdf(b) ? 'Your PDF' : 'Your book') : 'Free classic · Standard Ebooks';
     const start = p?.start || '', when = d => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
     const fact = (k, big, small) => `<div><small>${k}</small><b>${big}</b><span>${small}</span></div>`;
     return `<div class="overlay bk-page-dim" id="bkPageDim"><div class="bk-pagesheet" role="dialog" aria-label="${esc(b.title)}">
       <button type="button" class="bk-x" data-book="pagex" aria-label="Close">${BI.x}</button>
       <div class="bpg-top"><button type="button" class="hm-cv bpg-cv" data-book="open" data-slug="${esc(slug)}" aria-label="Read ${esc(b.title)}">${bkCover(b)}</button><div class="bpg-text">
         <p class="bpg-k">${kind}</p><h2>${esc(b.title)}</h2><p class="bpg-by">${esc(b.author)}</p>
-        <div class="bpg-btns"><button class="btn primary" type="button" data-book="open" data-slug="${esc(slug)}">${where === 'done' ? 'Read again' : p ? `Continue · ${pct}%` : 'Start reading'}</button>
+        <div class="bpg-btns"><button class="btn primary" type="button" data-book="open" data-slug="${esc(slug)}">${where === 'done' ? 'Read again' : p && (p.of || !loc) ? `Continue · ${pct}%` : loc ? 'Read the scan' : 'Start reading'}</button>
           <button class="btn" type="button" data-book="shelfmenu" data-slug="${esc(slug)}" aria-haspopup="menu">${BI.check}${SHELF_NAMES[where]}</button>
           <button class="btn" type="button" data-book="colpick" data-slug="${esc(slug)}" aria-haspopup="menu">${BI.plus}${cols.length ? esc(cols.map(c => c.name).join(', ')) : 'Add to collection'}</button>
-          <button class="btn bk-ico" type="button" data-book="menu" data-slug="${esc(slug)}" aria-haspopup="menu" aria-label="Share and more">${BI.share}</button></div>
-        <p class="bpg-desc">${esc(b.why || '')}</p></div></div>
-      <div class="bpg-facts">${fact('Length', isPdf(b) ? (p?.of ? `${p.of} pages` : 'PDF') : p?.of ? `${p.of} parts` : '—', mins ? `about ${hrs(mins)}` : p ? '' : 'open it to see')}
+          <button class="btn bk-ico" type="button" data-book="menu" data-slug="${esc(slug)}" aria-haspopup="menu" aria-label="Share and more">${BI.share}</button>${loc ? locLink(loc) : ''}</div>
+        ${loc ? LOC_NOTE : `<p class="bpg-desc">${esc(b.why || '')}</p>`}</div></div>
+      <div class="bpg-facts">${fact('Length', isPdf(b) ? (p?.of ? `${p.of} pages` : loc?.pages ? `${loc.pages} pages` : loc ? 'A scan' : 'PDF') : p?.of ? `${p.of} parts` : '—', mins ? `about ${hrs(mins)}` : loc ? esc(loc.year ? `printed in ${loc.year}` : '') : p ? '' : 'open it to see')}
         ${fact('Left', where === 'done' ? 'Finished' : words && p ? hrs(left) : p ? `${100 - pct}%` : 'All of it', where === 'done' ? when((S.prefs.finished || {})[slug]) : words && p ? 'at about 230 words a minute' : '')}
-        ${fact('Your highlights', String(marks.length), noted ? `${noted} with a note` : marks.length ? 'none with notes' : 'select text to add one')}
+        ${loc ? fact('Copyright', 'None', 'public domain in the US') : fact('Your highlights', String(marks.length), noted ? `${noted} with a note` : marks.length ? 'none with notes' : 'select text to add one')}
         ${fact(start ? 'Started' : 'Last read', start ? when(start) : p?.at ? when(p.at) : '—', p?.at ? `last read ${(() => { const d = Math.floor((Date.now() - Date.parse(p.at)) / DAY); return d <= 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`; })()}` : 'not opened yet')}</div>
       ${marks.length ? `<button type="button" class="bpg-hl" data-book="pagemark" data-slug="${esc(slug)}" data-id="${esc(marks[0].id)}"><i class="hlc-${esc(marks[0].color || 'y')}"></i><q>${esc(marks[0].text.length > 160 ? marks[0].text.slice(0, 157) + '…' : marks[0].text)}</q></button>` : ''}
     </div></div>`;
   }
+  // ---- The Library of Congress: free scans of old printed books (locbooks.rs), searched when you press Return
+  const LOC = { q: '', books: [], total: 0, page: 0, more: false, busy: false, err: '', sizes: {}, got: {}, run: 0 };
+  const LOC_NOTE = '<p class="bpg-note">These are photos of the printed pages, so you can zoom in but not change the type size.</p>';
+  const locMb = n => n >= 1e6 ? `${Math.round(n / 1e6)} MB` : n ? 'under 1 MB' : '';
+  const locLink = l => `<button class="btn" type="button" data-book="locgo" data-url="${esc(l.url)}">See it at loc.gov ↗</button>`;
+  const locOf = slug => LOC.books.find(b => b.slug === slug);
+  async function locSearch(more) {
+    const q = more ? LOC.q : (B.q || '').trim(); if (q.length < 2 || (LOC.busy && LOC.q === q)) return;
+    if (!more && LOC.q === q && LOC.page && !LOC.err) return; // the answer is already on the page
+    const run = ++LOC.run, page = more ? LOC.page + 1 : 1;
+    if (!more) Object.assign(LOC, { q, books: [], total: 0, page: 0, more: false });
+    LOC.busy = true; LOC.err = ''; paintLoc();
+    try {
+      const r = await invoke('loc_search', { query: q, page });
+      if (run !== LOC.run) return;
+      LOC.books = [...LOC.books, ...r.books.filter(b => !locOf(b.slug))]; LOC.total = r.total; LOC.more = r.more; LOC.page = page;
+    } catch (e) { if (run !== LOC.run) return; LOC.err = msg(e); }
+    LOC.busy = false; paintLoc();
+  }
+  function locHtml() { return `<section class="loc" id="locBox" aria-label="Library of Congress" aria-live="polite">${locInner()}</section>`; }
+  // Only this part of the page is drawn again, so what you're typing and where you've scrolled stay put
+  function paintLoc() { const el = $('locBox'); if (el) el.innerHTML = locInner(); }
+  function locInner() {
+    const q = (B.q || '').trim(), mine = LOC.q === q, head = n => `<h3 class="loc-h">Library of Congress${n ? `<span>${n}</span>` : ''}</h3>`;
+    if (q.length < 2) return '';
+    const again = `<button class="btn" type="button" data-book="locsearch">Try again</button>`;
+    if (!mine) return `${head('')}<p class="loc-say">Free scans of old books, photographed page by page.</p><button class="btn" type="button" data-book="locsearch">${BI.search}Search for “${esc(q)}”</button>`;
+    if (!LOC.books.length) return `${head('')}${LOC.busy ? '<p class="loc-say">Asking the Library of Congress… This can take up to a minute.</p>' : LOC.err ? `<p class="fol-err">${esc(LOC.err)}</p>${again}` : `<p class="loc-say">No free scans for “${esc(q)}”. The Library mostly has books old enough to be out of copyright.</p>`}`;
+    const cell = b => `<div class="loc-b"><button class="hm-cv" type="button" data-book="locpage" data-slug="${esc(b.slug)}" aria-label="${esc(b.title)}" title="${esc(b.title)}${b.author ? ` · ${esc(b.author)}` : ''}">${bkCover({ ...b, kind: 'pdf', loc: b }, true)}${bookOf(b.slug) ? `<span class="bk-donebadge" title="On your shelf">${BI.check}</span>` : ''}</button>
+      <b>${esc(b.title)}</b><small>${esc([b.author, b.year].filter(Boolean).join(' · '))}</small></div>`;
+    return `${head(`${LOC.total.toLocaleString('en-US')} free ${LOC.total === 1 ? 'scan' : 'scans'}`)}<div class="lib-grid">${LOC.books.map(cell).join('')}</div>
+      ${LOC.err ? `<p class="fol-err">${esc(LOC.err)}</p>` : ''}${LOC.more ? `<button class="btn loc-more" type="button" data-book="locmore"${LOC.busy ? ' disabled' : ''}>${LOC.busy ? 'Getting more…' : 'Show more'}</button>` : ''}`;
+  }
+  // A scan that isn't on your shelf yet
+  function locPageHtml(b) {
+    const n = LOC.sizes[b.slug], fact = (k, big, small) => `<div><small>${k}</small><b>${big}</b><span>${small}</span></div>`;
+    return `<div class="overlay bk-page-dim" id="bkPageDim"><div class="bk-pagesheet" role="dialog" aria-label="${esc(b.title)}">
+      <button type="button" class="bk-x" data-book="pagex" aria-label="Close">${BI.x}</button>
+      <div class="bpg-top"><button type="button" class="hm-cv bpg-cv" data-book="locread" aria-label="Read ${esc(b.title)}">${bkCover({ ...b, kind: 'pdf', loc: b })}</button><div class="bpg-text">
+        <p class="bpg-k">Free scan · Library of Congress</p><h2${b.title.length > 60 ? ' class="long"' : ''}>${esc(b.title)}</h2><p class="bpg-by">${esc(b.author)}</p>
+        <div class="bpg-btns"><button class="btn primary" type="button" data-book="locread">Read the scan</button>
+          <button class="btn" type="button" data-book="locwant">${BI.plus}Want to Read</button>${locLink(b)}</div>
+        ${LOC_NOTE}</div></div>
+      <div class="bpg-facts">${fact('Length', b.pages ? `${b.pages} pages` : 'A scan', '')}
+        ${fact('Printed', esc(b.year || 'No date'), esc(b.published))}
+        ${fact('Copyright', 'None', 'public domain in the US')}
+        ${fact('Download', `<span id="locSize">${locMb(n) || '…'}</span>`, 'once, then it opens offline')}</div>
+    </div></div>`;
+  }
+  function locOpenPage(slug) {
+    if (bookOf(slug)) { B.detail = slug; renderList(); return; }
+    const b = locOf(slug); if (!b) return;
+    B.locPage = b; renderList();
+    if (LOC.sizes[slug] === undefined) invoke('loc_size', { pdf: b.pdf }).catch(() => null).then(n => { LOC.sizes[slug] = n || 0; const el = B.locPage === b && $('locSize'); if (el) el.textContent = locMb(n) || 'One file'; });
+  }
+  // Put a scan on your shelf. Nothing is downloaded until you open it.
+  function locKeep(b) {
+    if (bookOf(b.slug)) return;
+    const { slug, title, author, ...loc } = b;
+    S.prefs.myBooks = [...(S.prefs.myBooks || []), { slug, kind: 'pdf', title, author, why: 'A free scan from the Library of Congress.', added: new Date().toISOString(), loc }];
+    S.prefs.shelfOf = { ...(S.prefs.shelfOf || {}), [slug]: 'next' };
+    savePrefs();
+    if (b.cover) invoke('loc_cover', { slug, url: b.cover }).then(d => { if (d) B.covers[slug] = d; }).catch(() => {});
+  }
+  // The scan's file, downloaded to this device the first time you open it here. False when you closed the book instead.
+  async function locFetch(slug) {
+    if (await invoke('loc_have', { slug })) return true;
+    B.locGet = slug; LOC.got = { got: 0, total: LOC.sizes[slug] || 0 }; renderList();
+    try { await invoke('loc_get', { pdf: bookOf(slug).loc.pdf }); return B.open === slug; }
+    catch (e) { if (msg(e) === 'stopped' || B.open !== slug) return false; throw e; }
+    finally { if (B.locGet === slug) { B.locGet = null; if (B.open === slug) renderList(); } }
+  }
+  function locStop() { if (B.locGet) { B.locGet = null; B.loading = false; invoke('loc_stop').catch(() => {}); } }
+  const locPct = () => LOC.got.total ? Math.min(100, Math.round(100 * LOC.got.got / LOC.got.total)) : 0;
+  const locSaid = () => LOC.got.total ? `${Math.round(LOC.got.got / 1e6)} of ${locMb(LOC.got.total)}` : LOC.got.got ? `${Math.round(LOC.got.got / 1e6)} MB so far` : 'Starting…';
+  function locWaitHtml(b) {
+    return `<div class="empty loc-wait"><strong>Downloading ${esc(b.title)}…</strong><span>From the Library of Congress, once. After this it opens without a connection.</span>
+      <div class="loc-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${locPct()}" id="locBar"><i style="width:${locPct()}%"></i></div><span id="locSaid">${locSaid()}</span>
+      <button class="btn" type="button" data-book="shelf">Cancel</button></div>`;
+  }
+  listen('loc-progress', e => {
+    const p = e.payload || {}; if (!B.locGet || p.slug !== B.locGet) return;
+    LOC.got = p; const bar = $('locBar'), said = $('locSaid');
+    if (bar) { bar.firstElementChild.style.width = locPct() + '%'; bar.setAttribute('aria-valuenow', locPct()); }
+    if (said) said.textContent = locSaid();
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'libSearch' && !e.isComposing) { e.preventDefault(); if (isPhone()) e.target.blur(); locSearch(); } });
   function addHtml() {
     return `
       ${bringHtml()}
@@ -3087,30 +3179,31 @@
         const p = bookPos(b.slug), pct = p && p.of ? Math.round(100 * (p.ch + 1) / p.of) : 0;
         return `<div class="bc-book" style="--hue:${bookHue(b)}"><button class="cover bc-cover" data-book="open" data-slug="${esc(b.slug)}" aria-label="${p ? 'Continue' : 'Read'} ${esc(b.title)}" title="${esc(b.title)} · ${esc(b.author)}">
             ${coverImg(b, true)}<span class="cv-fallback"><b>${esc(b.title)}</b><i>${esc(b.author)}</i></span>
-            ${k === 'now' && pct ? `<span class="bc-prog"><span style="width:${pct}%"></span></span>` : ''}${k === 'done' ? '<span class="bc-fin" title="Finished">✓</span>' : ''}${isLocal(b.slug) ? '<span class="bc-own" title="Your own copy">Yours</span>' : ''}</button>
+            ${k === 'now' && pct ? `<span class="bc-prog"><span style="width:${pct}%"></span></span>` : ''}${k === 'done' ? '<span class="bc-fin" title="Finished">✓</span>' : ''}${ownCopy(b) ? '<span class="bc-own" title="Your own copy">Yours</span>' : ''}</button>
           <button class="bc-more" data-book="menu" data-slug="${esc(b.slug)}" aria-haspopup="menu" aria-label="Share or move ${esc(b.title)}">•••</button></div>`;
       }).join('') || '<p class="bc-empty">Books you haven’t started wait here.</p>'}</div><div class="bc-ledge"><span class="bc-label">${name}${list.length ? ` · ${list.length}` : ''}</span></div></div>`;
     }).join('')}</section>`;
   }
   // ---- Sharing a book: a link that lets a friend find it, a note on your site, or (free classics only) the book itself
   function bookLinkFor(b) {
+    if (isLoc(b)) return b.loc.url;
     if (!isLocal(b.slug)) return `https://standardebooks.org/ebooks/${b.slug}`;
     return `https://openlibrary.org/search?q=${encodeURIComponent([b.title, b.author].filter(Boolean).join(' '))}`;
   }
   const bookItem = b => ({ id: `book-${b.slug}`, feed_id: null, title: `${b.title} by ${b.author}`, link: bookLinkFor(b), byline: b.author });
   function bookMenu(anchor, slug) {
     const b = bookOf(slug); if (!b) return;
-    const menu = $('replyMenu'), where = shelfOf(slug), own = isLocal(slug);
+    const menu = $('replyMenu'), where = shelfOf(slug), own = ownCopy(b);
     const ic = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
     menu.innerHTML = `<p class="menu-head">Share ${esc(b.title)}</p>
       <button type="button" data-bm="note">${ic('<path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3z"/><path d="M13.5 6.5l3 3"/>')}Recommend it on your site…</button>
       <button type="button" data-bm="bluesky">${shareIcon('bluesky')}Post to Bluesky…</button>
       <button type="button" data-bm="mastodon">${shareIcon('mastodon')}Post to Mastodon…</button>
-      ${own ? `<button type="button" data-bm="ownfile" class="bm-2">${ic('<path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 19h14"/>')}<span>Send the file…<small>Only for a book you wrote, or one its writer lets you share</small></span></button>`
+      ${isLoc(b) ? '' : own ? `<button type="button" data-bm="ownfile" class="bm-2">${ic('<path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 19h14"/>')}<span>Send the file…<small>Only for a book you wrote, or one its writer lets you share</small></span></button>`
         : `<button type="button" data-bm="file" class="bm-2">${ic('<path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 19h14"/>')}<span>Send the book to download<small>Free EPUB, theirs to keep</small></span></button>`}
       <button type="button" data-bm="copy">${ic('<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>')}Copy link</button>
       <button type="button" data-bm="${IOS ? 'sheet' : 'email'}">${IOS ? ic('<path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/>') + 'Messages, Mail and more…' : ic('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>') + 'Email'}</button>
-      <p class="menu-note">${own ? 'A book you bought is licensed to you, so sending the file would be copying it. Links send friends to where they can get their own copy.' : 'A free classic from Standard Ebooks, in the public domain, so anyone can download it.'}</p>
+      <p class="menu-note">${own ? 'A book you bought is licensed to you, so sending the file would be copying it. Links send friends to where they can get their own copy.' : isLoc(b) ? 'A free scan from the Library of Congress, in the public domain. The link opens its page there, where anyone can read or download it.' : 'A free classic from Standard Ebooks, in the public domain, so anyone can download it.'}</p>
       <hr>${B.detail === slug ? '' : `<button type="button" data-bm="page">${ic('<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6"/>')}Go to book page</button>`}
       <button type="button" data-bm="cols">${ic('<path d="M12 5v14M5 12h14"/>')}Add to collection…</button>
       <hr><p class="menu-head">Move to</p>
@@ -3220,7 +3313,7 @@
         setTimeout(() => { const t = $('nText'); if (t && !t.value) { t.value = words; t.dispatchEvent(new Event('input')); t.focus(); } }, 40);
       };
       // A free classic: the note links to its Standard Ebooks page (free to download there), its cover the featured image
-      if (!isLocal(slug)) { write({ ...it, image: coverOf(b) }); return; }
+      if (!ownCopy(b)) { write({ ...it, image: coverOf(b) }); return; }
       // Your own book: put the file itself on your site and link to it, with its cover as the featured image
       const menu = $('replyMenu');
       menu.innerHTML = `<p class="menu-head">Share ${esc(b.title)} on your site</p>
@@ -3283,7 +3376,8 @@
         <button class="bk-tb bk-aa" type="button" data-book="look" aria-expanded="${!!B.look}" title="Themes &amp; Settings">Aa</button>${tb('tab', BI.search, 'Search this book', ' data-t="find"')}`}
         ${tb('bm', BI.mark, marked ? 'Remove the bookmark' : 'Bookmark this page', ` id="bkBmBtn" aria-pressed="${marked}"`)}` : ''}</div><div class="bk-goal" aria-hidden="true"><span id="bkGoalFill"></span></div></div>`;
     let inner;
-    if (B.loading) inner = `<div class="empty"><strong>Opening ${esc(b.title)}…</strong><span>${isLocal(b.slug) ? 'Getting the book ready.' : 'Downloading the book once. After this it opens without a connection.'}</span></div>`;
+    if (B.loading && B.locGet === b.slug) inner = locWaitHtml(b);
+    else if (B.loading) inner = `<div class="empty"><strong>Opening ${esc(b.title)}…</strong><span>${isLocal(b.slug) ? 'Getting the book ready.' : 'Downloading the book once. After this it opens without a connection.'}</span></div>`;
     else if (B.err) inner = `<div class="empty"><strong>Couldn’t open the book</strong><span>${esc(B.err)}</span><button class="btn primary" data-book="open" data-slug="${esc(b.slug)}">Try again</button></div>`;
     else if (B.pdf) inner = pdfInnerHtml();
     else inner = `<div class="bk-vp" id="bkVp"><div class="bk-clip" id="bkClip"><div class="bk-text bk-pages" id="bkPages">${B.chapters[B.ch].html}</div></div>
@@ -3727,13 +3821,14 @@
     B.open = slug; B.chapters = null; B.loading = true; B.err = ''; B.toc = false; B.pdf = null;
     renderHead(); renderList(); $('main').scrollTo({ top: 0 });
     try {
+      if (isLoc(bookOf(slug)) && !(await locFetch(slug))) return;
       const [lib, buf] = await Promise.all([pdfLib(), tauriInvoke('book_pdf', { slug })]);
       const doc = await lib.getDocument({ data: new Uint8Array(buf), isEvalSupported: false, standardFontDataUrl: 'vendor/pdfjs/standard_fonts/' }).promise;
       if (B.open !== slug) { doc.destroy(); return; }
       const pos = bookPos(slug);
       B.pdf = { ...pdfViewGet(slug), doc, n: doc.numPages, page: Math.min(doc.numPages, Math.max(1, page != null ? page + 1 : pos ? pos.ch + 1 : 1)), outline: [], drawn: '' };
       B.chapters = [{ id: '', name: bookOf(slug).title, html: '' }]; B.ch = 0;
-      if (!B.covers[slug]) pdfThumb(doc).then(c => { if (c) { B.covers[slug] = c; invoke('book_cover_set', { slug, data: c }).catch(() => {}); } });
+      if (!B.covers[slug] && !bookOf(slug)?.loc?.cover) pdfThumb(doc).then(c => { if (c) { B.covers[slug] = c; invoke('book_cover_set', { slug, data: c }).catch(() => {}); } });
       // The PDF's own bookmarks, as Contents (two levels)
       doc.getOutline().then(async items => {
         const out = [];
@@ -3882,14 +3977,14 @@
     if (n) { const id = Math.random().toString(36).slice(2, 9); saveBookCols([...bookCols(), { id, name: n, slugs: [] }]); store.set('booksLib', 'col:' + id); }
     renderList();
   });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.view === 'books' && B.detail && !B.open) { e.preventDefault(); B.detail = null; renderList(); } });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.view === 'books' && (B.detail || B.locPage) && !B.open) { e.preventDefault(); B.detail = B.locPage = null; renderList(); } });
   // A click outside the book page closes it
-  document.addEventListener('click', e => { if (S.view === 'books' && B.detail && e.target.id === 'bkPageDim') { B.detail = null; renderList(); } });
+  document.addEventListener('click', e => { if (S.view === 'books' && (B.detail || B.locPage) && e.target.id === 'bkPageDim') { B.detail = B.locPage = null; renderList(); } });
   function booksHtml() { return B.open ? bookHtml() : shelfHtml(); }
   function bookAction(b) {
     const k = b.dataset.book;
     if (k === 'open') return openBook(b.dataset.slug);
-    if (k === 'shelf') { closePdf(); B.open = null; renderHead(); renderList(); $('main').scrollTo({ top: 0 }); return; }
+    if (k === 'shelf') { locStop(); closePdf(); B.open = null; renderHead(); renderList(); $('main').scrollTo({ top: 0 }); return; }
     if (k === 'toc') { B.toc = B.toc ? false : 'toc'; B.look = false; B.menu = false; if (isPhone()) B.notes = false; renderList(); return; }
     if (k === 'tab') { B.toc = b.dataset.t; B.look = false; B.menu = false; renderList(); if (B.toc === 'find') setTimeout(() => $('bkFind')?.focus(), 0); return; }
     if (k === 'look') { B.look = !B.look; B.toc = false; B.menu = false; renderList(); return; }
@@ -3915,7 +4010,13 @@
       if (b.dataset.add) setTimeout(() => $('bringBook')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50); else if (k === 'libgo') $('main').scrollTo({ top: 0 }); return; }
     if (k === 'tabsearch') { B.mode = 'library'; store.set('booksMode', 'library'); store.set('booksLib', 'all'); B.searching = true; renderList(); setTimeout(() => $('libSearch')?.focus(), 30); return; }
     if (k === 'page') { B.detail = b.dataset.slug; renderList(); return; }
-    if (k === 'pagex') { B.detail = null; renderList(); return; }
+    if (k === 'pagex') { B.detail = B.locPage = null; renderList(); return; }
+    if (k === 'locsearch') return locSearch();
+    if (k === 'locmore') return locSearch(true);
+    if (k === 'locpage') return locOpenPage(b.dataset.slug);
+    if (k === 'locgo') { invoke('open_external', { url: b.dataset.url }).catch(e => status(msg(e), true)); return; }
+    if (k === 'locread') { const x = B.locPage; if (!x) return; B.locPage = null; locKeep(x); return openBook(x.slug); }
+    if (k === 'locwant') { const x = B.locPage; if (!x) return; B.locPage = null; locKeep(x); renderList(); status(`${x.title} is in Want to Read.`); return; }
     if (k === 'pagemark') { const slug = b.dataset.slug, id = b.dataset.id; B.detail = null; openBook(slug).then(() => { const m = bookMarks(slug).find(x => x.id === id); if (m) bookGoTo(m.ch, () => document.querySelector(`#bkPages [data-mark="${m.id}"]`)); }); return; }
     if (k === 'sort') {
       const menu = $('replyMenu'), cur = libSort();
@@ -3953,7 +4054,7 @@
       return;
     }
     if (k === 'menu') { bookMenu(b, b.dataset.slug); return; }
-    if (k === 'mode') { B.mode = b.dataset.m; store.set('booksMode', B.mode); B.searching = false; B.edit = false; B.detail = null; renderHead(); renderList(); $('main').scrollTo({ top: 0 }); return; }
+    if (k === 'mode') { B.mode = b.dataset.m; store.set('booksMode', B.mode); B.searching = false; B.edit = false; B.detail = B.locPage = null; renderHead(); renderList(); $('main').scrollTo({ top: 0 }); return; }
     if (k === 'choose') {
       const menu = $('replyMenu'), cur = currentBook();
       menu.innerHTML = `<p class="menu-head">Currently reading</p>${allBooks().map(x => `<button type="button" data-pick="${esc(x.slug)}"${x.slug === cur ? ' aria-current="true"' : ''}>${x.slug === cur ? '✓ ' : ''}${esc(x.title)}${(S.prefs.finished || {})[x.slug] ? ' (finished)' : ''}</button>`).join('')}`;
