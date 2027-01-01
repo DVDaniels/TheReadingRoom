@@ -1,0 +1,21 @@
+My Day is a daily planner (Big 3, schedule, tasks, rituals, goals, projects, year view). It needs no account and no login.
+
+PURCHASES (both non-consumable in-app purchases, per guideline 3.1.1)
+- "14-day Trial" (com.daviddaniels.myday.trial, free): starts a 14-day trial of the full app.
+- "Unlock My Day" (com.daviddaniels.myday.unlock): unlocks the app for good.
+- The first time the app opens, a sheet offers "Start your free 14 days" or "Unlock now", plus Restore purchases. After 14 days without the unlock, the same sheet asks to unlock; everything the user wrote stays. During the trial: Settings > "My Day trial and unlock" shows the days left and the unlock.
+
+PERMISSIONS (each asked only when the user turns it on)
+- Calendar and Reminders (EventKit): shows the day's events and reminders on the Daily page; read and changed on the device only.
+- Notifications: optional daily reminders to plan the day and write the evening's win (Settings), scheduled on the device.
+- iCloud Drive: optional sync between the user's own devices (Settings > Sync).
+Nothing is sent to the developer. The app has no ads and no tracking.
+
+NEW IN THIS VERSION: NOTEBOOKS AND A TEAM NOTEBOOK (Notes tab)
+- Notebooks, search, pinned pages and Recently deleted work on the device, with no setup.
+- Share on a page sends a copy of its text: the system Share menu on iPhone and iPad; Email, Copy or Share on the Mac.
+- The team notebook is optional ("Share with a team" in the list of notebooks). The user picks a folder in their own iCloud Drive with the system folder picker and invites people with Apple's own iCloud folder sharing. The pages are files in that folder. There is no server of ours, no public content and no way to find or contact strangers: only people the owner invites through iCloud can see the pages. It can be tried with one device by choosing any new iCloud Drive folder.
+
+Printing: the printer button on the Day tab (Cmd-P on Mac) prints the day on one page.
+
+Mac: Window > My Day (Cmd-1) or the Dock icon brings the main window back.

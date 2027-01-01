@@ -6,9 +6,11 @@ FONTS = pathlib.Path(__file__).resolve().parents[2] / 'src' / 'fonts'
 
 SHOTS = [  # file, headline, line under it
     ('day', 'Plan the day that matters', 'Your Big 3, calendar and reminders together on one page.'),
-    ('rituals', 'Rituals that stick', 'Morning, workday and evening routines you tick off each day.'),
+    ('notes', 'A notebook for everything', 'Keep as many as you like, and search every page at once.'),
+    ('team', 'Share one with your team', 'Everyone you invite can add to it, through iCloud Drive.'),
     ('goals', 'Goals for the whole year', 'Track progress, plan by quarter and keep your habits going.'),
-    ('projects', 'Projects with a finish line', 'Due dates and progress, each one tied to a goal.'),
+    ('projects', 'Projects with a finish line', 'Due dates, steps and progress, each one tied to a goal.'),
+    ('rituals', 'Rituals that stick', 'Morning, workday and evening routines you tick off each day.'),
     ('year', 'See your whole year', 'Holidays, trips and busy stretches, with a quarterly review.'),
 ]
 
