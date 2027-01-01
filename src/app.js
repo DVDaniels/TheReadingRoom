@@ -1645,7 +1645,66 @@
       n.focus({ preventScroll: true }); try { n.setSelectionRange(st, en); } catch {}
     };
   }
-  function renderList() { const keep = keepTyping(); renderListNow(); keep(); paintMailPhoneBar(); paintMailTokens(); }
+  // ---- The page stays put (David, Jan 1: "very jumpy … difficult to stay on one section"). Stories, replies and
+  // pictures that arrive above what you're reading used to push it down the page. The posts on screen are remembered
+  // as you scroll, and put back where they were after a redraw, or when something above them changes its height.
+  // Browsers do this themselves only while the page's parts stay the same ones, and a redraw makes new ones.
+  // Right after a click or a key the page is left to whatever that did. At the very top, new stories just appear.
+  const PLACE = '[data-id], [data-open], [data-url]', placeKey = e => `${e.className.split?.(' ')[0]} ${e.dataset.id || e.dataset.open || e.dataset.url}`;
+  const SCROLL_KEYS = /^(Arrow(Up|Down)|Page(Up|Down)|Home|End| |Shift|Meta|Control|Alt)$/;
+  const PLACED = { spots: null, view: null, acted: -1e9, queued: false };
+  const placeScroller = () => (isSplit() ? $('listView') : $('main'));
+  // Videos keeps its own place (lvRedraw); an open book and a chat scroll their own way
+  const placeOff = () => S.view === 'videos' || S.view === 'chat' || (S.view === 'books' && !!B.open);
+  const justActed = () => performance.now() - PLACED.acted < 600;
+  const placeZoom = m => (m.offsetHeight ? m.getBoundingClientRect().height / m.offsetHeight || 1 : 1); // the app's own text size (⌘+) scales what's measured
+  // The posts on screen from the top down, and how far the page was scrolled then
+  function placeSpots() {
+    const list = $('list'), m = placeScroller(), at = [], nth = new Map();
+    if (!list || !m || placeOff() || m.scrollTop <= 4) return null;
+    const line = $('listTop').getBoundingClientRect().bottom;
+    for (const e of list.querySelectorAll(PLACE)) {
+      const k = placeKey(e), n = nth.get(k) || 0; nth.set(k, n + 1);
+      const r = e.getBoundingClientRect(); if (!r.height || r.bottom <= line) continue;
+      if (r.top > innerHeight) break;
+      at.push([k, n, r.top]);
+    }
+    return at.length ? { m, y: m.scrollTop, at } : null;
+  }
+  // Most of them moved by the same amount: that's how far the page slipped. (One alone can't be trusted: a post you
+  // just read can leave one section and stay in another.) What you scrolled yourself since then is left alone.
+  function placeBack(p) {
+    const m = placeScroller(); if (!p || p.m !== m || placeOff()) return;
+    const z = placeZoom(m), own = (m.scrollTop - p.y) * z, all = new Map(), moved = new Map();
+    for (const e of $('list').querySelectorAll(PLACE)) { const k = placeKey(e); if (all.has(k)) all.get(k).push(e); else all.set(k, [e]); }
+    for (const [k, n, top] of p.at) {
+      const r = all.get(k)?.[n]?.getBoundingClientRect(); if (!r?.height) continue;
+      const d = r.top - (top - own), g = Math.round(d / 2), had = moved.get(g); if (had) had.n++; else moved.set(g, { n: 1, d });
+    }
+    const best = [...moved.values()].sort((a, b) => b.n - a.n)[0]; if (!best || Math.abs(best.d) < 1) return;
+    const was = m.scrollTop; m.scrollTop += best.d / z; p.y += m.scrollTop - was;
+  }
+  const notePlace = () => { PLACED.view = S.view; PLACED.spots = placeSpots(); };
+  const placeScrolled = () => { if (PLACED.queued) return; PLACED.queued = true; requestAnimationFrame(() => { PLACED.queued = false; notePlace(); }); };
+  for (const id of ['main', 'listView']) $(id).addEventListener('scroll', placeScrolled, { passive: true });
+  document.addEventListener('click', () => { PLACED.acted = performance.now(); }, true);
+  document.addEventListener('keydown', e => { if (!SCROLL_KEYS.test(e.key)) PLACED.acted = performance.now(); }, true);
+  const keepPlace = () => { if (PLACED.view === S.view && !justActed()) placeBack(PLACED.spots); else notePlace(); };
+  const placeSized = new ResizeObserver(keepPlace);
+  placeSized.observe($('list')); placeSized.observe($('listTop'));
+  // Pictures that have loaded are kept through a redraw, so they don't go blank and load again, and ones that
+  // couldn't load don't come back for a moment and push the page around
+  function keepPics() {
+    const had = new Map();
+    for (const i of $('list').querySelectorAll('img')) if (i.complete && i.naturalWidth) { const k = i.outerHTML; if (had.has(k)) had.get(k).push(i); else had.set(k, [i]); }
+    return () => { for (const i of $('list').querySelectorAll('img')) { if (Date.now() - (GONE_PICS.get(i.getAttribute('src')) || 0) < 600e3) { picGone(i); continue; } const o = had.get(i.outerHTML)?.find(x => !x.isConnected); if (o) i.replaceWith(o); } };
+  }
+  function renderList() {
+    const keep = keepTyping(), pics = keepPics();
+    renderListNow(); keep(); pics();
+    keepPlace(); requestAnimationFrame(keepPlace); // and once more when the pictures have their size
+    paintMailPhoneBar(); paintMailTokens();
+  }
   function renderListNow() {
     document.body.classList.toggle('sa-plain', S.view === 'search' && !SR.q);
     if (LV.chan !== LV.railChan) { LV.railChan = LV.chan; renderRail(); } // the favorite whose page is open is marked in the sidebar
@@ -1793,8 +1852,10 @@
     return `<div class="thumb tile" style="--h:${h}" data-act="open" aria-hidden="true"><span>${esc(letter.toUpperCase())}</span></div>`;
   }
   // A picture that fails to load turns into that tile.
-  document.addEventListener('error', e => {
-    const img = e.target;
+  const GONE_PICS = new Map(); // src → when it failed: a redraw doesn't try it again (and jump) for ten minutes
+  window.addEventListener('online', () => GONE_PICS.clear());
+  document.addEventListener('error', e => { const i = e.target; if (i.tagName === 'IMG' && i.getAttribute('src') && $('list')?.contains(i)) GONE_PICS.set(i.getAttribute('src'), Date.now()); picGone(i); }, true);
+  function picGone(img) {
     if (img.tagName === 'IMG' && img.closest?.('.cover, .bk-cv, .bc-cover')) { BAD_COVERS.add(img.getAttribute('src')); img.remove(); return; }
     if (img.tagName === 'IMG' && img.classList.contains('nb-tile-img')) { img.closest('.nb-tile')?.classList.add('no-pic'); return; }
     if (img.tagName === 'IMG' && img.classList.contains('ed-hero')) { img.closest('.ed-lead')?.classList.add('no-pic'); img.remove(); return; }
@@ -1819,7 +1880,7 @@
     t.className = 'thumb tile'; t.style.setProperty('--h', h); t.dataset.act = 'open'; t.setAttribute('aria-hidden', 'true');
     t.innerHTML = `<span>${esc(letter.toUpperCase())}</span>`;
     img.replaceWith(t);
-  }, true);
+  }
 
   // Notes fade on their own after a few seconds; problems stay until the next note.
   let statusTimer = 0;
@@ -15088,6 +15149,7 @@
     const it = item(id); if (!it) return;
     if (S.readerId && S.readerId !== id) toMini(); // what's playing keeps going in the corner
     if (!isSplit() || $('readerEmpty').contains(npOn())) leaveNoteVideo(); // the story covers the list, or the day that was open beside it
+    if (!S.readerId) { const p = placeSpots(), own = p?.at.filter(([k]) => k.endsWith(' ' + id)); readFrom = { view: S.view, spots: own?.length ? { ...p, at: own } : p }; } // the post you open leads
     if (!S.readerId && !isSplit()) listScroll = $('main').scrollTop;
     if (!S.readerId && (S.view === 'talk' || S.view === 'trending')) talkScroll = [$('main').scrollTop, $('listView').scrollTop];
     S.readerId = S.selId = id; S.keep.add(id);
@@ -15113,10 +15175,12 @@
     $('rBody').querySelectorAll('.r-video').forEach(v => v.remove());
     $('reader').hidden = true; $('listView').hidden = false; $('readerEmpty').hidden = false; syncWide(); paintUpNext();
     if (isPhone()) setScreen('list');
-    if (!silent) { renderList(); if (!isSplit()) $('main').scrollTo({ top: listScroll }); }
-    if ((S.view === 'talk' || S.view === 'trending') && talkScroll) { const [m, l] = talkScroll; requestAnimationFrame(() => { $('main').scrollTop = m; $('listView').scrollTop = l; }); talkScroll = null; }
+    if (!silent) { renderList(); if (!isSplit()) { $('main').scrollTo({ top: listScroll }); backToList(); } }
+    if ((S.view === 'talk' || S.view === 'trending') && talkScroll) { const [m, l] = talkScroll; requestAnimationFrame(() => { $('main').scrollTop = m; $('listView').scrollTop = l; backToList(); }); talkScroll = null; }
   }
-  let talkScroll = null;
+  let talkScroll = null, readFrom = null;
+  // Stories that came in while you were reading don't move you from the one you opened
+  const backToList = () => { if (!S.readerId && readFrom?.spots && readFrom.view === S.view) { placeBack({ ...readFrom.spots }); notePlace(); PLACED.acted = -1e9; } };
 
   function renderReaderChrome() {
     const it = item(S.readerId); if (!it) return closeReader();
