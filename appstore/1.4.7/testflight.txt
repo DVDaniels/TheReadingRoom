@@ -5,6 +5,11 @@ NEW: A SMALL DOT INSTEAD OF UNREAD NUMBERS
 - Page titles say "New stories to read" or "All caught up".
 - Miss the numbers? Settings > Appearance > Unread: a small dot, numbers, or nothing. It syncs to your other devices.
 
+FIXED: THE PAGE STAYS PUT
+- New stories, replies and pictures no longer push what you're reading down the page while feeds update. Most noticeable in Café.
+- Going back from a story returns you to the same spot, even if new ones came in.
+
 PLEASE TRY
+- Scroll partway down Café while feeds are updating: the post you're on should stay where it is.
 - On a Mac, look at the Dock icon with something unread: it should show a dot, and nothing once you've read it all.
 - Switch between the three choices in Settings.
