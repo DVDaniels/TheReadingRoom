@@ -28,6 +28,7 @@ PLEASE TRY
 - Videos: tap a channel in the line above your videos, then All channels. Is this easier to use?
 - Settings: can you find what you're looking for?
 - Share a story to Tumblr. Does the post have the story's title and picture?
+- Write a note about a story that has a picture and post it to your site and Tumblr. Does the link card on Tumblr show the picture?
 - Café, You: open the profile of someone who replied while you're writing back. Is your reply still there after?
 - Fold Library, then shrink the sidebar to icons. Does it stay folded?
 
