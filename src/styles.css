@@ -4333,14 +4333,18 @@ html[data-skin="midnight"] .journal .jn-read a { color: var(--mn-lav); }
 .jn-lockmins .n-field { width: auto; flex: none; }
 
 /* Journal home, like Day One (Dec 2): the cover with the journal's numbers, your journals, the toolbar and menus */
-.journal .jn-cover { text-align: center; padding: 18px 12px 8px; }
-.journal .jn-book { width: 64px; height: 88px; margin: 0 auto 12px; border-radius: 4px 8px 8px 4px; background: var(--jc); box-shadow: inset 6px 0 0 color-mix(in srgb, #000 18%, var(--jc)); }
-.journal .jn-cover h2 { margin: 0; font-size: 34px; letter-spacing: var(--tight); }
-.journal .jn-span { margin: 2px 0 0; font-size: 13px; color: var(--muted); font-family: var(--font-mono); }
-.journal .jn-desc { margin: 10px 0 0; color: var(--muted); }
-.journal .jn-statrow { display: flex; justify-content: center; flex-wrap: wrap; margin: 22px auto 6px; max-width: 760px; }
-.journal .jn-stat { flex: 1 1 120px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 10px; border: 0; border-left: 1px solid var(--line); background: none; color: var(--ink); }
-.journal .jn-stat:first-child { border-left: 0; }
+.journal .jn-cover { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 18px; margin: 14px 0 10px; }
+.journal .jn-id { flex: 1 1 200px; display: flex; align-items: center; gap: 14px; min-width: 0; padding-left: 6px; }
+.journal .jn-idt { min-width: 0; }
+.journal .jn-book { flex: none; width: 36px; height: 50px; border-radius: 3px 6px 6px 3px; background: var(--jc); box-shadow: inset 4px 0 0 color-mix(in srgb, #000 18%, var(--jc)); }
+.journal .jn-cover h2 { margin: 0; font-size: 24px; line-height: 1.15; letter-spacing: var(--tight); }
+.journal .jn-span { margin: 2px 0 0; font-size: 12.5px; color: var(--muted); font-family: var(--font-mono); }
+.journal .jn-desc { margin: 2px 0 0; font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the numbers go on from the name; when there's no room beside it they take the next line (the clip hides the first divider) */
+.journal .jn-statrow { flex: 3 1 440px; display: flex; min-width: 0; overflow: hidden; }
+.journal .jn-stat:first-child { margin-left: -1px; }
+.journal .jn-stat { flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 8px; border: 0; border-left: 1px solid var(--line); background: none; color: var(--ink); white-space: nowrap; }
+.journal .jn-stat i { font-style: normal; }
 .journal .jn-stat span { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 .journal .jn-stat b { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .journal .jn-stat[data-jnstat] { cursor: pointer; border-radius: 0; }
@@ -4457,7 +4461,7 @@ html.ios body.jn-focus .journal .jn-ebar { padding-top: max(14px, env(safe-area-
 @media (min-width: 1600px) { .brief.journal { --jz: 1.1; } }
 @media (min-width: 1900px) { .brief.journal { --jz: 1.2; } }
 @media (min-width: 1600px) {
-  .journal .jn-entry, .journal .jn-statrow { max-width: calc(760px * var(--jz)); }
+  .journal .jn-entry { max-width: calc(760px * var(--jz)); }
   .journal .jn-month { font-size: calc(19px * var(--jz)); }
   .journal .jn-when b { font-size: calc(26px * var(--jz)); }
   .journal .jn-title { font-size: calc(17px * var(--jz)); }
@@ -4525,15 +4529,42 @@ body.jn-focus .journal .jn-read h4 { font-size: 1.1em; }
 .journal .jn-mdate { position: absolute; inset: auto 0 0 0; padding: 18px 8px 6px; text-align: left; font: 600 11.5px/1.2 var(--font-ui); color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, .5);
   background: linear-gradient(transparent, rgba(0, 0, 0, .55)); pointer-events: none; }
 
-/* On This Day: each entry whole */
-.journal .jn-card.jn-full { grid-template-columns: 46px minmax(0, 1fr); cursor: pointer; text-align: left; }
-.journal .jn-full .jn-read { margin: 2px 0 6px; font-size: 17px; }
-.journal .jn-full .jn-read > :first-child { margin-top: 0; }
-.journal .jn-full .jn-read > :last-child { margin-bottom: 0; }
-.journal .jn-fullph { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
-.journal .jn-fullph .jn-thumb { width: 140px; height: 105px; }
-.journal .jn-full .jn-credit { margin: 0 0 6px; }
-@media (max-width: 760px) { .journal .jn-card.jn-full { grid-template-columns: 38px minmax(0, 1fr); } .journal .jn-fullph .jn-thumb { width: 110px; height: 82px; } }
+/* On This Day: a collage. Short rows; jnCollageFit gives each tile as many as it needs. */
+.journal .jn-collage { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); grid-auto-rows: 4px; column-gap: 12px; grid-auto-flow: dense; margin-top: 14px; }
+.journal .jc-tile { grid-row-end: span 60; min-width: 0; cursor: pointer; }
+.journal .jc-tile.wide { grid-column-end: span 2; }
+.journal .jn-collage.slim { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 10px; }
+.journal .slim .jc-tile:not(.jc-more) { grid-column-end: span 2; }
+.journal .jc-in { position: relative; overflow: hidden; border: 1px solid color-mix(in srgb, var(--jc) 26%, var(--line)); border-radius: 16px; background: color-mix(in srgb, var(--jc) 9%, var(--surface)); transition: border-color .15s ease; }
+.journal .jc-tile:hover .jc-in { border-color: var(--jc); }
+.journal .jc-tile:focus-visible { outline: none; }
+.journal .jc-tile:focus-visible .jc-in { outline: 2px solid var(--accent); outline-offset: 2px; }
+.journal .jc-when { display: flex; align-items: baseline; gap: 8px; padding: 14px 16px 0; }
+.journal .jc-when b { font-family: var(--font-read); font-size: 28px; font-weight: 600; line-height: 1; color: var(--ink); letter-spacing: var(--tight); }
+.journal .jc-when small { font-size: 12.5px; color: var(--muted); }
+.journal .jc-pic { position: relative; aspect-ratio: 16 / 10; background: var(--line); }
+.journal .jc-more .jc-pic { aspect-ratio: 4 / 3; }
+.journal .jc-pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.journal .jc-pic .jc-when { position: absolute; inset: auto 0 0 0; padding: 40px 16px 12px; background: linear-gradient(transparent, rgba(0, 0, 0, .62)); }
+.journal .jc-pic .jc-when b, .journal .jc-pic .jc-when small { color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, .6); }
+.journal .jc-more .jc-when b { font-size: 18px; }
+.journal .jn-read.jc-text { max-height: 340px; margin: 10px 16px 14px; padding: 0; overflow: hidden; font-size: 15.5px; line-height: 1.55; cursor: pointer; }
+.journal .jc-text.cut { -webkit-mask-image: linear-gradient(#000 calc(100% - 70px), transparent); mask-image: linear-gradient(#000 calc(100% - 70px), transparent); }
+.journal .jc-text > :first-child { margin-top: 0; }
+.journal .jc-text > :last-child { margin-bottom: 0; }
+.journal .jc-text h2 { font-size: 20px; }
+.journal .jc-text a { pointer-events: none; }
+.journal .jc-in > .jn-none { margin: 10px 16px 14px; }
+.journal .jc-place { display: flex; align-items: center; gap: 4px; margin: 0 16px 14px; font-size: 12.5px; color: var(--muted); }
+.journal .jc-pic + .jc-place { margin-top: 12px; }
+.journal .jn-look .jn-read { cursor: auto; }
+@media (max-width: 640px) {
+  .journal .jn-stat { padding: 6px 4px; }
+  .journal .jn-stat span { font-size: 11.5px; letter-spacing: 0; text-transform: none; }
+  .journal .jn-stat span::first-letter { text-transform: uppercase; }
+  .journal .jn-stat i { display: none; }
+  .journal .jn-stat b { font-size: 21px; }
+}
 
 /* the entry's time beside its date */
 .journal .jn-time { margin-left: 10px; font-family: var(--font-ui); font-size: 14px; font-weight: 500; color: var(--muted); letter-spacing: 0; }

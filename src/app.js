@@ -21155,7 +21155,7 @@
   // Day One's export brought in. Entries are kept on the device and, with sync on, as one small file each in the
   // sync folder (journal.rs), so the Mac and the iPhone keep the same journal. Part of Plus, under Write.
   const JN = { entries: null, synced: false, busy: false, err: '', mode: 'timeline', q: '', tag: '', jr: '*', starred: false,
-    open: null, edit: false, draft: null, cal: null, day: '', otd: null, mapSel: null, map: null, shown: 40,
+    open: null, edit: false, look: false, draft: null, cal: null, day: '', otd: null, mapSel: null, map: null, shown: 40,
     thumbs: new Map(), full: new Map(), placeQ: '', placeFound: null, at: 0, syncAt: 0, sort: 'new', has: new Set() };
   ICONS.journal = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h11a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6z"/><path d="M6 3v18M4 7h4M4 12h4M4 17h4"/><path d="M11 8h5"/></svg>';
   const JN_STAR = '<svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/></svg>';
@@ -21354,16 +21354,21 @@
     jnRecStop();
     jnFocusOff();
     const e = jnCurrent();
-    if (e && !jnEmpty(e)) jnSave(e); else clearTimeout(jnSaveTimer);
-    JN.open = null; JN.edit = false; JN.draft = null; JN.placeQ = ''; JN.placeFound = null;
+    if (JN.look) clearTimeout(jnSaveTimer); // (only read: nothing to save)
+    else if (e && !jnEmpty(e)) jnSave(e); else clearTimeout(jnSaveTimer);
+    JN.open = null; JN.edit = false; JN.look = false; JN.draft = null; JN.placeQ = ''; JN.placeFound = null;
   }
-  function jnClose() { jnLeave(); jnPaint(); }
+  function jnClose() {
+    const y = JN.look ? JN.lookY : null;
+    jnLeave(); jnPaint();
+    if (y) { $('main').scrollTop = y[0]; $('listView').scrollTop = y[1]; } // back where you were in the collage
+  }
   // ‹ and › on an open entry (David, Dec 14): step to the entry written before or after it without going back to the list.
   // It moves through the same entries the list shows (journal, tags, search, starred), in time order whatever the sort,
   // so ‹ is always earlier and › later. ← → on a Mac, or a swipe on iPhone and iPad, do the same.
   function jnSiblings(e) {
     if (!e?.id) return {};
-    let list = jnFiltered();
+    let list = JN.look ? jnOtdHits(jnFiltered()) : jnFiltered(); // (from On This Day: that day's other years)
     if (!list.some(x => x.id === e.id)) list = (JN.entries || []).filter(x => JN.jr === '*' || (x.journal || '') === JN.jr);
     if (!list.some(x => x.id === e.id)) list = JN.entries || [];
     list = [...list].sort((a, b) => jnDate(a) - jnDate(b) || String(a.id).localeCompare(String(b.id)));
@@ -21373,7 +21378,7 @@
   function jnGo(dir) {
     const e = jnCurrent(); if (!e?.id || JN.focus) return;
     const to = jnSiblings(e)[dir < 0 ? 'prev' : 'next']; if (!to) return;
-    jnLeave(); JN.open = to.id; JN.edit = false; JN.placeFound = null; jnPaint();
+    const look = JN.look; jnLeave(); JN.look = look; JN.open = to.id; JN.edit = false; JN.placeFound = null; jnPaint();
     $('main').scrollTo({ top: 0 }); $('listView').scrollTo({ top: 0 });
   }
   function jnNavHtml(e) {
@@ -21396,7 +21401,7 @@
   let jnStirT = 0;
   function jnFocusOff() { JN.focus = false; document.body.classList.remove('jn-focus', 'jn-stir'); }
   function jnSetFocus(on) {
-    const e = jnCurrent(); if (on && !e) return;
+    const e = jnCurrent(); if (on && (!e || JN.look)) return;
     JN.focus = !!on; document.body.classList.toggle('jn-focus', JN.focus); document.body.classList.remove('jn-stir');
     if (JN.focus) JN.edit = true;
     jnPaint();
@@ -21545,6 +21550,7 @@
     else if (JN.open != null && jnCurrent()) body = jnEntryHtml(jnCurrent());
     else { JN.open = null; body = jnHomeHtml(); }
     $('list').innerHTML = `<section class="brief myday journal${plusOk() ? '' : ' writing'}" aria-label="Journal">${body}</section>`;
+    jnCollageFit();
     $('main').scrollTop = y; $('listView').scrollTop = ly;
     const el = keepId && $(keepId);
     if (el) { if (el.isContentEditable) jnCaretEnd(el); else { el.focus(); if (sel) try { el.setSelectionRange(sel[0], sel[1]); } catch {} } }
@@ -21601,7 +21607,7 @@
           <button class="jn-ib jn-plus" type="button" data-jn="new" title="New entry" aria-label="New entry">${ic('<path d="M12 5v14M5 12h14"/>')}</button>
         </div></div>
       ${searchOpen ? `<div class="jn-searchrow"><input class="n-field jn-q" id="jnQ" type="search" placeholder="Search your journal" value="${esc(JN.q)}" autocomplete="off" aria-label="Search your journal"></div>` : ''}
-      ${jnNudgeHtml()}${JN.mode === 'timeline' ? jnPromptHtml() + jnCoverHtml() : ''}${jnJournalsHtml(jrs)}`;
+      ${JN.mode === 'otd' ? '' : jnNudgeHtml()}${JN.mode === 'timeline' ? jnCoverHtml() + jnPromptHtml() : ''}${jnJournalsHtml(jrs)}`;
     const tabs = '', filt = '';
     const err = JN.err ? `<p class="acct-note err">${esc(JN.err)}</p>` : '';
     if (!(JN.entries || []).length) return head + `<section class="b-panel jn-first"><h3>Start your journal</h3>
@@ -21647,12 +21653,13 @@
     const md = dayKey(new Date()).slice(5), y = String(new Date().getFullYear());
     const otd = all.filter(e => jnDay(e).slice(5) === md && !jnDay(e).startsWith(y)).length;
     const jr = JN.jr === '*' ? null : jnJournals().find(j => j.name === JN.jr);
-    const name = JN.jr === '*' ? 'All entries' : jnName(JN.jr), desc = JN.jr === '*' ? 'Every journal together' : jr?.desc || '';
+    const name = JN.jr === '*' ? 'All entries' : jnName(JN.jr), desc = jr?.desc || '';
     const color = JN.jr === '*' ? 'var(--muted)' : jnColor(JN.jr);
     const tile = (n, l, k) => `<button type="button" class="jn-stat"${k ? ` data-jnstat="${k}"` : ' disabled'}><span>${l}</span><b>${typeof n === 'number' ? n.toLocaleString() : n}</b></button>`;
-    return `<section class="jn-cover"><div class="jn-book" style="--jc:${esc(color)}" aria-hidden="true"></div>
-      <h2>${esc(name)}</h2>${span ? `<p class="jn-span">${span}</p>` : ''}${desc ? `<p class="jn-desc">${esc(desc)}</p>` : ''}
-      <div class="jn-statrow">${tile(st.entries, 'Entries')}${tile(st.cur, 'Current streak')}${tile(media, 'Media', 'media')}${tile(st.days, 'Days', 'calendar')}${tile(otd, 'On this day', 'otd')}</div></section>`;
+    // One row (David, Jan 1): the little book and the journal's name start the numbers, instead of a big cover above them
+    return `<section class="jn-cover"><div class="jn-id"><div class="jn-book" style="--jc:${esc(color)}" aria-hidden="true"></div>
+        <div class="jn-idt"><h2>${esc(name)}</h2>${span ? `<p class="jn-span">${span}</p>` : ''}${desc ? `<p class="jn-desc">${esc(desc)}</p>` : ''}</div></div>
+      <div class="jn-statrow">${tile(st.entries, 'Entries')}${tile(st.cur, '<i>Current </i>streak')}${tile(media, 'Media', 'media')}${tile(st.days, 'Days', 'calendar')}${tile(otd, 'On this day', 'otd')}</div></section>`;
   }
   function jnJournalsHtml(jrs) {
     if (jrs.length < 2) return '';
@@ -21664,17 +21671,30 @@
     const m = new Map(); for (const e of JN.entries || []) for (const t of e.tags || []) m.set(t, (m.get(t) || 0) + 1);
     return [...m].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   }
-  // On This Day shows each entry whole, as it reads (there are only a few; David, Dec 2); elsewhere a card is a summary
-  function jnCardFull(e) {
-    const d = jnDate(e);
-    const meta = [d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }), e.place?.name, jnWeatherText(e.weather)].filter(Boolean).map(esc).join(' · ');
-    const phs = (e.photos || []).map(p => `<img class="jn-thumb" alt="" data-jnph="${esc(p.name)}">`).join('');
-    return `<article class="jn-card jn-full" data-jnopen="${esc(e.id)}" style="--jc:${esc(jnColor(e.journal))}" title="Open this entry">
-      <span class="jn-when"><b>${d.getDate()}</b><small>${esc(d.toLocaleDateString(undefined, { weekday: 'short' }))}</small></span>
-      <div class="jn-body">${phs ? `<div class="jn-fullph">${phs}</div>` : ''}${jnCreditsHtml(e)}
-        <div class="jn-read">${String(e.text || '').trim() ? jnMd(e.text) : '<p class="jn-none">Nothing written.</p>'}</div>
-        <span class="jn-meta">${e.starred ? `<span class="jn-star on" title="Starred">${JN_STAR}</span>` : ''}${meta}${(e.tags || []).length ? ` · ${(e.tags || []).map(t => `<span class="jn-tag">${esc(t)}</span>`).join(' ')}` : ''}</span></div></article>`;
+  // On This Day is a collage (David, Jan 1: "I am reviewing them and not rewriting anything"): a tile for each entry with
+  // its year, photo and words, and its other photos as tiles of their own. Long ones fade out; a tile opens to read.
+  function jnTile(e, now, lead) {
+    const y = jnDate(e).getFullYear(), ph = e.photos || [], text = String(e.text || '').trim();
+    const when = `<span class="jc-when"><b>${y}</b><small>${plural(now - y, 'year')} ago</small></span>`;
+    const place = e.place?.name ? `<span class="jc-place">${JN_PIN}${esc(e.place.name)}</span>` : '';
+    const open = `data-jnopen="${esc(e.id)}" role="button" tabindex="0" style="--jc:${esc(jnColor(e.journal))}"`;
+    return `<article class="jc-tile${lead ? ' wide' : ''}" ${open} aria-label="${esc(`${y}: ${jnTitle(e).title || 'read this entry'}`)}"><div class="jc-in">
+        ${ph.length ? `<div class="jc-pic"><img alt="" data-jnph="${esc(ph[0].name)}" data-jnbig>${when}</div>` : when}
+        ${text ? `<div class="jn-read jc-text">${jnMd(text)}</div>` : ph.length ? '' : `<p class="jn-none">${(e.audio || []).length ? 'A voice recording.' : 'Nothing written.'}</p>`}${place}</div></article>`
+      + ph.slice(1, 7).map(p => `<div class="jc-tile jc-more" ${open} aria-label="Photo from ${y}"><div class="jc-in"><div class="jc-pic"><img alt="" data-jnph="${esc(p.name)}"><span class="jc-when"><b>${y}</b></span></div></div></div>`).join('');
   }
+  // Each tile takes as many of the grid's short rows as its own height needs, so the tiles pack together
+  function jnCollageFit() {
+    const box = document.querySelector('#list .jn-collage'); if (!box) return;
+    box.classList.toggle('slim', box.clientWidth < 484); // (iPhone, or a narrow window: two columns, entries across both)
+    const cs = getComputedStyle(box), gap = parseFloat(cs.columnGap) || 0, row = parseFloat(cs.gridAutoRows) || 8;
+    const tiles = [...box.children], hs = tiles.map(t => t.firstElementChild.offsetHeight);
+    tiles.forEach((t, i) => {
+      t.style.gridRowEnd = `span ${Math.ceil((hs[i] + gap) / row)}`;
+      const tx = t.querySelector('.jc-text'); if (tx) tx.classList.toggle('cut', tx.scrollHeight > tx.clientHeight + 4);
+    });
+  }
+  window.addEventListener('resize', () => { if (S.view === 'journal' && JN.mode === 'otd' && JN.open == null) jnCollageFit(); });
   function jnCard(e) {
     const d = jnDate(e), { title, rest } = jnTitle(e), ph = (e.photos || [])[0];
     const meta = [d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }), e.place?.name, jnWeatherText(e.weather)].filter(Boolean).map(esc).join(' · ');
@@ -21717,16 +21737,22 @@
       ${JN.day ? `<div class="jn-dayhead"><h3 class="jn-month">${esc(new Date(JN.day + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }))}</h3><button class="btn" type="button" data-jn="newday">Write for this day</button></div>
         <div class="jn-list">${sel.length ? sel.map(jnCard).join('') : '<p class="jn-none">Nothing written this day.</p>'}</div>` : ''}`;
   }
-  function jnOtdHtml(list) {
+  // the entries from this day in other years, the latest year first
+  function jnOtdHits(list) {
     const d = JN.otd || new Date(), md = `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
-    const hits = list.filter(e => jnDay(e).slice(5) === md && jnDate(e).getFullYear() < d.getFullYear());
-    const byYear = new Map(); for (const e of hits) { const y = jnDate(e).getFullYear(); byYear.set(y, [...(byYear.get(y) || []), e]); }
-    const years = [...byYear.keys()].sort((a, b) => b - a);
+    return list.filter(e => jnDay(e).slice(5) === md && jnDate(e).getFullYear() < d.getFullYear())
+      .sort((a, b) => jnDate(b).getFullYear() - jnDate(a).getFullYear() || jnDate(a) - jnDate(b));
+  }
+  function jnOtdHtml(list) {
+    const d = JN.otd || new Date(), hits = jnOtdHits(list), name = d.toLocaleDateString(undefined, { month: 'long', day: 'numeric' });
+    const lead = hits.find(e => (e.photos || []).length); // the latest one with a photo is the big tile
+    const years = new Set(hits.map(e => jnDate(e).getFullYear())).size;
     return `<div class="jn-calhead"><button class="btn icon-only" type="button" data-jnotd="-1" aria-label="The day before">‹</button>
-        <h3>${esc(d.toLocaleDateString(undefined, { month: 'long', day: 'numeric' }))}</h3><button class="btn icon-only" type="button" data-jnotd="1" aria-label="The day after">›</button>
-        ${dayKey(d) !== dayKey() ? '<button class="linkish" type="button" data-jnotd="0">Today</button>' : ''}</div>
-      ${years.length ? years.map(y => `<h3 class="jn-month">${plural(d.getFullYear() - y, 'year')} ago · ${y}</h3><div class="jn-list">${byYear.get(y).map(jnCardFull).join('')}</div>`).join('')
-        : `<p class="jn-none">Nothing from ${esc(d.toLocaleDateString(undefined, { month: 'long', day: 'numeric' }))} in years past yet. What you write today shows up here next year.</p>`}`;
+        <h3>${esc(name)}</h3><button class="btn icon-only" type="button" data-jnotd="1" aria-label="The day after">›</button>
+        ${dayKey(d) !== dayKey() ? '<button class="linkish" type="button" data-jnotd="0">Today</button>' : ''}
+        ${hits.length ? `<span class="jn-calc">${plural(hits.length, 'entry', 'entries')}${years > 1 ? ` from ${years} years` : ''}</span>` : ''}</div>
+      ${hits.length ? `<div class="jn-collage">${hits.map(e => jnTile(e, d.getFullYear(), e === lead)).join('')}</div>`
+        : `<p class="jn-none">Nothing from ${esc(name)} in years past yet. What you write today shows up here next year.</p>`}`;
   }
   // "Dec 1", or "Dec 1, 2019" for another year (on the Photos view's pictures, David, Dec 2)
   const jnShortDate = d => d.toLocaleDateString(undefined, d.getFullYear() === new Date().getFullYear() ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' });
@@ -21738,7 +21764,21 @@
   }
 
   // ---- one entry: read it, or write in it (new entries open ready to write)
+  // From On This Day an entry opens to read only: no click-to-write, no delete. Edit is there when you do want it.
+  function jnLookHtml(e) {
+    const d = jnDate(e), meta = [d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }), e.place?.label || e.place?.name, jnWeatherText(e.weather)].filter(Boolean).map(esc).join(' · ');
+    return `<div class="jn-entry jn-look" style="--jc:${esc(jnColor(e.journal))}">
+      <div class="jn-ebar"><button class="linkish jn-back" type="button" data-jn="back">← On this day</button>${jnNavHtml(e)}
+        <span class="jn-eacts"><button class="btn" type="button" data-jn="edit">Edit</button></span></div>
+      <div class="jn-emeta"><span class="jn-dateword">${esc(d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }))}</span><span class="jn-meta">${meta}</span></div>
+      ${(e.photos || []).length ? `<div class="jn-photos">${e.photos.map((p, i) => `<span class="jn-ph"><button type="button" class="jn-phopen" data-jnshow="${i}" aria-label="Show photo ${i + 1}"><img alt="" data-jnph="${esc(p.name)}"></button></span>`).join('')}</div>` : ''}
+      ${jnCreditsHtml(e)}${jnAudioHtml(e)}
+      <article class="jn-read">${String(e.text || '').trim() ? jnMd(e.text) : ''}</article>
+      ${(e.tags || []).length ? `<p class="jn-tagline">${e.tags.map(t => `<span class="jn-tag">${esc(t)}</span>`).join(' ')}</p>` : ''}
+      ${jnNavFootHtml(e)}</div>`;
+  }
   function jnEntryHtml(e) {
+    if (JN.look && !JN.edit) return jnLookHtml(e);
     const d = jnDate(e), jrs = jnJournals();
     const photos = (e.photos || []).map((p, i) => `<span class="jn-ph"><button type="button" class="jn-phopen" data-jnshow="${i}" aria-label="Show photo ${i + 1}"><img alt="" data-jnph="${esc(p.name)}"></button>${JN.edit ? `<button type="button" class="jn-phx" data-jnphx="${i}" aria-label="Take out photo ${i + 1}">×</button>` : ''}</span>`).join('');
     const tools = [['b', 'Bold', '<b>B</b>'], ['i', 'Italic', '<i>I</i>'], ['h1', 'Big heading', 'H1'], ['h2', 'Question heading', 'H2'], ['h3', 'Small heading', 'H3'], ['ul', 'List', '•'], ['todo', 'Checklist', '☐'], ['q', 'Quote', '❝'], ['link', 'Link', '🔗']];
@@ -22053,6 +22093,22 @@
         }
       }
     } finally { jnPhBusy = false; }
+    jnSharpen();
+  }
+  // the collage's big photos: the small copy first, then a sharper one (a few are kept)
+  const jnBigs = new Map();
+  async function jnSharpen() {
+    for (const img of document.querySelectorAll('#list img[data-jnbig]')) {
+      const name = img.dataset.jnph; img.removeAttribute('data-jnbig');
+      let url = jnBigs.get(name);
+      if (!url) {
+        if (!img.isConnected) return;
+        const full = await invoke('journal_photo', { name, thumb: false }).catch(() => null);
+        url = full && await jnShrink(full, 1200).catch(() => null); if (!url) continue;
+        if (jnBigs.size > 11) jnBigs.delete(jnBigs.keys().next().value); jnBigs.set(name, url);
+      }
+      img.src = url;
+    }
   }
   async function jnShowPhoto(e, i) {
     const p = (e.photos || [])[i]; if (!p) return;
@@ -22402,7 +22458,7 @@
     const hs = t.closest('[data-jnhas]'); if (hs) { const k = hs.dataset.jnhas; if (!k) { JN.has.clear(); JN.starred = false; JN.tag = ''; JN.q = ''; } else JN.has.has(k) ? JN.has.delete(k) : JN.has.add(k); JN.shown = 40; if (JN.mode === 'otd') JN.mode = 'timeline'; jnPaint(); if (k) { $('jnFilterMenu').hidden = false; } return; }
     const stb = t.closest('[data-jnstat]'); if (stb) { JN.mode = stb.dataset.jnstat; JN.shown = 40; jnPaint(); return; }
     const mode = t.closest('[data-jnmode]'); if (mode) { JN.mode = mode.dataset.jnmode; JN.shown = 40; jnPaint(); return; }
-    const open = t.closest('[data-jnopen]'); if (open && !(open.classList.contains('jn-full') && (t.closest('a') || window.getSelection()?.toString()))) { JN.open = open.dataset.jnopen; JN.edit = false; JN.placeFound = null; jnPaint(); $('main').scrollTo({ top: 0 }); $('listView').scrollTo({ top: 0 }); return; }
+    const open = t.closest('[data-jnopen]'); if (open) { JN.look = JN.mode === 'otd'; JN.lookY = [$('main').scrollTop, $('listView').scrollTop]; JN.open = open.dataset.jnopen; JN.edit = false; JN.placeFound = null; jnPaint(); $('main').scrollTo({ top: 0 }); $('listView').scrollTo({ top: 0 }); return; }
     const step = t.closest('[data-jnstep]'); if (step) { jnGo(+step.dataset.jnstep); return; }
     const tpl = t.closest('[data-jntpl]'); if (tpl) { if (menu) menu.hidden = true; jnFromTemplate(tpl.dataset.jntpl); return; }
     const day = t.closest('[data-jnday]'); if (day) { JN.day = JN.day === day.dataset.jnday ? '' : day.dataset.jnday; jnPaint(); return; }
@@ -22446,7 +22502,7 @@
     if (k === 'back') { jnClose(); return; }
     if (k === 'focus') { jnSetFocus(!JN.focus); return; }
     if (!e) return;
-    if (k === 'edit') { if (window.getSelection()?.toString() || t.closest('a')) return; JN.edit = true; jnPaint(); jnCaretEnd($('jnText')); return; }
+    if (k === 'edit') { if (window.getSelection()?.toString() || t.closest('a')) return; JN.look = false; JN.edit = true; jnPaint(); jnCaretEnd($('jnText')); return; }
     if (k === 'done') { JN.edit = false; await jnSave(e); if (JN.open === '' && !e.id) { jnClose(); return; } jnPaint(); return; }
     if (k === 'star') { e.starred = !e.starred; if (!jnEmpty(e)) jnSave(e); jnPaint(); return; }
     if (k === 'share') { const text = jnEntryText(e); if (IOS && navigator.share) { try { await navigator.share({ text }); } catch {} } else { try { await navigator.clipboard.writeText(text); jnSaid('Copied as text'); } catch { jnSaid('Couldn’t copy', true); } } return; }
@@ -22478,6 +22534,7 @@
     jnPaintMeta();
   }
   document.addEventListener('keydown', ev => {
+    if (S.view === 'journal' && (ev.key === 'Enter' || ev.key === ' ') && ev.target.matches?.('.jc-tile')) { ev.preventDefault(); ev.target.click(); return; }
     if (ev.target.id === 'jnPlaceQ' && ev.key === 'Enter') { ev.preventDefault(); jnFindPlace(); }
     if (S.view === 'journal' && ev.target.id === 'jnText' && (ev.metaKey || ev.ctrlKey) && ['b', 'i'].includes(ev.key.toLowerCase())) { ev.preventDefault(); jnFormat(ev.key.toLowerCase()); }
     if (S.view === 'journal' && JN.open != null && jnCurrent() && (ev.metaKey || ev.ctrlKey) && ev.shiftKey && ev.key.toLowerCase() === 'f') { ev.preventDefault(); jnSetFocus(!JN.focus); return; }
