@@ -5748,6 +5748,9 @@ body.app-myday #hideViewBtn,
 body.app-myday #refresh,
 body.app-myday .set-show,
 body.app-myday .set-icon,
+body.app-myday .set-glass,
+body.app-myday .set-clock,
+body.app-myday .set-start,
 body.app-myday .set-arrange,
 body.app-myday #setExp,
 body.app-myday #expList li[data-exp="email"],
@@ -7439,3 +7442,30 @@ html:not([data-skin="indigo"]) .brief h2 em { font-style: normal; }
 .typemenu #themeSeg button:nth-child(4) { border-left: 0; }
 html:not([data-skin]) .typemenu #themeSeg button:nth-child(n+4) { border-top: 1px solid var(--line); }
 @media (max-width: 560px) { html:not([data-skin]) .set-theme #setThemeSeg button:nth-child(n+4) { border-top: 1px solid var(--line); } .set-theme #setThemeSeg button:nth-child(4) { border-left: 0; } }
+
+/* ---------------------------------------------------------------- Dusk (David, Jan 1): My Day's own theme, from its TestFlight
+   header. Plum fading into terracotta across the top, the icon's navy for the sidebar, its orange-to-gold for what's lit.
+   Sits on top of Dark (data-theme="dark" + data-skin="dusk"). Only My Day offers it. */
+html[data-skin="dusk"] {
+  --bg: #261E25; --surface: #302730; --ink: #F6EEEA; --muted: #C9B6B2; --line: #4A3B42;
+  --accent: #F5A765; --accent-soft: #4A342F; --on-accent: #241A1C; --saved: #F6C765; --danger: #FF9480; --mark: #7A4A3C; --mark-ink: #FFFFFF;
+  color-scheme: dark;
+}
+html[data-skin="dusk"] .rail { background: linear-gradient(180deg, #263142, #161D28); border-right-color: #161D28; --muted: #B3BCC9; --accent-soft: rgba(245, 167, 101, .16); }
+html[data-skin="dusk"] .btn { border-radius: 999px; background: #3B3039; border-color: transparent; }
+html[data-skin="dusk"] .btn:hover { background: #483B44; border-color: transparent; }
+html[data-skin="dusk"] .btn.primary { background: linear-gradient(120deg, #F5936A, #F6C765); color: #241A1C; font-weight: 650; }
+html[data-skin="dusk"] .seg button[aria-pressed="true"] { background: var(--accent); color: #241A1C; font-weight: 650; }
+html[data-skin="dusk"] input[type="checkbox"], html[data-skin="dusk"] input[type="radio"] { accent-color: var(--accent); }
+html[data-skin="dusk"] .dp.myday { --ag-bg: #302730; --ag-ink: #F6EEEA; --ag-mute: #C9B6B2; --ag-faint: #A99590; --ag-rule: #4A3B42; --ag-tile: #3B3039; --ag-tile2: #463943; --ag-tile3: #52434B; --ag-dash: #66535A; --ag-box: #8A7274; --ag-hr: #3B3039; --ag-hrh: #352B34; --ag-soft: #E3D3CE; --ag-gold: #F5A765; --ag-violet: #F6C765; }
+html[data-skin="dusk"] { --ag-done: #F6C765; }
+/* the header's own band, edge to edge, pinned above the page */
+html[data-skin="dusk"] .listtop { background: none; isolation: isolate; margin-bottom: 18px; padding-bottom: 16px; }
+/* wider than the page so it reaches both edges whatever the window's width; the colors run from the page's left edge to its right */
+html[data-skin="dusk"] main { overflow-x: hidden; }
+html[data-skin="dusk"] .listtop::before { content: ""; position: absolute; z-index: -1; inset: 0 -100vmax; --half: 50vw;
+  background: linear-gradient(180deg, transparent, rgba(196, 125, 97, .16)), linear-gradient(90deg, #50444A calc(50% - var(--half)), #6A5050 calc(50% - var(--half) * .4), #96685A calc(50% + var(--half) * .36), #C47D61 calc(50% + var(--half))); }
+@media (min-width: 761px) { html[data-skin="dusk"] .listtop::before { --half: calc(50vw - 116px); } }
+html[data-skin="dusk"] .listtop .head { --muted: #F3E4DE; --ink: #fff; }
+html[data-skin="dusk"] .listtop .head .btn { background: rgba(50, 34, 36, .38); color: #fff; }
+html[data-skin="dusk"] .listtop .head .btn:hover { background: rgba(50, 34, 36, .55); }
