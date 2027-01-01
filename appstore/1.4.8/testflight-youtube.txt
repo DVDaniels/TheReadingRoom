@@ -1,18 +1,20 @@
 Version 1.4.8, YouTube test build. Everything in the regular beta, plus YouTube for The Reading Room Plus.
 
-NEW ON THE MAC: A NOTE IN ITS OWN WINDOW
-- Drag the top of a note past the edge of the app, or press Pop out, and it becomes its own window. Read and scroll the article while you write.
-- While you're in the app the note stays on top of it. In another app it doesn't get in the way.
-- Back in the app puts it back. Your words, title, photo and checked boxes go with it both ways.
+NEW EVERYWHERE
+- Videos is much shorter: what's live, the calendar and a small channel search share one box. Your channels is one line above your videos. Tap one to see only its videos.
+- A channel's page shows Telegram and Patreon buttons when the channel gives those addresses.
+- Settings is in sections that open and close, with Start simple at the top.
+- Share a story to Tumblr from its Share menu (Plus).
+- Café: tap the name or picture of someone who replied to you to see their profile without losing your reply.
+- Read later and Annotated glow softly while something is waiting there.
+- Fellow readers explains what being on the list gets you.
+- Journal pages no longer fill in a goals list.
+- iPhone: the tab bar no longer covers the end of the Share menu.
 
-FIXED ON THE MAC
-- Pressing an arrow key at the start or end of a text box no longer types an empty square.
-
-PLEASE TRY (MAC)
-- Open a story, start a note and drag it out of the app. Does it follow the pointer, and can you type right away?
-- Click and scroll in the app: does the note stay on top? Try it in full screen too.
-- Press Back in the app, then close a note's window with its red button and open the note again. Is everything still there?
-- In a note's title, press the left arrow a few times at the very start. Nothing should appear.
+ON THE MAC
+- A note slides straight out of the app with no stop at the edge, into its own window. Back in the app returns it.
+- With the sidebar shrunk to icons (iPad too), folded groups stay folded.
+- Arrow keys no longer type empty squares in text boxes.
 
 CONNECT YOUR CHANNEL
 1. Turn on Plus. In TestFlight, buying is a free test purchase: nothing is charged.
@@ -24,13 +26,6 @@ Have more than one channel? Add another from the YouTube tab or Settings. Each k
 NEW IN THE YOUTUBE TAB
 - Café, You: your YouTube channel now has its own row in your numbers tile.
 - Comments you post on YouTube from the app are kept for 30 days (it was 60), so replies to them show for 30 days.
-
-FROM THE REGULAR BETA, SINCE THE LAST YOUTUBE BUILD
-- A small dot instead of unread numbers. Café keeps its number. Want the numbers back? Settings > Appearance > Unread.
-- Videos has a calendar. Pick a day to see what was on and play it right there.
-- Videos: tap a channel's name or a favorite to open its page in the app.
-- Play next, under a YouTube video, plays the next one you haven't watched from that channel. It's off until you turn it on.
-- On the Mac, Add my YouTube subscriptions (in Add a feed) follows channels from Google's file.
 
 NEW: A YOUTUBE TAB (PLUS)
 Under Write in the sidebar, once your channel is connected. It opens on Home: your channel, then Your numbers as pictures (views, watch time and subscribers for the last 28 days, a chart of views each day, your most-watched videos, how people found you), then your videos as picture cards with Edit and Numbers. Pages: Home, Playlists, Comments, Channel. New comments on your videos show at the top, with Reply, and the YouTube row in the sidebar counts them.
@@ -46,10 +41,12 @@ GOOD TO KNOW
 - The app checks your channels when it opens and every 15 minutes.
 
 PLEASE TRY
+- Mac: drag a note by its top past the edge of the app. Does it slide out without a stop, and can you type right away?
+- Videos: tap a channel in the line above your videos, then All channels. Is this easier to use?
+- Settings: can you find what you're looking for?
+- Share a story to Tumblr. Does the post have the story's title and picture?
+- Café, You: open the profile of someone who replied while you're writing back. Is your reply still there after?
+- Fold Library, then shrink the sidebar to icons. Does it stay folded?
 - Connect your channel. Do your numbers and video cards show on Home?
-- In Videos, tap a channel's name. Does its page open, and is it that channel and not yours?
-- Upload a short video as Private. Does the sidebar show how far it is? Then edit it and delete it.
-- Comment on a video from the app, then reply to it from another account. Does the reply show under the YouTube chip?
-- Turn on Play next and let a video end. Does the next one start?
 
 Tell us what you find: readingroomapp.com/support
