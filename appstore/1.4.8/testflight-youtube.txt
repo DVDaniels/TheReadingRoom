@@ -1,18 +1,17 @@
 Version 1.4.8, YouTube test build. Everything in the regular beta, plus YouTube for The Reading Room Plus.
 
 NEW EVERYWHERE
+- YouTube videos no longer say Liked or Reposted when you liked or reposted a different one.
+- Café: the numbers on the sidebar and tabs match what you can see. Comments and likes from elsewhere get a button to the original, like See it on Bluesky.
 - Mac: in Videos, All channels has a ♪ Music switch that lists only the channels you marked as music. See their videos plays just those.
-- Today has one search box instead of two.
 - Books: the Library of Congress search is on Home too, and the magnifier searches books.
 - Café, You: click anyone's name or picture to see them and your past conversations.
-- Say thanks shows only for individual writers, in the row with Like.
 - Journal: click On this day for a collage of past years. The book and the numbers share one row.
 - Notes posted to Tumblr show the story's picture on the link card.
 - Books: search the Library of Congress for free scanned books and read them here. Type and press Return.
 - Indigo: a new dark theme, navy and violet, with its own app icon, and no green left in the Journal. Settings › Appearance.
 - Click a blogger's name above a post: their card shows your past conversations, and Message privately writes to them by Bluesky (Plus) or email.
 - Videos is much shorter: what's live, the calendar and a small channel search share one box. Your channels is one line above your videos.
-- Settings is in sections that open and close, with Start simple at the top.
 
 ON THE MAC
 - A note slides straight out of the app with no stop at the edge, into its own window. Back in the app returns it.
@@ -40,8 +39,8 @@ GOOD TO KNOW
 - The app checks your channels when it opens and every 15 minutes.
 
 PLEASE TRY
+- Café: does the sidebar's number equal the numbers on its two tabs?
 - Journal: open On this day. Do the pictures look right, and does looking leave every entry unchanged?
-- Café, You: click a few names. Is your history with each person right?
 - Books, Library: search for thoreau and open a scan. Does it open again with Wi-Fi off?
 - Pick Indigo. Is any heading still green in the Journal?
 - Mac: Videos, All channels, ♪ Music. Are your music channels all there?
