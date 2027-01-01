@@ -7217,6 +7217,12 @@ html[data-theme="dark"] .pl.slow, html[data-theme="dark"] .pl.quiet, html[data-t
 .rd-em { width: 44px; height: 44px; border-radius: 12px; background: var(--surface); display: grid; place-items: center; font-size: 22px; border: 1px solid var(--line); color: var(--accent); font-weight: 700; }
 .rd-join b { display: block; font-family: var(--font-read); font-size: 19px; color: var(--ink); margin: 0 0 2px; letter-spacing: var(--tight-sm); }
 .rd-join span { font-size: 13.5px; color: var(--muted); line-height: 1.45; }
+.rd-why { border: 1px solid var(--line); border-radius: 14px; padding: 12px 18px; margin: 0 0 14px; font-size: 14px; line-height: 1.5; color: var(--muted); }
+.rd-why summary { cursor: pointer; font-weight: 600; color: var(--ink); }
+.rd-why ul { margin: 10px 0 0; padding-left: 18px; display: grid; gap: 6px; max-width: 70ch; }
+.rd-why b { color: var(--ink); font-weight: 600; }
+.rd-why a { color: var(--accent); overflow-wrap: anywhere; }
+.rd-why p { margin: 10px 0 2px; max-width: 70ch; }
 .rd-acts { display: flex; gap: 8px; flex-wrap: wrap; }
 .rd-tag { display: inline-block; font-size: 11px; font-weight: 600; color: var(--accent); background: var(--accent-soft); border-radius: 99px; padding: 2px 8px; margin-right: 6px; }
 .rd-line { font-style: italic; overflow-wrap: anywhere; }
