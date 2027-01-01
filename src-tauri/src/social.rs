@@ -1759,6 +1759,137 @@ pub async fn social_follow(network: String, person: String) -> Result<(), String
     }
 }
 
+/// One line of a Mastodon profile's table ("Website", "Pronouns"…)
+#[derive(Serialize, Debug, Default, PartialEq)]
+pub struct ProfileField {
+    name: String,
+    value: String,
+    url: String,
+    verified: bool,
+}
+
+/// Someone's profile, for the sheet that opens from their name in a conversation (David, Jan 1).
+#[derive(Serialize, Debug, Default)]
+pub struct PersonProfile {
+    network: String,
+    person: Person,
+    /// What they say about themselves, whole and with its line breaks (Person's own bio is clipped)
+    about: String,
+    fields: Vec<ProfileField>,
+    blog: String,
+    followers: i64,
+    following_count: i64,
+    posts: i64,
+    following: bool,
+    /// You asked to follow and they haven't said yes yet
+    requested: bool,
+    /// They approve each follower themselves
+    locked: bool,
+    follows_you: bool,
+    recent: Vec<Note>,
+}
+
+fn masto_fields(a: &Value) -> Vec<ProfileField> {
+    static HREF: OnceLock<regex::Regex> = OnceLock::new();
+    let href = HREF.get_or_init(|| regex::Regex::new(r#"(?i)href="(https?://[^"]+)""#).unwrap());
+    a["fields"].as_array().map(|l| l.iter().map(|f| {
+        let html = st(f, "value");
+        ProfileField {
+            name: html_text(&st(f, "name")),
+            value: html_text(&html),
+            url: href.captures(&html).map(|c| c[1].replace("&amp;", "&")).unwrap_or_default(),
+            verified: !st(f, "verified_at").is_empty(),
+        }
+    }).filter(|f| !f.value.is_empty()).collect()).unwrap_or_default()
+}
+
+fn bsky_profile(p: &Value, feed: &Value) -> PersonProfile {
+    let n = |k: &str| p.get(k).and_then(|x| x.as_i64()).unwrap_or(0);
+    PersonProfile {
+        network: "bluesky".into(), person: bsky_person(p), about: st(p, "description").trim().into(), blog: bsky_blog(p),
+        followers: n("followersCount"), following_count: n("followsCount"), posts: n("postsCount"),
+        following: bsky_following(p), follows_you: p["viewer"]["followedBy"].is_string(),
+        // "reason" marks something they reposted, or their pinned post out of its place
+        recent: feed["feed"].as_array().map(|l| l.iter().filter(|x| x["reason"].is_null()).take(5).map(|x| bsky_note(&x["post"], "post")).collect()).unwrap_or_default(),
+        ..Default::default()
+    }
+}
+
+fn masto_profile(a: &Value, rel: &Value, posts: &Value) -> PersonProfile {
+    let n = |k: &str| a.get(k).and_then(|x| x.as_i64()).unwrap_or(0);
+    let is = |k: &str| rel[0][k].as_bool().unwrap_or(false);
+    PersonProfile {
+        network: masto_key().into(), person: masto_person(a), about: html_text(&st(a, "note")).trim().into(), fields: masto_fields(a), blog: masto_blog(a),
+        followers: n("followers_count"), following_count: n("following_count"), posts: n("statuses_count"),
+        following: is("following"), requested: is("requested"), locked: a["locked"].as_bool().unwrap_or(false), follows_you: is("followed_by"),
+        recent: posts.as_array().map(|l| l.iter().take(5).map(|s| masto_note(s, "post")).collect()).unwrap_or_default(),
+    }
+}
+
+/// Someone's profile and their latest posts (no replies or reposts).
+#[tauri::command]
+pub async fn social_person(network: String, person: String) -> Result<PersonProfile, String> {
+    if network == "gab" && MASTO_KEY.try_with(|_| ()).is_err() {
+        return MASTO_KEY.scope("gab", Box::pin(social_person("mastodon".into(), person))).await;
+    }
+    if network == "bluesky" {
+        let who = [("actor", person.clone())];
+        let list = [("actor", person), ("filter", "posts_no_replies".to_string()), ("limit", "20".to_string())];
+        let (p, feed) = tokio::join!(
+            bsky(true, "app.bsky.actor.getProfile", &who, None),
+            bsky(true, "app.bsky.feed.getAuthorFeed", &list, None),
+        );
+        Ok(bsky_profile(&p?, &feed.unwrap_or(Value::Null)))
+    } else {
+        if person.is_empty() || !person.chars().all(|c| c.is_ascii_alphanumeric()) {
+            return Err("That profile couldn't be found.".into());
+        }
+        let (path, posts_path) = (format!("/api/v1/accounts/{person}"), format!("/api/v1/accounts/{person}/statuses"));
+        let ids = [("id[]", person.clone())];
+        let list = [("exclude_replies", "true".to_string()), ("exclude_reblogs", "true".to_string()), ("limit", "5".to_string())];
+        let (a, rel, posts) = tokio::join!(
+            masto(reqwest::Method::GET, &path, &[], None),
+            masto(reqwest::Method::GET, "/api/v1/accounts/relationships", &ids, None),
+            masto(reqwest::Method::GET, &posts_path, &list, None),
+        );
+        Ok(masto_profile(&a?, &rel.unwrap_or(Value::Null), &posts.unwrap_or(Value::Null)))
+    }
+}
+
+#[cfg(test)]
+mod person_tests {
+    use super::*;
+
+    #[test]
+    fn mastodon_profile() {
+        let a = json!({ "id": "7", "acct": "reg@example.social", "display_name": "Reg", "url": "https://example.social/@reg", "locked": true,
+            "note": "<p>Reader.</p><p>Walker.</p>", "followers_count": 12, "following_count": 3, "statuses_count": 400,
+            "fields": [{ "name": "Blog", "value": "<a href=\"https://reg.example.org/?a=1&amp;b=2\" rel=\"me\">reg.example.org</a>", "verified_at": "2026-01-01" },
+                { "name": "Pronouns", "value": "they/them", "verified_at": null }, { "name": "Empty", "value": "" }] });
+        let p = masto_profile(&a, &json!([{ "id": "7", "following": false, "requested": true, "followed_by": true }]), &json!([{ "id": "1", "content": "<p>Hi</p>", "account": a }]));
+        assert_eq!((p.followers, p.following_count, p.posts), (12, 3, 400));
+        assert!(p.requested && p.follows_you && p.locked && !p.following);
+        assert!(p.about.contains('\n') && p.about.ends_with("Walker."));
+        assert_eq!(p.fields.len(), 2);
+        assert_eq!(p.fields[0], ProfileField { name: "Blog".into(), value: "reg.example.org".into(), url: "https://reg.example.org/?a=1&b=2".into(), verified: true });
+        assert_eq!(p.blog, "https://reg.example.org/");
+        assert_eq!(p.recent[0].text, "Hi");
+        // the lists not answering doesn't lose the profile
+        assert!(masto_profile(&a, &Value::Null, &Value::Null).recent.is_empty());
+    }
+
+    #[test]
+    fn bluesky_profile() {
+        let p = json!({ "did": "did:plc:a", "handle": "rosa.bsky.social", "description": "Writes.\nWalks.", "followersCount": 5, "viewer": { "followedBy": "at://x" } });
+        let post = |t: &str| json!({ "uri": format!("at://did:plc:a/app.bsky.feed.post/{t}"), "author": p, "record": { "text": t } });
+        let feed = json!({ "feed": [{ "post": post("pin"), "reason": { "$type": "app.bsky.feed.defs#reasonPin" } }, { "post": post("one") }] });
+        let r = bsky_profile(&p, &feed);
+        assert!(r.follows_you && !r.following);
+        assert_eq!(r.about, "Writes.\nWalks.");
+        assert_eq!(r.recent.iter().map(|n| n.text.as_str()).collect::<Vec<_>>(), vec!["one"]);
+    }
+}
+
 /// Posts from people you follow (your own and replies left out). The ones sharing something to read fill
 /// "From people you follow"; the Neighborhood also shows the plain posts of the writers you read.
 async fn social_shared_one() -> Conversations {

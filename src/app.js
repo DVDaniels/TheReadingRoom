@@ -10002,12 +10002,78 @@
   const postWordsOf = p => p.heading && p.link && p.text.startsWith(p.heading + '\n') ? p.text.slice(p.heading.length + 1) : p.text;
   // a blog post that came over the fediverse: its title in bold over its words
   const noteWords = n => n.heading && n.text.startsWith(n.heading + '\n') ? `<b class="n-title">${esc(n.heading)}</b>${linkText(n.text.slice(n.heading.length + 1))}` : linkText(n.text);
+  // Who wrote a note: their picture and name open their profile (David, Jan 1), over the conversation, so a reply
+  // you're typing is still there when you close it
+  const WHO = new Map(); // network:id → what the note already told us, shown while the rest loads
+  const whoAttrs = (n, a) => { const k = `${n.network}:${a.id}`; WHO.set(k, a); return `type="button" data-talk="who" data-k="${esc(k)}" title="See ${esc(a.name || a.handle)}’s profile"`; };
+  const faceHtml = (a, cls) => isWeb(a.avatar) ? `<img class="${cls}" src="${esc(a.avatar)}" alt="" referrerpolicy="no-referrer">` : `<span class="${cls} fav" style="background:hsl(${hueFor(a.handle)} 45% 42%)">${esc((a.name || '?')[0])}</span>`;
+  let profRun = 0;
+  function openProfile(key) {
+    const known = WHO.get(key); if (!known) return;
+    const at = key.indexOf(':'), net = key.slice(0, at), id = key.slice(at + 1), run = ++profRun;
+    const back = document.activeElement, typing = document.querySelector('.n-form textarea');
+    let p = null, err = '', busy = '', blogBusy = '', note = '';
+    const close = () => { el.hidden = true; const t = typing?.isConnected ? typing : back?.isConnected ? back : null; t?.focus({ preventScroll: true }); };
+    const num = (v, one, many) => `<span><b>${Number(v || 0).toLocaleString()}</b> ${v === 1 ? one : many}</span>`;
+    // the blog you already read by this person, if there is one
+    const feedOf = () => {
+      const r = (SOC.readers || []).find(x => x.network === net && x.person.id === id), f = r && feedById(r.feedId); if (f) return feedById(personId(f.id)) || f;
+      const h = p?.blog && bareHost(hostOfU(p.blog)); if (!h) return null;
+      const g = S.feeds.find(x => kindOf(x) === 'person' && !isEmailFeed(x) && [hostOfU(x.site), hostOfU(x.url)].some(y => y && bareHost(y) === h));
+      return g ? feedById(personId(g.id)) || g : null;
+    };
+    const html = () => {
+      const a = p?.person || known, f = feedOf(), me = isMe(a);
+      const follow = !p || me ? '' : p.following ? '<button class="btn" type="button" disabled>Following</button>'
+        : p.requested ? '<button class="btn" type="button" disabled>Asked to follow</button>'
+        : `<button class="btn primary" type="button" id="pfFollow"${busy ? ' disabled' : ''}>${busy || (p.locked ? 'Ask to follow' : p.follows_you ? 'Follow back' : 'Follow')}</button>`;
+      const blog = me ? '' : f ? `<button class="btn" type="button" data-talk="nbwho" data-feed="${esc(f.id)}">Their page in the app</button>`
+        : p?.blog ? `<button class="btn" type="button" id="pfBlog"${blogBusy ? ' disabled' : ''}>${blogBusy || 'Read their blog'}</button>` : '';
+      return `<button class="pf-x" type="button" id="pfClose" aria-label="Close" title="Close (Esc)">×</button>
+        <header class="pf-head">${faceHtml(a, 'pf-av')}<div><h2>${esc(a.name || a.handle)}</h2><p class="pf-at">${ICON_NET[net]} <span>${esc(a.handle)}</span>${p?.follows_you ? '<em>Follows you</em>' : ''}</p></div></header>
+        ${p?.about || a.bio ? `<div class="pf-bio">${linkText(p?.about || a.bio)}</div>` : ''}
+        ${p ? `<div class="pf-nums">${num(p.posts, 'post', 'posts')}${num(p.followers, 'follower', 'followers')}${num(p.following_count, 'following', 'following')}</div>` : err ? `<p role="alert">${esc(err)}</p>` : '<p role="status">Getting their profile…</p>'}
+        ${p?.fields?.length ? `<dl class="pf-fields">${p.fields.map(x => `<div><dt>${esc(x.name)}</dt><dd>${isWeb(x.url) ? `<button class="linkish" type="button" data-talk="open" data-url="${esc(x.url)}">${esc(x.value.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''))}</button>` : esc(x.value)}${x.verified ? ' <span class="pf-ok" title="Checked by their server: this site links back to them">✓</span>' : ''}</dd></div>`).join('')}</dl>` : ''}
+        <div class="pf-acts">${follow}${blog}<button class="btn" type="button" data-talk="open" data-url="${esc(a.url)}">Open on ${NET[net]}</button></div>
+        ${note ? `<p role="alert">${esc(note)}</p>` : ''}
+        ${p?.recent?.length ? `<section class="pf-posts"><h3>Latest posts</h3>${p.recent.map(n => `<div class="pf-post"><div class="n-text">${noteWords(n)}</div>${isWeb(n.image) ? `<button class="n-picb" type="button" data-talk="open" data-url="${esc(n.url)}" aria-label="Open on ${NET[net]}"><img class="n-pic" src="${esc(n.image)}" alt="${esc(n.image_alt || '')}" loading="lazy" referrerpolicy="no-referrer">${n.video ? PLAY_BADGE : ''}</button>` : ''}<button class="linkish" type="button" data-talk="open" data-url="${esc(n.url)}" title="Open on ${NET[net]}">${esc(fmtWhen(n.created_at))}</button></div>`).join('')}</section>` : ''}`;
+    };
+    let el;
+    const draw = first => {
+      if (!first && (run !== profRun || el.hidden)) return;
+      const top = first ? 0 : el.querySelector('.sheet').scrollTop, had = first ? '' : document.activeElement?.id;
+      el = sheet('profSheet', html(), `${known.name || known.handle}’s profile`);
+      el.querySelector('.sheet').scrollTop = top;
+      (had && el.contains($(had)) && !$(had).disabled ? $(had) : $('pfClose')).focus({ preventScroll: true });
+    };
+    draw(true);
+    el.onkeydown = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
+    el.onclick = e => {
+      if (e.target === el || e.target.closest('#pfClose')) { close(); return; }
+      if (e.target.closest('[data-talk="nbwho"]')) { el.hidden = true; return; } // goes to their page (the draft is kept)
+      if (e.target.closest('#pfFollow')) {
+        busy = p.locked ? 'Asking…' : 'Following…'; note = ''; draw();
+        invoke('social_follow', { network: net, person: id }).then(() => {
+          if (p.locked) p.requested = true; else {
+            p.following = true;
+            for (const x of [...(SOC.followers || []), ...(SOC.readers || [])]) if (x.network === net && x.person.id === id) x.following = true;
+          }
+        }).catch(x => { note = msg(x); }).finally(() => { busy = ''; draw(); });
+      }
+      if (e.target.closest('#pfBlog')) {
+        blogBusy = 'Adding…'; note = ''; draw();
+        invoke('add_feed', { url: p.blog, title: null, folderId: null }).then(r => { status(`Following ${r.title}. Their posts are in All and People.`); return load(); })
+          .catch(x => { note = msg(x); }).finally(() => { blogBusy = ''; draw(); });
+      }
+    };
+    invoke('social_person', { network: net, person: id }).then(r => { if (r) p = r; else err = 'Their profile couldn’t be loaded.'; }).catch(x => { err = msg(x); }).finally(() => draw());
+  }
   function noteHtml(n, opts = {}) {
     const a = n.author; opts.mine = opts.mine || isMe(a);
     return `<div class="n-note${opts.reply ? ' n-reply' : ''}" style="--d:${Math.min(n.depth || 0, 6)}">
-      ${isWeb(a.avatar) ? `<img class="n-av" src="${esc(a.avatar)}" alt="" referrerpolicy="no-referrer">` : `<span class="n-av fav" style="background:hsl(${hueFor(a.handle)} 45% 42%)">${esc((a.name || '?')[0])}</span>`}
+      ${a.id ? `<button class="n-face" ${whoAttrs(n, a)} tabindex="-1" aria-hidden="true">${faceHtml(a, 'n-av')}</button>` : faceHtml(a, 'n-av')}
       <div class="n-main">
-        <div class="n-who"><b>${esc(a.name)}</b> <span>${esc(a.handle)}</span> <span class="n-net">${ICON_NET[n.network]}</span> <time>${esc(fmtWhen(n.created_at))}</time></div>
+        <div class="n-who">${a.id ? `<button class="n-name" ${whoAttrs(n, a)}><b>${esc(a.name)}</b> <span>${esc(a.handle)}</span></button>` : `<b>${esc(a.name)}</b> <span>${esc(a.handle)}</span>`} <span class="n-net">${ICON_NET[n.network]}</span> <time>${esc(fmtWhen(n.created_at))}</time></div>
         <div class="n-text">${noteWords(n)}</div>
         ${notePic(n)}
         ${quoteHtml(n.quote)}
@@ -14283,6 +14349,7 @@
     const b = e.target.closest('[data-talk]'); if (!b) return;
     const k = b.dataset.talk;
     if (k === 'nplay') { playNote(b); return; }
+    if (k === 'who') { openProfile(b.dataset.k); return; }
     if (k === 'nbwho') { if (!b.dataset.feed) { SOC.nbWho = ''; renderList(); return; }
       if (!SOC.person) SOC.personFrom = { tab: SOC.tab, chip: SOC.youChip, top: $('main').scrollTop };
       SOC.person = b.dataset.feed; SOC.personShown = 15; SOC.tab = 'blogs'; renderList(); $('main').scrollTo({ top: 0 }); return; }

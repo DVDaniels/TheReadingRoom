@@ -5077,6 +5077,7 @@ pub fn run() {
             social::social_diag,
             social::social_followers,
             social::social_follow,
+            social::social_person,
             social::social_shared,
             social::social_search,
             social::social_blog_mentions,
