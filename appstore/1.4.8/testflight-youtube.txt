@@ -7,7 +7,6 @@ NEW EVERYWHERE
 - Café: the card at the top counts only new replies to you, and opens them.
 - YouTube videos no longer say Liked or Reposted when you liked or reposted a different one.
 - Café: the numbers on the sidebar and tabs match what you can see. Comments and likes from elsewhere get a button to the original, like See it on Bluesky.
-- Mac: in Videos, All channels has a ♪ Music switch that lists only the channels you marked as music. See their videos plays just those.
 - Books: the Library of Congress search is on Home too, and the magnifier searches books.
 - Café, You: click anyone's name or picture to see them and your past conversations.
 - Journal: click On this day for a collage of past years. The book and the numbers share one row.
@@ -47,7 +46,6 @@ PLEASE TRY
 - Journal: open On this day. Do the pictures look right, and does looking leave every entry unchanged?
 - Books, Library: search for thoreau and open a scan. Does it open again with Wi-Fi off?
 - Pick Indigo. Is any heading still green in the Journal?
-- Mac: Videos, All channels, ♪ Music. Are your music channels all there?
 - Mac: drag a note by its top past the edge of the app. Does it slide out without a stop, and can you type right away?
 - Café, You: open the profile of someone who replied while you're writing back. Is your reply still there after?
 - Connect your channel. Do your numbers and video cards show on Home?
