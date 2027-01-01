@@ -4744,6 +4744,7 @@ pub fn run() {
             social::bsky_chat_send,
             social::bsky_chat_people,
             social::bsky_chat_start,
+            social::bsky_chat_reach,
             social::social_whole,
             social::site_connect,
             social::site_switch,
