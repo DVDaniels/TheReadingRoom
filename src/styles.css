@@ -6774,6 +6774,8 @@ body:not(.big-clock) .titleblock #viewSub { display: inline; }
 body.has-tabbar #toFeeds { visibility: hidden; }
 html.ios body.has-tabbar main, html.ios body.has-tabbar .rail { padding-bottom: calc(env(safe-area-inset-bottom) + 70px); }
 html.ios body.has-tabbar[data-screen="reader"] .tabbar { display: none; }
+/* an open book fills the screen: the tab bar covered its Previous and Next */
+body.has-tabbar:has(.bk-stage) .tabbar { display: none; }
 html.ios body.has-tabbar .miniplayer { bottom: calc(env(safe-area-inset-bottom) + 56px); }
 /* A sheet (Trending, Settings, a note, any Done/Cancel sheet) covers the tab bar, like iOS's own sheets do: the bar steps
    away while one is open, so it can't sit over the sheet's buttons (David, Dec 14: Trending's Done was under it).
@@ -7446,3 +7448,21 @@ html:not([data-skin="indigo"]) .brief h2 em { font-style: normal; }
 .typemenu #themeSeg button:nth-child(4) { border-left: 0; }
 html:not([data-skin]) .typemenu #themeSeg button:nth-child(n+4) { border-top: 1px solid var(--line); }
 @media (max-width: 560px) { html:not([data-skin]) .set-theme #setThemeSeg button:nth-child(n+4) { border-top: 1px solid var(--line); } .set-theme #setThemeSeg button:nth-child(4) { border-left: 0; } }
+
+/* ---- Library of Congress scans in Books (Jan 2027) ---- */
+.loc { margin-top: 30px; }
+.loc-h { display: flex; align-items: baseline; gap: 10px; margin: 0 0 14px; font-family: var(--font-read); font-size: 19px; }
+.loc-h span { font-family: var(--font-ui); font-size: 13px; font-weight: 400; color: var(--muted); }
+.loc-say { margin: -6px 0 14px; color: var(--muted); font-size: 14.5px; max-width: 560px; }
+.loc .btn { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; } .loc .btn svg { width: 15px; height: 15px; flex: none; }
+.loc .fol-err { margin: 0 0 12px; }
+.loc-b { min-width: 0; }
+.loc-b > b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 9px; font-size: 13px; line-height: 1.3; font-weight: 600; overflow-wrap: anywhere; }
+.loc-b > small { display: block; margin-top: 2px; font-size: 12px; line-height: 1.35; color: var(--muted); overflow-wrap: anywhere; }
+.loc-more { margin-top: 22px; }
+.bpg-note { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--muted); }
+.bpg-text h2.long { font-size: 23px; line-height: 1.15; }
+.bpg-facts b > span { font: inherit; color: inherit; }
+.loc-wait .btn { margin-top: 10px; }
+.loc-bar { width: min(320px, 70vw); height: 6px; margin: 14px auto 8px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.loc-bar i { display: block; height: 100%; border-radius: 3px; background: var(--accent); transition: width .2s; }
