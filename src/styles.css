@@ -2647,6 +2647,9 @@ html.dark .mc-fav, html.dark .mc-star[aria-pressed="true"] { color: #ffc83d; }
 .mc-panel { margin-top: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
 .mc-find { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 8px; }
 .mc-find input { flex: 1 1 260px; min-width: 0; padding: 7px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); color: var(--ink); font: inherit; font-size: 14px; }
+.mc-find input { flex-basis: 100%; }
+.mc-find .lv-seg button { font-family: var(--font-ui); }
+.mc-see { font-size: 13px; font-weight: 600; }
 .mc-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 0 14px; max-height: 320px; overflow-y: auto; overscroll-behavior: contain; }
 .mc-item { display: flex; align-items: center; min-width: 0; }
 .mc-item[hidden] { display: none; }

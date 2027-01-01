@@ -5126,7 +5126,7 @@
   // Your channels: one line right above the videos (David, Jan 1: "needs an overhaul"). Favorites (starred) first, then
   // the ones with something new; tap one to see only its videos. "All channels" opens the whole list, with a field to
   // find one, ☆ for favorites and ♪ for Music.
-  const MC = { open: false, q: '' };
+  const MC = { open: false, q: '', mus: false }; // mus: the open list shows only the channels marked ♪ (David, Jan 1)
   const favChannels = () => Array.isArray(S.prefs.favChannels) ? S.prefs.favChannels : [];
   // ---- Music (Mac, David, Dec 12): channels you mark with ♪ make up Videos › Music, which plays as a playlist in
   // the corner player while you read. Kept in prefs (S.prefs.musicChannels: feed addresses), so it syncs.
@@ -5151,25 +5151,29 @@
       if (!i.read) c.n++;
       by.set(f.id, c);
     }
+    // a channel marked ♪ is listed even when none of its videos are loaded
+    for (const u of musicChannels()) { const f = S.feeds.find(x => x.url === u); if (f && !by.has(f.id)) by.set(f.id, { f, latest: null, n: 0 }); }
     if (by.size < 2 && !S.vchan && !musicOn()) return '';
     const favs = favChannels(), music = musicChannels(), rank = c => { const k = favs.indexOf(c.f.url); return k < 0 ? 1e6 : k; };
-    const all = [...by.values()].sort((a, b) => rank(a) - rank(b) || (b.latest.date || '').localeCompare(a.latest.date || ''));
+    const all = [...by.values()].sort((a, b) => rank(a) - rank(b) || (b.latest?.date || '').localeCompare(a.latest?.date || ''));
     const isOn = c => String(S.vchan) === String(c.f.id), isFav = c => favs.includes(c.f.url), isMus = c => music.includes(c.f.url);
-    const pic = c => { const id = ytId(c.latest.link || ''), src = isWeb(c.latest.image) ? c.latest.image : id ? `https://i.ytimg.com/vi/${id}/mqdefault.jpg` : '';
+    const pic = c => { const id = ytId(c.latest?.link || ''), src = isWeb(c.latest?.image) ? c.latest.image : id ? `https://i.ytimg.com/vi/${id}/mqdefault.jpg` : '';
       return `<span class="mc-pic">${src ? `<img src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span class="mc-letter" style="--h:${tileFor(c.f).split('|')[0]}">${esc((c.f.title || '?').trim()[0] || '?')}</span>`}</span>`; };
     const dot = c => c.n ? '<i class="mc-dot" role="img" aria-label="Something you haven’t watched"></i>' : '';
     const pick = (c, cls, inner) => `<button class="${cls}" type="button" data-vchan="${esc(c.f.id)}" data-lvkey="${esc(c.f.id)}" title="${isOn(c) ? 'Show every channel' : `Show only ${esc(c.f.title)}`}" aria-pressed="${isOn(c)}">${inner}</button>`;
     // the line: the one you picked, favorites, then what's new, up to 12
     const near = musicOn() ? all.filter(isMus) : [...all.filter(isOn), ...all.filter(c => !isOn(c) && (isFav(c) || c.n))].slice(0, 12);
-    const open = MC.open || (musicOn() && !near.length), cur = S.vchan && feedById(S.vchan);
-    const row = c => `<div class="mc-item" data-lvkey="${esc(c.f.id)}" data-mcname="${esc((c.f.title || '').toLowerCase())}"${MC.q && !(c.f.title || '').toLowerCase().includes(MC.q) ? ' hidden' : ''}>${pick(c, 'mc-pick', `${pic(c)}<span class="mc-who"><b>${esc(c.f.title)}</b><small>${dot(c)}${esc(lvDay(new Date(c.latest.date || 0).getTime()))}</small></span>`)}
+    const open = MC.open || (musicOn() && !near.length), cur = S.vchan && feedById(S.vchan), rows = MC.mus && !IOS ? all.filter(isMus) : all;
+    const row = c => `<div class="mc-item" data-lvkey="${esc(c.f.id)}" data-mcname="${esc((c.f.title || '').toLowerCase())}"${MC.q && !(c.f.title || '').toLowerCase().includes(MC.q) ? ' hidden' : ''}>${pick(c, 'mc-pick', `${pic(c)}<span class="mc-who"><b>${esc(c.f.title)}</b><small>${dot(c)}${c.latest?.date ? esc(lvDay(new Date(c.latest.date).getTime())) : 'No videos yet'}</small></span>`)}
         ${IOS ? '' : `<button class="mc-act mc-music" type="button" data-vmusic="${esc(c.f.url)}" title="${isMus(c) ? 'Not music: take it out of Music' : 'This is music: add its videos to Music'}" aria-label="${isMus(c) ? `Take ${esc(c.f.title)} out of Music` : `Add ${esc(c.f.title)} to Music`}" aria-pressed="${isMus(c)}">♪</button>`}<button class="mc-act mc-star" type="button" data-vfav="${esc(c.f.url)}" title="${isFav(c) ? 'Remove from favorites' : 'Favorite: keep this channel first'}" aria-label="${isFav(c) ? `Remove ${esc(c.f.title)} from favorites` : `Favorite ${esc(c.f.title)}`}" aria-pressed="${isFav(c)}">${isFav(c) ? '★' : '☆'}</button></div>`;
     return `<section class="mychans" aria-label="Your channels"><div class="mc-line"><button class="mc-chip mc-all" type="button" data-mcall aria-expanded="${open}" title="${esc(CUES.favchan)}">All channels<span aria-hidden="true">${open ? '▴' : '▾'}</span></button><div class="mc-row">${near.map(c => pick(c, 'mc-chip', `${pic(c)}<span class="mc-name">${isFav(c) ? '<span class="mc-fav" aria-label="Favorite">★</span> ' : ''}${esc(c.f.title)}</span>${dot(c)}`)).join('')}</div></div>
-      ${open ? `<div class="mc-panel"><div class="mc-find"><input id="mcQ" type="search" placeholder="Find one of your channels" aria-label="Find one of your channels" autocomplete="off" value="${esc(MC.q)}"><span class="note">☆ keeps a channel first${IOS ? '' : ', ♪ adds it to Music'}</span></div><div class="mc-list">${all.map(row).join('')}</div><p class="note mc-none"${MC.q && !all.some(c => (c.f.title || '').toLowerCase().includes(MC.q)) ? '' : ' hidden'}>No channel by that name.</p></div>` : ''}
+      ${open ? `<div class="mc-panel"><div class="mc-find"><input id="mcQ" type="search" placeholder="Find one of your channels" aria-label="Find one of your channels" autocomplete="off" value="${esc(MC.q)}">${IOS ? '<span class="note">☆ keeps a channel first</span>' : `<div class="lv-seg" role="group" aria-label="Which channels"><button type="button" data-mcmus="" aria-pressed="${!MC.mus}">All</button><button type="button" data-mcmus="1" aria-pressed="${MC.mus}">♪ Music</button></div>${MC.mus ? (rows.length && !musicOn() ? '<button class="linkish mc-see" type="button" data-mcsee>See their videos</button>' : '') : '<span class="note">☆ keeps it first, ♪ is music</span>'}`}</div>${rows.length ? `<div class="mc-list">${rows.map(row).join('')}</div>` : '<p class="note">No music channels yet. Go to All and tap ♪ next to a channel to add it here.</p>'}<p class="note mc-none"${MC.q && rows.length && !rows.some(c => (c.f.title || '').toLowerCase().includes(MC.q)) ? '' : ' hidden'}>No channel by that name.</p></div>` : ''}
       ${cur ? `<div class="mc-cur"><span>Only <b>${esc(cur.title)}</b></span>${chCan(cur) ? `<button class="linkish" type="button" data-mcpage="${esc(cur.id)}">Open its page</button>` : ''}<button class="linkish" type="button" data-vchan="">Show all</button></div>` : ''}</section>`;
   }
   document.addEventListener('click', e => {
-    if (e.target.closest?.('[data-mcall]')) { MC.open = !MC.open; MC.q = ''; renderList(); if (MC.open && !IOS) $('mcQ')?.focus({ preventScroll: true }); return; }
+    if (e.target.closest?.('[data-mcall]')) { MC.open = !MC.open; MC.q = ''; MC.mus = false; renderList(); if (MC.open && !IOS) $('mcQ')?.focus({ preventScroll: true }); return; }
+    const m = e.target.closest?.('[data-mcmus]'); if (m) { MC.mus = !!m.dataset.mcmus; renderList(); const l = document.querySelector('.mc-list'); if (l) l.scrollTop = 0; return; }
+    if (e.target.closest?.('[data-mcsee]')) { MC.open = MC.mus = false; MC.q = ''; $('fMusic').click(); return; }
     const p = e.target.closest?.('[data-mcpage]'); if (p) chGo(p.dataset.mcpage);
   });
   // typing only hides and shows rows, so the field is never redrawn under your fingers
@@ -5275,7 +5279,7 @@
     const pt = e.target.closest('[data-ptplay]'); if (pt) { e.preventDefault(); playPeerTube(pt.dataset.ptplay, pt.dataset.vtitle); return; }
     const st = e.target.closest('[data-vfav]'); if (st) { e.preventDefault(); toggleFavChannel(st.dataset.vfav); return; }
     const mu = e.target.closest('[data-vmusic]'); if (mu) { e.preventDefault(); toggleMusicChannel(mu.dataset.vmusic); return; }
-    const ch = e.target.closest('[data-vchan]'); if (ch) { e.preventDefault(); const v = ch.dataset.vchan; S.vchan = v && String(S.vchan) !== v ? v : null; MC.open = false; MC.q = ''; S.shown = 60; renderRail(); renderHead(); renderList(); $('listView').scrollTo({ top: 0 }); }
+    const ch = e.target.closest('[data-vchan]'); if (ch) { e.preventDefault(); const v = ch.dataset.vchan; S.vchan = v && String(S.vchan) !== v ? v : null; MC.open = MC.mus = false; MC.q = ''; S.shown = 60; renderRail(); renderHead(); renderList(); $('listView').scrollTo({ top: 0 }); }
   });
 
   // ---- Live today (David, Dec 24: "track my subscriptions that may go live"; Dec 25: "more lively", and premieres):
@@ -11694,7 +11698,7 @@
     trend: 'Trending in your neighborhood: names, topics and links that several of the people you read wrote about this week, more than they usually do. Worked out on this device from the posts you already have. Tap one to see their posts together.',
     mypage: 'Your page: your posts and notes, who talks with you and who links to you, the same page each person you read has.',
     ytc: site => `Comment on ${site}: copies what you wrote and opens the video on ${site}. Paste it into the comments there. ${site} doesn’t take replies from other sites, so this is how your words get under the video.`,
-    favchan: 'Your channels: every channel you follow that has videos here. A dot means something you haven’t watched. Tap a channel to see only its videos; tap it again for all. All channels lists every one: tap ☆ there to make it a favorite, and favorites stay first.',
+    favchan: 'Your channels: every channel you follow that has videos here. A dot means something you haven’t watched. Tap a channel to see only its videos; tap it again for all. All channels lists every one: tap ☆ there to make it a favorite, and favorites stay first. On the Mac, ♪ there marks a channel as music, and ♪ Music at the top of the list shows only those.',
     vchans: 'Channels your people share: YouTube channels whose videos the people you read put in their posts lately, most shared first. Follow one and its new videos show up in Videos.',
     mini: 'Back to the story. The video or episode keeps playing here while you browse; × stops it.',
     miniFirst: 'Still playing: it moved to the corner so you can keep browsing. Drag it by its title bar to another corner; tap the title to go back to the story.',
@@ -22862,8 +22866,8 @@
     const pill = $('segPill'), vid = S.view === 'videos';
     pill.hidden = $('seg').hidden;
     const free = S.freeOnly && !$('fFree').hidden;
-    $('segPillT').textContent = (S.unreadOnly ? (vid ? 'Unwatched' : 'Unread') : (vid ? 'All videos' : 'All')) + (free ? ' · Free to read' : '');
-    pill.classList.toggle('on', S.unreadOnly || free);
+    $('segPillT').textContent = musicOn() ? '♪ Music' : (S.unreadOnly ? (vid ? 'Unwatched' : 'Unread') : (vid ? 'All videos' : 'All')) + (free ? ' · Free to read' : '');
+    pill.classList.toggle('on', S.unreadOnly || free || musicOn());
     if (pill.hidden) closeSegMenu();
     document.body.classList.toggle('big-clock', bigClock());
     placeWeather();
