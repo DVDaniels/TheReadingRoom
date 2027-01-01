@@ -1357,6 +1357,36 @@ async fn email_search(
     Ok(serde_json::json!({ "added": added, "found": found }))
 }
 
+/// The emails between you and one person, newest first, for the card on their name (headers only; nothing is kept).
+/// `who`: their addresses, or "@theirsite.com".
+#[tauri::command]
+async fn email_between(who: Vec<String>) -> Result<Vec<serde_json::Value>, String> {
+    let a = email_account_saved().ok_or("Connect your email in Settings first.")?;
+    let list = email::between(&a, &who).await?;
+    Ok(list.into_iter().map(|(m, folder)| serde_json::json!({ "link": m.link, "uid": m.uid, "message_id": m.message_id, "subject": m.subject, "date": m.date, "folder": folder, "mine": folder == "sent" || m.from_addr.eq_ignore_ascii_case(&a.address) })).collect())
+}
+
+/// Bring in one email email_between found, so it can be opened.
+#[tauri::command]
+async fn email_bring(app: AppHandle, state: State<'_, Shared>, uid: String, message_id: String, folder: String) -> Result<(), String> {
+    let a = email_account_saved().ok_or("Connect your email in Settings first.")?;
+    if folder != "inbox" && email::Kind::from_str(&folder).is_none() {
+        return Err("That isn't an email folder.".into());
+    }
+    let raw = email::fetch_raw(&a, &uid, &message_id).await?;
+    let m = email::parse(&raw, &uid).ok_or("That email couldn't be read.")?;
+    let added = {
+        let mut conn = state.db.lock().unwrap();
+        email_table(&conn).map_err(err)?;
+        email_store_in(&mut conn, &[m], &folder)?
+    };
+    if added > 0 {
+        let _ = app.emit("state-changed", ());
+        changed(state.inner());
+    }
+    Ok(())
+}
+
 /// A newsletter's own feed, when it has one: looked for on its site (from its links and the sender's domain),
 /// so you can follow it in your reader and unsubscribe from the email. Null when none is found.
 #[tauri::command]
@@ -4777,6 +4807,8 @@ pub fn run() {
             micropub::micropub_disconnect,
             social::site_avatar,
             social::site_comments,
+            social::site_comments_with,
+            social::social_between,
             social::site_comment_set,
             social::site_comment_reply,
             social::site_visit_check,
@@ -4902,6 +4934,8 @@ pub fn run() {
             email_attachment,
             email_older,
             email_search,
+            email_between,
+            email_bring,
             email_folders,
             email_folder,
             email_flag,

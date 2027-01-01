@@ -22991,6 +22991,145 @@
       <div class="ux-foot"><button type="button" class="btn primary" data-ux-open="${esc(t.root.id)}">Read from the start</button></div></section>`;
   }
 
+  // ---- You and this writer: everything you've said to each other, at the top of their card (David, Jan 1: "I came
+  // here looking for our past conversations"). What the app already holds shows at once; your site's comments,
+  // Mastodon, Bluesky and your mailbox are then asked. Kept for ten minutes; nothing is stored.
+  const WT = new Map(); // feed id → { at, list, busy: Set, looked: Set, failed: Set, all }
+  const WT_SHOW = 3, WT_FRESH = 10 * 60e3;
+  const WT_ICON = { site: () => ICONS.site, comment: () => NB_TALK, mail: () => ICON_MAIL, chat: () => ICONS.chat };
+  const wtFeeds = f => new Set(S.feeds.filter(g => g.id === f.id || personId(g.id) === f.id).map(g => g.id));
+  const wtHost = f => { const h = isSocialFeed(f) ? '' : bareHost(hostOfU(isWeb(f.site) ? f.site : f.url)); return h && !nbBig(h) ? h : ''; };
+  // their Mastodon and Bluesky profiles: linked from their site, followed as feeds, or found among people you follow
+  function wtProfiles(f, more = []) {
+    const urls = [...(PL[siteOf(f)]?.links || []), ...more.filter(l => !l.post)].map(l => l.url)
+      .concat([f, ...(S.alsoFeeds?.get(f.id) || [])].filter(isSocialFeed).map(profileOf))
+      .concat((SOC.readers || []).filter(r => r.feedId === f.id).map(r => r.person.url || r.url));
+    const out = new Map();
+    for (const u of urls) { const a = isWeb(u) && acctOf(u); if (a && (a.net === 'bluesky' || /\/@[\w.-]+(@[\w.-]+)?\/?$/.test(u))) out.set(a.net + ':' + a.id, { a, url: u.replace(/\/$/, '') }); }
+    return [...out.values()];
+  }
+  // One row: when, who spoke (me), where it happened, what it's about, the words, and what opens it
+  function wtLocal(f, profs, mailTo) {
+    const ids = wtFeeds(f), x = nbIndex(), host = wtHost(f), out = [], accts = new Set(profs.map(p => p.a.net + ':' + p.a.id));
+    const own = new Map(S.items.filter(i => isOwn(i.feed_id) && i.link).map(i => [normU(i.link), i]));
+    const post = (i, me, what) => out.push({ k: 'u:' + normU(i.link), d: i.date, me, src: 'site', what, text: isShort(i) ? i.summary : headline(i), item: i.id });
+    for (const r of myReplies()) {
+      if (r.who !== friendKey(f) && !(host && bareHost(hostOfU(r.to)) === host)) continue;
+      const i = own.get(normU(r.url));
+      out.push({ k: 'u:' + normU(r.url), d: r.at, me: true, src: 'site', what: 'replied from your site', about: r.title, text: i ? i.summary || '' : '', url: r.url });
+      for (const a of answersTo(r)) if (ids.has(a.feed_id)) post(a, false, 'answered you');
+    }
+    for (const i of S.items) {
+      if (isEmailItem(i) || !i.links) continue;
+      const to = x.replyTo.get(i.id);
+      if (isOwn(i.feed_id)) { if ((to && ids.has(to.feed_id)) || (x.mentions.get(i.id)?.f && ids.has(x.mentions.get(i.id).f.id))) post(i, true, to ? 'wrote about their post' : 'linked to them'); }
+      else if (ids.has(i.feed_id) && x.toMe.has(i.id)) post(i, false, 'linked to you');
+    }
+    for (const c of myComments()) {
+      const here = host && bareHost(hostOfU(c.post)) === host;
+      const ans = (c.ans || []).filter(a => here && a.writer);
+      if (!here || c.gone) continue;
+      if (c.text || c.state !== 'notfound') out.push({ k: 'c:' + c.post, d: c.at, me: true, src: 'comment', what: 'commented', about: c.title, text: c.text || '', url: c.cid ? `${c.post}#comment-${c.cid}` : c.post });
+      for (const a of ans) out.push({ k: 'c:' + c.post + a.id, d: a.date, me: false, src: 'comment', what: 'answered your comment', about: c.title, text: a.text || '', url: isWeb(a.link) ? a.link : c.post });
+    }
+    for (const n of SOC.conv?.replies || []) { const a = noteAcct(n); if (a && accts.has(a.net + ':' + a.id)) out.push(wtNote(n, false)); }
+    for (const c of [...(SOC.comments?.held || []), ...(SOC.comments?.comments || [])]) if (wtTheirs(c, host, accts)) out.push(wtComment(c));
+    for (const i of S.items) {
+      if (!isEmailItem(i) || isNewsletter(i)) continue;
+      const m = mailMeta(i), has = l => (l || '').split(/[\s,;<>]+/).some(a => mailTo.some(w => a.toLowerCase().endsWith(w)));
+      const box = mailFolderOf(i); if (box === 'trash' || box === 'spam') continue;
+      const me = box === 'sent'; if (!has(me ? `${m.to} ${m.cc}` : m.from)) continue;
+      out.push({ k: 'm:' + i.link, d: i.date, me, src: 'mail', what: 'emailed', text: i.title, item: i.id });
+    }
+    for (const c of MSG.chats || []) if (c.last && c.with?.length === 1 && accts.has('bluesky:' + (c.with[0].handle || '').toLowerCase())) out.push({ k: 'chat:' + c.id, d: c.last.at, me: c.last.mine, src: 'chat', what: 'wrote in Chat', text: c.last.text || '', chat: c.id });
+    return out;
+  }
+  const wtTheirs = (c, host, accts) => [c.url, c.source].some(u => { if (!isWeb(u)) return false; if (host && bareHost(hostOfU(u)) === host) return true; const a = acctOf(u.replace(/\/users\//, '/@')); return !!a && /\/(@|users\/)/.test(u) && accts.has(a.net + ':' + a.id); });
+  const wtComment = c => ({ k: 's:' + c.id, d: c.date, me: c.kind === 'answer', src: 'comment', what: c.kind === 'answer' ? 'answered on your site' : c.kind === 'comment' ? 'commented on your site' : 'mentioned you', about: c.post_title, text: c.text, url: c.kind !== 'answer' && isWeb(c.source) ? c.source : c.link });
+  const wtNote = (n, me) => ({ k: 'n:' + n.network + n.id, d: n.created_at, me, src: n.network, what: `${n.parent_id ? 'replied' : 'wrote'} on ${NET[n.network] || n.network}`, text: n.text, url: n.url });
+  // the same words can arrive twice (a comment that is also a Webmention of their post): first one in wins
+  function wtAdd(t, list) {
+    const had = new Set(t.list.map(e => e.k)), urls = new Set(t.list.map(e => e.url && normU(e.url) + (e.url.split('#')[1] || '')).filter(Boolean));
+    for (const e of list) {
+      const u = e.url && normU(e.url) + (e.url.split('#')[1] || '');
+      if (!e.d || had.has(e.k) || (u && urls.has(u))) continue;
+      had.add(e.k); if (u) urls.add(u); t.list.push(e);
+    }
+    t.list.sort((a, b) => Date.parse(b.d) - Date.parse(a.d));
+  }
+  const wtAnd = l => l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1];
+  function wtHtml(f, t) {
+    const who = firstName(f) || 'them', n = t.list.length, shown = t.all ? t.list : t.list.slice(0, WT_SHOW);
+    const row = (e, k) => `<button type="button" class="wt-r" data-wc="talk" data-k="${k}"><span class="wt-i" aria-hidden="true">${WT_ICON[e.src]?.() || ICON_NET[e.src] || NB_TALK}</span>
+      <span class="wt-b"><span class="wt-w"><b>${e.me ? 'You' : esc(who)}</b> ${esc(e.what)}<time datetime="${esc(e.d)}">${esc(fmtWhen(e.d))}</time></span>
+      ${e.text ? `<span class="wt-t">${esc(clipT(e.text, 180))}</span>` : ''}${e.about ? `<span class="wt-a">On “${esc(clipT(e.about, 70))}”</span>` : ''}</span></button>`;
+    const busy = t.busy.size ? `<p class="wt-n" role="status">Looking in ${esc(wtAnd([...t.busy]))}…</p>` : '';
+    const failed = t.failed.size ? `<p class="wt-n">Couldn’t check ${esc(wtAnd([...t.failed]))} this time.</p>` : '';
+    const looked = [...t.looked].filter(p => !t.failed.has(p));
+    const none = !n && !t.busy.size ? `<p class="wt-n">Nothing found between you and ${esc(who)} yet${looked.length ? `. Looked in ${esc(wtAnd(looked))}` : ''}.</p>` : '';
+    return `<h5>You and ${esc(who)}${n ? `<span>${n}</span>` : ''}</h5>${shown.map(row).join('')}
+      ${n > WT_SHOW ? `<button type="button" class="linkish wt-m" data-wc="talkall" aria-expanded="${!!t.all}">${t.all ? 'Show fewer' : `Show all ${n}`}</button>` : ''}${none}${busy}${failed}`;
+  }
+  function wtPaint(f) {
+    const box = $('wcTalk'), t = WT.get(f.id); if (!box || !t || box.dataset.feed !== String(f.id)) return;
+    const k = box.contains(document.activeElement) ? [document.activeElement.dataset.wc, document.activeElement.dataset.k] : null;
+    box.innerHTML = wtHtml(f, t);
+    if (k) box.querySelector(`[data-wc="${k[0]}"]${k[1] ? `[data-k="${k[1]}"]` : ''}`)?.focus();
+    placeWriterCard();
+  }
+  // opts: the promise of reply_options (their address and accounts, read from their newest post)
+  async function wtLoad(f, opts) {
+    const old = WT.get(f.id);
+    if (old && (old.busy.size || Date.now() - old.at < WT_FRESH)) { old.all = false; wtPaint(f); return; }
+    const t = { at: Date.now(), list: [], busy: new Set(), looked: new Set(['the posts in your feeds']), failed: new Set(), all: false };
+    WT.set(f.id, t);
+    const host = wtHost(f), site = !!SOC.accounts.wordpress, mail = !!MAIL.account && !bridgeAway() && !hiddenViews().has('email');
+    const wants = { site: 'your site’s comments', social: wtAnd(['mastodon', 'bluesky', 'gab'].filter(n => SOC.accounts[n]).map(n => NET[n])), mail: 'your email' };
+    if (site) t.busy.add(wants.site); if (anySocial()) t.busy.add(wants.social); if (mail) t.busy.add(wants.mail);
+    const near = host ? ['@' + host] : [];
+    wtAdd(t, wtLocal(f, wtProfiles(f), near)); wtPaint(f);
+    const o = await opts.catch(() => null);
+    const profs = wtProfiles(f, o?.social || []), addr = (o?.email?.address || '').toLowerCase(), to = [...new Set([addr, ...near].filter(Boolean))];
+    wtAdd(t, wtLocal(f, profs, to));
+    const ask = async (name, go) => {
+      try { await go(); } catch { t.failed.add(name); }
+      t.looked.add(name); t.busy.delete(name);
+      if (t.failed.size) t.at = 0; // a place that didn't answer is asked again next time
+      wtPaint(f);
+    };
+    const jobs = [];
+    if (site) jobs.push(ask(wants.site, async () => {
+      const people = [host, ...profs.filter(p => p.a.net === 'mastodon').map(p => `${p.a.host}/@${p.a.user}`)].filter(Boolean);
+      if (people.length) wtAdd(t, (await invoke('site_comments_with', { people }) || []).map(wtComment));
+    }));
+    if (anySocial()) jobs.push(ask(wants.social, async () => {
+      if (!profs.length) return;
+      const r = await invoke('social_between', { urls: profs.map(p => p.url) });
+      wtAdd(t, (r?.replies || []).map(n => wtNote(n, n.kind === 'mine')));
+      if (r?.errors?.length) throw r.errors[0];
+    }));
+    if (mail) jobs.push(ask(wants.mail, async () => {
+      if (to.length) wtAdd(t, (await invoke('email_between', { who: to }) || []).map(m => ({ k: 'm:' + m.link, d: m.date, me: m.mine, src: 'mail', what: 'emailed', text: m.subject, mail: m })));
+    }));
+    wtPaint(f);
+    await Promise.all(jobs);
+  }
+  async function wtOpen(e) {
+    if (e.item && item(e.item)) { openReader(e.item); return; }
+    if (e.chat) { closeReader(true); selectView('chat'); MSG.open = e.chat; renderHead(); msgLoadThread(MSG.open); return; }
+    if (e.mail) {
+      const find = () => S.items.find(i => isEmailItem(i) && i.link === e.mail.link);
+      if (!find()) {
+        status('Getting that email…');
+        try { await invoke('email_bring', { uid: e.mail.uid, messageId: e.mail.message_id, folder: e.mail.folder }); await load(); await loadMailMeta(); } catch (x) { status(msg(x), true); return; }
+        status('');
+      }
+      const i = find(); if (i) openReader(i.id); else status('That email couldn’t be opened here.', true);
+      return;
+    }
+    if (isWeb(e.url)) openWeb(e.url);
+  }
+
   // ---- 4 Writer card: the name over a post
   async function openWriterCard(fid, anchor) {
     const f = feedById(fid); if (!f) return;
@@ -23003,9 +23142,11 @@
     const perL = f.recent >= 8 ? 'posts a week' : 'posts this month';
     const since = mine.length ? mine.reduce((a, b) => a.date < b.date ? a : b).date : '';
     const host = (hostOfU(f.site) || hostOfU(f.url) || '').replace(/^www\./, '');
+    const who = feedById(personId(f.id)) || f, talks = kindOf(who) === 'person' && !isOwn(who.id) && !isEmailFeed(who);
     const el = document.createElement('div'); el.className = 'ux-wc'; el.id = 'writerCard'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', f.title);
     el.innerHTML = `${isPhone() ? '<div class="ux-grip"></div>' : ''}<div class="ux-wh">${nbFace(f, 'nb-av')}<div><h4>${esc(f.title)}</h4><small>${esc(host)}</small></div>
         <button type="button" class="gd-x" data-wc="close" aria-label="Close">×</button></div>
+      ${talks ? `<section class="wt" id="wcTalk" data-feed="${esc(who.id)}" aria-label="You and ${esc(f.title)}"></section>` : ''}
       <div class="ux-st"><div><b>${per}</b><span>${perL}</span></div><div><b>${mine.length ? Math.round(read / mine.length * 100) : 0}%</b><span>of them you read</span></div><div><b>${hl}</b><span>${hl === 1 ? 'passage' : 'passages'} you highlighted</span></div></div>
       ${since ? `<div class="ux-row"><span>Their oldest post here</span><b>${esc(new Date(since).toLocaleDateString([], { month: 'long', year: 'numeric' }))}</b></div>` : ''}
       ${f.latest ? `<div class="ux-row"><span>Last post</span><b>${esc(agoWords(f.latest))}</b></div>` : ''}
@@ -23015,15 +23156,20 @@
       <div class="ux-acts"><button type="button" class="btn" data-wc="all">All their posts</button>${isWeb(f.site) ? '<button type="button" class="btn" data-wc="site">Visit their site</button>' : ''}</div>`;
     document.body.appendChild(el);
     if (isPhone()) { el.classList.add('sheet-like'); const dim = document.createElement('div'); dim.className = 'ux-dim'; dim.id = 'writerDim'; document.body.appendChild(dim); }
-    else { const r = anchor.getBoundingClientRect(); el.style.left = Math.max(10, Math.min(r.left, innerWidth - el.offsetWidth - 14)) + 'px'; el.style.top = Math.min(r.bottom + 8, innerHeight - el.offsetHeight - 10) + 'px'; }
+    else { const r = anchor.getBoundingClientRect(); wcAt = { left: r.left, top: r.bottom + 8 }; placeWriterCard(); }
     el.addEventListener('click', e => {
       const b = e.target.closest('[data-wc]'); if (!b) return;
+      if (b.dataset.wc === 'talkall') { const t = WT.get(who.id); t.all = !t.all; wtPaint(who); return; }
+      const said = b.dataset.wc === 'talk' && WT.get(who.id)?.list[+b.dataset.k];
       closeWriterCard();
+      if (said) wtOpen(said);
       if (b.dataset.wc === 'all') selectView(String(f.id));
       if (b.dataset.wc === 'site') openWeb(f.site);
     });
     const it = mine.sort((a, b) => b.date.localeCompare(a.date))[0];
-    if (it) invoke('reply_options', { itemId: it.id }).then(o => {
+    const opts = it ? invoke('reply_options', { itemId: it.id }) : Promise.resolve(null);
+    if (talks) wtLoad(who, opts);
+    if (it) opts.then(o => {
       const w = [o.comments ? 'Comments' : '', o.email ? 'email' : '', o.contact ? 'their contact page' : ''].filter(Boolean);
       const t = document.querySelector('#wcReach b'); if (t) t.textContent = w.length ? w.join(', or ').replace(/^./, c => c.toUpperCase()) : 'Their site';
     }).catch(() => { const r = $('wcReach'); if (r) r.hidden = true; });
@@ -23035,6 +23181,13 @@
       const known = list.filter(e => hosts.has(bareHost(hostOfU(e.url || e.site || '') || ''))).length;
       row.querySelector('b').textContent = `${list.length} ${list.length === 1 ? 'site' : 'sites'}${known ? `, ${known} you read` : ''}`;
     }).catch(() => { const r = $('wcRoll'); if (r) r.hidden = true; });
+  }
+  // on the Mac and iPad: under the name, moved up (never off the top) as the card grows
+  let wcAt = null;
+  function placeWriterCard() {
+    const el = $('writerCard'); if (!el || !wcAt || el.classList.contains('sheet-like')) return;
+    el.style.left = Math.max(10, Math.min(wcAt.left, innerWidth - el.offsetWidth - 14)) + 'px';
+    el.style.top = Math.max(10, Math.min(wcAt.top, innerHeight - el.offsetHeight - 10)) + 'px';
   }
   function closeWriterCard() { $('writerCard')?.remove(); $('writerDim')?.remove(); }
   document.addEventListener('click', e => {
