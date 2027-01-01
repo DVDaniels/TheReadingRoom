@@ -9527,7 +9527,7 @@
   }
 
   // ---- posting a story with your note
-  const LIMIT = { bluesky: 300, mastodon: 500, gab: 3000 };
+  const LIMIT = { bluesky: 300, mastodon: 500, gab: 3000, tumblr: 4000 };
 
   // ---- Notes: short posts that go to your own site first, then copies to Bluesky and Mastodon that link home.
   // A photo is shrunk here (Bluesky takes pictures under 1 MB), goes in the note and becomes its featured image.
@@ -9775,9 +9775,12 @@
     try { await invoke('open_share', { url: `https://x.com/intent/post?${q}` }); } catch (e) { status(msg(e), true); }
   }
   function openCompose(it, prefer, all) {
-    if (!anySocial()) { openAccounts(); return; }
-    const nets = SOC_NETS.filter(n => SOC.accounts[n]);
-    const chosen = new Set(all ? nets : prefer && SOC.accounts[prefer] ? [prefer] : nets.slice(0, 1));
+    if (prefer === 'tumblr' ? !SOC.accounts.tumblr : !anySocial()) {
+      openAccounts(); if (prefer === 'tumblr') status('Connect your Tumblr first, then share it.'); return;
+    }
+    // Tumblr is offered beside them (David, Jan 1), ticked only when you pick it: posting there is part of Plus
+    const nets = [...SOC_NETS, 'tumblr'].filter(n => SOC.accounts[n]);
+    const chosen = new Set(all ? nets.filter(n => n !== 'tumblr') : prefer && SOC.accounts[prefer] ? [prefer] : nets.slice(0, 1));
     const f = it && feedById(it.feed_id);
     const quote = it ? S.highlights.find(h => h.item_id === it.id)?.text || '' : '';
     const el = sheet('composePanel', `<h2>${it ? 'Share with your thoughts' : 'New post'}</h2>
@@ -9791,8 +9794,8 @@
     const text = $('cText'), boxes = () => [...el.querySelectorAll('.c-net input:checked')].map(x => x.value);
     const count = () => {
       const n = [...text.value].length, picks = boxes();
-      const room = Math.min(...picks.map(p => LIMIT[p] - (mastoLike(p) && it ? 25 : 0)), 999);
-      $('cCount').textContent = picks.length ? `${room - n}` : '';
+      const room = Math.min(...picks.map(p => LIMIT[p] - (mastoLike(p) && it ? 25 : 0)));
+      $('cCount').textContent = picks.length && room - n < 1000 ? `${room - n}` : ''; // Tumblr alone has room to spare
       $('cCount').classList.toggle('over', n > room);
       $('cPost').disabled = !picks.length || n > room;
     };
@@ -9800,6 +9803,7 @@
     $('cQuote')?.addEventListener('click', () => { text.value = `“${quote}”\n\n${text.value}`.trim() + (text.value ? '' : '\n\n'); text.focus(); count(); });
     $('cCancel').onclick = () => { el.hidden = true; };
     $('cPost').onclick = async () => {
+      if (boxes().includes('tumblr') && !plusOk()) { openPlus('tumblr'); return; }
       $('cPost').disabled = true; $('cNote').textContent = 'Posting…'; $('cNote').classList.remove('err');
       const res = await invoke('social_post', { networks: boxes(), text: text.value, link: it ? it.link : '', title: it ? headline(it) : '', description: it ? (it.summary || '').slice(0, 280) : '', image: it && isWeb(it.image) ? it.image : '' });
       const bad = res.filter(r => r.error);
@@ -15274,7 +15278,7 @@
   function openShareMenu(anchor, it) {
     if (!it) return;
     // iPhone and iPad: the system share sheet (Messages, Mail, X, LinkedIn, Copy and the rest).
-    if (IOS && navigator.share && isWeb(it.link) && !anySocial()) {
+    if (IOS && navigator.share && isWeb(it.link) && !anySocial() && !SOC.accounts.tumblr) {
       navigator.share({ title: it.title, url: it.link }).catch(e => { if (e?.name !== 'AbortError') status(msg(e), true); });
       return;
     }
@@ -15290,10 +15294,10 @@
   }
   async function share(kind) {
     const it = shareItem; $('shareMenu').hidden = true; if (!it || !isWeb(it.link)) return;
-    if (['dayone', 'note', 'bluesky', 'mastodon', 'email'].includes(kind) && String(it.id).startsWith('flickr-') && flViewOpen()) flViewClose(); // the sheet opens over the tab
+    if (['dayone', 'note', 'bluesky', 'mastodon', 'tumblr', 'email'].includes(kind) && String(it.id).startsWith('flickr-') && flViewOpen()) flViewClose(); // the sheet opens over the tab
     if (kind === 'dayone') { journalItem(it); return; }
     if (kind === 'note') { if (SOC.accounts.site) openNote(it); else { openAccounts().then(() => $('wpSite')?.focus()); status('Connect your site first, then write your note.'); } return; }
-    if (kind === 'bluesky' || kind === 'mastodon') { openCompose(it, kind); return; }
+    if (kind === 'bluesky' || kind === 'mastodon' || kind === 'tumblr') { openCompose(it, kind); return; }
     if (kind === 'chat') { openChatPicker({ link: it.link, title: headline(it) }); return; }
     if (kind === 'sheet') { navigator.share?.({ title: it.title, url: it.link }).catch(() => {}); return; }
     const u = encodeURIComponent(it.link), t = encodeURIComponent(it.title);

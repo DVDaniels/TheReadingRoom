@@ -3692,6 +3692,8 @@ body.flv-open { overflow: hidden; }
 .flickr-tab .fl-waittip { margin-top: 8px; }
 .flv .flv-links { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: -4px 0 10px; }
 .flv .flv-links .b-link { color: #8ab4ff; }
+/* the Share menu is long on iPhone: it opens over the tab bar, and scrolls rather than running off a small screen */
+#shareMenu { z-index: 96; max-height: calc(100dvh - 16px); overflow-y: auto; }
 body.flv-open #shareMenu { z-index: 1000; }
 .fl-up .fl-uplist { display: flex; flex-direction: column; gap: 8px; margin: 0 0 6px; }
 .fl-up .fl-uprow { display: flex; gap: 10px; align-items: center; }
