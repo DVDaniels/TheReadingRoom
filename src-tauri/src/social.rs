@@ -2620,34 +2620,46 @@ async fn add_titles(mut list: Vec<&mut SiteComment>) {
 }
 
 /// Is a comment's (or mention's) address this person's: on their site, or their own fediverse profile?
-/// `people` holds bare hosts ("kevquirk.com") and profile addresses ("fosstodon.org/@kev").
+/// `people` holds bare hosts ("kevquirk.com"), fediverse profiles ("fosstodon.org/@kev") and other whole addresses on
+/// sites many people share ("bsky.app/profile/kev").
 fn is_theirs(address: &str, people: &[String]) -> bool {
     let Ok(u) = url::Url::parse(address) else { return false };
     let host = host_of(address);
     let user = u.path().trim_matches('/').trim_start_matches('@').trim_start_matches("users/").to_ascii_lowercase();
     people.iter().any(|p| match p.split_once("/@") {
         Some((h, name)) => h == host && name == user,
+        None if p.contains('/') => {
+            let q = u.query().map(|q| format!("?{q}")).unwrap_or_default();
+            format!("{host}{}{q}", u.path().trim_end_matches('/')).to_ascii_lowercase() == *p
+        }
         None => *p == host,
     })
 }
 
+/// A comment with no website on it, signed with this (lowercase) name.
+fn signed(c: &SiteComment, name: Option<&str>) -> bool {
+    name.is_some_and(|n| c.url.is_empty() && c.source.is_empty() && c.name.trim().to_lowercase() == n)
+}
+
 /// Every comment and mention one person has left on your own site, and your answers to them there (kind "answer"),
-/// for the card on their name. `people`: see is_theirs. Searches your site's comments, so old ones are found too.
+/// for the card on their name. `people`: see is_theirs. `name`: for someone who left no website, the name they
+/// signed (only comments without a website count). Searches your site's comments, so old ones are found too.
 #[tauri::command]
-pub async fn site_comments_with(people: Vec<String>) -> Result<Vec<SiteComment>, String> {
+pub async fn site_comments_with(people: Vec<String>, name: Option<String>) -> Result<Vec<SiteComment>, String> {
     if crate::tumblr::is_home() || crate::micropub::is_home() {
         return Ok(vec![]);
     }
     let s = secret_get("wordpress").ok_or("Connect your site first.")?;
     let home = host_of(&st(&s, "site"));
     let me = wp(reqwest::Method::GET, "/wp/v2/users/me", None).await.ok().and_then(|m| m["id"].as_i64()).unwrap_or(0);
-    let people: Vec<String> = people.iter().map(|p| p.trim().trim_start_matches("www.").to_ascii_lowercase()).filter(|p| p.len() > 3).take(4).collect();
+    let people: Vec<String> = people.iter().map(|p| p.trim().trim_start_matches("www.").to_ascii_lowercase()).filter(|p| p.len() > 3).take(6).collect();
+    let name = name.map(|n| n.trim().to_lowercase()).filter(|n| !n.is_empty());
     let mut out: Vec<SiteComment> = vec![];
-    for p in &people {
+    for p in people.iter().chain(name.iter()) {
         let q: String = url::form_urlencoded::byte_serialize(p.as_bytes()).collect();
         let (v, _) = wp_list(&format!("/wp/v2/comments?search={q}&status=approve&type=all&context=edit&per_page=100&orderby=date&order=desc&_fields={COMMENT_FIELDS}")).await.map_err(explain)?;
         for c in v.as_array().into_iter().flatten().filter_map(|c| own_comment(c, me, &home)) {
-            if (is_theirs(&c.url, &people) || is_theirs(&c.source, &people)) && !out.iter().any(|x| x.id == c.id) {
+            if (is_theirs(&c.url, &people) || is_theirs(&c.source, &people) || signed(&c, name.as_deref())) && !out.iter().any(|x| x.id == c.id) {
                 out.push(c);
             }
         }
@@ -2747,6 +2759,11 @@ mod between_tests {
         let p = vec!["kevquirk.com".to_string(), "fosstodon.org/@kev".to_string()];
         assert!(is_theirs("https://kevquirk.com/notes/1", &p) && is_theirs("https://www.kevquirk.com", &p));
         assert!(is_theirs("https://fosstodon.org/@Kev", &p) && is_theirs("https://fosstodon.org/users/kev", &p));
+        let b = vec!["bsky.app/profile/kev.com".to_string(), "facebook.com/profile.php?id=7".to_string()];
+        assert!(is_theirs("https://bsky.app/profile/Kev.com/", &b) && is_theirs("https://www.facebook.com/profile.php?id=7", &b));
+        assert!(!is_theirs("https://bsky.app/profile/other.com", &b) && !is_theirs("https://facebook.com/profile.php?id=8", &b) && !is_theirs("https://kev.com/", &b));
+        let c = |name: &str, url: &str| SiteComment { name: name.into(), url: url.into(), ..Default::default() };
+        assert!(signed(&c("Mike ", ""), Some("mike")) && !signed(&c("Mike", "https://mike.com"), Some("mike")) && !signed(&c("Mike", ""), None));
         assert!(!is_theirs("https://fosstodon.org/@kevin", &p) && !is_theirs("https://notkevquirk.com/", &p) && !is_theirs("", &p));
     }
     #[test]
