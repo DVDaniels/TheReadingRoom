@@ -30,11 +30,7 @@ FROM THE REGULAR BETA, SINCE THE LAST YOUTUBE BUILD
 - Videos has a calendar. Pick a day to see what was on and play it right there.
 - Videos: tap a channel's name or a favorite to open its page in the app.
 - Play next, under a YouTube video, plays the next one you haven't watched from that channel. It's off until you turn it on.
-- Live videos have a Chat button. Search YouTube from the Videos search.
 - On the Mac, Add my YouTube subscriptions (in Add a feed) follows channels from Google's file.
-- Sort my feeds, Tidy my folders and Feed checkup, all in Settings.
-- Saving a picture to Photos no longer closes the app on iPhone and iPad.
-- Café shows a post once when someone puts the same thing in two places.
 
 NEW: A YOUTUBE TAB (PLUS)
 Under Write in the sidebar, once your channel is connected. It opens on Home: your channel, then Your numbers as pictures (views, watch time and subscribers for the last 28 days, a chart of views each day, your most-watched videos, how people found you), then your videos as picture cards with Edit and Numbers. Pages: Home, Playlists, Comments, Channel. New comments on your videos show at the top, with Reply, and the YouTube row in the sidebar counts them.
