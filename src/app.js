@@ -23305,6 +23305,7 @@
     const n = [...t.value.trim()].length, c = $('pmCount');
     if (c) c.textContent = pmWay(PM) === 'bsky' && n > PM_MAX - 100 ? `${n} of ${PM_MAX}` : '';
     c?.classList.toggle('over', n > PM_MAX);
+    placeWriterCard(); // the card grows with what you write, and Send stays on screen
   }
   async function pmSend(p) {
     const box = $('pmText'); if (!box || p.busy) return;
@@ -23345,7 +23346,7 @@
     const v = window.visualViewport, el = PM?.open && PM.el; if (!el || !v || !el.classList.contains('sheet-like')) return;
     const gap = Math.max(0, innerHeight - v.height - v.offsetTop);
     el.style.bottom = gap > 60 ? gap + 'px' : ''; el.style.maxHeight = gap > 60 ? v.height - 12 + 'px' : '';
-    const t = $('pmThread'); if (gap > 60 && t) { t.style.maxHeight = Math.max(90, v.height - 330) + 'px'; t.scrollTop = 1e9; } else if (t) t.style.maxHeight = '';
+    if (gap > 60) $('pmThread').scrollTop = 1e9;
   }
   window.visualViewport?.addEventListener('resize', pmFit);
   document.addEventListener('mousedown', e => { if (e.target.closest?.('[data-pm="send"]')) e.preventDefault(); }); // the cursor stays in the box
