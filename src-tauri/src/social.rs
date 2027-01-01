@@ -2277,7 +2277,7 @@ pub struct SiteComment {
 pub struct SiteComments {
     /// Recent approved comments and Webmentions (not yours, and not your own site mentioning itself)
     pub comments: Vec<SiteComment>,
-    /// How many are waiting for you to approve them (X-WP-Total), and where to do that
+    /// How many are waiting for you to approve them (the ones in `held`, plus any not read yet), and where to do that
     pub waiting: usize,
     pub admin: String,
     /// The comments waiting for approval, oldest last
@@ -2527,6 +2527,12 @@ fn own_comment(c: &Value, me: i64, home: &str) -> Option<SiteComment> {
     })
 }
 
+/// How many comments are waiting: the ones to show, plus those on pages (of 100) not read yet. WordPress's own total
+/// also counts what own_comment leaves out, so Café said "1" over "No comments waiting" (David, Jan 1, 2027).
+fn still_waiting(shown: usize, total: Option<usize>, pages_read: usize) -> usize {
+    shown + total.unwrap_or(0).saturating_sub(pages_read * 100)
+}
+
 /// Your own site's comments for Café › You › On your site: the ones waiting for approval, and recent approved
 /// comments and Webmentions (yours and your own site's self-mentions left out), with the post each is on.
 /// Mentions, pingbacks and fediverse replies need type=all (the default list only has plain comments).
@@ -2541,11 +2547,21 @@ pub async fn site_comments() -> Result<SiteComments, String> {
     let home = host_of(&st(&s, "site"));
     let me = wp(reqwest::Method::GET, "/wp/v2/users/me", None).await.ok().map(|m| m["id"].as_i64().unwrap_or(0)).unwrap_or(0);
     let mut out = SiteComments { admin: format!("{}/wp-admin/edit-comments.php?comment_status=moderated", st(&s, "site")), ..Default::default() };
-    match wp_list(&format!("/wp/v2/comments?status=hold&type=all&context=edit&per_page=50&orderby=date&order=desc&_fields={COMMENT_FIELDS}")).await {
-        Ok((v, total)) => {
+    let held_page = |page: usize| format!("/wp/v2/comments?status=hold&type=all&context=edit&per_page=100&page={page}&orderby=date&order=desc&_fields={COMMENT_FIELDS}");
+    match wp_list(&held_page(1)).await {
+        Ok((v, mut total)) => {
             out.moderate = true;
-            out.held = v.as_array().map(|a| a.iter().filter_map(|c| own_comment(c, me, &home)).collect()).unwrap_or_default();
-            out.waiting = total.unwrap_or(out.held.len()).max(out.held.len());
+            let add = |v: &Value, held: &mut Vec<SiteComment>| held.extend(v.as_array().into_iter().flatten().filter_map(|c| own_comment(c, me, &home)));
+            add(&v, &mut out.held);
+            // your own site's mentions of itself are left out, so look further when they fill a page
+            let mut read = 1;
+            while read < 3 && out.held.len() < 50 && total.is_some_and(|t| t > read * 100) {
+                let Ok((v, t)) = wp_list(&held_page(read + 1)).await else { break };
+                add(&v, &mut out.held);
+                total = t.or(total);
+                read += 1;
+            }
+            out.waiting = still_waiting(out.held.len(), total, read);
             // recent approved ones: a few pages, since self-mentions can fill a whole page
             for page in 1..=3 {
                 let path = format!("/wp/v2/comments?status=approve&type=all&context=edit&per_page=100&page={page}&orderby=date&order=desc&_fields={COMMENT_FIELDS}");
@@ -4771,6 +4787,15 @@ mod site_comment_tests {
         // the struct has nowhere to keep an email or IP address
         let out = serde_json::to_string(&own_comment(&form, 7, home).unwrap()).unwrap();
         assert!(!out.contains("x@y.z") && !out.contains("1.2.3.4"));
+    }
+
+    #[test]
+    fn the_waiting_number_matches_the_list() {
+        assert_eq!(still_waiting(0, Some(1), 1), 0); // one held, but it's your own site mentioning itself
+        assert_eq!(still_waiting(2, Some(3), 1), 2);
+        assert_eq!(still_waiting(2, None, 1), 2);
+        assert_eq!(still_waiting(90, Some(130), 1), 120); // 30 more on the next page
+        assert_eq!(still_waiting(0, Some(0), 1), 0);
     }
 
     #[test]
