@@ -23686,7 +23686,8 @@
       ${n > WT_SHOW ? `<button type="button" class="linkish wt-m" data-wc="talkall" aria-expanded="${!!t.all}">${t.all ? 'Show fewer' : `Show all ${n}`}</button>` : ''}${none}${busy}${failed}`;
   }
   function wtPaint(f) {
-    const t = WT.get(f.id), box = [...document.querySelectorAll('.wt[data-feed]')].find(b => b.dataset.feed === String(f.id) && b.offsetParent); if (!box || !t) return;
+    const t = WT.get(f.id), all = [...document.querySelectorAll('.wt[data-feed]')].filter(b => b.dataset.feed === String(f.id));
+    const box = all.find(b => b.offsetParent) || all[0]; if (!box || !t) return; // hidden behind an open private message, it still repaints, and the message with it
     const k = box.contains(document.activeElement) ? [document.activeElement.dataset.wc, document.activeElement.dataset.k] : null;
     box.innerHTML = wtHtml(f, t); pmGoPaint(); pmThreadPaint();
     if (k) box.querySelector(`[data-wc="${k[0]}"]${k[1] ? `[data-k="${k[1]}"]` : ''}`)?.focus();
