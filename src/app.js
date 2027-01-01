@@ -8285,13 +8285,14 @@
     });
   }
   // The email as plain text, for quoting in a reply or a forward (without the earlier email it quotes)
-  function mailText(it) {
+  function mailText(it, gaps) { // gaps: a blank line between paragraphs
     const f = mailFragment(it.id === S.readerId ? articleHtml : (MAIL.cardHtml[it.id] || ''));
     tidyMail(f, it);
     f.querySelectorAll('details.mail-quote, .mail-foot, [data-rr-att], .mail-web').forEach(n => n.remove());
     const box = document.createElement('div'); box.appendChild(f);
     box.querySelectorAll('br').forEach(b => b.replaceWith('\n'));
     box.querySelectorAll('p, div, li, tr, h1, h2, h3, h4, blockquote, table').forEach(b => b.append('\n'));
+    if (gaps) box.querySelectorAll('p').forEach(b => b.append('\n'));
     box.querySelectorAll('a[href^="http"]').forEach(a => { if (a.textContent.trim() && a.textContent.trim() !== a.href) a.append(` <${a.href}>`); });
     return box.textContent.replace(/[ \t ]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
   }
@@ -23239,7 +23240,7 @@
     const it = item(id); let t = '';
     try {
       const a = MAIL.cardHtml[id] || (await invoke('get_article', { itemId: id }))?.html || '';
-      if (a && !a.includes('id="rMailWait"')) { MAIL.cardHtml[id] = a; t = mailText(it); }
+      if (a && !a.includes('id="rMailWait"')) { MAIL.cardHtml[id] = a; t = mailText(it, true); }
     } catch {}
     t = t.split(/\n(?:-- ?|—)\n|\nOn [^\n]{6,200} wrote:/)[0].trim();
     p.bodies.set(id, t || it?.summary || '');

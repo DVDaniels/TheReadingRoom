@@ -6909,6 +6909,8 @@ body.welcome[data-marks="count"] .nav .count, body.welcome[data-marks="count"] .
 .pm-v { display: flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--muted); padding: 0 8px; } .pm-v svg { width: 12px; height: 12px; flex: none; } .pm-v .linkish { font-size: inherit; }
 .pm-none { margin: 12px 0; text-align: center; font-size: 13px; line-height: 1.45; color: var(--muted); }
 .pm-c { border: 1px solid var(--line); border-radius: 16px; background: var(--bg); padding: 10px 12px 9px; } .pm-c:focus-within { border-color: var(--accent); }
+/* (the dark looks color every text box: these sit in a box of their own) */
+.ux-wc .pm-c textarea, .ux-wc .pm-c input { background: none !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; }
 .pm-c textarea, .pm-c input { all: unset; box-sizing: border-box; display: block; width: 100%; font-size: 14.5px; line-height: 1.45; color: var(--ink); overflow-wrap: anywhere; white-space: pre-wrap; } .pm-c textarea { min-height: 44px; overflow-y: auto; } .pm-c input { white-space: nowrap; flex: 1; }
 .pm-c textarea::placeholder { color: var(--muted); } .sheet-like .pm-c textarea, .sheet-like .pm-c input { font-size: 16px; }
 .pm-sub { display: flex; align-items: baseline; gap: 8px; font-size: 13.5px; padding-bottom: 7px; margin-bottom: 8px; border-bottom: 1px solid var(--line); } .pm-sub span { color: var(--muted); }
