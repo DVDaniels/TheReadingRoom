@@ -23145,18 +23145,35 @@
     return l.filter(x => x.at > wk);
   }
   // Only for someone's own site or account, never a news site (David, Jan 1: "Say thanks to New", under a newspaper's
-  // story). People and publications are told apart as everywhere else (kindOf, and what you chose for a feed wins);
-  // the address helps with what that misses: a saved page, or a paper's account on Bluesky.
+  // story). What you chose for a feed in People wins. Otherwise not People's own count (12 posts in 30 days): a blogger
+  // who writes most days is still one person. Clear publications are left out: known news addresses, names like an
+  // outlet's, several authors, or several posts a day with nothing to say it's one writer.
   const NEWS_HOST = /(^|\.)((\w|-)*(news|times|herald|tribune|gazette)|nypost|washingtonpost|huffpost|pagesix|cnn|bbc|theguardian|reuters|bloomberg|politico|axios|npr|wsj|usatoday|dailymail|telegraph|independent|theatlantic|newyorker|vox|slate|theverge|wired|arstechnica|techcrunch|engadget|variety|tmz|people|espn|yahoo|msn|forbes|cnbc|time|newsweek)\.(com|org|net|co\.uk|co|uk)$/;
+  const PER_WRITER = 90; // in 30 days
+  const isName = s => !OUTLET.test(s) && /^\p{Lu}[\p{L}’'-]+(\s+\p{Lu}[\p{L}.’'-]*){1,3}$/u.test(s)
+    && !/^(the|new|a|an|guest|staff|team)\s|\s(staff|team|editors?|blog)$/i.test(s);
+  // The site carries the writer's name: kottke.org by Jason Kottke, "Kev Quirk" by Kev Quirk
+  function namedAfter(f, by) {
+    if (!isName(by)) return false;
+    const words = s => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean), w = words(by), last = w[w.length - 1];
+    const label = hostOfU(isWeb(f.site) ? f.site : f.url).split('.').slice(-2)[0].replace(/-/g, '');
+    return label === w.join('') || label === last || (last.length > 3 && words(f.title || '').includes(last));
+  }
   function byWriter(it) {
-    const f = feedById(it.feed_id); if (!f) return false;
+    let f = feedById(it.feed_id); if (!f) return false;
+    // pages you saved come from anywhere: go by the feed you follow from that site, if there is one
+    if (f.url === 'saved:pages') f = S.feeds.find(x => x !== f && isWeb(x.site) && hostOfU(x.site) === hostOfU(it.link)) || f;
     const chosen = (S.prefs.kinds || {})[f.url]; if (chosen) return chosen === 'person';
     const handle = /bsky\.app\/profile\/([^/]+)\/rss$/.exec(f.url || '')?.[1] || '';
-    if (NEWS_HOST.test(hostOfU(it.link)) || NEWS_HOST.test(handle.toLowerCase())) return false;
+    if (isJobFeed(f) || isNewsSearch(f) || NEWS_HOST.test(hostOfU(it.link)) || NEWS_HOST.test(handle.toLowerCase())) return false;
     if (isSocialFeed(f)) return !OUTLET.test(f.title || '');
-    // pages you saved come from anywhere: go by the feed you follow from that site, if there is one
-    if (f.url === 'saved:pages') { const o = S.feeds.find(x => x !== f && isWeb(x.site) && hostOfU(x.site) === hostOfU(it.link)); return !o || kindOf(o) === 'person'; }
-    return kindOf(f) === 'person';
+    if (f.url === 'saved:pages') return true;
+    // bylines are known for the posts you've opened
+    const by = S.items.filter(i => i.feed_id === f.id && i.byline).map(i => i.byline.trim().replace(/^by\s+/i, ''));
+    if (by.some(n => namedAfter(f, n))) return true;
+    const authors = new Set(by.map(n => n.toLowerCase())).size;
+    if (OUTLET.test(f.title || '') || authors > 1) return false;
+    return (f.recent || 0) <= PER_WRITER || (authors === 1 && by.length > 2 && isName(by[0]));
   }
   // A blog post, or a Mastodon or Bluesky post (a reply there reaches them); not email, not your own posts
   function thanksOk(it) { return !!it && !isEmailItem(it) && isWeb(it.link) && !isOwn(it.feed_id) && byWriter(it); }
@@ -23165,8 +23182,7 @@
   // a site's name stays whole ("Daring Fireball", not "Daring")
   function tyFirst(it) {
     const who = tyWho(it), site = (feedById(it.feed_id)?.title || '').trim();
-    const name = who !== site && !OUTLET.test(who) && /^\p{Lu}[\p{L}’'-]+(\s+\p{Lu}[\p{L}.’'-]*){1,3}$/u.test(who)
-      && !/^(the|new|a|an|guest|staff|team)\s|\s(staff|team|editors?|blog)$/i.test(who);
+    const name = who !== site && isName(who);
     return name ? who.split(/\s/)[0] : who;
   }
   // In the row with Like, Reply and Repost, without a heart of its own: Like has that
