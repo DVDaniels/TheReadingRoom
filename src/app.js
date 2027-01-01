@@ -13647,13 +13647,16 @@
     const held = c.status === 'hold';
     const who = `type="button" data-talk="sc" data-k="who" data-id="${c.id}" title="See ${esc(c.name || 'their')}${c.name ? '’s' : ''} page and what you’ve said to each other"`;
     const said = c.kind === 'comment' ? 'commented on' : (SC_SAID[c.kind] || 'mentioned');
-    const from = c.route === 'fediverse' ? ' · from the fediverse' : c.route === 'webmention' ? ' · from their site' : '';
+    const there = isWeb(c.there) ? c.there : '', via = there && c.there_name ? c.there_name : ''; // where it was written or pressed
+    const from = via ? ` · from ${esc(via)}` : c.route === 'fediverse' ? ' · from the fediverse' : c.route === 'webmention' ? ' · from their site' : '';
     const face = isWeb(c.avatar) ? `<span class="nb-av md"><img class="nb-face-img" src="${esc(c.avatar)}" alt="" loading="lazy" referrerpolicy="no-referrer">${esc((c.name || '?')[0].toUpperCase())}</span>`
       : `<span class="nb-av md" style="--h:${hueFor(c.name)}">${esc((c.name || '?')[0].toUpperCase())}</span>`;
     const site = isWeb(c.url) ? c.url : '';
     const canReply = ['comment', 'mention'].includes(c.kind) && (c.route !== 'webmention' || isWeb(c.source));
     const b = (k, l, cls = 'linkish') => `<button class="${cls}" data-talk="sc" data-k="${k}" data-id="${c.id}">${l}</button>`;
     const acts = [canReply ? b('reply', 'Reply') : '', held ? b('approved', 'Approve') : b('hold', 'Unapprove'), b('spam', 'Spam'), b('trash', 'Trash')];
+    // their site's link used to show as dead words, "Read it there" (David, Jan 1)
+    if (there) acts.push(`<button class="linkish" data-talk="sc" data-k="post" data-url="${esc(there)}">${via ? `See it on ${esc(via)}` : 'See the original'}</button>`);
     if (site) acts.push(`<button class="linkish" data-talk="sc" data-k="visit" data-url="${esc(site)}" data-year="${esc((c.date || '').slice(0, 4))}" title="Opens their site in the app, where you can follow it">Visit their site</button>`);
     const open = SC.reply === String(c.id);
     const hint = SC.hint === String(c.id) ? `<p class="note sc-hint">They may not see this. <button class="b-link" type="button" data-talk="sc" data-k="visit" data-url="${esc(site)}" data-year="${esc((c.date || '').slice(0, 4))}">Visit their site</button> to say hello.</p>` : '';

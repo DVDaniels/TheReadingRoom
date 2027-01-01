@@ -2271,6 +2271,9 @@ pub struct SiteComment {
     pub status: String,
     pub route: String,
     pub source: String,
+    /// The original, where it was written or pressed (a Bluesky post, say), and that place's name when it's known
+    pub there: String,
+    pub there_name: String,
 }
 
 #[derive(Serialize, Default)]
@@ -2491,6 +2494,58 @@ fn host_of(u: &str) -> String {
     url::Url::parse(u).ok().and_then(|u| u.host_str().map(|h| h.trim_start_matches("www.").to_ascii_lowercase())).unwrap_or_default()
 }
 
+/// The social network an address is on, by its name. Bridgy's own pages (brid.gy/like/bluesky/…) say which one they
+/// carry, and send you on to it.
+fn network_of(address: &str) -> Option<&'static str> {
+    let u = url::Url::parse(address).ok().filter(|u| matches!(u.scheme(), "http" | "https"))?;
+    let path: Vec<&str> = u.path().split('/').filter(|p| !p.is_empty()).collect();
+    let host = host_of(address);
+    let named = |n: &str| match n {
+        "bluesky" | "bsky.app" => Some("Bluesky"),
+        "mastodon" => Some("Mastodon"),
+        "flickr" | "flickr.com" => Some("Flickr"),
+        "github" | "github.com" => Some("GitHub"),
+        "reddit" | "reddit.com" => Some("Reddit"),
+        _ => None,
+    };
+    if host == "brid.gy" {
+        return path.get(1).and_then(|n| named(n));
+    }
+    let number = |p: Option<&&str>| p.is_some_and(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()));
+    // a Mastodon post: /@kev/123 or /users/kev/statuses/123, on whichever server
+    let mastodon = (path.first().is_some_and(|p| p.starts_with('@')) && number(path.get(1)))
+        || (path.first() == Some(&"users") && path.get(2) == Some(&"statuses") && number(path.get(3)));
+    if mastodon { Some("Mastodon") } else { named(&host) }
+}
+
+/// The address behind a comment's own "Read it there" link.
+fn read_it_there(html: &str) -> String {
+    static A: OnceLock<regex::Regex> = OnceLock::new();
+    static HREF: OnceLock<regex::Regex> = OnceLock::new();
+    let a = A.get_or_init(|| regex::Regex::new(r"(?is)<a\b([^>]*)>(.*?)</a>").unwrap());
+    let href = HREF.get_or_init(|| regex::Regex::new(r#"(?is)\bhref\s*=\s*["']([^"']+)["']"#).unwrap());
+    a.captures_iter(html)
+        .filter(|c| comment_text(&c[2]).to_lowercase().starts_with("read it there"))
+        .filter_map(|c| href.captures(&c[1]).map(|h| html_escape::decode_html_entities(h[1].trim()).to_string()))
+        .find(|u| url::Url::parse(u).is_ok_and(|u| matches!(u.scheme(), "http" | "https")))
+        .unwrap_or_default()
+}
+
+/// A comment's words without the filler: "Bridgy Response" (what Bridgy calls a like with no words) and the line
+/// "via Bluesky · Read it there →", whose link is a button in the app. Gives back the place that line named, too.
+fn without_filler(text: &str) -> (String, String) {
+    static VIA: OnceLock<regex::Regex> = OnceLock::new();
+    let via = VIA.get_or_init(|| regex::Regex::new(r"(?i)^(?:via\s+(.{1,40}?)\s*·\s*)?read it there\s*→?$").unwrap());
+    let mut place = String::new();
+    let mut lines: Vec<&str> = text.trim().lines().collect();
+    if let Some(c) = lines.last().and_then(|l| via.captures(l.trim())) {
+        place = c.get(1).map(|m| m.as_str().to_string()).unwrap_or_default();
+        lines.pop();
+    }
+    let words = lines.join("\n").trim().to_string();
+    (if words.eq_ignore_ascii_case("bridgy response") { String::new() } else { words }, place)
+}
+
 /// One comment from your site, read with context=edit. None for your own comments, and for your own site mentioning
 /// itself (on Dec 15, 2026 daviddaniels.com had 263 of those among 416 approved: they'd bury the real ones).
 fn own_comment(c: &Value, me: i64, home: &str) -> Option<SiteComment> {
@@ -2508,13 +2563,22 @@ fn own_comment(c: &Value, me: i64, home: &str) -> Option<SiteComment> {
     let route = if protocol == "activitypub" { "fediverse" } else if !source.is_empty() || protocol == "webmention" { "webmention" } else { "form" };
     let link = st(c, "link");
     let avatars = &c["author_avatar_urls"];
+    let html = st(c, "content.rendered");
+    let (text, place) = without_filler(&comment_text(&html));
+    // the original: its own link first, then the comment's address or Bridgy's page when those are on a known network
+    let there = Some(read_it_there(&html)).filter(|u| !u.is_empty() && (home.is_empty() || host_of(u) != home))
+        .or_else(|| [&link, &source].into_iter().find(|u| network_of(u).is_some()).cloned())
+        .unwrap_or_default();
+    let there_name = if there.is_empty() { String::new() } else { network_of(&there).map(String::from).unwrap_or(place) };
     Some(SiteComment {
+        there,
+        there_name,
         id: c["id"].as_i64().unwrap_or(0),
         kind,
         name: st(c, "author_name"),
         url,
         avatar: ["96", "48", "24"].iter().map(|k| st(avatars, k)).find(|u| !u.is_empty()).unwrap_or_default(),
-        text: comment_text(&st(c, "content.rendered")),
+        text,
         date: { let d = st(c, "date_gmt"); if d.is_empty() { d } else { format!("{d}Z") } },
         post_link: link.split('#').next().unwrap_or("").to_string(),
         link,
@@ -4787,6 +4851,35 @@ mod site_comment_tests {
         // the struct has nowhere to keep an email or IP address
         let out = serde_json::to_string(&own_comment(&form, 7, home).unwrap()).unwrap();
         assert!(!out.contains("x@y.z") && !out.contains("1.2.3.4"));
+    }
+
+    #[test]
+    fn the_original_gets_a_button_and_the_filler_goes() {
+        let home = "daviddaniels.com";
+        let get = |v: Value| own_comment(&v, 7, home).unwrap();
+        // James's like, Jan 1, 2027, with the link his screenshot couldn't open
+        let like = |html: &str| get(json!({ "id": 1, "type": "like", "link": "https://daviddaniels.com/notes/x/#comment-1", "content": { "rendered": html },
+            "meta": { "webmention_source_url": "https://brid.gy/like/bluesky/did:plc:me/at%3A%2F%2Fp/did:plc:james" } }));
+        let c = like("<p>Bridgy Response</p>\n<p class=\"via\">via Bluesky · <a class='u' href='https://bsky.app/profile/daviddaniels.com/post/3n6?a=1&amp;b=2'>Read it there →</a></p>");
+        assert_eq!((c.text.as_str(), c.there.as_str(), c.there_name.as_str()), ("", "https://bsky.app/profile/daviddaniels.com/post/3n6?a=1&b=2", "Bluesky"));
+        // no link in the words: Bridgy's page, which sends you on
+        let c = like("<p>Bridgy Response</p>");
+        assert_eq!((c.text.as_str(), c.there_name.as_str()), ("", "Bluesky"));
+        assert!(c.there.starts_with("https://brid.gy/like/bluesky/"));
+        // real words stay, and an unknown place keeps the name the line gave it
+        let c = like("<p>Great list.</p><p>Read it there is a fine title.</p><p>via Pixelfed &middot; <a href=\"https://pix.example/p/9\">Read it there &rarr;</a></p>");
+        assert_eq!((c.text.as_str(), c.there.as_str(), c.there_name.as_str()), ("Great list.\n\nRead it there is a fine title.", "https://pix.example/p/9", "Pixelfed"));
+        // only web addresses
+        assert!(like("<p>via Bluesky · <a href=\"javascript:alert(1)\">Read it there →</a></p>").there.starts_with("https://brid.gy/"));
+        // a Bluesky comment whose own address is the Bluesky post; a plain comment has nowhere else to go
+        let c = get(json!({ "id": 2, "type": "comment", "link": "https://bsky.app/profile/daviddaniels.com/post/3n4", "content": { "rendered": "<p>Is it possible?</p>" } }));
+        assert_eq!((c.text.as_str(), c.there_name.as_str()), ("Is it possible?", "Bluesky"));
+        let c = get(json!({ "id": 3, "type": "comment", "link": "https://daviddaniels.com/p/#comment-3", "content": { "rendered": "<p>Hi</p>" } }));
+        assert_eq!((c.there.as_str(), c.there_name.as_str()), ("", ""));
+        assert_eq!(network_of("https://mastodon.social/@kev/1139"), Some("Mastodon"));
+        assert_eq!(network_of("https://fosstodon.org/users/kev/statuses/1139"), Some("Mastodon"));
+        assert_eq!(network_of("https://brid.gy/comment/mastodon/@me@x.social/1/2"), Some("Mastodon"));
+        assert_eq!(network_of("https://other.blog/@kev"), None);
     }
 
     #[test]
