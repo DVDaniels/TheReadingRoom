@@ -1030,13 +1030,15 @@ p.t-convnote { color: var(--muted); }
 .n-face:hover .n-av { filter: brightness(1.08); }
 .n-name:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #profSheet .sheet { position: relative; }
+.pf-talk { margin: 0; padding-top: 12px; border-top: 1px solid var(--line); }
+.sheet .wt-n { margin: 0; font-size: 13px; }
 .pf-x { all: unset; cursor: pointer; position: absolute; top: 12px; right: 12px; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; font-size: 22px; line-height: 1; color: var(--muted); }
 .pf-x:hover { color: var(--ink); background: var(--accent-soft); }
 .pf-x:focus-visible { outline: 2px solid var(--accent); }
 .pf-head { display: flex; align-items: center; gap: 14px; padding-right: 36px; }
 .pf-head > div { min-width: 0; }
 .pf-head h2, .pf-at, .pf-bio, .pf-fields dd { overflow-wrap: anywhere; }
-.pf-av { width: 64px; height: 64px; border-radius: 50%; object-fit: cover; flex: none; font-size: 26px; }
+.pf-av { position: relative; overflow: hidden; width: 64px; height: 64px; border-radius: 50%; object-fit: cover; flex: none; font-size: 26px; }
 .pf-at { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; }
 .pf-at svg { width: 13px; height: 13px; color: var(--accent); flex: none; }
 .pf-at em { font-style: normal; font-size: 12px; padding: 1px 8px; border-radius: 99px; background: var(--accent-soft); color: var(--ink); }
@@ -2395,8 +2397,13 @@ button.nb-count:hover { color: var(--accent); text-decoration: underline; }
 .mn-row.on, .mn-row:hover { background: var(--accent-soft); }
 .yu-ev.mr { grid-template-columns: minmax(0, 1fr); }
 .mr-to { display: block; margin: 4px 0 6px; font-size: 14.5px; font-weight: 600; color: var(--ink); }
-.mr-ans { all: unset; cursor: pointer; display: flex; align-items: center; gap: 9px; margin: 4px 0; padding: 8px 10px; border-radius: 10px; background: var(--accent-soft); font-size: 13.5px; }
+.mr-ans { display: flex; align-items: center; gap: 9px; margin: 4px 0; padding: 8px 10px; border-radius: 10px; background: var(--accent-soft); font-size: 13.5px; }
 .mr-ans b { color: var(--accent); }
+.mr-open { all: unset; cursor: pointer; }
+.mr-open:hover { text-decoration: underline; }
+.mr-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.nb-by .n-name, .yc-ans .n-name, .mr-ans .n-name { display: inline; }
+.nb-by .n-name:hover b, .yc-ans .n-name:hover b, .mr-ans .n-name:hover b { color: var(--accent); text-decoration: underline; }
 .mr-ans time { color: var(--muted); font-size: 12px; margin-left: 4px; }
 .mr-wait { margin: 2px 0; font-size: 12.5px; color: var(--muted); }
 /* Comments you left on other blogs (Café › You › Your replies, Dec 16, 2026) */

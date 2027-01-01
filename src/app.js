@@ -10206,34 +10206,74 @@
   const whoAttrs = (n, a) => { const k = `${n.network}:${a.id}`; WHO.set(k, a); return `type="button" data-talk="who" data-k="${esc(k)}" title="See ${esc(a.name || a.handle)}’s profile"`; };
   const faceHtml = (a, cls) => isWeb(a.avatar) ? `<img class="${cls}" src="${esc(a.avatar)}" alt="" referrerpolicy="no-referrer">` : `<span class="${cls} fav" style="background:hsl(${hueFor(a.handle)} 45% 42%)">${esc((a.name || '?')[0])}</span>`;
   let profRun = 0;
-  function openProfile(key) {
-    const known = WHO.get(key); if (!known) return;
-    const at = key.indexOf(':'), net = key.slice(0, at), id = key.slice(at + 1), run = ++profRun;
-    const back = document.activeElement, typing = document.querySelector('.n-form textarea');
+  // An address as one person's: "bsky.app/profile/kev", "kevquirk.com". Sites many people share only count with the whole
+  // address; a whole site is theirs only when they gave its front page.
+  const addrOf = u => { try { const x = new URL(u.replace(/\/users\//, '/@')); return (x.hostname.replace(/^www\./, '') + x.pathname.replace(/\/+$/, '') + x.search).toLowerCase(); } catch { return ''; } };
+  const SHARED_HOSTS = ['bsky.app', 'twitter.com', 'x.com', 'facebook.com', 'instagram.com', 'threads.net', 'threads.com', 'linkedin.com', 'blogger.com', 'gravatar.com', 'wordpress.com', 'tumblr.com', 'about.me', 'linktr.ee', 'pinterest.com', 'tiktok.com', 't.me', 'brid.gy', 'fed.brid.gy'];
+  const ownSite = u => { const a = isWeb(u) ? addrOf(u) : ''; return a && !/[/?]/.test(a) && !nbBig(a) && !SHARED_HOSTS.includes(a) ? bareHost(a) : ''; };
+  const acctIn = u => { u = (u || '').replace(/\/users\//, '/@'); return isWeb(u) && (/bsky\.app\/profile\/[^/]+\/?$/.test(u) || (/^https?:\/\/[^/]+\/@[\w.-]+\/?$/.test(u) && !nbBig(hostOfU(u)) && !SHARED_HOSTS.includes(hostOfU(u)))) ? acctOf(u) : null; };
+  // Everyone else named in Café › You (David, Jan 1: "make sure the same functionality is there"): a writer you read
+  // ({feed}), or whoever wrote on your site, Tumblr, Flickr… ({name, url, avatar, date, on}), opened the same way
+  const PEOPLE = new Map();
+  const personAttrs = p => { const k = p.feed ? 'f:' + p.feed.id : `${p.name || ''}|${p.url || ''}`; PEOPLE.set(k, p); return `type="button" data-talk="person" data-k="${esc(k)}" title="See ${esc(p.name ? p.name + '’s' : 'their')} page and what you’ve said to each other"`; };
+  const personName = (p, cls = 'n-name') => `<button class="${cls}" ${personAttrs(p)}><b>${esc(p.name || 'Someone')}</b></button>`;
+  const personFace = (p, face) => `<button class="n-face" ${personAttrs(p)} tabindex="-1" aria-hidden="true">${face}</button>`;
+  const feedPerson = f => ({ feed: f, name: f.title, avatar: avatarOf(f), url: isSocialFeed(f) ? profileOf(f) : isWeb(f.site) ? f.site : f.url });
+  // whose post an address is: their profile, or their own site ('' on a site many people share)
+  const ownerOf = u => {
+    const m = (u || '').match(/^https?:\/\/(?:bsky\.app\/profile\/[^/?#]+|[^/]+\/(?:@|users\/)[\w.-]+)/);
+    if (m && acctIn(m[0])) return m[0];
+    try { const o = new URL(u).origin + '/'; return ownSite(o) ? o : ''; } catch { return ''; }
+  };
+  // key: someone in a Mastodon or Bluesky conversation. Or c: a comment, like or mention on your own site (David, Jan 1:
+  // "click on the authors name and be taken to their page so I can see our conversation history").
+  function openProfile(key, c = null) {
+    const acct = c && acctIn(c.url), lk = acct && { url: c.url.replace(/\/users\//, '/@').replace(/\/$/, '') };
+    const known = c ? { id: '', name: c.name || 'Someone', handle: acct ? '@' + (acct.net === 'bluesky' ? acct.user : acct.id) : c.on ? 'On ' + c.on : isWeb(c.url) ? addrOf(c.url) : '', avatar: c.avatar, url: isWeb(c.url) ? c.url : '' } : WHO.get(key); if (!known) return;
+    const at = c ? 0 : key.indexOf(':'), run = ++profRun;
+    let net = c ? acct?.net || '' : key.slice(0, at), id = c ? '' : key.slice(at + 1), talk = null;
+    if (c) key = acct ? `${acct.net}:${acct.id}` : addrOf(c.url || '') || `name:${known.name.toLowerCase()}`;
+    const back = document.activeElement, typing = document.querySelector('.n-form textarea, .sc-rbox textarea');
     let p = null, err = '', busy = '', blogBusy = '', note = '';
     const close = () => { el.hidden = true; const t = typing?.isConnected ? typing : back?.isConnected ? back : null; t?.focus({ preventScroll: true }); };
     const num = (v, one, many) => `<span><b>${Number(v || 0).toLocaleString()}</b> ${v === 1 ? one : many}</span>`;
     // the blog you already read by this person, if there is one
     const feedOf = () => {
-      const r = (SOC.readers || []).find(x => x.network === net && x.person.id === id), f = r && feedById(r.feedId); if (f) return feedById(personId(f.id)) || f;
-      const h = p?.blog && bareHost(hostOfU(p.blog)); if (!h) return null;
+      if (c?.feed) return feedById(personId(c.feed.id)) || c.feed;
+      const r = id && (SOC.readers || []).find(x => x.network === net && x.person.id === id), f = r && feedById(r.feedId); if (f) return feedById(personId(f.id)) || f;
+      const s = acct && S.feeds.find(x => isSocialFeed(x) && acctOf(profileOf(x))?.id === acct.id); if (s) return feedById(personId(s.id)) || s;
+      const h = (c && ownSite(c.url)) || (p?.blog && bareHost(hostOfU(p.blog))); if (!h) return null;
       const g = S.feeds.find(x => kindOf(x) === 'person' && !isEmailFeed(x) && [hostOfU(x.site), hostOfU(x.url)].some(y => y && bareHost(y) === h));
       return g ? feedById(personId(g.id)) || g : null;
     };
+    const isYou = a => !!a.handle && isMe(a);
+    // What you two have said to each other: the same list as on a blogger's card
+    const startTalk = () => {
+      if (run !== profRun || isYou(p?.person || known)) return;
+      const f = feedOf(), a = p?.person || known, sure = (p?.fields || []).filter(x => x.verified && isWeb(x.url)).map(x => x.url);
+      if (p?.blog && net === 'bluesky' && a.handle.slice(1).toLowerCase() === hostOfU(p.blog)) sure.push(p.blog);
+      const urls = [...new Set([c?.url, a.url, ...sure].filter(isWeb))], site = urls.find(ownSite) || '';
+      const more = { accts: urls.filter(acctIn).map(u => u.replace(/\/users\//, '/@')), people: urls.map(addrOf).filter(x => x && !ownSite('https://' + x)), sign: c && !isWeb(c.url) ? c.name : '' };
+      talk = f ? { ...f, ...more, sign: '' } : { id: 'who:' + key, title: a.name || a.handle, url: 'who:' + key, site, full: true, ...more };
+      const it = f && S.items.filter(i => i.feed_id === f.id).sort((x, y) => y.date.localeCompare(x.date))[0];
+      draw(); wtLoad(talk, it ? invoke('reply_options', { itemId: it.id }) : Promise.resolve(null));
+    };
     const html = () => {
-      const a = p?.person || known, f = feedOf(), me = isMe(a);
+      const a = p?.person || known, f = feedOf(), me = isYou(a), plain = c && !acct;
       const follow = !p || me ? '' : p.following ? '<button class="btn" type="button" disabled>Following</button>'
         : p.requested ? '<button class="btn" type="button" disabled>Asked to follow</button>'
         : `<button class="btn primary" type="button" id="pfFollow"${busy ? ' disabled' : ''}>${busy || (p.locked ? 'Ask to follow' : p.follows_you ? 'Follow back' : 'Follow')}</button>`;
       const blog = me ? '' : f ? `<button class="btn" type="button" data-talk="nbwho" data-feed="${esc(f.id)}">Their page in the app</button>`
         : p?.blog ? `<button class="btn" type="button" id="pfBlog"${blogBusy ? ' disabled' : ''}>${blogBusy || 'Read their blog'}</button>` : '';
       return `<button class="pf-x" type="button" id="pfClose" aria-label="Close" title="Close (Esc)">×</button>
-        <header class="pf-head">${faceHtml(a, 'pf-av')}<div><h2>${esc(a.name || a.handle)}</h2><p class="pf-at">${ICON_NET[net]} <span>${esc(a.handle)}</span>${p?.follows_you ? '<em>Follows you</em>' : ''}</p></div></header>
+        <header class="pf-head"><span class="pf-av fav" style="background:hsl(${hueFor(a.handle || a.name)} 45% 42%)" aria-hidden="true">${esc((a.name || a.handle || '?').replace(/^@/, '')[0]?.toUpperCase() || '?')}${isWeb(a.avatar) ? `<img class="nb-face-img" src="${esc(a.avatar)}" alt="" referrerpolicy="no-referrer">` : ''}</span><div><h2>${esc(a.name || a.handle)}</h2><p class="pf-at">${ICON_NET[net] || ''} <span>${esc(a.handle || 'No website given')}</span>${p?.follows_you ? '<em>Follows you</em>' : ''}</p></div></header>
         ${p?.about || a.bio ? `<div class="pf-bio">${linkText(p?.about || a.bio)}</div>` : ''}
-        ${p ? `<div class="pf-nums">${num(p.posts, 'post', 'posts')}${num(p.followers, 'follower', 'followers')}${num(p.following_count, 'following', 'following')}</div>` : err ? `<p role="alert">${esc(err)}</p>` : '<p role="status">Getting their profile…</p>'}
+        ${p ? `<div class="pf-nums">${num(p.posts, 'post', 'posts')}${num(p.followers, 'follower', 'followers')}${num(p.following_count, 'following', 'following')}</div>` : err ? `<p role="alert">${esc(err)}</p>` : plain ? '' : '<p role="status">Getting their profile…</p>'}
         ${p?.fields?.length ? `<dl class="pf-fields">${p.fields.map(x => `<div><dt>${esc(x.name)}</dt><dd>${isWeb(x.url) ? `<button class="linkish" type="button" data-talk="open" data-url="${esc(x.url)}">${esc(x.value.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''))}</button>` : esc(x.value)}${x.verified ? ' <span class="pf-ok" title="Checked by their server: this site links back to them">✓</span>' : ''}</dd></div>`).join('')}</dl>` : ''}
-        <div class="pf-acts">${follow}${blog}<button class="btn" type="button" data-talk="open" data-url="${esc(a.url)}">Open on ${NET[net]}</button></div>
+        <div class="pf-acts">${follow}${blog}${plain ? (isWeb(a.url) ? c.on ? `<button class="btn" type="button" data-talk="open" data-url="${esc(a.url)}">Open on ${esc(c.on)}</button>` : '<button class="btn" type="button" id="pfVisit">Visit their site</button>' : '') : `<button class="btn" type="button" data-talk="open" data-url="${esc(a.url)}">Open on ${NET[net]}</button>`}</div>
         ${note ? `<p role="alert">${esc(note)}</p>` : ''}
+        ${me ? '' : `<section class="wt pf-talk" data-feed="${esc(talk?.id ?? '')}" aria-label="You and ${esc(a.name || a.handle)}"><h5>You and ${esc(a.name || a.handle)}</h5><p class="wt-n" role="status">Looking for what you’ve said to each other…</p></section>`}
+        ${talk?.sign ? `<p class="wt-n">They left no website, so this goes by the name “${esc(talk.sign)}”. It could be more than one person.</p>` : ''}
         ${p?.recent?.length ? `<section class="pf-posts"><h3>Latest posts</h3>${p.recent.map(n => `<div class="pf-post"><div class="n-text">${noteWords(n)}</div>${isWeb(n.image) ? `<button class="n-picb" type="button" data-talk="open" data-url="${esc(n.url)}" aria-label="Open on ${NET[net]}"><img class="n-pic" src="${esc(n.image)}" alt="${esc(n.image_alt || '')}" loading="lazy" referrerpolicy="no-referrer">${n.video ? PLAY_BADGE : ''}</button>` : ''}<button class="linkish" type="button" data-talk="open" data-url="${esc(n.url)}" title="Open on ${NET[net]}">${esc(fmtWhen(n.created_at))}</button></div>`).join('')}</section>` : ''}`;
     };
     let el;
@@ -10241,6 +10281,7 @@
       if (!first && (run !== profRun || el.hidden)) return;
       const top = first ? 0 : el.querySelector('.sheet').scrollTop, had = first ? '' : document.activeElement?.id;
       el = sheet('profSheet', html(), `${known.name || known.handle}’s profile`);
+      if (talk) wtPaint(talk);
       el.querySelector('.sheet').scrollTop = top;
       (had && el.contains($(had)) && !$(had).disabled ? $(had) : $('pfClose')).focus({ preventScroll: true });
     };
@@ -10249,6 +10290,10 @@
     el.onclick = e => {
       if (e.target === el || e.target.closest('#pfClose')) { close(); return; }
       if (e.target.closest('[data-talk="nbwho"]')) { el.hidden = true; return; } // goes to their page (the draft is kept)
+      const w = e.target.closest('[data-wc]'), t = w && talk && WT.get(talk.id);
+      if (t && w.dataset.wc === 'talkall') { t.all = !t.all; wtPaint(talk); return; }
+      if (t && w.dataset.wc === 'talk') { const said = t.list[+w.dataset.k]; if (said) { el.hidden = true; wtOpen(said); } return; }
+      if (e.target.closest('#pfVisit')) { close(); scVisit(c.url, +(c.date || '').slice(0, 4) || 0); return; }
       if (e.target.closest('#pfFollow')) {
         busy = p.locked ? 'Asking…' : 'Following…'; note = ''; draw();
         invoke('social_follow', { network: net, person: id }).then(() => {
@@ -10264,7 +10309,18 @@
           .catch(x => { note = msg(x); }).finally(() => { blogBusy = ''; draw(); });
       }
     };
-    invoke('social_person', { network: net, person: id }).then(r => { if (r) p = r; else err = 'Their profile couldn’t be loaded.'; }).catch(x => { err = msg(x); }).finally(() => draw());
+    if (c && !acct) { startTalk(); return; }
+    (async () => {
+      try {
+        if (lk) {
+          if (!SOC.accounts[net] && !(net === 'mastodon' && SOC.accounts.gab)) throw `Connect ${NET[net]} in Settings › Connections to see their profile here.`;
+          const r = (await invoke('social_lookup', { urls: [lk.url] }))?.[0]; if (!r) throw `Their ${NET[net]} profile couldn’t be loaded.`;
+          net = r.network; id = r.person.id;
+        }
+        p = await invoke('social_person', { network: net, person: id }); if (!p) throw 'Their profile couldn’t be loaded.';
+      } catch (x) { err = msg(x); }
+      draw(); startTalk();
+    })();
   }
   function noteHtml(n, opts = {}) {
     const a = n.author; opts.mine = opts.mine || isMe(a);
@@ -10769,11 +10825,11 @@
   }
   function sharesHtml(i, soc) {
     const people = new Map();
-    for (const n of soc?.shares?.get(i.id) || []) if (!people.has(n.author.handle)) people.set(n.author.handle, { name: n.author.name, url: n.url, net: n.network });
-    for (const { item: c, feed: f } of [i, ...(COPIES.get('i:' + i.id) || []).map(c => c.i).filter(Boolean)].flatMap(p => folds().on?.get(p.id) || [])) { if (f && !people.has(f.url)) people.set(f.url, { name: f.title, url: c.link, net: socialNet(f) }); }
+    for (const n of soc?.shares?.get(i.id) || []) if (!people.has(n.author.handle)) people.set(n.author.handle, { name: n.author.name, url: n.url, net: n.network, who: () => whoAttrs(n, n.author) });
+    for (const { item: c, feed: f } of [i, ...(COPIES.get('i:' + i.id) || []).map(c => c.i).filter(Boolean)].flatMap(p => folds().on?.get(p.id) || [])) { if (f && !people.has(f.url)) people.set(f.url, { name: f.title, url: c.link, net: socialNet(f), who: () => personAttrs(feedPerson(f)) }); }
     if (!people.size) return '';
     const list = [...people.values()], first = list[0], nets = [...new Set(list.map(p => p.net).filter(Boolean))];
-    return `<div class="nb-shared">${NB_SHARE}<span>Shared by <button class="linkish" data-talk="open" data-url="${esc(first.url)}">${esc(first.name)}</button>${list.length > 1 ? ` and ${list.length - 1} other${list.length > 2 ? 's' : ''}` : ''}${nets.length ? ` on ${nets.map(n => NET[n] || n).join(' and ')}` : ''}</span></div>`;
+    return `<div class="nb-shared">${NB_SHARE}<span>Shared by <button class="linkish" ${SOC.tab === 'you' ? first.who() : `data-talk="open" data-url="${esc(first.url)}"`}>${esc(first.name)}</button>${list.length > 1 ? ` and ${list.length - 1} other${list.length > 2 ? 's' : ''}` : ''}${nets.length ? ` on ${SOC.tab === 'you' ? `<button class="linkish" data-talk="open" data-url="${esc(first.url)}">${nets.map(n => NET[n] || n).join(' and ')}</button>` : nets.map(n => NET[n] || n).join(' and ')}` : ''}</span></div>`;
   }
   // "Replying to John Johnston" for a post that names what it answers (source:inReplyTo), when that post isn't in your feeds
   function replyToHtml(i) {
@@ -10798,6 +10854,9 @@
   function nbCard(i, x, soc, mode = '') {
     const f = nbWho(i), to = x.replyTo.get(i.id), ans = x.answers.get(i.id) || [], short = isShort(i), mention = !to && x.mentions.get(i.id);
     const mine = isOwn(i.feed_id);
+    // in the Neighborhood a name goes to their page; in You it opens them over the list, like every name there
+    const whoA = SOC.tab === 'you' && f && !mine ? personAttrs(feedPerson(f)) : '';
+    const nameA = whoA || `data-talk="nbwho" data-feed="${esc(f?.id || '')}"`, faceA = whoA || (f ? `data-talk="nbwho" data-feed="${esc(f.id)}" title="Only ${esc(f.title)}"` : '');
     const sum = (i.summary || '').trim();
     const text = short ? sum : sum.length > 260 ? sum.slice(0, 250).replace(/\s+\S*$/, '') + '…' : sum;
     const pic = isWeb(i.image) ? `<button class="nb-picb" data-open="${esc(i.id)}" aria-label="Open the post"><img class="nb-pic" src="${esc(i.image)}" alt="" loading="lazy" referrerpolicy="no-referrer"></button>` : '';
@@ -10814,9 +10873,9 @@
     if (mode === 'reply') {
       const t = sum.length > 200 ? sum.slice(0, 190).replace(/\s+\S*$/, '') + '…' : sum;
       return `<article class="nb-post nb-reply${i.read || mine ? '' : ' unread'}" data-id="${esc(i.id)}">
-        ${f ? `<button class="nb-avb" data-talk="nbwho" data-feed="${esc(f.id)}" title="Only ${esc(f.title)}">${nbFace(f, 'nb-av md')}</button>` : nbFace(null, 'nb-av md')}
+        ${f ? `<button class="nb-avb" ${faceA}>${nbFace(f, 'nb-av md')}</button>` : nbFace(null, 'nb-av md')}
         <div class="nb-main">
-          <div class="nb-by"><button class="nb-name" data-talk="nbwho" data-feed="${esc(f?.id || '')}">${nbName(i)}</button>${mine ? cueTag('you', 'You') : ''}<span>replied</span><time>${esc(fmtWhen(i.date))}</time></div>
+          <div class="nb-by"><button class="nb-name" ${nameA}>${nbName(i)}</button>${mine ? cueTag('you', 'You') : ''}<span>replied</span><time>${esc(fmtWhen(i.date))}</time></div>
           ${short ? '' : `<button class="nb-title sm" data-open="${esc(i.id)}">${esc(headline(i))}</button>`}
           ${t ? `<p class="nb-text">${esc(t)}</p>` : ''}
           ${askHtml(i, 'reply', t)}
@@ -10829,9 +10888,9 @@
     }
     const busy = busyOf(i);
     return `<article class="nb-post${i.read || mine ? '' : ' unread'}${short ? ' short' : ''}${mine ? ' mine' : ''}${busy ? ' busy' : ''}" data-id="${esc(i.id)}">
-      ${f ? `<button class="nb-avb" data-talk="nbwho" data-feed="${esc(f.id)}" title="Only ${esc(f.title)}">${nbFace(f)}</button>` : nbFace(null)}
+      ${f ? `<button class="nb-avb" ${faceA}>${nbFace(f)}</button>` : nbFace(null)}
       <div class="nb-main">
-        <div class="nb-by"><button class="nb-name" data-talk="nbwho" data-feed="${esc(f?.id || '')}">${nbName(i)}</button>${mine ? cueTag('you', 'You') : ''}${isFriend(f) ? `<button class="nb-star" data-talk="cue" data-cue="friend" title="${esc(CUES.friend)}" aria-label="Close friend">${NB_STAR}</button>` : ''}<span>${esc(hostOfU(i.link))}</span><time>${esc(fmtWhen(i.date))}</time>${x.toMe.has(i.id) ? cueTag('links', 'Links to you') : readsYou(f) ? READS_YOU : ''}${back ? cueTag('back', `Back after ${back} month${back === 1 ? '' : 's'}`, 'back') : ''}${busy}</div>
+        <div class="nb-by"><button class="nb-name" ${nameA}>${nbName(i)}</button>${mine ? cueTag('you', 'You') : ''}${isFriend(f) ? `<button class="nb-star" data-talk="cue" data-cue="friend" title="${esc(CUES.friend)}" aria-label="Close friend">${NB_STAR}</button>` : ''}<span>${esc(hostOfU(i.link))}</span><time>${esc(fmtWhen(i.date))}</time>${x.toMe.has(i.id) ? cueTag('links', 'Links to you') : readsYou(f) ? READS_YOU : ''}${back ? cueTag('back', `Back after ${back} month${back === 1 ? '' : 's'}`, 'back') : ''}${busy}</div>
         ${pic ? `<div class="nb-split">${pic}<div class="nb-words">` : ''}
         ${reply}
         ${short ? '' : `<button class="nb-title" data-open="${esc(i.id)}">${esc(headline(i))}</button>`}
@@ -11192,7 +11251,7 @@
     const ans = mine ? list.filter(m => !mineIds.has(m.id) && (mineIds.has(m.parent) || (t.how === 'feed' && after(m) && named && named.test(m.text || '')))) : [];
     const ansIds = new Set(ans.map(a => a.id));
     const others = mine ? list.filter(m => after(m) && !ansIds.has(m.id)) : (x.cid ? [] : list.filter(m => Date.parse(m.date) > Date.parse(x.at)));
-    x.ans = ans.slice(-20).map(a => ({ id: a.id, name: a.name, text: a.text, date: a.date, link: a.link, writer: !!a.writer }));
+    x.ans = ans.slice(-20).map(a => ({ id: a.id, name: a.name, text: a.text, date: a.date, link: a.link, url: a.url || '', writer: !!a.writer }));
     x.others = others.length; x.otherNames = [...new Set(others.map(o => o.name).filter(Boolean))].slice(-3);
     x.last = [x.at, ...x.ans.map(a => a.date)].filter(Boolean).sort().pop() || x.at;
     mcSave(myComments());
@@ -11234,19 +11293,21 @@
   };
   function mcCardHtml(c) {
     const who = c.writer || c.site || hostOfU(c.post);
-    const whose = c.writer ? `${esc(c.writer)}’s post` : 'a post';
-    const fresh = new Set((c.ans || []).filter(a => !(c.seen || []).includes(a.id)).map(a => a.id));
+        const fresh = new Set((c.ans || []).filter(a => !(c.seen || []).includes(a.id)).map(a => a.id));
     const host = hostOfU(c.post);
     const first = (c.writer || '').split(/\s+/)[0];
+    const writer = c.writer ? { name: c.writer, url: ownerOf(c.post) } : null;
+    const whose = writer ? `${personName(writer)}’s post` : 'a post';
     const state = c.state === 'hold' ? `<span class="yc-state">Waiting for ${esc(first || 'them')} to approve your comment</span><p class="yc-quiet">The app checks ${esc(host)} every few hours and tells you when it’s up or answered.</p>`
       : c.state === 'notfound' ? `<p class="yc-quiet">Couldn’t spot your comment on this post yet. Open the post, find your comment and share its link (it ends in #comment-…) with <b>+ Add a comment you left</b>.</p>`
       : c.state === 'unknown' || c.how === 'none' ? `<p class="yc-quiet">${esc(host)} doesn’t let apps read its comments, so the app can’t see answers here. Open the post to look.</p>`
       : !c.checked ? '<p class="yc-quiet">Looking at the comments…</p>' : c.err && !c.state ? `<p class="yc-quiet">Couldn’t read the comments yet (${esc(c.err)}). The app tries again in a few hours.</p>` : '';
-    const ans = (c.ans || []).map(a => `<div class="yc-ans">${mcFace(a.name, a.writer ? c.post : '', 'nb-av sm')}<div><span class="who"><b>${esc(a.name || 'Someone')} answered you</b>${a.writer ? '<span class="yc-tag">Writer</span>' : ''} · ${esc(fmtWhen(a.date))}</span><p>${esc(a.text || '')}</p></div></div>`).join('');
+    const by = a => ({ name: a.name, url: isWeb(a.url) ? a.url : a.writer ? ownerOf(c.post) : '', date: a.date });
+    const ans = (c.ans || []).map(a => `<div class="yc-ans">${personFace(by(a), mcFace(a.name, a.writer ? c.post : '', 'nb-av sm'))}<div><span class="who">${personName(by(a))} <b>answered you</b>${a.writer ? '<span class="yc-tag">Writer</span>' : ''} · ${esc(fmtWhen(a.date))}</span><p>${esc(a.text || '')}</p></div></div>`).join('');
     const none = c.state === 'up' && !(c.ans || []).length ? '<p class="mr-wait">No answer yet</p>' : '';
     const others = c.others ? `<button class="yc-others" data-talk="open" data-url="${esc(c.post)}#comments"><b>${c.others} more ${c.others === 1 ? 'comment' : 'comments'}</b> on this post since yours${c.otherNames?.length ? ' · ' + esc(c.otherNames.join(', ')) : ''}</button>` : '';
     const mineLink = c.cid ? `${c.post}#comment-${c.cid}` : c.post;
-    return `<article class="yu-ev yc${fresh.size ? ' new' : ''}">${mcFace(who, c.post, 'nb-av md')}<div class="nb-main">
+    return `<article class="yu-ev yc${fresh.size ? ' new' : ''}">${writer ? personFace(writer, mcFace(who, c.post, 'nb-av md')) : mcFace(who, c.post, 'nb-av md')}<div class="nb-main">
       <div class="nb-by"><b>You</b><span>commented on ${whose}</span><time>${esc(fmtWhen(c.at))}</time><span class="yc-src">on ${esc(host)}</span></div>
       <button class="yc-post" data-talk="open" data-url="${esc(mineLink)}">${esc(c.title || host)}</button>
       ${c.text ? `<div class="yc-mine"><small>You wrote</small>${esc(clipT(c.text, 300))}</div>` : ''}
@@ -11289,11 +11350,12 @@
     if (!list.length) return intro + `<p class="note">Nothing yet. Replies you post from your site show up here, and comments you leave on other blogs once the app follows them.</p>`;
     return intro + list.slice(0, SOC.myRepShown || 20).map(({ r, c }) => {
       if (c) return mcCardHtml(c);
-      const ans = answersTo(r);
+      const ans = answersTo(r), f = r.who && S.feeds.find(x => friendKey(x) === r.who || x.url === r.who);
+      const to = f ? { ...feedPerson(f), name: r.name || f.title } : { name: r.name || hostOfU(r.to), url: ownerOf(r.to) };
       return `<article class="yu-ev mr${ans.some(i => !i.read) ? ' new' : ''}">
-        <div class="nb-main"><div class="nb-by"><b>You</b><span>replied to ${esc(r.name || hostOfU(r.to))}</span><time>${esc(fmtWhen(r.at))}</time></div>
+        <div class="nb-main"><div class="nb-by"><b>You</b><span>replied to ${personName(to)}</span><time>${esc(fmtWhen(r.at))}</time></div>
         <button class="linkish mr-to" data-talk="open" data-url="${esc(r.to)}">${esc(r.title || r.to)}</button>
-        ${ans.length ? ans.map(i => `<button class="mr-ans" data-open="${esc(i.id)}">${nbFace(nbWho(i), 'nb-av sm')}<span><b>${nbName(i)} answered</b> ${esc(headline(i))} <time>${esc(fmtWhen(i.date))}</time></span></button>`).join('')
+        ${ans.length ? ans.map(i => { const w = nbWho(i), face = nbFace(w, 'nb-av sm'); return `<div class="mr-ans">${w ? personFace(feedPerson(w), face) : face}<span>${w ? personName(feedPerson(w)) : `<b>${nbName(i)}</b>`} <button class="mr-open" data-open="${esc(i.id)}"><b>answered</b> ${esc(headline(i))} <time>${esc(fmtWhen(i.date))}</time></button></span></div>`; }).join('')
           : '<p class="mr-wait">No answer yet</p>'}
         <div class="nb-acts"><button class="linkish" data-talk="open" data-url="${esc(r.url)}">Your reply</button></div></div></article>`;
     }).join('') + (list.length > (SOC.myRepShown || 20) ? `<button class="btn nb-more" data-talk="myrepmore">Show more</button>` : '');
@@ -12318,9 +12380,10 @@
   const TUMBLR_SAID = { 'tumblr-reply': 'replied to', 'tumblr-reblog_with_content': 'reblogged', 'tumblr-mention_in_reply': 'mentioned you in a reply', 'tumblr-mention_in_post': 'mentioned you in a post', 'tumblr-ask': 'sent you an ask' };
   // a comment on one of your Flickr photos, in Conversations › You: Reply opens the photo in the app's viewer
   function flickrEvHtml(c) {
+    const p = { name: c.name, url: c.profile || `https://www.flickr.com/photos/${c.user}/`, avatar: c.face, date: c.date, on: 'Flickr' };
     const face = `<span class="nb-av md"><img class="nb-face-img" src="${esc(c.face)}" alt="" loading="lazy" referrerpolicy="no-referrer">${esc((c.name || '?')[0].toUpperCase())}</span>`;
-    return `<article class="yu-ev fl-ev${Date.parse(c.date) > socialSeen() ? ' new' : ''}">${face}<div class="nb-main">
-      <div class="nb-by"><b>${esc(c.name)}</b><span>commented on “${esc(c.photo || 'your photo')}” · on Flickr</span><time>${esc(fmtWhen(c.date))}</time></div>
+    return `<article class="yu-ev fl-ev${Date.parse(c.date) > socialSeen() ? ' new' : ''}">${personFace(p, face)}<div class="nb-main">
+      <div class="nb-by">${personName(p)}<span>commented on “${esc(c.photo || 'your photo')}” · on Flickr</span><time>${esc(fmtWhen(c.date))}</time></div>
       ${c.text ? `<p class="nb-text">${esc(c.text.length > 400 ? c.text.slice(0, 390) + '…' : c.text)}</p>` : ''}
       <div class="nb-acts"><button class="linkish" data-fl="reply" data-photo="${esc(c.photo_id)}" data-name="${esc(c.name)}">Reply</button><button class="linkish" data-fl="person" data-nsid="${esc(c.user)}">Their photos</button></div>
     </div>${c.thumb ? `<img class="fl-evpic" src="${esc(c.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}</article>`;
@@ -12331,8 +12394,9 @@
     const what = onPost ? `${said} ${c.post_title ? `“${esc(c.post_title)}”` : 'your post'}${c.kind === 'tumblr-reblog_with_content' ? ' and added' : ''}` : said;
     const face = `<span class="nb-av md"><img class="nb-face-img" src="${esc(c.avatar)}" alt="" loading="lazy" referrerpolicy="no-referrer">${esc((c.name || '?')[0].toUpperCase())}</span>`;
     const f = S.feeds.find(x => bareHost(hostOfU(isWeb(x.site) ? x.site : x.url)) === bareHost(hostOfU(c.url)));
-    return `<article class="yu-ev${Date.parse(c.date) > socialSeen() ? ' new' : ''}">${face}<div class="nb-main">
-      <div class="nb-by"><b>${esc(c.name)}</b><span>${what} · on Tumblr</span><time>${esc(fmtWhen(c.date))}</time></div>
+    const p = { name: c.name, url: c.url, avatar: c.avatar, date: c.date, on: 'Tumblr', feed: f };
+    return `<article class="yu-ev${Date.parse(c.date) > socialSeen() ? ' new' : ''}">${personFace(p, face)}<div class="nb-main">
+      <div class="nb-by">${personName(p)}<span>${what} · on Tumblr</span><time>${esc(fmtWhen(c.date))}</time></div>
       ${c.text ? `<p class="nb-text">${esc(c.text.length > 400 ? c.text.slice(0, 390) + '…' : c.text)}</p>` : ''}
       <div class="nb-acts"><button class="linkish" data-talk="xopen" data-url="${esc(c.link)}">${c.kind === 'tumblr-ask' ? 'Answer on Tumblr' : 'Reply on Tumblr'}</button>${f ? '' : `<button class="linkish" data-talk="tfollow" data-url="${esc(c.url)}">Follow their Tumblr</button>`}</div>
     </div></article>`;
@@ -13551,6 +13615,7 @@
   const SC_SAID = { mention: 'mentioned', like: 'liked', repost: 'reposted', pingback: 'linked to', trackback: 'linked to', bookmark: 'bookmarked' };
   function siteCmHtml(c) {
     const held = c.status === 'hold';
+    const who = `type="button" data-talk="sc" data-k="who" data-id="${c.id}" title="See ${esc(c.name || 'their')}${c.name ? '’s' : ''} page and what you’ve said to each other"`;
     const said = c.kind === 'comment' ? 'commented on' : (SC_SAID[c.kind] || 'mentioned');
     const from = c.route === 'fediverse' ? ' · from the fediverse' : c.route === 'webmention' ? ' · from their site' : '';
     const face = isWeb(c.avatar) ? `<span class="nb-av md"><img class="nb-face-img" src="${esc(c.avatar)}" alt="" loading="lazy" referrerpolicy="no-referrer">${esc((c.name || '?')[0].toUpperCase())}</span>`
@@ -13563,8 +13628,8 @@
     const open = SC.reply === String(c.id);
     const hint = SC.hint === String(c.id) ? `<p class="note sc-hint">They may not see this. <button class="b-link" type="button" data-talk="sc" data-k="visit" data-url="${esc(site)}" data-year="${esc((c.date || '').slice(0, 4))}">Visit their site</button> to say hello.</p>` : '';
     const pic = evPic(c.post_link || c.link, 'data-talk="sc" data-k="post"');
-    return `<article class="yu-ev sc-ev${pic ? ' ev-has' : ''}${held ? ' held' : ''}" data-sc="${c.id}">${face}<div class="nb-main">
-      <div class="nb-by"><b>${esc(c.name || 'Someone')}</b>${site ? `<button class="linkish sc-host" data-talk="sc" data-k="visit" data-url="${esc(site)}" data-year="${esc((c.date || '').slice(0, 4))}">${esc(hostOfU(site))}</button>` : ''}<time>${esc(fmtWhen(c.date))}</time></div>
+    return `<article class="yu-ev sc-ev${pic ? ' ev-has' : ''}${held ? ' held' : ''}" data-sc="${c.id}"><button class="n-face" ${who} tabindex="-1" aria-hidden="true">${face}</button><div class="nb-main">
+      <div class="nb-by"><button class="n-name" ${who}><b>${esc(c.name || 'Someone')}</b></button>${site ? `<button class="linkish sc-host" data-talk="sc" data-k="visit" data-url="${esc(site)}" data-year="${esc((c.date || '').slice(0, 4))}">${esc(hostOfU(site))}</button>` : ''}<time>${esc(fmtWhen(c.date))}</time></div>
       <p class="sc-on">${said} ${c.post_title || c.post_link ? `<button class="linkish" data-talk="sc" data-k="post" data-url="${esc(c.post_link || c.link)}">${esc(c.post_title || 'your post')}</button>` : 'your post'}${from}</p>
       ${c.text && !(c.kind !== 'comment' && c.text.length < 3) ? `<p class="nb-text sc-text">${esc(c.text)}</p>` : ''}
       <div class="nb-acts">${acts.join('')}</div>${hint}
@@ -13667,6 +13732,7 @@
     if (k === 'post') { openWeb(b.dataset.url); return; }
     if (k === 'visit') { scVisit(b.dataset.url, +b.dataset.year || 0); return; }
     const c = scFind(b.dataset.id); if (!c) return;
+    if (k === 'who') { openProfile('', c); return; }
     if (k === 'spam' || k === 'trash') { scLater(c, k); return; }
     if (k === 'approved' || k === 'hold') {
       b.disabled = true;
@@ -13704,8 +13770,8 @@
     const face = isWeb(c.avatar) ? `<span class="nb-av md"><img class="nb-face-img" src="${esc(c.avatar)}" alt="" loading="lazy" referrerpolicy="no-referrer">${esc((c.name || '?')[0].toUpperCase())}</span>`
       : `<span class="nb-av md" style="--h:${hueFor(c.name)}">${esc((c.name || '?')[0].toUpperCase())}</span>`;
     const pic = evPic(c.post_link || c.link, 'data-talk="open"');
-    return `<article class="yu-ev${pic ? ' ev-has' : ''}${Date.parse(c.date) > socialSeen() ? ' new' : ''}">${face}<div class="nb-main">
-      <div class="nb-by"><b>${esc(c.name || 'Someone')}</b><span>${what}${c.post_title ? ` “${esc(c.post_title)}”` : ' your post'}${wm ? ' · from their site' : ''}</span><time>${esc(fmtWhen(c.date))}</time></div>
+    return `<article class="yu-ev${pic ? ' ev-has' : ''}${Date.parse(c.date) > socialSeen() ? ' new' : ''}">${personFace(c, face)}<div class="nb-main">
+      <div class="nb-by">${personName(c)}<span>${what}${c.post_title ? ` “${esc(c.post_title)}”` : ' your post'}${wm ? ' · from their site' : ''}</span><time>${esc(fmtWhen(c.date))}</time></div>
       ${c.text && !(wm && c.kind !== 'comment' && c.text.length < 3) ? `<p class="nb-text">${esc(c.text.length > 400 ? c.text.slice(0, 390) + '…' : c.text)}</p>` : ''}
       <div class="nb-acts"><button class="linkish" data-talk="open" data-url="${esc(c.link)}">${wm ? 'Open' : 'Reply on your site'}</button>${isWeb(c.url) ? `<button class="linkish" data-talk="open" data-url="${esc(c.url)}">${esc(hostOfU(c.url))}</button>` : ''}</div>
     </div>${pic}</article>`;
@@ -13726,7 +13792,7 @@
     const x = nbIndex(), soc = nbSocial(), mine = myFeed(), host = mine ? bareHost(hostOfU(isWeb(mine.site) ? mine.site : mine.url)) : '';
     const ev = [];
     for (const n of SOC.conv?.replies || []) ev.push({ date: n.created_at, html: `<div class="yu-ev${Date.parse(n.created_at) > socialSeen() ? ' new' : ''}">${noteHtml(n)}</div>` });
-    for (const r of myReplies()) for (const i of answersTo(r)) ev.push({ date: i.date, html: `<article class="yu-ev${isWeb(i.image) ? ' ev-has' : ''}${i.read ? '' : ' new'}">${nbFace(nbWho(i), 'nb-av md')}<div class="nb-main"><div class="nb-by"><b>${nbName(i)}</b><span>answered your reply to “${esc(r.title)}”</span><time>${esc(fmtWhen(i.date))}</time></div><button class="nb-title sm" data-open="${esc(i.id)}">${esc(headline(i))}</button><div class="nb-acts"><button class="linkish" data-open="${esc(i.id)}">Read</button><button class="linkish" data-talk="open" data-url="${esc(r.url)}">Your reply</button></div></div>${isWeb(i.image) ? `<button class="ev-picb" data-open="${esc(i.id)}" aria-label="Open the post"><img class="ev-pic" src="${esc(i.image)}" alt="" loading="lazy" referrerpolicy="no-referrer"></button>` : ''}</article>` });
+    for (const r of myReplies()) for (const i of answersTo(r)) { const w = nbWho(i), wf = nbFace(w, 'nb-av md'); ev.push({ date: i.date, html: `<article class="yu-ev${isWeb(i.image) ? ' ev-has' : ''}${i.read ? '' : ' new'}">${w ? personFace(feedPerson(w), wf) : wf}<div class="nb-main"><div class="nb-by">${w ? personName(feedPerson(w)) : `<b>${nbName(i)}</b>`}<span>answered your reply to “${esc(r.title)}”</span><time>${esc(fmtWhen(i.date))}</time></div><button class="nb-title sm" data-open="${esc(i.id)}">${esc(headline(i))}</button><div class="nb-acts"><button class="linkish" data-open="${esc(i.id)}">Read</button><button class="linkish" data-talk="open" data-url="${esc(r.url)}">Your reply</button></div></div>${isWeb(i.image) ? `<button class="ev-picb" data-open="${esc(i.id)}" aria-label="Open the post"><img class="ev-pic" src="${esc(i.image)}" alt="" loading="lazy" referrerpolicy="no-referrer"></button>` : ''}</article>` }); }
     for (const n of SOC.mentions || []) ev.push({ date: n.created_at, html: `<div class="yu-ev${Date.parse(n.created_at) > socialSeen() ? ' new' : ''}">${noteHtml(n)}</div>` });
     // a Webmention from a blog you read is the same news as its post linking to you: keep the post
     const linking = S.items.filter(i => x.toMe.has(i.id));
@@ -13740,7 +13806,7 @@
     for (const f of S.feeds) if (kindOf(f) === 'person' && !isEmailFeed(f)) { const h = bareHost(hostOfU(isWeb(f.site) ? f.site : f.url)); if (h && h !== host) people.set(h, feedById(personId(f.id)) || f); }
     for (const i of S.items.filter(i => isEmailItem(i) && i.links.startsWith('mailto:'))) {
       const f = people.get(bareHost(i.links.split('@')[1] || ''));
-      if (f) ev.push({ date: i.date, html: `<article class="yu-ev${i.read ? '' : ' new'}">${nbFace(f, 'nb-av md')}<div class="nb-main"><div class="nb-by"><button class="nb-name" data-talk="nbwho" data-feed="${esc(f.id)}">${esc(f.title)}</button><span>emailed you</span><time>${esc(fmtWhen(i.date))}</time></div><button class="nb-title sm" data-open="${esc(i.id)}">${esc(i.title)}</button><div class="nb-acts"><button class="linkish" data-open="${esc(i.id)}">Read</button></div></div></article>` });
+      if (f) ev.push({ date: i.date, html: `<article class="yu-ev${i.read ? '' : ' new'}">${personFace(feedPerson(f), nbFace(f, 'nb-av md'))}<div class="nb-main"><div class="nb-by">${personName(feedPerson(f))}<span>emailed you</span><time>${esc(fmtWhen(i.date))}</time></div><button class="nb-title sm" data-open="${esc(i.id)}">${esc(i.title)}</button><div class="nb-acts"><button class="linkish" data-open="${esc(i.id)}">Read</button></div></div></article>` });
     }
     ev.sort((a, b) => b.date.localeCompare(a.date));
     const loading = (anySocial() && !SOC.conv) || (SOC.accounts.site && !SOC.comments);
@@ -14054,7 +14120,7 @@
             : !f.following ? `<button class="fbtn" data-talk="follow" data-net="${f.network}" data-person="${esc(a.id)}">Follow back</button>`
             : '<span class="fbtn done">Following</span>';
           return `<div class="fol">${isWeb(a.avatar) ? `<img class="av" src="${esc(a.avatar)}" alt="" referrerpolicy="no-referrer">` : `<span class="av" style="background:hsl(${hueFor(a.handle)} 45% 42%)">${esc((a.name || '?')[0])}</span>`}
-            <button class="fol-who" data-talk="open" data-url="${esc(a.url)}">${esc(a.name)}<small class="${f.blog ? 'blog' : ''}">${f.blog ? `writes at ${esc(hostOf(f.blog))}` : esc(a.handle)}</small></button>${SOC.showHidden === 'f' ? `<button class="fbtn" data-talk="unhide" data-k="f" data-key="${esc(fkey(f))}">Show again</button>` : btn + xBtn('f', fkey(f), `Remove ${a.handle} from this list`, `data-net="${f.network}" data-person="${esc(a.id)}" data-name="${esc(a.handle)}"`)}</div>`;
+            <button class="fol-who" ${whoAttrs(f, a)}>${esc(a.name)}<small class="${f.blog ? 'blog' : ''}">${f.blog ? `writes at ${esc(hostOf(f.blog))}` : esc(a.handle)}</small></button>${SOC.showHidden === 'f' ? `<button class="fbtn" data-talk="unhide" data-k="f" data-key="${esc(fkey(f))}">Show again</button>` : btn + xBtn('f', fkey(f), `Remove ${a.handle} from this list`, `data-net="${f.network}" data-person="${esc(a.id)}" data-name="${esc(a.handle)}"`)}</div>`;
         }).join('')}${hiddenFoot('f', folHidden)}</div>`;
     }
     // People you read who are on Mastodon or Bluesky and you don't follow there yet
@@ -14548,6 +14614,7 @@
     const k = b.dataset.talk;
     if (k === 'nplay') { playNote(b); return; }
     if (k === 'who') { openProfile(b.dataset.k); return; }
+    if (k === 'person') { const p = PEOPLE.get(b.dataset.k); if (p) openProfile('', p); return; }
     if (k === 'nbwho') { if (!b.dataset.feed) { SOC.nbWho = ''; renderList(); return; }
       if (!SOC.person) SOC.personFrom = { tab: SOC.tab, chip: SOC.youChip, top: $('main').scrollTop };
       SOC.person = b.dataset.feed; SOC.personShown = 15; SOC.tab = 'blogs'; renderList(); $('main').scrollTo({ top: 0 }); return; }
@@ -23433,7 +23500,7 @@
   const wtHost = f => { const h = isSocialFeed(f) ? '' : bareHost(hostOfU(isWeb(f.site) ? f.site : f.url)); return h && !nbBig(h) ? h : ''; };
   // their Mastodon and Bluesky profiles: linked from their site, followed as feeds, or found among people you follow
   function wtProfiles(f, more = []) {
-    const urls = [...(PL[siteOf(f)]?.links || []), ...more.filter(l => !l.post)].map(l => l.url)
+    const urls = [...(PL[siteOf(f)]?.links || []), ...more.filter(l => !l.post)].map(l => l.url).concat(f.accts || [])
       .concat([f, ...(S.alsoFeeds?.get(f.id) || [])].filter(isSocialFeed).map(profileOf))
       .concat((SOC.readers || []).filter(r => r.feedId === f.id).map(r => r.person.url || r.url));
     const out = new Map();
@@ -23446,7 +23513,7 @@
     const own = new Map(S.items.filter(i => isOwn(i.feed_id) && i.link).map(i => [normU(i.link), i]));
     const post = (i, me, what) => out.push({ k: 'u:' + normU(i.link), d: i.date, me, src: 'site', what, text: isShort(i) ? i.summary : headline(i), item: i.id });
     for (const r of myReplies()) {
-      if (r.who !== friendKey(f) && !(host && bareHost(hostOfU(r.to)) === host)) continue;
+      if (r.who !== friendKey(f) && !(host && bareHost(hostOfU(r.to)) === host) && !(f.sign && r.name === f.sign)) continue;
       const i = own.get(normU(r.url));
       out.push({ k: 'u:' + normU(r.url), d: r.at, me: true, src: 'site', what: 'replied from your site', about: r.title, text: i ? i.summary || '' : '', url: r.url });
       for (const a of answersTo(r)) if (ids.has(a.feed_id)) post(a, false, 'answered you');
@@ -23459,13 +23526,15 @@
     }
     for (const c of myComments()) {
       const here = host && bareHost(hostOfU(c.post)) === host;
-      const ans = (c.ans || []).filter(a => here && a.writer);
-      if (!here || c.gone) continue;
+      const ans = (c.ans || []).filter(a => (here && a.writer) || wtTheirs(a, host, accts) || wtSame(a, f));
+      if ((!here && !ans.length) || c.gone) continue;
       if (c.text || c.state !== 'notfound') out.push({ k: 'c:' + c.post, d: c.at, me: true, src: 'comment', what: 'commented', about: c.title, text: c.text || '', url: c.cid ? `${c.post}#comment-${c.cid}` : c.post });
       for (const a of ans) out.push({ k: 'c:' + c.post + a.id, d: a.date, me: false, src: 'comment', what: 'answered your comment', about: c.title, text: a.text || '', url: isWeb(a.link) ? a.link : c.post });
     }
     for (const n of SOC.conv?.replies || []) { const a = noteAcct(n); if (a && accts.has(a.net + ':' + a.id)) out.push(wtNote(n, false)); }
-    for (const c of [...(SOC.comments?.held || []), ...(SOC.comments?.comments || [])]) if (wtTheirs(c, host, accts)) out.push(wtComment(c));
+    for (const c of [...(SOC.comments?.held || []), ...(SOC.comments?.comments || [])]) if (wtTheirs(c, host, accts) || wtSame(c, f)) out.push(wtComment(c));
+    for (const c of SOC.tumblr || []) if (wtTheirs(c, host, accts) || wtSame(c, f)) out.push({ k: 't:' + c.kind + c.link + c.date, d: c.date, me: false, src: 'comment', what: (TUMBLR_SAID[c.kind] || 'wrote to you').replace(/( to|^reblogged)$/, '$1 your post') + ' on Tumblr', about: c.post_title, text: c.text, url: c.link });
+    for (const c of SOC.flickr || []) if (wtSame({ url: c.profile }, f)) out.push({ k: 'fl:' + c.id, d: c.date, me: false, src: 'comment', what: 'commented on your photo', about: c.photo, text: c.text, url: c.link });
     for (const i of S.items) {
       if (!isEmailItem(i) || isNewsletter(i)) continue;
       const m = mailMeta(i), has = l => (l || '').split(/[\s,;<>]+/).some(a => mailTo.some(w => a.toLowerCase().endsWith(w)));
@@ -23477,7 +23546,13 @@
     return out;
   }
   const wtTheirs = (c, host, accts) => [c.url, c.source].some(u => { if (!isWeb(u)) return false; if (host && bareHost(hostOfU(u)) === host) return true; const a = acctOf(u.replace(/\/users\//, '/@')); return !!a && /\/(@|users\/)/.test(u) && accts.has(a.net + ':' + a.id); });
-  const wtComment = c => ({ k: 's:' + c.id, d: c.date, me: c.kind === 'answer', src: 'comment', what: c.kind === 'answer' ? 'answered on your site' : c.kind === 'comment' ? 'commented on your site' : 'mentioned you', about: c.post_title, text: c.text, url: c.kind !== 'answer' && isWeb(c.source) ? c.source : c.link });
+// a commenter who isn't in your feeds: their exact address, or the name they signed when they left none
+  const wtSame = (c, f) => [c.url, c.source].some(u => isWeb(u) && f.people?.includes(addrOf(u))) || (!!f.sign && !isWeb(c.url) && !isWeb(c.source) && (c.name || '').toLowerCase() === f.sign.toLowerCase());
+  const wtComment = c => {
+    const like = ['like', 'repost', 'bookmark'].includes(c.kind), there = isWeb(c.source) && !/(^|\.)brid\.gy$/.test(hostOfU(c.source));
+    return { k: 's:' + c.id, d: c.date, me: c.kind === 'answer', src: 'comment', what: c.kind === 'answer' ? 'answered on your site' : c.kind === 'comment' ? 'commented on your site' : like ? `${SC_SAID[c.kind]} your post` : 'mentioned you',
+      about: c.post_title, text: like ? '' : c.text, url: c.kind !== 'answer' && there ? c.source : c.link };
+  };
   const wtNote = (n, me) => ({ k: 'n:' + n.network + n.id, d: n.created_at, me, src: n.network, what: `${n.parent_id ? 'replied' : 'wrote'} on ${NET[n.network] || n.network}`, text: n.text, url: n.url });
   // the same words can arrive twice (a comment that is also a Webmention of their post): first one in wins
   function wtAdd(t, list) {
@@ -23491,7 +23566,7 @@
   }
   const wtAnd = l => l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1];
   function wtHtml(f, t) {
-    const who = firstName(f) || 'them', n = t.list.length, shown = t.all ? t.list : t.list.slice(0, WT_SHOW);
+    const who = f.full ? f.title : firstName(f) || 'them', n = t.list.length, shown = t.all ? t.list : t.list.slice(0, WT_SHOW);
     const row = (e, k) => `<button type="button" class="wt-r" data-wc="talk" data-k="${k}"><span class="wt-i" aria-hidden="true">${WT_ICON[e.src]?.() || ICON_NET[e.src] || NB_TALK}</span>
       <span class="wt-b"><span class="wt-w"><b>${e.me ? 'You' : esc(who)}</b> ${esc(e.what)}<time datetime="${esc(e.d)}">${esc(fmtWhen(e.d))}</time></span>
       ${e.text ? `<span class="wt-t">${esc(clipT(e.text, 180))}</span>` : ''}${e.about ? `<span class="wt-a">On “${esc(clipT(e.about, 70))}”</span>` : ''}</span></button>`;
@@ -23503,7 +23578,7 @@
       ${n > WT_SHOW ? `<button type="button" class="linkish wt-m" data-wc="talkall" aria-expanded="${!!t.all}">${t.all ? 'Show fewer' : `Show all ${n}`}</button>` : ''}${none}${busy}${failed}`;
   }
   function wtPaint(f) {
-    const box = $('wcTalk'), t = WT.get(f.id); if (!box || !t || box.dataset.feed !== String(f.id)) return;
+    const t = WT.get(f.id), box = [...document.querySelectorAll('.wt[data-feed]')].find(b => b.dataset.feed === String(f.id) && b.offsetParent); if (!box || !t) return;
     const k = box.contains(document.activeElement) ? [document.activeElement.dataset.wc, document.activeElement.dataset.k] : null;
     box.innerHTML = wtHtml(f, t); pmGoPaint(); pmThreadPaint();
     if (k) box.querySelector(`[data-wc="${k[0]}"]${k[1] ? `[data-k="${k[1]}"]` : ''}`)?.focus();
@@ -23512,13 +23587,13 @@
   // opts: the promise of reply_options (their address and accounts, read from their newest post)
   async function wtLoad(f, opts) {
     const old = WT.get(f.id);
-    if (old && (old.busy.size || Date.now() - old.at < WT_FRESH)) { old.all = false; wtPaint(f); return; }
+    if (old && (old.busy.size || Date.now() - old.at < WT_FRESH)) { old.all = false; wtAdd(old, wtLocal(f, wtProfiles(f), [])); wtPaint(f); return; }
     const t = { at: Date.now(), list: [], busy: new Set(), looked: new Set(['the posts in your feeds']), failed: new Set(), all: false };
     WT.set(f.id, t);
-    const host = wtHost(f), site = !!SOC.accounts.wordpress, mail = !!MAIL.account && !bridgeAway() && !hiddenViews().has('email');
+    const host = wtHost(f), site = !!SOC.accounts.wordpress, mail = !f.full && !!MAIL.account && !bridgeAway() && !hiddenViews().has('email'); // a commenter's site says too little about whose mail is theirs
     const wants = { site: 'your site’s comments', social: wtAnd(['mastodon', 'bluesky', 'gab'].filter(n => SOC.accounts[n]).map(n => NET[n])), mail: 'your email' };
     if (site) t.busy.add(wants.site); if (anySocial()) t.busy.add(wants.social); if (mail) t.busy.add(wants.mail);
-    const near = host ? ['@' + host] : [];
+    const near = host && !f.full ? ['@' + host] : [];
     wtAdd(t, wtLocal(f, wtProfiles(f), near)); wtPaint(f);
     const o = await opts.catch(() => null);
     const profs = wtProfiles(f, o?.social || []), addr = (o?.email?.address || '').toLowerCase(), to = [...new Set([addr, ...near].filter(Boolean))];
@@ -23531,8 +23606,8 @@
     };
     const jobs = [];
     if (site) jobs.push(ask(wants.site, async () => {
-      const people = [host, ...profs.filter(p => p.a.net === 'mastodon').map(p => `${p.a.host}/@${p.a.user}`)].filter(Boolean);
-      if (people.length) wtAdd(t, (await invoke('site_comments_with', { people }) || []).map(wtComment));
+      const people = [host, ...profs.filter(p => p.a.net === 'mastodon').map(p => `${p.a.host}/@${p.a.user}`), ...profs.filter(p => p.a.net === 'bluesky').map(p => `bsky.app/profile/${p.a.user}`), ...(f.people || [])].filter((x, i, l) => x && l.indexOf(x) === i);
+      if (people.length || f.sign) wtAdd(t, (await invoke('site_comments_with', { people, name: f.sign || null }) || []).map(wtComment));
     }));
     if (anySocial()) jobs.push(ask(wants.social, async () => {
       if (!profs.length) return;
