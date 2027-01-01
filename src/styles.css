@@ -4559,7 +4559,17 @@ body.jn-focus .journal .jn-read h4 { font-size: 1.1em; }
 .journal .jc-pic .jc-when b, .journal .jc-pic .jc-when small { color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, .6); }
 .journal .jc-more .jc-when b { font-size: 18px; }
 .journal .jn-read.jc-text { max-height: 340px; margin: 10px 16px 14px; padding: 0; overflow: hidden; font-size: 15.5px; line-height: 1.55; cursor: pointer; }
-.journal .jc-text.cut { -webkit-mask-image: linear-gradient(#000 calc(100% - 70px), transparent); mask-image: linear-gradient(#000 calc(100% - 70px), transparent); }
+/* a long entry scrolls in its tile. The fade at its foot leaves the scrollbar's strip alone, and goes at the end. */
+.journal .jn-read.jc-text.cut { overflow-y: auto; margin-right: 6px; padding-right: 8px;
+  -webkit-mask: linear-gradient(#000, #000) right / 8px 100% no-repeat, linear-gradient(#000 calc(100% - 44px), transparent) left / 100% 100% no-repeat;
+  mask: linear-gradient(#000, #000) right / 8px 100% no-repeat, linear-gradient(#000 calc(100% - 44px), transparent) left / 100% 100% no-repeat; }
+.journal .jn-read.jc-text.cut.end { -webkit-mask: none; mask: none; }
+.journal .jc-text::-webkit-scrollbar { width: 6px; }
+.journal .jc-text::-webkit-scrollbar-track { background: color-mix(in srgb, var(--ink) 8%, transparent); border-radius: 3px; }
+.journal .jc-text::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--ink) 38%, transparent); border-radius: 3px; }
+.journal .jc-text::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--ink) 58%, transparent); }
+.journal .rolling .jc-text { pointer-events: none; }
+.journal .slim .jn-read.jc-text { max-height: none; }
 .journal .jc-text > :first-child { margin-top: 0; }
 .journal .jc-text > :last-child { margin-bottom: 0; }
 .journal .jc-text h2 { font-size: 20px; }

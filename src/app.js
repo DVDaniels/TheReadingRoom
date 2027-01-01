@@ -21292,7 +21292,7 @@
   // Day One's export brought in. Entries are kept on the device and, with sync on, as one small file each in the
   // sync folder (journal.rs), so the Mac and the iPhone keep the same journal. Part of Plus, under Write.
   const JN = { entries: null, synced: false, busy: false, err: '', mode: 'timeline', q: '', tag: '', jr: '*', starred: false,
-    open: null, edit: false, look: false, draft: null, cal: null, day: '', otd: null, mapSel: null, map: null, shown: 40,
+    open: null, edit: false, look: false, tileY: new Map(), draft: null, cal: null, day: '', otd: null, mapSel: null, map: null, shown: 40,
     thumbs: new Map(), full: new Map(), placeQ: '', placeFound: null, at: 0, syncAt: 0, sort: 'new', has: new Set() };
   ICONS.journal = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h11a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6z"/><path d="M6 3v18M4 7h4M4 12h4M4 17h4"/><path d="M11 8h5"/></svg>';
   const JN_STAR = '<svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/></svg>';
@@ -21829,8 +21829,26 @@
     tiles.forEach((t, i) => {
       t.style.gridRowEnd = `span ${Math.ceil((hs[i] + gap) / row)}`;
       const tx = t.querySelector('.jc-text'); if (tx) tx.classList.toggle('cut', tx.scrollHeight > tx.clientHeight + 4);
+      if (tx) { tx.scrollTop = JN.tileY.get(t.dataset.jnopen) || 0; jnTileEnd(tx); }
     });
   }
+  // Reading a whole entry in its tile (David, Jan 1): long ones scroll on their own, with a thin scrollbar. (In the slim
+  // layout they show in full instead: there a tile fills the width, and a finger would catch on every one.)
+  const jnTileEnd = tx => tx.classList.toggle('end', tx.scrollTop + tx.clientHeight >= tx.scrollHeight - 4);
+  let jnRolled = null, jnOnBar = false;
+  document.addEventListener('scroll', e => {
+    if (S.view !== 'journal' || JN.mode !== 'otd' || JN.open != null) return;
+    const tx = e.target;
+    if (tx.classList?.contains('jc-text')) { JN.tileY.set(tx.closest('.jc-tile').dataset.jnopen, tx.scrollTop); jnTileEnd(tx); return; }
+    // While the page rolls by, a tile that comes under the pointer doesn't catch it; moving the mouse wakes the tiles
+    if (!IOS && (tx === $('main') || tx === $('listView'))) document.querySelector('#list .jn-collage')?.classList.add('rolling');
+  }, { capture: true, passive: true });
+  document.addEventListener('mousemove', e => {
+    const at = `${e.screenX},${e.screenY}`; if (at === jnRolled) return; // (browsers also send one when only the page moved)
+    jnRolled = at; document.querySelector('#list .jn-collage.rolling')?.classList.remove('rolling');
+  }, { passive: true });
+  // pressing the scrollbar isn't opening the entry
+  document.addEventListener('mousedown', e => { const tx = e.target.closest?.('.jc-text'); jnOnBar = !!tx && e.target === tx && e.clientX > tx.getBoundingClientRect().left + tx.clientWidth; }, true);
   window.addEventListener('resize', () => { if (S.view === 'journal' && JN.mode === 'otd' && JN.open == null) jnCollageFit(); });
   function jnCard(e) {
     const d = jnDate(e), { title, rest } = jnTitle(e), ph = (e.photos || [])[0];
@@ -22595,12 +22613,13 @@
     const hs = t.closest('[data-jnhas]'); if (hs) { const k = hs.dataset.jnhas; if (!k) { JN.has.clear(); JN.starred = false; JN.tag = ''; JN.q = ''; } else JN.has.has(k) ? JN.has.delete(k) : JN.has.add(k); JN.shown = 40; if (JN.mode === 'otd') JN.mode = 'timeline'; jnPaint(); if (k) { $('jnFilterMenu').hidden = false; } return; }
     const stb = t.closest('[data-jnstat]'); if (stb) { JN.mode = stb.dataset.jnstat; JN.shown = 40; jnPaint(); return; }
     const mode = t.closest('[data-jnmode]'); if (mode) { JN.mode = mode.dataset.jnmode; JN.shown = 40; jnPaint(); return; }
-    const open = t.closest('[data-jnopen]'); if (open) { JN.look = JN.mode === 'otd'; JN.lookY = [$('main').scrollTop, $('listView').scrollTop]; JN.open = open.dataset.jnopen; JN.edit = false; JN.placeFound = null; jnPaint(); $('main').scrollTo({ top: 0 }); $('listView').scrollTo({ top: 0 }); return; }
+    const open = t.closest('[data-jnopen]'); if (open && open.classList.contains('jc-tile') && (jnOnBar || window.getSelection()?.toString())) { jnOnBar = false; return; } // (the scrollbar, or picking out some words)
+    if (open) { JN.look = JN.mode === 'otd'; JN.lookY = [$('main').scrollTop, $('listView').scrollTop]; JN.open = open.dataset.jnopen; JN.edit = false; JN.placeFound = null; jnPaint(); $('main').scrollTo({ top: 0 }); $('listView').scrollTo({ top: 0 }); return; }
     const step = t.closest('[data-jnstep]'); if (step) { jnGo(+step.dataset.jnstep); return; }
     const tpl = t.closest('[data-jntpl]'); if (tpl) { if (menu) menu.hidden = true; jnFromTemplate(tpl.dataset.jntpl); return; }
     const day = t.closest('[data-jnday]'); if (day) { JN.day = JN.day === day.dataset.jnday ? '' : day.dataset.jnday; jnPaint(); return; }
     const cal = t.closest('[data-jncal]'); if (cal) { const n = +cal.dataset.jncal, now = new Date(); if (!n) JN.cal = { y: now.getFullYear(), m: now.getMonth() }; else { const d = new Date(JN.cal.y, JN.cal.m + n, 1); JN.cal = { y: d.getFullYear(), m: d.getMonth() }; } jnPaint(); return; }
-    const otd = t.closest('[data-jnotd]'); if (otd) { const n = +otd.dataset.jnotd; JN.otd = n ? addDays(JN.otd || new Date(), n) : null; jnPaint(); return; }
+    const otd = t.closest('[data-jnotd]'); if (otd) { JN.tileY.clear(); const n = +otd.dataset.jnotd; JN.otd = n ? addDays(JN.otd || new Date(), n) : null; jnPaint(); return; }
     const zoom = t.closest('[data-jnzoom]'); if (zoom) { if (zoom.dataset.jnzoom === 'fit') { JN.map = null; jnMapDraw(); } else jnMapZoom(+zoom.dataset.jnzoom); return; }
     const pin = t.closest('[data-jnpin]'); if (pin) { JN.mapSel = JN.mapGroups?.[+pin.dataset.jnpin]?.ids || null; jnPaint(); return; }
     const show = t.closest('[data-jnshow]'); if (show) { jnShowPhoto(jnCurrent(), +show.dataset.jnshow); return; }
@@ -22671,6 +22690,7 @@
     jnPaintMeta();
   }
   document.addEventListener('keydown', ev => {
+    if (S.view === 'journal' && (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') && ev.target.matches?.('.jc-tile')) { const tx = ev.target.querySelector('.jc-text.cut'); if (tx) { ev.preventDefault(); tx.scrollTop += ev.key === 'ArrowDown' ? 60 : -60; return; } }
     if (S.view === 'journal' && (ev.key === 'Enter' || ev.key === ' ') && ev.target.matches?.('.jc-tile')) { ev.preventDefault(); ev.target.click(); return; }
     if (ev.target.id === 'jnPlaceQ' && ev.key === 'Enter') { ev.preventDefault(); jnFindPlace(); }
     if (S.view === 'journal' && ev.target.id === 'jnText' && (ev.metaKey || ev.ctrlKey) && ['b', 'i'].includes(ev.key.toLowerCase())) { ev.preventDefault(); jnFormat(ev.key.toLowerCase()); }
