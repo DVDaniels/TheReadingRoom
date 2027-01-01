@@ -1,6 +1,8 @@
 Version 1.4.8 (test build). A shorter Videos page, tidier Settings, and a note that slides out of the app.
 
 NEW EVERYWHERE
+- Click a blogger's name above a post: their card shows your past conversations, and Message privately writes to them by Bluesky (Plus) or email.
+- The sidebar's dots and fold arrows line up.
 - Videos is much shorter: what's live, the calendar and a small channel search share one box. Your channels is one line above your videos. Tap one to see only its videos.
 - A channel's page shows Telegram and Patreon buttons when the channel gives those addresses.
 - Settings is in sections that open and close, with Start simple at the top.
@@ -17,6 +19,7 @@ ON THE MAC
 - Arrow keys no longer type empty squares in text boxes.
 
 PLEASE TRY
+- On a blogger's card, are your past conversations right? Before you send a private message, is the address under their name really theirs?
 - Mac: drag a note by its top past the edge of the app. Does it slide out without a stop, and can you type right away?
 - Videos: tap a channel in the line above your videos, then All channels. Is this easier to use?
 - Settings: can you find what you're looking for?
