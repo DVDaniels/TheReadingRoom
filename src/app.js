@@ -5441,7 +5441,7 @@
       ${cal}</section>`;
   }
   document.addEventListener('click', e => {
-    const b = e.target.closest?.('[data-lvplay], [data-lvrem], [data-lvmore], [data-lvday], [data-lvgo], [data-lvspan], [data-lvkind], [data-lvleft], [data-lvseen], [data-lvstop], [data-lvclose], [data-lvturn], [data-lvshare], [data-lvchan], [data-lvchat], [data-chback], [data-chmore], [data-chabout], [data-chyt], [data-chretry]'); if (!b) return;
+    const b = e.target.closest?.('[data-lvplay], [data-lvrem], [data-lvmore], [data-lvday], [data-lvgo], [data-lvspan], [data-lvkind], [data-lvleft], [data-lvseen], [data-lvstop], [data-lvclose], [data-lvturn], [data-lvshare], [data-lvchan], [data-lvchat], [data-chback], [data-chmore], [data-chabout], [data-chyt], [data-chalso], [data-chretry]'); if (!b) return;
     e.preventDefault();
     const D = b.dataset;
     if (D.lvstop !== undefined) { const el = npOn(); if (el) el.replaceWith(el._btn); renderList(); return; }
@@ -5452,6 +5452,7 @@
     if (D.chmore !== undefined || D.chretry !== undefined) { const f = chOpen(); if (f) chLoad(f, D.chmore !== undefined); return; }
     if (D.chabout !== undefined) { LV.chAbout = !LV.chAbout; renderList(); return; }
     if (D.chyt) { openWeb(D.chyt); return; }
+    if (D.chalso) { invoke('open_external', { url: D.chalso }).catch(err => status(msg(err), true)); return; } // their own app, where there is one
     if (D.lvshare) { // the same menu a story has (David, Dec 25: "I would want to share videos from here")
       const v = lvAll().find(x => x.id === D.lvshare) || (chOpen() && chVideos(chOpen()).find(x => x.id === D.lvshare)); if (!v) return;
       openShareMenu(b, v.item || { id: 'yt-' + v.id, feed_id: v.f.id, title: v.t, link: `https://www.youtube.com/watch?v=${v.id}`, image: `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`, byline: v.f.title });
@@ -5523,8 +5524,33 @@
     return `<div class="cp-v${v.seen && !v.x ? ' seen' : ''}" data-lvkey="${esc(v.id)}"><button class="lv-pic" ${play} ${lvSpot('chan', v.id, v.t)} aria-label="${soon ? 'Open' : 'Watch'} ${esc(v.t)}"><img src="https://i.ytimg.com/vi/${esc(v.id)}/mqdefault.jpg" alt="" loading="lazy" referrerpolicy="no-referrer">${v.d ? `<i>${lvLen(v.d)}</i>` : ''}</button>
       <div class="lv-body"><b>${know && !v.seen ? '<span class="lv-dot" role="img" aria-label="Not watched"></span>' : ''}${esc(v.t)}</b><span>${v.x ? lvTag(v.x) : ''}${esc(bits)}</span><div class="lv-links">${lvPlaying() === 'chan:' + v.id ? '<button class="linkish lv-share" type="button" data-lvstop>Close</button>' : ''}${know ? `<button class="linkish lv-mark" type="button" data-lvseen="${esc(v.id)}" aria-label="Mark ${v.seen ? 'unwatched' : 'watched'}: ${esc(v.t)}">Mark ${v.seen ? 'unwatched' : 'watched'}</button>` : ''}${live ? lvChatBtn(v.id, 'linkish lv-share') : ''}<button class="linkish lv-share" type="button" data-lvshare="${esc(v.id)}" aria-haspopup="menu" aria-label="Share ${esc(v.t)}">Share</button></div>${PN.key === 'chan:' + v.id ? `<div class="pn">${pnCount()}</div>` : ''}</div></div>`;
   }
+  // Where else a channel is (David, Jan 1: "some channels lead people to telegram and to Patreon"). YouTube's API doesn't
+  // give apps a channel's own list of links, so they come from what it writes: its About text, or else an address in
+  // at least two of its videos' descriptions, so a guest's or a sponsor's isn't taken for the channel's.
+  // (No lookbehind in these patterns: Safari before 16.4 can't read it, and the whole app would fail to start.)
+  const CH_ALSO = [
+    { k: 'telegram', name: 'Telegram', svg: '<svg viewBox="0 0 24 24" fill="currentColor" width="15" height="15" aria-hidden="true"><path d="M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z"/></svg>',
+      find: t => [...t.matchAll(/(?:^|[^\w@.\/-])(?:https?:\/\/)?(?:www\.)?(?:t|telegram)\.me\/(?:s\/)?(joinchat\/[\w-]{10,}|\+[\w-]{10,}|[a-z]\w{3,31})(?![\w-])/gi)].map(m => m[1])
+        .filter(n => !/^(share|addstickers|addemoji|addlist|addtheme|proxy|socks|login|invoice|setlanguage|joinchat|boost|contact|giftcode|msg|iv|confirmphone)$|^\w*bot$/i.test(n)).map(n => 'https://t.me/' + n) },
+    { k: 'patreon', name: 'Patreon', svg: '<svg viewBox="0 0 24 24" fill="currentColor" width="15" height="15" aria-hidden="true"><path d="M22.957 7.21c-.004-3.064-2.391-5.576-5.191-6.482-3.478-1.125-8.064-.962-11.384.604C2.357 3.231 1.093 7.391 1.046 11.54c-.039 3.411.302 12.396 5.369 12.46 3.765.047 4.326-4.804 6.068-7.141 1.24-1.662 2.836-2.132 4.801-2.618 3.376-.836 5.678-3.501 5.673-7.031Z"/></svg>',
+      find: t => [...t.matchAll(/(?:^|[^\w@.\/-])(?:https?:\/\/)?(?:www\.)?patreon\.com\/(user\?u=\d+|(?:(?:c|cw|join|checkout)\/)?[a-z0-9][\w-]*)/gi)].map(m => m[1].replace(/^(c|cw|join|checkout)\//i, ''))
+        .filter(n => !/^(c|cw|join|checkout|user|posts|post|home|login|signup|search|explore|about|pricing|policy|legal|create|creators|apps?|product|messages|settings|notifications|collection|file|bepatron|oauth2?|portal|m|media-u)$/i.test(n)).map(n => 'https://www.patreon.com/' + n) },
+  ];
+  function chAlso(f, about) {
+    const texts = new Map(); for (const i of S.items) if (i.feed_id === f.id && i.summary) texts.set(ytId(i.link) || i.id, i.summary);
+    return CH_ALSO.map(n => {
+      let url = n.find(about || '')[0];
+      if (!url) {
+        const in_ = new Map(); // address → { url, how many videos have it }
+        for (const t of texts.values()) for (const [k, u] of new Map(n.find(t).map(u => [u.toLowerCase(), u]))) { const x = in_.get(k) || { url: u, n: 0 }; x.n++; in_.set(k, x); }
+        const top = [...in_.values()].sort((a, b) => b.n - a.n)[0]; if (top?.n > 1) url = top.url;
+      }
+      return url ? { ...n, url } : null;
+    }).filter(Boolean);
+  }
   function chHtml(f) {
     const c = CH.get(f.url) || {}, a = c.about, vids = chVideos(f), fav = favChannels().includes(f.url), side = lvBeside();
+    const also = chAlso(f, a?.text);
     const name = a?.title || f.title, id = /(?:channel_id=|playlist_id=UU(?:LF|SH)?)([\w-]+)/.exec(f.url)?.[1] || '';
     const page = id ? `https://www.youtube.com/channel/${id.startsWith('UC') && f.url.includes('channel_id=') ? id : 'UC' + id}` : f.site;
     const facts = a ? [a.handle, a.subscribers != null ? `${lvNum(a.subscribers)} ${a.subscribers === 1 ? 'subscriber' : 'subscribers'}` : '', a.videos ? `${a.videos.toLocaleString()} ${a.videos === 1 ? 'video' : 'videos'}` : ''].filter(Boolean).join(' · ') : c.busy ? 'Asking YouTube…' : '';
@@ -5534,6 +5560,7 @@
         <div><h3>${esc(name)}</h3><span>${esc(facts)}</span></div></div>
       ${a?.text ? `<p class="cp-text${LV.chAbout ? ' all' : ''}">${esc(a.text)}</p>${a.text.length > 160 || a.text.includes('\n') ? `<button class="linkish cp-more" type="button" data-chabout aria-expanded="${!!LV.chAbout}">${LV.chAbout ? 'Less' : 'More about this channel'}</button>` : ''}` : ''}
       <div class="cp-acts"><span class="cp-on">✓ Following</span><button class="btn" type="button" data-vfav="${esc(f.url)}" aria-pressed="${fav}">${fav ? '★ Favorite' : '☆ Favorite'}</button>${isWeb(page) ? `<button class="btn" type="button" data-chyt="${esc(page)}">Open on YouTube ↗</button>` : ''}</div>
+      ${also.length ? `<div class="cp-acts cp-also"><span class="cp-on">Also on</span>${also.map(n => `<button class="btn" type="button" data-chalso="${esc(n.url)}" title="${esc(n.url.replace('https://', '').replace('www.', ''))}">${n.svg}${n.name} ↗</button>`).join('')}</div>` : ''}
       ${c.err ? `<p class="note">${esc(c.err)} ${a ? '' : 'These are the videos its feed brought.'} <button class="linkish" type="button" data-ch${a ? 'more' : 'retry'}>Try again</button></p>` : ''}
       <h4>Videos</h4>${vids.length > 1 ? `<div class="pn">${pnSwitch()}</div>` : ''}${vids.length ? `<div class="cp-grid">${vids.map(chVideoHtml).join('')}</div>` : c.busy ? '' : '<p class="note">No videos yet.</p>'}
       ${a && c.next && !c.err ? `<button class="btn cp-next" type="button" data-chmore${c.busy ? ' disabled' : ''}>${c.busy ? 'Getting more…' : 'Show more videos'}</button>` : ''}
