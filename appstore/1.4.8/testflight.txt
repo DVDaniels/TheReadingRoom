@@ -1,6 +1,7 @@
 Version 1.4.8 (test build). A shorter Videos page, tidier Settings, and a note that slides out of the app.
 
 NEW EVERYWHERE
+- Books: search the Library of Congress for free scanned books and read them here. In Library, type and press Return.
 - Indigo: a new dark theme, navy and violet, with its own app icon. Settings › Appearance.
 - Click a blogger's name above a post: their card shows your past conversations, and Message privately writes to them by Bluesky (Plus) or email.
 - The sidebar's dots and fold arrows line up.
@@ -20,6 +21,7 @@ ON THE MAC
 - Arrow keys no longer type empty squares in text boxes.
 
 PLEASE TRY
+- Books, Library: search for thoreau and open a scan. Does it open again with Wi-Fi off?
 - Pick Indigo and its icon. Does everything read well?
 - On a blogger's card, are your past conversations right? Before you send a private message, is the address under their name really theirs?
 - Mac: drag a note by its top past the edge of the app. Does it slide out without a stop, and can you type right away?
