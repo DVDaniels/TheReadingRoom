@@ -2521,9 +2521,15 @@ pub async fn site_comments() -> Result<SiteComments, String> {
             out.comments = list.as_array().map(|a| a.iter().filter_map(|c| own_comment(c, me, &home)).collect()).unwrap_or_default();
         }
     }
+    add_titles(out.held.iter_mut().chain(out.comments.iter_mut()).collect()).await;
+    Ok(out)
+}
+
+/// Give comments the titles and addresses of the posts they're on.
+async fn add_titles(mut list: Vec<&mut SiteComment>) {
     // the posts' titles: all at once, then one by one (as a post, then as a page) for any the list left out
     // (David, Dec 15: comments on 2011 posts said "your post"), and last of all from the post's address
-    let mut posts: Vec<i64> = out.held.iter().chain(out.comments.iter()).map(|c| c.post).filter(|p| *p != 0).collect();
+    let mut posts: Vec<i64> = list.iter().map(|c| c.post).filter(|p| *p != 0).collect();
     posts.sort_unstable();
     posts.dedup();
     let mut titles: std::collections::HashMap<i64, (String, String)> = std::collections::HashMap::new();
@@ -2553,7 +2559,7 @@ pub async fn site_comments() -> Result<SiteComments, String> {
         .await;
         for p in &found { keep(p, &mut titles); }
     }
-    for c in out.held.iter_mut().chain(out.comments.iter_mut()) {
+    for c in list.iter_mut() {
         if let Some((title, link)) = titles.get(&c.post) {
             c.post_title = title.clone();
             if !link.is_empty() { c.post_link = link.clone(); }
@@ -2561,7 +2567,149 @@ pub async fn site_comments() -> Result<SiteComments, String> {
             c.post_title = title_from_address(&c.post_link);
         }
     }
+}
+
+/// Is a comment's (or mention's) address this person's: on their site, or their own fediverse profile?
+/// `people` holds bare hosts ("kevquirk.com") and profile addresses ("fosstodon.org/@kev").
+fn is_theirs(address: &str, people: &[String]) -> bool {
+    let Ok(u) = url::Url::parse(address) else { return false };
+    let host = host_of(address);
+    let user = u.path().trim_matches('/').trim_start_matches('@').trim_start_matches("users/").to_ascii_lowercase();
+    people.iter().any(|p| match p.split_once("/@") {
+        Some((h, name)) => h == host && name == user,
+        None => *p == host,
+    })
+}
+
+/// Every comment and mention one person has left on your own site, and your answers to them there (kind "answer"),
+/// for the card on their name. `people`: see is_theirs. Searches your site's comments, so old ones are found too.
+#[tauri::command]
+pub async fn site_comments_with(people: Vec<String>) -> Result<Vec<SiteComment>, String> {
+    if crate::tumblr::is_home() || crate::micropub::is_home() {
+        return Ok(vec![]);
+    }
+    let s = secret_get("wordpress").ok_or("Connect your site first.")?;
+    let home = host_of(&st(&s, "site"));
+    let me = wp(reqwest::Method::GET, "/wp/v2/users/me", None).await.ok().and_then(|m| m["id"].as_i64()).unwrap_or(0);
+    let people: Vec<String> = people.iter().map(|p| p.trim().trim_start_matches("www.").to_ascii_lowercase()).filter(|p| p.len() > 3).take(4).collect();
+    let mut out: Vec<SiteComment> = vec![];
+    for p in &people {
+        let q: String = url::form_urlencoded::byte_serialize(p.as_bytes()).collect();
+        let (v, _) = wp_list(&format!("/wp/v2/comments?search={q}&status=approve&type=all&context=edit&per_page=100&orderby=date&order=desc&_fields={COMMENT_FIELDS}")).await.map_err(explain)?;
+        for c in v.as_array().into_iter().flatten().filter_map(|c| own_comment(c, me, &home)) {
+            if (is_theirs(&c.url, &people) || is_theirs(&c.source, &people)) && !out.iter().any(|x| x.id == c.id) {
+                out.push(c);
+            }
+        }
+    }
+    if out.is_empty() {
+        return Ok(out);
+    }
+    if me != 0 {
+        let ids = out.iter().take(100).map(|c| c.id.to_string()).collect::<Vec<_>>().join(",");
+        let (v, _) = wp_list(&format!("/wp/v2/comments?parent={ids}&author={me}&status=approve&context=edit&per_page=100&_fields={COMMENT_FIELDS}")).await.map_err(explain)?;
+        out.extend(v.as_array().into_iter().flatten().filter_map(|c| own_comment(c, 0, "")).map(|mut c| { c.kind = "answer".into(); c }));
+    }
+    add_titles(out.iter_mut().collect()).await;
+    out.sort_by(|a, b| b.date.cmp(&a.date));
     Ok(out)
+}
+
+// ------------------------------------------------------------------ you and one person
+
+/// Does this Mastodon post answer or name the account `id` (an id on your own server)?
+fn masto_speaks_to(s: &Value, id: &str) -> bool {
+    !id.is_empty() && (st(s, "in_reply_to_account_id") == id || s["mentions"].as_array().is_some_and(|m| m.iter().any(|m| st(m, "id") == id)))
+}
+
+/// Does this Bluesky post answer, name or quote the account `did`?
+fn bsky_speaks_to(post: &Value, did: &str) -> bool {
+    let theirs = |uri: String| uri.strip_prefix("at://").and_then(|u| u.split('/').next()).is_some_and(|d| d == did);
+    let rec = &post["record"];
+    !did.is_empty() && (theirs(st(rec, "reply.parent.uri")) || theirs(st(rec, "embed.record.uri")) || theirs(st(rec, "embed.record.record.uri"))
+        || rec["facets"].as_array().is_some_and(|f| f.iter().flat_map(|f| f["features"].as_array().into_iter().flatten()).any(|x| st(x, "did") == did)))
+}
+
+/// One account's newest posts, answers included, that speak to another account: up to `pages` pages back.
+async fn masto_said(from: &str, to: &str, kind: &str, pages: usize) -> Result<Vec<Note>, String> {
+    let path = format!("/api/v1/accounts/{from}/statuses");
+    let (mut out, mut max_id) = (vec![], None::<String>);
+    for _ in 0..pages {
+        let mut q = vec![("exclude_reblogs", "true".to_string()), ("limit", "40".to_string())];
+        if let Some(m) = &max_id { q.push(("max_id", m.clone())); }
+        let (v, next) = masto_page(&path, &q).await?;
+        // a private mention isn't shown on the card: only what the person's own server would show others
+        out.extend(v.as_array().into_iter().flatten().filter(|s| st(s, "visibility") != "direct" && masto_speaks_to(s, to)).map(|s| masto_note(s, kind)));
+        match next { Some(n) if Some(&n) != max_id.as_ref() => max_id = Some(n), _ => break }
+    }
+    Ok(out)
+}
+async fn bsky_said(from: &str, to: &str, kind: &str, pages: usize) -> Result<Vec<Note>, String> {
+    let (mut out, mut cursor) = (vec![], String::new());
+    for _ in 0..pages {
+        let mut q = vec![("actor", from.to_string()), ("filter", "posts_with_replies".into()), ("limit", "100".into())];
+        if !cursor.is_empty() { q.push(("cursor", cursor.clone())); }
+        let v = bsky(true, "app.bsky.feed.getAuthorFeed", &q, None).await?;
+        out.extend(v["feed"].as_array().into_iter().flatten().filter(|x| x.get("reason").is_none() && bsky_speaks_to(&x["post"], to)).map(|x| bsky_note(&x["post"], kind)));
+        cursor = st(&v, "cursor");
+        if cursor.is_empty() { break; }
+    }
+    Ok(out)
+}
+
+async fn social_between_one(urls: Vec<String>) -> Conversations {
+    let mut out = Conversations::default();
+    for who in social_lookup_one(urls).await {
+        let id = who.person.id.clone();
+        let (mine, theirs) = if who.network == "bluesky" {
+            let me = match bsky_session(false).await { Ok(s) => s.did, Err(e) => { out.errors.push(format!("Bluesky: {e}")); continue } };
+            if me == id { continue }
+            futures::join!(bsky_said(&me, &id, "mine", 5), bsky_said(&id, &me, "theirs", 3))
+        } else {
+            let me = masto_saved().map(|m| st(&m, "id")).unwrap_or_default();
+            if me.is_empty() || me == id { continue }
+            futures::join!(masto_said(&me, &id, "mine", 8), masto_said(&id, &me, "theirs", 5))
+        };
+        for r in [mine, theirs] {
+            match r {
+                Ok(n) => out.replies.extend(n),
+                Err(e) => out.errors.push(format!("{}: {e}", if who.network == "bluesky" { "Bluesky" } else { masto_label() })),
+            }
+        }
+    }
+    out.replies.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+    out
+}
+
+/// What you and one person have said to each other on Mastodon, Gab and Bluesky, for the card on their name: in
+/// `replies`, newest first, each with kind "mine" or "theirs". `urls` are their profile addresses. It reads your
+/// newest few hundred posts and theirs, so very old talk can be missing.
+#[tauri::command]
+pub async fn social_between(urls: Vec<String>) -> Conversations {
+    merge_conv(social_between_one(urls.clone()).await, on_gab(social_between_one(urls)).await)
+}
+
+#[cfg(test)]
+mod between_tests {
+    use super::*;
+    #[test]
+    fn knows_who_a_comment_is_from() {
+        let p = vec!["kevquirk.com".to_string(), "fosstodon.org/@kev".to_string()];
+        assert!(is_theirs("https://kevquirk.com/notes/1", &p) && is_theirs("https://www.kevquirk.com", &p));
+        assert!(is_theirs("https://fosstodon.org/@Kev", &p) && is_theirs("https://fosstodon.org/users/kev", &p));
+        assert!(!is_theirs("https://fosstodon.org/@kevin", &p) && !is_theirs("https://notkevquirk.com/", &p) && !is_theirs("", &p));
+    }
+    #[test]
+    fn knows_who_a_post_speaks_to() {
+        assert!(masto_speaks_to(&json!({"in_reply_to_account_id":"7","mentions":[]}), "7"));
+        assert!(masto_speaks_to(&json!({"in_reply_to_account_id":null,"mentions":[{"id":"7"}]}), "7"));
+        assert!(!masto_speaks_to(&json!({"in_reply_to_account_id":"8","mentions":[{"id":"9"}]}), "7"));
+        let p = |r: Value| json!({ "record": r });
+        assert!(bsky_speaks_to(&p(json!({"reply":{"parent":{"uri":"at://did:plc:k/app.bsky.feed.post/1"}}})), "did:plc:k"));
+        assert!(bsky_speaks_to(&p(json!({"facets":[{"features":[{"did":"did:plc:k"}]}]})), "did:plc:k"));
+        assert!(bsky_speaks_to(&p(json!({"embed":{"record":{"uri":"at://did:plc:k/app.bsky.feed.post/1"}}})), "did:plc:k"));
+        assert!(!bsky_speaks_to(&p(json!({"reply":{"parent":{"uri":"at://did:plc:kk/app.bsky.feed.post/1"}}})), "did:plc:k"));
+    }
 }
 
 /// A post's title guessed from its address, for when your site won't say: ".../2011/05/air-show-photos/" → "Air show photos".
