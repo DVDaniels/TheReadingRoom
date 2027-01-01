@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "note",
+  "description": "The note's own window: the app's page showing only the note. It can be dragged by its top, and offers Plus when posting needs it.",
+  "windows": ["note"],
+  "platforms": ["macOS", "windows", "linux"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-start-dragging",
+    "iap:default"
+  ]
+}
