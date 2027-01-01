@@ -490,8 +490,10 @@
     // Read · Explore · Library, each under a heading that folds it away. A folded heading shows the
     // group's total, and the view you're on stays visible even when its group is folded (Mac, iPad: the sidebar
     // sits beside the page). On iPhone the sidebar is its own screen, so a folded group hides everything (David, Nov 21).
-    // Folding is off in the icon-only sidebar and the narrow chip strip, which show every view.
-    const canFold = !document.body.classList.contains('rail-slim') && !(phoneSize.matches && !document.documentElement.classList.contains('ios'));
+    // The icon-only sidebar keeps the same groups folded, each under a small arrow (David, Jan 1: shrinking it opened
+    // everything and the icons ran off the bottom). Folding is off only in the narrow chip strip, which shows every view.
+    const slim = document.body.classList.contains('rail-slim');
+    const canFold = !(phoneSize.matches && !document.documentElement.classList.contains('ios'));
     const hid = hiddenViews();
     const group = (id, name, all, badge = '') => {
       const items = all.filter(it => !hid.has(it.view) || String(S.view) === it.view);
@@ -500,7 +502,7 @@
       // folded, with dots: Café's number if it's in here and has one, else a dot for anything new
       const cafe = Number(items.find(it => it.view === 'talk')?.count) || 0;
       const shown = open ? items : isPhone() ? [] : items.filter(it => !it.sub && String(S.view) === it.view);
-      return `<button class="grp" type="button" data-group="${id}" aria-expanded="${open}" aria-label="${open ? 'Collapse' : 'Expand'} ${name}">`
+      return `<button class="grp" type="button" data-group="${id}" aria-expanded="${open}" aria-label="${open ? 'Collapse' : 'Expand'} ${name}"${slim ? ` title="${open ? 'Fold' : 'Show'} ${name}"` : ''}>`
         + `<span class="grp-chev">${ICONS.chev}</span><span class="grp-name">${name}</span>${badge}`
         + `<span class="count">${open || !total ? '' : cafe && !numbersOn() ? countMark(cafe, 'talk') : countMark(total)}</span></button>`
         + shown.map(it => it.html || navButton(it.view, it.label, it.count, { icon: it.icon })).join('');
@@ -539,7 +541,7 @@
     navRenames();
     // When one of Writing's folders or a favorite channel is picked, only that line is highlighted, not Writing or
     // Videos above it too (the icon-only sidebar hides those lines, so there the parent stays highlighted).
-    if (!document.body.classList.contains('rail-slim'))
+    if (!slim)
       for (const sub of $('views').querySelectorAll('.navsub[aria-current="true"]'))
         $('views').querySelector(`[data-view="${sub.dataset.wrsub != null ? (isSiteSub(sub.dataset.wrsub) ? 'site' : 'write') : sub.dataset.flsub != null ? 'flickr' : sub.dataset.mailsub != null ? 'email' : 'videos'}"]`)?.setAttribute('aria-current', 'false');
 
@@ -549,6 +551,7 @@
     if (fg) {
       fg.setAttribute('aria-expanded', String(feedsOpen));
       fg.setAttribute('aria-label', `${feedsOpen ? 'Collapse' : 'Expand'} Feeds`);
+      fg.title = slim ? `${feedsOpen ? 'Fold' : 'Show'} Feeds` : '';
       const total = unreadIn('all');
       fg.querySelector('.count').innerHTML = feedsOpen || !total ? '' : countMark(total);
     }
@@ -15779,7 +15782,7 @@
     $('railToggle').setAttribute('aria-label', on ? 'Show the full sidebar' : 'Show only icons in the sidebar');
     if (chosen) try { localStorage.setItem('railSlim', on ? '1' : ''); } catch {}
     if (typeof layoutBook === 'function' && S.view === 'books' && B.open) setTimeout(layoutBook, 220);
-    try { renderRail(); } catch {} // folded groups open up in the icon-only sidebar
+    try { renderRail(); } catch {} // the icon-only sidebar draws its groups a little differently
   }
   phoneSize.addEventListener('change', () => { try { renderRail(); } catch {} });
   // On an iPad the sidebar folds to icons in portrait and opens out in landscape, until you choose with the button

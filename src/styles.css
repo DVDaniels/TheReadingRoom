@@ -207,7 +207,6 @@ html.ios .tagline { font-size: 14px; }
 .nav button.grp:hover .grp-name { color: var(--ink); }
 .nav .grp + hr.nav-gap { display: none; }
 @media (max-width: 760px) { .nav button.grp { display: none !important; } html.ios .nav button.grp { display: flex !important; } }
-@media (min-width: 761px) { body.rail-slim .nav button.grp { display: none !important; } }
 .feedbar select { padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 13px; }
 
 /* Main */
@@ -1762,7 +1761,7 @@ body.ab-on .bk-stage { padding-bottom: 86px; }
   body.rail-slim .app { grid-template-columns: 68px minmax(0, 1fr); }
   body.rail-slim .rail { padding: var(--top) 10px 16px; gap: 14px; overflow-x: hidden; }
   body.rail-slim .brand { flex-direction: column; align-items: center; gap: 12px; }
-  body.rail-slim .brand-text, body.rail-slim .rail-head, body.rail-slim #folderForm, body.rail-slim .addfeed,
+  body.rail-slim .brand-text, body.rail-slim .rail-head > :not(.grp), body.rail-slim #folderForm, body.rail-slim .addfeed,
   body.rail-slim #showAdd, body.rail-slim .rail-foot, body.rail-slim .infolder, body.rail-slim .folder .chev,
   body.rail-slim #feeds > hr, body.rail-slim #feeds > button:not([data-view="all"]), body.rail-slim #feeds > .note { display: none !important; }
   body.rail-slim .rail-toggle { margin: 0; }
@@ -1775,9 +1774,15 @@ body.ab-on .bk-stage { padding-bottom: 86px; }
   /* The count sits under the icon, never on top of it (David, Dec 25: the Videos icon was hidden behind "810") */
   body.rail-slim .nav button:has(> .count:not(:empty)) { flex-direction: column; gap: 2px; padding: 7px 0 5px; }
   body.rail-slim .nav .count { font-size: 10px; line-height: 12px; text-align: center; }
+  /* Each group's heading is just its arrow (and, folded, a dot or number for what's new inside) */
+  body.rail-slim .rail-head { margin: 0; border-top: 1px solid var(--line); padding-top: 6px; }
+  body.rail-slim .rail button.grp[data-group][aria-expanded] { flex: none; width: 100%; flex-direction: row; justify-content: center; gap: 3px; padding: 5px 0; min-height: 24px; }
+  body.rail-slim .grp-name, body.rail-slim .grp-plus, body.rail-slim .grp .count:empty { display: none; }
+  body.rail-slim .grp-chev { width: 12px; }
+  body.rail-slim .rail button.grp[data-group] > .count { position: static; margin: 0; font-size: 10px; line-height: 12px; }
+  body.rail-slim #feeds:empty { display: none; }
   body.rail-slim .folder { justify-content: center; }
   body.rail-slim .folder > button[data-view] { padding: 6px 0 !important; }
-  body.rail-slim #feeds { border-top: 1px solid var(--line); padding-top: 12px; }
 }
 .slim-ini { display: none; }
 body.rail-slim .slim-ini { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; color: #fff; font-size: 12.5px; font-weight: 600; }
