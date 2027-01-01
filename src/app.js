@@ -1590,7 +1590,7 @@
           ${i.summary ? `<span class="b-psum">${esc(i.summary)}</span>` : ''}</button>`;
       }).join('')}${vidHtml}</div></div>` : '';
     return `<section class="brief" aria-label="Today’s briefing">
-      <div class="b-top"><h2>${esc(greeting())}</h2><p class="b-date">${esc(date)}</p>
+      <div class="b-top"><h2>${esc(greeting()).replace(/\S+$/, '<em>$&</em>')}</h2><p class="b-date">${esc(date)}</p>
         <button class="brief-x" id="briefClose" type="button" aria-label="Hide the briefing for today" title="Hide for today">×</button></div>
       <p class="b-line">${line}</p>
       ${myDayOn() ? glanceHtml() : ''}${typeof jnTodayNudgeHtml === 'function' ? jnTodayNudgeHtml() : ''}
@@ -16210,13 +16210,14 @@
     try { return { ...base, ...JSON.parse(localStorage.getItem('readerPrefs') || '{}') }; } catch { return base; }
   })();
   const WIDTHS = { narrow: ['58ch', '680px'], medium: ['68ch', '760px'], wide: ['82ch', '920px'] };
+  const SKINS = ['midnight', 'indigo'];
   function applyType() {
     const root = document.documentElement;
     root.style.setProperty('--read-size', typePrefs.size + 'px');
     root.style.setProperty('--measure', WIDTHS[typePrefs.width][0]);
     root.style.setProperty('--reader-max', WIDTHS[typePrefs.width][1]);
-    if (typePrefs.theme === 'auto') root.removeAttribute('data-theme'); else root.dataset.theme = typePrefs.theme === 'midnight' ? 'dark' : typePrefs.theme;
-    if (typePrefs.theme === 'midnight') root.dataset.skin = 'midnight'; else root.removeAttribute('data-skin'); // Midnight = Dark + the Ledger-style skin
+    if (typePrefs.theme === 'auto') root.removeAttribute('data-theme'); else root.dataset.theme = SKINS.includes(typePrefs.theme) ? 'dark' : typePrefs.theme;
+    if (SKINS.includes(typePrefs.theme)) root.dataset.skin = typePrefs.theme; else root.removeAttribute('data-skin'); // Midnight and Indigo = Dark + a skin on top
     root.dataset.readFont = typePrefs.font;
     const zoomed = root.style.zoom; root.style.zoom = typePrefs.ui === 1 ? '' : String(typePrefs.ui); // text size for the whole app
     if (root.style.zoom !== zoomed && S.view === 'videos') setTimeout(renderList, 0); // a picked day moves beside the calendar, or under it
@@ -16239,9 +16240,9 @@
     const r = e.currentTarget.getBoundingClientRect();
     const m = menu.getBoundingClientRect(); menuAt(menu, m.left, r.bottom + 6);
   };
-  // App icon: Green or Midnight (Rust: app_icon_set). iPhone/iPad keep it themselves; the Mac's Dock icon is set at
+  // App icon: Green, Midnight or Indigo (Rust: app_icon_set). iPhone/iPad keep it themselves; the Mac's Dock icon is set at
   // every start (Finder and Launchpad keep the green one). Each device keeps its own choice.
-  const appIcon = () => { try { return localStorage.getItem('appIcon') === 'midnight' ? 'midnight' : 'green'; } catch { return 'green'; } };
+  const appIcon = () => { try { const n = localStorage.getItem('appIcon'); return SKINS.includes(n) ? n : 'green'; } catch { return 'green'; } };
   function paintAppIcon() {
     document.querySelectorAll('#setIcon button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.appicon === appIcon())));
     const n = $('setIconNote'); if (n) n.textContent = IOS ? 'Your Home Screen shows the one you pick. iPhone and iPad say so with a short note.'
@@ -16253,7 +16254,7 @@
     paintAppIcon(); invoke('app_icon_set', { name: b.dataset.appicon }).catch(() => {});
   });
   paintAppIcon();
-  if (appIcon() === 'midnight') invoke('app_icon_set', { name: 'midnight' }).catch(() => {});
+  if (appIcon() !== 'green') invoke('app_icon_set', { name: appIcon() }).catch(() => {});
   // the Aa menu, and the same choices in Settings › Appearance
   function typeClick(e) {
     const b = e.target.closest('button'); if (!b) return;
@@ -22809,7 +22810,7 @@
     const pts = jnPlaced(jnFiltered()), w = box.clientWidth, h = box.clientHeight;
     if (!JN.map) JN.map = jnMapFit(pts, w, h);
     const { z, lat, lon } = JN.map, [cx, cy] = jnProj(lat, lon, z), left = cx - w / 2, top = cy - h / 2;
-    const dark = document.documentElement.dataset.skin === 'midnight' || matchMedia('(prefers-color-scheme: dark)').matches;
+    const dark = !!document.documentElement.dataset.skin || matchMedia('(prefers-color-scheme: dark)').matches;
     const style = dark ? 'dark_all' : 'rastertiles/voyager', n = 2 ** z;
     let tiles = '';
     for (let tx = Math.floor(left / JN_TILE); tx <= Math.floor((left + w) / JN_TILE); tx++)
@@ -23599,7 +23600,7 @@
   // ---- Jump to anything: ⌘K (Mac, iPad with a keyboard) or More › the box at the top (iPhone). One box finds tabs,
   // writers you follow, stories, and things to do, settings included.
   const JP = { sel: 0, rows: [] };
-  const jpThemes = [['light', 'Light'], ['dark', 'Dark'], ['sepia', 'Sepia'], ['midnight', 'Midnight'], ['auto', 'System']];
+  const jpThemes = [['light', 'Light'], ['dark', 'Dark'], ['sepia', 'Sepia'], ['midnight', 'Midnight'], ['indigo', 'Indigo'], ['auto', 'System']];
   function jumpActions() {
     const mac = !IOS, have = new Set(tbAll().map(it => it.view));
     const a = [
