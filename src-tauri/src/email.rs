@@ -892,6 +892,55 @@ pub async fn search_in(a: &Account, folder: &str, query: &Query<'_>, have: &Hash
     Ok((out, total))
 }
 
+/// The IMAP SEARCH words for emails from (or to) any of these addresses; "@site.com" matches everyone there.
+pub fn with_cmd(field: &str, who: &[String]) -> String {
+    let who: Vec<String> = who.iter().map(|w| w.chars().filter(|c| c.is_ascii_graphic() && *c != '"' && *c != '\\').take(100).collect::<String>()).filter(|w| w.contains('@') && w.len() > 3).collect();
+    match who.len() {
+        0 => String::new(),
+        // OR takes two at a time: OR a OR b c
+        n => who.iter().enumerate().map(|(i, w)| format!("{}{field} \"{w}\"", if i + 1 < n { "OR " } else { "" })).collect::<Vec<_>>().join(" "),
+    }
+}
+
+/// The emails between you and one person: who wrote each, and where it is ("inbox", "archive" or "sent"). Only the
+/// headers are read, nothing is marked read and nothing is kept; email_bring gets one when it's opened.
+pub async fn between(a: &Account, who: &[String]) -> Result<Vec<(Mail, &'static str)>, String> {
+    use futures::TryStreamExt;
+    const MOST: usize = 25;
+    if with_cmd("FROM", who).is_empty() {
+        return Ok(vec![]);
+    }
+    let mut s = imap_login(a).await?;
+    let names = folder_list(&mut s).await;
+    let mut places = vec![("inbox", "INBOX".to_string(), "FROM")];
+    if let Some(n) = pick_folder(&names, Kind::Archive) { places.push(("archive", n, "FROM")); }
+    if let Some(n) = pick_folder(&names, Kind::Sent) { places.push(("sent", n, "TO")); }
+    let mut out: Vec<(Mail, &'static str)> = vec![];
+    for (kind, folder, field) in places {
+        let mb = s.select(&folder).await.map_err(|e| format!("Couldn't open {folder} ({e})."))?;
+        let validity = mb.uid_validity.unwrap_or(0);
+        let mut uids: Vec<u32> = s.uid_search(with_cmd(field, who)).await.map_err(|e| format!("Your mail server couldn't search ({e})."))?.into_iter().collect();
+        uids.sort_unstable();
+        if uids.is_empty() {
+            continue;
+        }
+        let set = uids.iter().rev().take(MOST).map(|u| u.to_string()).collect::<Vec<_>>().join(",");
+        let got: Vec<_> = s.uid_fetch(set, "(UID BODY.PEEK[HEADER])").await.map_err(|e| format!("Couldn't read the emails ({e})."))?.try_collect().await.map_err(|e| format!("Couldn't read the emails ({e})."))?;
+        for f in &got {
+            let (Some(uid), Some(raw)) = (f.uid, f.header().or_else(|| f.body())) else { continue };
+            if let Some(m) = parse(raw, &mail_key(&folder, validity, uid)) {
+                // a newsletter isn't a conversation; an email in two folders (Gmail's All Mail) counts once
+                if !m.bulk && !out.iter().any(|(x, _)| x.link == m.link) {
+                    out.push((m, kind));
+                }
+            }
+        }
+    }
+    let _ = s.logout().await;
+    out.sort_by(|x, y| y.0.date.cmp(&x.0.date));
+    Ok(out)
+}
+
 /// Where a newsletter's own site might be, best guess first: the host of its "View in browser" or most-linked
 /// page, then the sender's own domain (not a mail service's). Known newsletter platforms give their feed directly.
 pub fn newsletter_sites(html: &str, from: &str) -> Vec<String> {
@@ -1652,6 +1701,14 @@ pub async fn file_sent(a: &Account, msg: &str) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn searches_for_one_person() {
+        let w = |l: &[&str]| l.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(with_cmd("FROM", &w(&["a@b.com"])), "FROM \"a@b.com\"");
+        assert_eq!(with_cmd("TO", &w(&["a@b.com", "@c.com", "d@e.com"])), "OR TO \"a@b.com\" OR TO \"@c.com\" TO \"d@e.com\"");
+        assert_eq!(with_cmd("TO", &w(&["nobody", "a\"@b.com"])), "TO \"a@b.com\"");
+        assert_eq!(with_cmd("FROM", &[]), "");
+    }
     #[test]
     fn search_words_and_tokens() {
         assert_eq!(search_cmd(&Query::default()), "");
