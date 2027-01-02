@@ -1027,12 +1027,43 @@
   function paintTalkHead() {
     const el = $('talkHead'); if (!el) return;
     el.hidden = S.view !== 'talk';
-    if (el.hidden) { el.innerHTML = ''; return; }
+    if (el.hidden) { el.innerHTML = ''; if (SOC.chk && !talkChecking()) SOC.chk = null; return; }
     const { tabsOn, tab } = talkTabsInfo(), counts = talkCounts();
     const checked = SOC.checkedAt ? (ago(SOC.checkedAt) === 'now' ? 'Checked just now' : `Checked ${ago(SOC.checkedAt)} ago`) : '';
     el.innerHTML = `<div class="ttabs" role="tablist">${tabsOn.map(([k, label]) => `<button role="tab" data-talk="tab" data-tab="${k}" aria-pressed="${tab === k && !SOC.person}">${label}${counts[k] ? `<span class="tcount">${counts[k]}</span>` : ''}</button>`).join('')}</div>
       <div class="th-acts">${anySocial() || SOC.accounts.site ? `<button class="btn primary" data-talk="newpost">${SOC.accounts.site ? 'New note' : 'New post'}</button>` : ''}
-        <button class="btn icon-only" id="talkRefresh" type="button" title="Check again${checked ? ' · ' + checked : ''}" aria-label="Check again"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg></button></div>`;
+        ${talkRefreshHtml(checked)}</div>`;
+  }
+  // Café's round arrow (David, Jan 2: "I dont know if that one works"): it turns while it checks, then shows a tick
+  // for a moment. SOC.chk is a check you asked for: { talk } while replies, comments and shares are being looked up,
+  // { feeds } when your feeds are being checked with it (Neighborhood is made of their posts).
+  const talkChecking = () => !!SOC.chk && (SOC.chk.talk || (SOC.chk.feeds && S.refreshing));
+  function talkRefreshHtml(checked) {
+    const busy = talkChecking();
+    if (SOC.chk && !busy) { // just finished
+      const bad = SOC.chk.bad; SOC.chk = null;
+      if (bad) setTimeout(() => status(`Café couldn’t check everything. ${bad}`, true), 0);
+      else { SOC.chkOk = Date.now(); setTimeout(paintTalkHead, 2600); }
+    }
+    const ok = !busy && Date.now() - (SOC.chkOk || 0) < 2500;
+    const say = busy ? 'Checking…' : ok ? 'Checked just now' : 'Check again';
+    // The header is redrawn as answers come in: the delay keeps the arrow turning from where it was
+    return `<button class="btn icon-only${busy ? ' spinning' : ok ? ' checked' : ''}" id="talkRefresh" type="button" title="${say}${!busy && !ok && checked ? ' · ' + checked : ''}" aria-label="${say}"${busy ? ' aria-busy="true"' : ''}><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${busy ? ` style="animation-delay:-${Date.now() % 1000}ms"` : ''}>${ok ? '<path d="m5 12 5 5 9-10"/>' : '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>'}</svg></button>`;
+  }
+  async function talkCheckNow() {
+    if (talkChecking()) return;
+    const search = SOC.tab === 'search' && !!SOC.sq, feeds = !search && talkTabsInfo().tab === 'blogs';
+    const chk = SOC.chk = { talk: true, feeds }; SOC.chkOk = 0;
+    SOC.whole.clear();
+    if (feeds) refresh(); // does nothing if a feed check is already running
+    paintTalkHead();
+    try { await (search ? runSearch(SOC.sq) : loadTalk()); } catch (e) { chk.bad = msg(e); }
+    if (!chk.bad) {
+      const a = SOC.accounts;
+      chk.bad = (search ? SOC.sres?.errors : [...(anySocial() ? [...(SOC.err || []), SOC.profilesErr, ...(SOC.shared?.errors || [])] : []),
+        a.site && SC.err, a.tumblr && SOC.tumblrErr, a.flickr && SOC.flickrErr])?.find(Boolean) || '';
+    }
+    chk.talk = false; paintTalkHead();
   }
 
   function paintRefreshBar() {
@@ -13936,36 +13967,38 @@
     const run = SC.run = (SC.run || 0) + 1, mine = () => run === SC.run && SOC.accounts.site?.site === site;
     const done = () => { SC.loading = ''; SC.at = Date.now(); if (S.view === 'talk' || S.view === 'site') scPaint(); };
     SC.loading = site;
-    invoke('site_comments').then(c => { if (!mine()) return; SOC.comments = c; SC.err = ''; youAlerts(); done(); })
+    return invoke('site_comments').then(c => { if (!mine()) return; SOC.comments = c; SC.err = ''; youAlerts(); done(); })
       .catch(e => { if (!mine()) return; SC.err = msg(e); if (!SOC.comments) SOC.comments = { comments: [], waiting: 0 }; done(); });
   }
   // Your site's comments: when Conversations opens, and every 15 minutes for alerts
   function loadComments() {
     if (!SOC.accounts.site) return;
-    loadSiteComments();
+    const jobs = [loadSiteComments()];
     // New Fellow readers waiting for your approval, like comments (only answers for the list's owner)
-    invoke('readers_waiting').then(w => { RDR.waiting = Array.isArray(w) ? w : null; youAlerts(); renderRail(); if (S.view === 'readers') { renderHead(); renderList(); } }).catch(() => {});
-    if (SOC.accounts.tumblr) invoke('tumblr_activity').then(t => { SOC.tumblr = t || []; SOC.tumblrErr = ''; youAlerts(); if (S.view === 'talk') { renderList(); renderRail(); } })
-      .catch(e => { SOC.tumblrErr = msg(e); if (!SOC.tumblr && S.view === 'talk') renderList(); });
+    jobs.push(invoke('readers_waiting').then(w => { RDR.waiting = Array.isArray(w) ? w : null; youAlerts(); renderRail(); if (S.view === 'readers') { renderHead(); renderList(); } }).catch(() => {}));
+    if (SOC.accounts.tumblr) jobs.push(invoke('tumblr_activity').then(t => { SOC.tumblr = t || []; SOC.tumblrErr = ''; youAlerts(); if (S.view === 'talk') { renderList(); renderRail(); } })
+      .catch(e => { SOC.tumblrErr = msg(e); if (!SOC.tumblr && S.view === 'talk') renderList(); }));
     else SOC.tumblr = null;
-    if (SOC.accounts.tumblr) invoke('tumblr_profile').then(p => { SOC.tbProfile = p; SOC.tbProfileErr = ''; if (S.view === 'talk' && SOC.tab === 'you') renderList(); })
-      .catch(e => { SOC.tbProfileErr = msg(e); if (S.view === 'talk' && SOC.tab === 'you') renderList(); });
+    if (SOC.accounts.tumblr) jobs.push(invoke('tumblr_profile').then(p => { SOC.tbProfile = p; SOC.tbProfileErr = ''; if (S.view === 'talk' && SOC.tab === 'you') renderList(); })
+      .catch(e => { SOC.tbProfileErr = msg(e); if (S.view === 'talk' && SOC.tab === 'you') renderList(); }));
     else SOC.tbProfile = null;
-    if (SOC.accounts.flickr) invoke('flickr_profile').then(p => { SOC.flProfile = p; SOC.flProfileErr = ''; if (S.view === 'talk' && SOC.tab === 'you') renderList(); })
-      .catch(e => { SOC.flProfileErr = msg(e); if (S.view === 'talk' && SOC.tab === 'you') renderList(); });
+    if (SOC.accounts.flickr) jobs.push(invoke('flickr_profile').then(p => { SOC.flProfile = p; SOC.flProfileErr = ''; if (S.view === 'talk' && SOC.tab === 'you') renderList(); })
+      .catch(e => { SOC.flProfileErr = msg(e); if (S.view === 'talk' && SOC.tab === 'you') renderList(); }));
     else SOC.flProfile = null;
-    if (SOC.accounts.flickr) invoke('flickr_activity').then(t => { SOC.flickr = t || []; SOC.flickrErr = ''; if (FL) FL.act = SOC.flickr; youAlerts(); if (S.view === 'talk') { renderList(); renderRail(); } })
-      .catch(e => { SOC.flickrErr = msg(e); if (!SOC.flickr && S.view === 'talk') renderList(); });
+    if (SOC.accounts.flickr) jobs.push(invoke('flickr_activity').then(t => { SOC.flickr = t || []; SOC.flickrErr = ''; if (FL) FL.act = SOC.flickr; youAlerts(); if (S.view === 'talk') { renderList(); renderRail(); } })
+      .catch(e => { SOC.flickrErr = msg(e); if (!SOC.flickr && S.view === 'talk') renderList(); }));
     else SOC.flickr = null;
+    return Promise.allSettled(jobs);
   }
   async function loadTalk() {
     SOC.checkedAt = new Date().toISOString();
-    loadComments();
+    const late = e => { if (SOC.chk) SOC.chk.bad = msg(e); };
+    const site = inTime(loadComments() || Promise.resolve(), 60e3, 'Your site, Tumblr or Flickr didn’t answer within a minute.').catch(late);
     mcCheckAll(false);
     loadTheirLikes();
-    if (!anySocial()) return;
+    if (!anySocial()) return site;
     const tasks = [
-      loadConversations(true),
+      inTime(loadConversations(true), 60e3, 'Bluesky and Mastodon didn’t send your replies within a minute.').catch(late),
       // never "Looking…" for ever: give up after a minute and say so (Nov 28: both stuck on David's Mac)
       inTime(invoke('social_profiles'), 60e3, 'Bluesky and Mastodon didn’t send your numbers.').then(p => { SOC.profiles = p; SOC.profilesErr = ''; }).catch(e => { SOC.profilesErr = msg(e); }),
       invoke('social_followers').then(f => { SOC.followers = f; }).catch(() => {}),
@@ -13976,7 +14009,7 @@
     else SOC.mentions = [];
     for (const t of tasks) t.then(() => { if (S.view === 'talk') { renderHead(); renderList(); } });
     loadReaders();
-    await Promise.allSettled(tasks);
+    await Promise.allSettled([...tasks, site]);
   }
   document.addEventListener('click', async e => {
     if (e.target.closest('[data-talkagain]')) { $('talkRefresh')?.click(); return; }
@@ -14724,8 +14757,7 @@
   }, true);
   document.addEventListener('click', e => {
     if (e.target.id === 'talkConnect') { openAccounts(); return; }
-    if (e.target.id === 'talkRefresh' && SOC.tab === 'search' && SOC.sq) { runSearch(SOC.sq); return; }
-    if (e.target.id === 'talkRefresh') { SOC.shared = null; SOC.mentions = null; SOC.comments = null; SOC.tumblr = null; SOC.flickr = null; SOC.whole.clear(); loadTalk(); renderList(); return; }
+    if (e.target.closest('#talkRefresh')) { talkCheckNow(); return; } // closest: a press lands on the arrow drawn inside the button
     const b = e.target.closest('[data-talk]'); if (!b) return;
     const k = b.dataset.talk;
     if (k === 'nplay') { playNote(b); return; }
