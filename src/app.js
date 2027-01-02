@@ -1163,7 +1163,7 @@
     if ($('clock')) $('clock').hidden = S.view !== 'today' || !bigClock();
     if (S.view === 'today') paintGoalChip();
     const a = S.lastRefresh ? ago(S.lastRefresh) : '';
-    const when = S.refreshing ? (S.rTotal ? `Checking feeds… ${S.rDone} of ${S.rTotal}` : 'Checking feeds…') : S.lastRefresh ? (a === 'now' ? 'Checked just now' : `Checked ${a} ago`) : 'Not checked yet';
+    const when = S.refreshing ? (S.rTotal ? `Checking feeds… ${S.rDone} of ${S.rTotal}` : 'Checking feeds…') : S.offline ? 'Couldn’t reach your feeds' : S.lastRefresh ? (a === 'now' ? 'Checked just now' : `Checked ${a} ago`) : 'Not checked yet';
     const lead = S.view === 'saved' ? `${toGetTo().length} to get to · ${S.items.filter(i => i.saved && isDone(i)).length} done`
       : S.view === 'recent' ? `${S.items.filter(i => i.read_at).length} read recently`
       : S.view === 'annotated' ? `${S.highlights.length} ${S.highlights.length === 1 ? 'highlight' : 'highlights'} in ${new Set(S.highlights.map(h => h.item_id)).size} stories`
@@ -1930,7 +1930,7 @@
   }
   // A picture that fails to load turns into that tile.
   const GONE_PICS = new Map(); // src → when it failed: a redraw doesn't try it again (and jump) for ten minutes
-  window.addEventListener('online', () => GONE_PICS.clear());
+  window.addEventListener('online', () => { GONE_PICS.clear(); if (S.offline) refresh(); });
   document.addEventListener('error', e => { const i = e.target; if (i.tagName === 'IMG' && i.getAttribute('src') && $('list')?.contains(i)) GONE_PICS.set(i.getAttribute('src'), Date.now()); picGone(i); }, true);
   function picGone(img) {
     if (img.tagName === 'IMG' && img.closest?.('.cover, .bk-cv, .bc-cover')) { BAD_COVERS.add(img.getAttribute('src')); img.remove(); return; }
@@ -2219,7 +2219,7 @@
     try {
       const p = firstState || invoke('get_state'); firstState = null;
       const s = await p;
-      S.folders = s.folders; S.feeds = s.feeds; S.items = mailHide.size ? s.items.filter(i => !mailHide.has(i.id)) : s.items; S.highlights = s.highlights; S.refreshing = s.refreshing; S.lastRefresh = s.lastRefresh;
+      S.folders = s.folders; S.feeds = s.feeds; S.items = mailHide.size ? s.items.filter(i => !mailHide.has(i.id)) : s.items; S.highlights = s.highlights; S.refreshing = s.refreshing; S.offline = !!s.offline; S.lastRefresh = s.lastRefresh;
       S.mutes = s.mutes || []; S.lists = s.lists || []; S.prefs = s.prefs && typeof s.prefs === 'object' ? s.prefs : {};
       PLUS.prefsReady = true; plusGraceCheck();
       buildKinds(); buildPersons(); buildMutes(); renderMutes();
@@ -2264,7 +2264,7 @@
 
   async function refresh() {
     if (S.refreshing) return;
-    S.refreshing = true; renderHead(); status('');
+    S.refreshing = true; S.asked = true; renderHead(); status('');
     try { await invoke('refresh'); } catch (e) { S.refreshing = false; renderHead(); status(msg(e), true); }
     checkMail();
   }
@@ -16589,7 +16589,7 @@
   document.addEventListener('visibilitychange', () => {
     if (document.hidden || S.refreshing) return;
     const last = S.lastRefresh ? new Date(S.lastRefresh).getTime() : 0;
-    if (Date.now() - last > 15 * 60 * 1000) refresh();
+    if (Date.now() - last > 15 * 60 * 1000) { refresh(); S.asked = false; } // not a press: don't repeat that we're offline
   });
   document.addEventListener('visibilitychange', () => {
     if (!sync?.on) return;
@@ -16731,7 +16731,15 @@
   listen('refresh-progress', e => {
     const p = e.payload || {};
     S.refreshing = !!p.running; S.rDone = p.done || 0; S.rTotal = p.total || 0;
-    if (!p.running) S.lastRefresh = new Date().toISOString();
+    if (!p.running) {
+      // Nothing answered, so the check stopped: say it's the connection. The app's own tries every few minutes say it once.
+      if (p.offline && (S.asked || !S.offline)) {
+        const why = `Couldn’t reach any of your feeds. Check this ${deviceName()}’s internet connection. The app tries again every few minutes.`;
+        if (SOC.chk?.feeds && S.view === 'talk') SOC.chk.bad = why; else status(why, true);
+      }
+      S.offline = !!p.offline; S.asked = false;
+      if (!p.offline) S.lastRefresh = new Date().toISOString();
+    }
     renderHead();
   });
   // a read mark that didn't reach the mail server (it's kept here; the next check may set it back)

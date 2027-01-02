@@ -290,6 +290,21 @@ pub fn reader_question(html: &str) -> String {
     String::new()
 }
 
+const TOO_LONG: &str = "The site took too long to answer.";
+const NO_REACH: &str = "Couldn't reach the site";
+
+/// A fetch that got no answer at all (no such site, no connection, or too slow), as opposed to one where the site
+/// answered with something that isn't a feed.
+pub fn never_answered(e: &str) -> bool {
+    e == TOO_LONG || e.starts_with(NO_REACH)
+}
+
+/// Is this device offline, going by a feed check so far? Yes once `missed` feeds in a row gave no answer and none has
+/// answered. One answer, even an error page, means the connection works and the quiet sites are the ones with trouble.
+pub fn seems_offline(missed: usize, answered: usize, total: usize) -> bool {
+    answered == 0 && missed >= total.clamp(4, 12)
+}
+
 pub(crate) async fn get(client: &reqwest::Client, url: &str) -> Result<(Vec<u8>, String, String), String> {
     let resp = client
         .get(url)
@@ -301,11 +316,11 @@ pub(crate) async fn get(client: &reqwest::Client, url: &str) -> Result<(Vec<u8>,
         .await
         .map_err(|e| {
             if e.is_timeout() {
-                "The site took too long to answer.".to_string()
+                TOO_LONG.to_string()
             } else if e.is_connect() {
-                "Couldn't reach the site. Check the address and your connection.".to_string()
+                format!("{NO_REACH}. Check the address and your connection.")
             } else {
-                format!("Couldn't reach the site ({e}).")
+                format!("{NO_REACH} ({e}).")
             }
         })?;
     let status = resp.status();
@@ -419,6 +434,9 @@ pub async fn fetch(client: &reqwest::Client, url: &str) -> Result<Fetched, Strin
     }
     let page = match get(client, url).await {
         Ok(p) => p,
+        // Nobody answered: the site is down, or this device can't look sites up. Trying the usual addresses there would
+        // wait just as long each time, and eight of those a feed made the check look stuck (David, Jan 2).
+        Err(e) if never_answered(&e) => return Err(e),
         // Big sites (The Atlantic, many newspapers) turn away apps at their web pages but welcome
         // readers at their feeds: look where feeds usually live before giving up.
         Err(e) => return usual_feeds(client, url).await.ok_or(if e.contains("403") || e.contains("401") {
@@ -482,7 +500,11 @@ fn feed_candidates(url: &str) -> Vec<String> {
 
 async fn usual_feeds(client: &reqwest::Client, url: &str) -> Option<Fetched> {
     for c in feed_candidates(url) {
-        let Ok((body, final_url, ctype)) = get(client, &c).await else { continue };
+        let (body, final_url, ctype) = match get(client, &c).await {
+            Ok(p) => p,
+            Err(e) if never_answered(&e) => return None,
+            Err(_) => continue,
+        };
         if looks_like_html(&body, &ctype) { continue }
         if let Ok(f) = parse(&body, &final_url) {
             if !f.items.is_empty() { return Some(f) }
@@ -918,6 +940,50 @@ mod tests {
         assert_eq!(reader_question("<p>Why do cats knock things over? Nobody knows. Science is still out.</p>"), "");
         assert_eq!(reader_question("<p>Did you like this post? Subscribe to my newsletter!</p>"), "");
         assert_eq!(reader_question(""), "");
+    }
+
+    /// Counts the connections it gets, and closes each without a word.
+    fn silent_site() -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (url, h) = (format!("http://{}/feed/", l.local_addr().unwrap()), hits.clone());
+        std::thread::spawn(move || for c in l.incoming() {
+            h.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            drop(c);
+        });
+        (url, hits)
+    }
+
+    #[test]
+    fn a_silent_site_is_asked_once() {
+        let (url, hits) = silent_site();
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let e = tauri::async_runtime::block_on(super::fetch(&client, &url)).err().unwrap();
+        assert!(super::never_answered(&e), "{e}");
+        let n = hits.load(std::sync::atomic::Ordering::SeqCst);
+        assert!(n <= 2, "asked {n} times"); // never the eight usual addresses
+    }
+
+    #[test]
+    fn a_slow_site_counts_as_no_answer() {
+        // takes the connection and never says anything
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/feed/", l.local_addr().unwrap());
+        let client = reqwest::Client::builder().no_proxy().timeout(std::time::Duration::from_millis(300)).build().unwrap();
+        let t = std::time::Instant::now();
+        let e = tauri::async_runtime::block_on(super::fetch(&client, &url)).err().unwrap();
+        assert_eq!(e, super::TOO_LONG);
+        assert!(t.elapsed().as_millis() < 1000, "{:?}", t.elapsed());
+    }
+
+    #[test]
+    fn offline_only_when_nothing_answers() {
+        assert!(!super::seems_offline(11, 0, 118));
+        assert!(super::seems_offline(12, 0, 118));
+        assert!(!super::seems_offline(40, 1, 118));
+        assert!(super::seems_offline(5, 0, 5));
+        assert!(!super::seems_offline(1, 0, 1)); // one feed you just added: its own trouble, said on the feed
+        assert!(!super::never_answered("The site answered with error 404."));
     }
 
     #[test]
