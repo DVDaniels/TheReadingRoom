@@ -568,7 +568,7 @@ html[data-skin="midnight"] {
 html[data-skin="midnight"] body { background: #000; }
 html[data-skin="midnight"] :focus-visible { outline-color: var(--mn-lav); }
 /* the sidebar floats as its own card */
-html[data-skin="midnight"]:not(.ios) .rail { margin: 12px 0 12px 12px; border: 1px solid var(--line); border-radius: 22px; background: var(--surface); height: calc(100% - 24px); }
+html[data-skin="midnight"]:not(.ios) .rail { margin: 12px 1px 12px 12px; border: 0; box-shadow: 0 0 0 1px var(--line); border-radius: 22px; background: var(--surface); height: calc(100% - 24px); }
 html[data-skin="midnight"] .nav button { border-radius: 10px; padding: 8px 10px; color: #D8D8D8; }
 html[data-skin="midnight"] .nav button:hover, html[data-skin="midnight"] .nav button.grp:hover, html[data-skin="midnight"] .rail-head button.grp:hover { background: var(--mn-raise); color: #fff; }
 html[data-skin="midnight"] .nav button[aria-current="true"] { background: var(--mn-hover); color: #fff; }
@@ -7651,7 +7651,7 @@ html[data-skin="indigo"] {
   --cafe-row: #0E1330; --cafe-alt: #141A3C; color-scheme: dark;
 }
 html[data-skin="indigo"] body, html[data-skin="indigo"] body.glass { background: #090B1F; }
-html[data-skin="indigo"] body.glass .rail { background: #0E1330; box-shadow: inset 0 0 0 1px rgba(155,138,255,.16); }
+html[data-skin="indigo"] body.glass .rail { background: #0E1330; box-shadow: 0 0 0 1px rgba(155,138,255,.16); }
 /* ~$ The Reading Room, with the blinking cursor */
 html[data-skin="indigo"] .brand > svg { display: none; }
 html[data-skin="indigo"] .brand { font-family: var(--font-mono); font-size: 14.5px; font-weight: 500; letter-spacing: -.02em; color: #D6D6E4; white-space: nowrap; }
@@ -7737,3 +7737,13 @@ html:not([data-skin]) .typemenu #themeSeg button:nth-child(n+4) { border-top: 1p
 .hm-find .lib-search { max-width: 420px; }
 .hm-find .lib-search input { flex: 1; width: 100%; min-width: 0; }
 @media (max-width: 760px) { .hm-find .lib-search { max-width: none; } }
+
+/* ---------------------------------------------------------------- Room for the Mac's red, yellow and green buttons (Jan 2)
+   The space above the sidebar's name is a see-through border, not padding: what scrolls is cut off below it, so the
+   name and the tabs never slide under the buttons. Outlines on .rail must be outer shadows (an inset one would draw
+   a line under the buttons). The buttons' own place is trafficLightPosition in tauri.conf.json. */
+@media (min-width: 761px) {
+  html:not(.ios) .rail, html[data-skin="midnight"]:not(.ios) .rail { border-top: var(--top) solid transparent; padding-top: 0; }
+  /* icons only: wide enough to hold the three buttons, 20 to 80 px from the window's edge */
+  html:not(.ios) body.rail-slim:not(.app-myday) .app { grid-template-columns: 90px minmax(0, 1fr); }
+}
