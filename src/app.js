@@ -16,8 +16,8 @@
     const exp = document.querySelector('#settingsPanel .set-group:has(#expList) h3'); if (exp) exp.textContent = 'Your planner';
     // one Settings in the planner app: the planner's own settings come first (David, Dec 5)
     const plG = exp?.closest('.set-group'), firstG = document.querySelector('#settingsPanel .set-group'); if (plG && firstG && plG !== firstG) firstG.before(plG);
-    // My Day's own theme, Dusk, takes Indigo's place (David, Jan 1: "indigo is not the best theme for a planner")
-    document.querySelectorAll('button[data-theme="indigo"]').forEach(b => { b.dataset.theme = 'dusk'; b.textContent = 'Dusk'; });
+    // My Day's own theme, Clay, takes Indigo's place (David, Jan 1: "indigo is not the best theme for a planner")
+    document.querySelectorAll('button[data-theme="indigo"]').forEach(b => { b.dataset.theme = 'clay'; b.textContent = 'Clay'; });
     const syncNote = document.getElementById('syncBtn')?.nextElementSibling; if (syncNote) syncNote.textContent = 'Your planner pages, goals, rituals and projects through iCloud Drive';
     // no Journal or markets in the planner app
     const look = document.querySelector('#settingsPanel .set-theme > span'); if (look) look.textContent = 'System follows your device’s light or dark setting. Each device keeps its own.';
@@ -15080,16 +15080,16 @@
     const base = { ...TYPE_DEFAULT, font: 'serif', ui: 1, ...(window.innerWidth >= 1700 ? { size: Math.max(TYPE_DEFAULT.size, 20) } : {}) };
     try { return { ...base, ...JSON.parse(localStorage.getItem('readerPrefs') || '{}') }; } catch { return base; }
   })();
-  if (MYDAY_APP && typePrefs.theme === 'indigo') typePrefs.theme = 'dusk'; // My Day 1.0.3 test builds had Indigo
+  if (MYDAY_APP && typePrefs.theme === 'indigo') typePrefs.theme = 'clay'; // My Day 1.0.3 test builds had Indigo
   const WIDTHS = { narrow: ['58ch', '680px'], medium: ['68ch', '760px'], wide: ['82ch', '920px'] };
-  const SKINS = ['midnight', 'indigo', 'dusk'];
+  const SKINS = ['midnight', 'indigo', 'clay'];
   function applyType() {
     const root = document.documentElement;
     root.style.setProperty('--read-size', typePrefs.size + 'px');
     root.style.setProperty('--measure', WIDTHS[typePrefs.width][0]);
     root.style.setProperty('--reader-max', WIDTHS[typePrefs.width][1]);
-    if (typePrefs.theme === 'auto') root.removeAttribute('data-theme'); else root.dataset.theme = SKINS.includes(typePrefs.theme) ? 'dark' : typePrefs.theme;
-    if (SKINS.includes(typePrefs.theme)) root.dataset.skin = typePrefs.theme; else root.removeAttribute('data-skin'); // Midnight, Indigo and Dusk = Dark + a skin on top
+    if (typePrefs.theme === 'auto') root.removeAttribute('data-theme'); else root.dataset.theme = typePrefs.theme === 'clay' ? 'sepia' : SKINS.includes(typePrefs.theme) ? 'dark' : typePrefs.theme;
+    if (SKINS.includes(typePrefs.theme)) root.dataset.skin = typePrefs.theme; else root.removeAttribute('data-skin'); // Midnight and Indigo = Dark + a skin on top; Clay = Sepia + a skin
     root.dataset.readFont = typePrefs.font;
     const zoomed = root.style.zoom; root.style.zoom = typePrefs.ui === 1 ? '' : String(typePrefs.ui); // text size for the whole app
     if (root.style.zoom !== zoomed && S.view === 'videos') setTimeout(renderList, 0); // a picked day moves beside the calendar, or under it
@@ -22222,7 +22222,7 @@
     const pts = jnPlaced(jnFiltered()), w = box.clientWidth, h = box.clientHeight;
     if (!JN.map) JN.map = jnMapFit(pts, w, h);
     const { z, lat, lon } = JN.map, [cx, cy] = jnProj(lat, lon, z), left = cx - w / 2, top = cy - h / 2;
-    const dark = !!document.documentElement.dataset.skin || matchMedia('(prefers-color-scheme: dark)').matches;
+    const dark = (document.documentElement.dataset.skin && document.documentElement.dataset.theme === 'dark') || matchMedia('(prefers-color-scheme: dark)').matches;
     const style = dark ? 'dark_all' : 'rastertiles/voyager', n = 2 ** z;
     let tiles = '';
     for (let tx = Math.floor(left / JN_TILE); tx <= Math.floor((left + w) / JN_TILE); tx++)
@@ -23004,7 +23004,7 @@
   // ---- Jump to anything: ⌘K (Mac, iPad with a keyboard) or More › the box at the top (iPhone). One box finds tabs,
   // writers you follow, stories, and things to do, settings included.
   const JP = { sel: 0, rows: [] };
-  const jpThemes = [['light', 'Light'], ['dark', 'Dark'], ['sepia', 'Sepia'], ['midnight', 'Midnight'], MYDAY_APP ? ['dusk', 'Dusk'] : ['indigo', 'Indigo'], ['auto', 'System']];
+  const jpThemes = [['light', 'Light'], ['dark', 'Dark'], ['sepia', 'Sepia'], ['midnight', 'Midnight'], MYDAY_APP ? ['clay', 'Clay'] : ['indigo', 'Indigo'], ['auto', 'System']];
   function jumpActions() {
     const mac = !IOS, have = new Set(tbAll().map(it => it.view));
     const a = [
