@@ -5756,6 +5756,7 @@ body.app-myday #setExp,
 body.app-myday #expList li[data-exp="email"],
 body.app-myday .set-group:has(#importBtn),
 body.app-myday .set-group:has(#marketsBtn),
+body.app-myday #expList li:has(#mydayBtn),
 body.app-myday .set-list li:has(#muteBtn),
 body.app-myday .set-list li:has(#rulesBtn),
 body.app-myday .set-list li:has(#yearBtn),
@@ -5793,7 +5794,13 @@ body.app-myday .md-nav button[aria-current="true"] svg { color: var(--accent); }
 @media (max-width: 760px) {
   body.app-myday .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
   body.app-myday .rail { display: none !important; }
+  /* a narrow Mac window: the header starts under the window's own buttons and drag strip, so Settings can be clicked */
+  html:not(.ios) body.app-myday .listtop { padding-top: calc(var(--titlebar) + 6px); }
 }
+/* Daily reminders in Settings: the words on one line, the time beside them */
+#setNudge .mh-nudge { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+#setNudge .mh-nudge input[type="time"] { width: auto; flex: none; margin: 0; padding: 5px 8px; font-size: 14px; }
+#setNudge .note { margin: 8px 0 0; font-size: 13px; }
 #mdBuyPanel #mdbMsg:empty { display: none; }
 /* Schedule heading on a phone: the hours and "Show my calendar" wrap instead of running off the screen (Dec 5) */
 .ag-sched .ag-lab { flex-wrap: wrap; row-gap: 6px; }

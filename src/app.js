@@ -23,7 +23,17 @@
     const look = document.querySelector('#settingsPanel .set-theme > span'); if (look) look.textContent = 'System follows your device’s light or dark setting. Each device keeps its own.';
     const day = document.getElementById('dayBtn'); if (day) { day.textContent = 'Calendar and reminders'; day.nextElementSibling.textContent = 'Events and reminders on your planner, and which reminders list your tasks go into'; }
     const gr = document.getElementById('mdGuideRow'); if (gr) gr.hidden = false;
-    const mh = document.getElementById('mydayBtn'); if (mh) { mh.textContent = 'Planner'; mh.nextElementSibling.textContent = 'Your goals, rituals and what shows on your days'; }
+    // one Settings button (David, Jan 1: "There are two settings buttons. Can they be combined?"): what was behind
+    // "Planner" and the page's own gear is listed right here, with the daily reminders under it
+    const mh = document.getElementById('mydayBtn')?.closest('li');
+    if (mh) {
+      mh.hidden = true;
+      mh.insertAdjacentHTML('beforebegin', `<li><button class="set-item" type="button" data-mdset="setup">Set up My Day</button><span>A few goals, your rituals and the hours of your day, step by step</span></li>
+        <li><button class="set-item" type="button" data-mdset="compass">Goals</button><span>Your goals for this season and why they matter</span></li>
+        <li><button class="set-item" type="button" data-mdset="rituals">Rituals</button><span>Morning, workday and evening rituals, with how long each takes</span></li>`);
+      if (gr) mh.parentElement.append(gr); // the guide goes last
+      plG?.insertAdjacentHTML('afterend', '<section class="set-group"><h3>Daily reminders</h3><div id="setNudge"></div></section>');
+    }
   }
   // Ask for the stories saved on this device first thing, before the many other launch requests (accounts, mail,
   // weather…), so they're first in line and show at once. load() picks this up the first time.
@@ -7593,7 +7603,7 @@
       el.onclick = e => {
         const b = e.target.closest('[data-mds]'); if (!b) return; const k = b.dataset.mds;
         if (k === 'rit') { const set = st[b.dataset.k]; set.has(b.dataset.t) ? set.delete(b.dataset.t) : set.add(b.dataset.t); paint(); }
-        if (k === 'skip') { if (step) { step--; paint(); } else { el.hidden = true; S.prefs.mdSetup = 1; savePrefs(); status('You can do this any time: Settings › Planner › Set up My Day.'); } }
+        if (k === 'skip') { if (step) { step--; paint(); } else { el.hidden = true; S.prefs.mdSetup = 1; savePrefs(); status('You can do this any time: Settings › Set up My Day.'); } }
         if (k === 'next') { if (step < 2) { step++; paint(); setTimeout(() => el.querySelector('input, button.mds-chip')?.focus(), 0); } else finish(el); }
       };
       el.oninput = e => { const t = e.target; if (t.dataset.mds === 'goal') st.goals[Number(t.dataset.n)] = t.value; };
@@ -7632,7 +7642,7 @@
   if (MYDAY_APP) {
     $('mdBuyBtn')?.addEventListener('click', () => { $('settingsPanel').hidden = true; openMdBuy(); });
     // while locked, the planner behind the sheet can be seen but not used
-    const guard = e => { if (mdbLocked() && !e.target.closest('#mdBuyPanel, #settingsPanel, [data-mkurl]')) { e.preventDefault(); e.stopPropagation(); openMdBuy(); } };
+    const guard = e => { if (mdbLocked() && (!e.target.closest('#mdBuyPanel, #settingsPanel, [data-mkurl]') || e.target.closest('[data-mdset], #setNudge'))) { e.preventDefault(); e.stopPropagation(); openMdBuy(); } };
     document.addEventListener('click', guard, true); document.addEventListener('keydown', e => { if (mdbLocked() && !e.target.closest?.('#mdBuyPanel')) guard(e); }, true);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) mdbRefresh(); });
     paintMdbRow();
@@ -7923,7 +7933,7 @@
     if (!confirm(`Remove all ${u.count} saved episodes and videos (${mb(u.bytes)}) from this ${deviceName()}? You can save them again any time.`)) return;
     await invoke('offline_clear').catch(e => status(msg(e), true)); OFF.map = {}; OFF.save(); renderList(); status('Removed everything saved for offline.');
   });
-  $('settingsBtn').onclick = () => { paintShowSettings(); paintOfflineSetting(); $('setVer').textContent = APP.version ? `${MYDAY_APP ? 'My Day' : 'The Reading Room'} ${APP.version}` : ''; $('settingsPanel').hidden = false; $('settingsPanel').querySelector('.sheet').scrollTop = 0; $('settingsDone').focus({ preventScroll: true }); };
+  $('settingsBtn').onclick = () => { paintShowSettings(); paintSetNudge(); paintOfflineSetting(); $('setVer').textContent = APP.version ? `${MYDAY_APP ? 'My Day' : 'The Reading Room'} ${APP.version}` : ''; $('settingsPanel').hidden = false; $('settingsPanel').querySelector('.sheet').scrollTop = 0; $('settingsDone').focus({ preventScroll: true }); };
   $('settingsPanel').addEventListener('mousedown', e => { if (e.target.id === 'settingsPanel') closeSettings(); });
   $('settingsDone').onclick = e => { e.stopPropagation(); closeSettings(); };
   // Help and feedback: GitHub issues (the app has no server or mail of its own), the App Store's review page, the support page
@@ -16799,7 +16809,7 @@
       <span class="dp-size" role="group" aria-label="Text size"><button type="button" class="s" data-pl="zoom" data-n="-1" title="Smaller text (⌘−)" aria-label="Smaller text"${plZoom() <= DP_ZOOM[0] ? ' disabled' : ''}>A</button><button type="button" class="l" data-pl="zoom" data-n="1" title="Bigger text (⌘+)" aria-label="Bigger text"${plZoom() >= DP_ZOOM[DP_ZOOM.length - 1] ? ' disabled' : ''}>A</button></span>
       ${t === 'day' || t === 'week' ? `<button type="button" class="dp-tl dp-print" data-pl="print" title="Print this ${t === 'week' ? 'week’s review' : 'day'} (⌘P)" aria-label="Print this ${t === 'week' ? 'week’s review' : 'day'}"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/></svg></button>` : ''}
       ${t === 'day' ? '<button type="button" class="dp-tl dp-find" data-pl="find" title="Search past days" aria-label="Search past days"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg></button>' : ''}
-      <button type="button" class="dp-tl dp-set" data-md="settings" title="My Day settings">${ICONS.gear || ''}<span>Settings</span></button></div>`;
+      ${MYDAY_APP ? '' : `<button type="button" class="dp-tl dp-set" data-md="settings" title="My Day settings">${ICONS.gear || ''}<span>Settings</span></button>`}</div>`;
   }
   // My Day app with sync off: one line, until it's on or you say no
   const plSyncNudge = () => !MYDAY_APP || !sync || sync.on || store.get('mdSyncNo') || DP.off ? ''
@@ -18377,7 +18387,7 @@
       } catch (err) { delete dd.mk[id]; savePrefs(); mdRender(); status(msg(err), true); }
       return;
     }
-    if (k === 'addat') { if (e.target.closest('input')) return; if (!dayPrefs().cal) { status('Turn on Calendar in My Day settings to add events here.', true); return; } DP.addAt = Number(b.dataset.h); mdRender(); setTimeout(() => document.querySelector('[data-dp-in="ev"]')?.focus(), 0); return; }
+    if (k === 'addat') { if (e.target.closest('input')) return; if (!dayPrefs().cal) { status(`Turn on Calendar in ${MYDAY_APP ? 'Settings › Calendar and reminders' : 'My Day settings'} to add events here.`, true); return; } DP.addAt = Number(b.dataset.h); mdRender(); setTimeout(() => document.querySelector('[data-dp-in="ev"]')?.focus(), 0); return; }
     if (k === 'journal') { dayOne(eveningPage(), 'Evening'); return; }
     if (k === 'plus15') { const s = Number(b.dataset.s), en = Number(b.dataset.e); try { plKeepMove(b.dataset.id, s, s, en + 900); await invoke('event_move', { id: b.dataset.id, was: s, start: s, end: en + 900 }); status('15 more minutes, in Calendar too.'); plRefresh(); } catch (err) { status(msg(err), true); } return; }
     if (k === 'woff') { DP.woff = n === 0 ? 0 : (DP.woff || 0) + n; mdRender(); return; }
@@ -18643,7 +18653,7 @@
         await invoke('reminder_due', { id: g.un.dataset.plu, due: g.to.s, timed: true });
         status(`It’s on the day at ${hm(g.to.s)}, with a reminder then.`);
       } else if (g.inGrid) {
-        if (!dayPrefs().cal) { status('Turn on Calendar in My Day settings to add events here.', true); return; }
+        if (!dayPrefs().cal) { status(`Turn on Calendar in ${MYDAY_APP ? 'Settings › Calendar and reminders' : 'My Day settings'} to add events here.`, true); return; }
         DP.newEv = g.to; mdRender(); setTimeout(() => document.querySelector('[data-dp-in="newev"]')?.focus(), 0); return;
       }
       plRefresh();
@@ -19634,7 +19644,20 @@
     invoke('nudge_set', { id: 'md-win', title: 'Write your win', body: 'What went right today? Tick off your evening ritual too.', hour: ph || 21, minute: pm || 0, on: !!n.pm.on }).catch(() => {});
   }
   setTimeout(() => { if (store.get('mdNudge')) mdNudgeApply(); }, 4000);
+  const mdNudgeHtml = () => { const n = mdNudge(); return `<label class="c-net mh-nudge"><input type="checkbox" id="mhAm"${n.am.on ? ' checked' : ''}>Remind me to plan my day at <input type="time" id="mhAmT" class="n-field" value="${esc(n.am.t)}"></label>
+      <label class="c-net mh-nudge"><input type="checkbox" id="mhPm"${n.pm.on ? ' checked' : ''}>Remind me to write my win at <input type="time" id="mhPmT" class="n-field" value="${esc(n.pm.t)}"></label>
+      <p class="note">A notification on this ${IOS ? 'iPhone or iPad' : 'Mac'} each day. The first time, it asks you to allow notifications. Set each device on its own.</p>`; };
+  function mdNudgeSave() { const n0 = JSON.stringify(mdNudge()), n = { am: { on: $('mhAm').checked, t: $('mhAmT').value || '08:00' }, pm: { on: $('mhPm').checked, t: $('mhPmT').value || '21:00' } }; if (JSON.stringify(n) !== n0) { store.set('mdNudge', JSON.stringify(n)); mdNudgeApply(); if (n.am.on || n.pm.on) status('Daily reminder set on this device.'); } }
+  // The My Day app keeps all of this in its one Settings sheet
+  function paintSetNudge() { const el = $('setNudge'); if (el) el.innerHTML = mdNudgeHtml(); }
+  $('setNudge')?.addEventListener('change', mdNudgeSave);
+  if (MYDAY_APP) $('settingsPanel').addEventListener('click', e => {
+    const k = e.target.closest('[data-mdset]')?.dataset.mdset; if (!k) return;
+    closeSettings();
+    if (k === 'setup') openMdSetup(); else if (k === 'rituals') openCompass('rituals'); else openCompass();
+  });
   function openMydaySettings() {
+    if (MYDAY_APP) { $('settingsBtn').click(); return; }
     const u = mdUntil();
     const el = sheet('mydaySetPanel', `<h2>My Day settings</h2>
       <p>My Day is the page for your day: what’s coming up, your to-dos, goals and rituals.</p>
@@ -19651,12 +19674,10 @@
         <li${MYDAY_APP ? ' hidden' : ''}><button class="set-item" type="button" data-mh="markets">Markets</button><span>The stocks and coins you follow, on Today (and on My Day if you turn it on)</span></li>
       </ul>
       <h3 class="mk-h">Daily reminders</h3>
-      ${(() => { const n = mdNudge(); return `<label class="c-net mh-nudge"><input type="checkbox" id="mhAm"${n.am.on ? ' checked' : ''}>Remind me to plan my day at <input type="time" id="mhAmT" class="n-field" value="${esc(n.am.t)}"></label>
-      <label class="c-net mh-nudge"><input type="checkbox" id="mhPm"${n.pm.on ? ' checked' : ''}>Remind me to write my win at <input type="time" id="mhPmT" class="n-field" value="${esc(n.pm.t)}"></label>`; })()}
-      <p class="note">A notification on this ${IOS ? 'iPhone or iPad' : 'Mac'} each day. The first time, it asks you to allow notifications. Set each device on its own.</p>
+      ${mdNudgeHtml()}
       <p class="note"${MYDAY_APP ? ' hidden' : ''}>Don’t need My Day? Turn it off in Settings › Show in the sidebar. Nothing is deleted. <button class="b-link" type="button" data-mh="settings">Open Settings</button></p>
       <div class="row sheet-foot"><button class="btn primary" type="button" id="mhDone">Done</button></div>`, 'My Day settings');
-    const save = () => { const n0 = JSON.stringify(mdNudge()), n = { am: { on: $('mhAm').checked, t: $('mhAmT').value || '08:00' }, pm: { on: $('mhPm').checked, t: $('mhPmT').value || '21:00' } }; if (JSON.stringify(n) !== n0) { store.set('mdNudge', JSON.stringify(n)); mdNudgeApply(); if (n.am.on || n.pm.on) status('Daily reminder set on this device.'); } S.prefs.mydayMorning = $('mhMorning').checked; S.prefs.mydayUntil = Number($('mhUntil').value) || 10; $('mhUntil').disabled = !$('mhMorning').checked; savePrefs(); if (S.view === 'myday') mdRender(); };
+    const save = () => { mdNudgeSave(); S.prefs.mydayMorning = $('mhMorning').checked; S.prefs.mydayUntil = Number($('mhUntil').value) || 10; $('mhUntil').disabled = !$('mhMorning').checked; savePrefs(); if (S.view === 'myday') mdRender(); };
     el.onchange = save;
     el.onclick = e => {
       const b = e.target.closest('[data-mh]'); if (!b) return;
