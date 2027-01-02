@@ -17,7 +17,6 @@ NEW EVERYWHERE
 - Books: search the Library of Congress for free scanned books and read them here. Type and press Return.
 - Indigo: a new dark theme, navy and violet, with its own app icon, and no green left in the Journal. Settings › Appearance.
 - Click a blogger's name above a post: their card shows your past conversations, and Message privately writes to them by Bluesky (Plus) or email.
-- The sidebar's dots and fold arrows line up.
 - Videos is much shorter: what's live, the calendar and a small channel search share one box. Your channels is one line above your videos. Tap one to see only its videos.
 - A channel's page shows Telegram and Patreon buttons when the channel gives those addresses.
 - Settings is in sections that open and close, with Start simple at the top.
@@ -25,14 +24,15 @@ NEW EVERYWHERE
 - Read later and Annotated glow softly while something is waiting there.
 - Fellow readers explains what being on the list gets you.
 - Journal pages no longer fill in a goals list.
-- iPhone: the tab bar no longer covers the end of the Share menu.
 
 ON THE MAC
+- The red, yellow and green window buttons have room around them, and the sidebar no longer slides under them.
 - A note slides straight out of the app with no stop at the edge, into its own window. Back in the app returns it.
 - With the sidebar shrunk to icons (iPad too), folded groups stay folded.
 - Arrow keys no longer type empty squares in text boxes.
 
 PLEASE TRY
+- Mac: do the window buttons sit well in the corner, with the sidebar wide and shrunk to icons?
 - WordPress tab: are the recent comments right? Reply to one.
 - Café: does the sidebar's number equal the numbers on its two tabs?
 - Journal: open On this day. Do the pictures look right, and does looking leave every entry unchanged?
@@ -43,10 +43,8 @@ PLEASE TRY
 - On a blogger's card, are your past conversations right? Before you send a private message, is the address under their name really theirs?
 - Mac: drag a note by its top past the edge of the app. Does it slide out without a stop, and can you type right away?
 - Videos: tap a channel in the line above your videos, then All channels. Is this easier to use?
-- Settings: can you find what you're looking for?
 - Share a story to Tumblr. Does the post have the story's title and picture?
 - Write a note about a story that has a picture and post it to your site and Tumblr. Does the link card on Tumblr show the picture?
 - Café, You: open the profile of someone who replied while you're writing back. Is your reply still there after?
-- Fold Library, then shrink the sidebar to icons. Does it stay folded?
 
 Tell us what you find: readingroomapp.com/support
