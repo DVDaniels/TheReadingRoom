@@ -1,12 +1,12 @@
 Version 1.4.8 (test build). A shorter Videos page, tidier Settings, and a note that slides out of the app.
 
 NEW EVERYWHERE
-- Café: the round arrow works wherever you press it. It turns while it checks, then shows a tick.
+- Café: the top card says how many posts are unread. Press it to go to each one. Mark all as read now clears them all.
+- Café: names, buttons and titles no longer overlap at in-between window sizes. The tabs sit under the title.
 - WordPress tab: Recent comments beside your drafts. Reply, approve or mark as spam right there.
-- Journal, On this day: on the Mac, long entries scroll in their own tile.
 - Café: the card at the top counts only new replies to you, and opens them.
 - YouTube videos no longer say Liked or Reposted when you liked or reposted a different one.
-- Café: the numbers on the sidebar and tabs match what you can see. Comments and likes from elsewhere get a button to the original, like See it on Bluesky.
+- Café: comments and likes from elsewhere get a button to the original, like See it on Bluesky.
 - Mac: in Videos, All channels has a ♪ Music switch that lists only the channels you marked as music. See their videos plays just those.
 - Today has one search box instead of two.
 - Books: the Library of Congress search is on Home too, and the magnifier searches books.
@@ -32,9 +32,9 @@ ON THE MAC
 - Arrow keys no longer type empty squares in text boxes.
 
 PLEASE TRY
-- Café: press the round arrow on each tab. Does it turn, then show a tick?
+- Café: press "unread posts" on the top card. Does it take you there? After Mark all as read, does the number stay at zero?
+- Mac: on Café, Following, drag the window wider and narrower. Does anything overlap?
 - WordPress tab: are the recent comments right? Reply to one.
-- Café: does the sidebar's number equal the numbers on its two tabs?
 - Journal: open On this day. Do the pictures look right, and does looking leave every entry unchanged?
 - Café, You: click a few names. Is your history with each person right?
 - Books, Library: search for thoreau and open a scan. Does it open again with Wi-Fi off?
