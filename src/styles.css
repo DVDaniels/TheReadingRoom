@@ -7445,12 +7445,13 @@ html:not([data-skin]) .typemenu #themeSeg button:nth-child(n+4) { border-top: 1p
 
 /* ---------------------------------------------------------------- Clay (David, Jan 1): My Day's own theme, a paper planner in
    its cover. The sidebar is the cover, in the darker colors of My Day's TestFlight header (plum into terracotta); the pages
-   are Sepia's paper, and the page you're on is a paper tab on the cover. An iPhone has no sidebar, so there the cover is the top.
+   are Sepia's paper lying on it, and the page you're on has a paper label in the sidebar.
    Sits on top of Sepia (data-theme="sepia" + data-skin="clay"). Only My Day offers it. */
 html[data-skin="clay"] {
   --bg: #F4ECD8; --surface: #FFFBF2; --ink: #33261F; --muted: #756250; --line: #E6D9BC;
   --accent: #A4502F; --accent-soft: #F5DFC6; --on-accent: #FFFFFF; --saved: #B5761B; --danger: #B3321F; --mark: #F8D9A8; --mark-ink: #33261F;
-  --ag-done: #F3B65C; --cover: #4B3D44; --cover-lo: #8A5A4B;
+  --ag-done: #F3B65C; --cover: #46393F; --cover-lo: #8A5A4B;
+  --cover-g: linear-gradient(180deg, var(--cover) 150px, #664B4B 58%, var(--cover-lo)); /* one gradient, top to bottom, for the sidebar and behind the page */
 }
 html[data-skin="clay"] .btn { border-radius: 999px; }
 html[data-skin="clay"] .dp.myday { --ag-bg: #FFFBF2; --ag-ink: #33261F; --ag-mute: #756250; --ag-faint: #86725B; --ag-rule: #EFE5D2; --ag-tile: #F8F0E0; --ag-tile2: #F3E8D4; --ag-tile3: #EEDFC6; --ag-dash: #DCCDB0; --ag-box: #C4AE8E; --ag-hr: #F3EBDB; --ag-hrh: #FBF5EA; --ag-soft: #54452F; --ag-gold: #A4502F; --ag-violet: #8A4F66; }
@@ -7459,7 +7460,7 @@ html[data-skin="clay"] .dp.myday :is(.dp-today, .dp-weeks i.on, .ag-gview button
 html[data-skin="clay"] .ag-how li::before { color: #fff; }
 html[data-skin="clay"] .dp-holc b { color: #A4502F !important; }
 /* the cover */
-html[data-skin="clay"] .rail { background: linear-gradient(168deg, var(--cover), #664B4B 52%, var(--cover-lo)); border-right: 0; box-shadow: inset -14px 0 18px -14px rgba(30, 16, 18, .55);
+html[data-skin="clay"] .rail { background: var(--cover-g); border-right: 0; box-shadow: inset -14px 0 18px -14px rgba(30, 16, 18, .55);
   --ink: #FBF1E4; --muted: #E6D3C6; --accent: #FFC98F; --accent-soft: rgba(255, 244, 228, .14); --line: rgba(255, 244, 228, .22); color: var(--ink); }
 html[data-skin="clay"] .rail .brand svg { color: #F9B66B; }
 @media (min-width: 761px) {
@@ -7468,16 +7469,13 @@ html[data-skin="clay"] .rail .brand svg { color: #F9B66B; }
   html[data-skin="clay"] .md-nav > button[aria-current="true"] svg { color: #A4502F; }
   html[data-skin="clay"] #mdNav { margin-top: 24px; }
 }
-/* ...and it runs across the top, edge to edge, pinned above the page. Wider than the page so it reaches both edges whatever
-   the window's width; the colors run from the page's left edge to its right */
-/* the same colors carry on behind the page, a little deeper toward the bottom, so the paper lies on the open cover */
-html[data-skin="clay"] main { overflow-x: hidden; background: linear-gradient(180deg, transparent 140px, rgba(38, 22, 26, .38)), linear-gradient(90deg, var(--cover), #664B4B 55%, var(--cover-lo)); }
+/* ...and it runs across the top, edge to edge, pinned above the page: the gradient's own dark start, so there's no seam */
+/* the same gradient carries on behind the page, so the paper lies on the open cover */
+html[data-skin="clay"] main { overflow-x: hidden; background: var(--cover-g); }
 html[data-skin="clay"] main .dp.myday { box-shadow: 0 2px 4px rgba(30, 16, 18, .25), 0 22px 44px -18px rgba(20, 10, 12, .6); }
 html[data-skin="clay"] .listtop.stuck { border-bottom-color: transparent; } html[data-skin="clay"] .listtop.stuck::before { box-shadow: 0 8px 18px -8px rgba(20, 10, 12, .55); }
 html[data-skin="clay"] .listtop { background: none; box-shadow: none; isolation: isolate; margin-bottom: 16px; padding-bottom: 16px; }
-html[data-skin="clay"] .listtop::before { content: ""; position: absolute; z-index: -1; inset: 0 -100vmax; --half: 50vw;
-  background: linear-gradient(90deg, var(--cover) calc(50% - var(--half)), #664B4B calc(50% + var(--half) * .1), var(--cover-lo) calc(50% + var(--half))); }
-@media (min-width: 761px) { html[data-skin="clay"] .listtop::before { --half: calc(50vw - 116px); } }
+html[data-skin="clay"] .listtop::before { content: ""; position: absolute; z-index: -1; inset: 0 -100vmax; background: var(--cover); }
 html[data-skin="clay"] .listtop .head { --muted: #EBDACE; --ink: #FFF6EA; color: var(--ink); }
 html[data-skin="clay"] .listtop .head .btn { background: rgba(255, 244, 228, .16); border-color: transparent; color: #FFF6EA; }
 html[data-skin="clay"] .listtop .head .btn:hover { background: rgba(255, 244, 228, .28); }
