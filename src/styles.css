@@ -7463,17 +7463,22 @@ html[data-skin="clay"] .rail { background: linear-gradient(168deg, var(--cover),
   --ink: #FBF1E4; --muted: #E6D3C6; --accent: #FFC98F; --accent-soft: rgba(255, 244, 228, .14); --line: rgba(255, 244, 228, .22); color: var(--ink); }
 html[data-skin="clay"] .rail .brand svg { color: #F9B66B; }
 @media (min-width: 761px) {
-  /* the page you're on: a paper tab that runs off the cover's edge onto the page */
-  html[data-skin="clay"] .md-nav > button[aria-current="true"] { background: var(--bg); color: #8E4226; width: calc(100% + 20px); border-radius: 10px 0 0 10px; box-shadow: -2px 2px 8px -3px rgba(30, 16, 18, .45); }
+  /* the page you're on: a paper label on the cover */
+  html[data-skin="clay"] .md-nav > button[aria-current="true"] { background: #FFFBF2; color: #8E4226; box-shadow: 0 2px 8px -3px rgba(30, 16, 18, .5); }
   html[data-skin="clay"] .md-nav > button[aria-current="true"] svg { color: #A4502F; }
-  html[data-skin="clay"] .rail-slim .md-nav > button[aria-current="true"] { width: 100%; border-radius: 10px; }
+  html[data-skin="clay"] #mdNav { margin-top: 24px; }
 }
-@media (max-width: 760px) {
-  html[data-skin="clay"] main { overflow-x: hidden; }
-  html[data-skin="clay"] .listtop { background: none; box-shadow: none; isolation: isolate; margin-bottom: 14px; padding-bottom: 16px; }
-  html[data-skin="clay"] .listtop::before { content: ""; position: absolute; z-index: -1; inset: 0 -4vw; background: linear-gradient(100deg, var(--cover), #664B4B 45%, var(--cover-lo)); }
-  html[data-skin="clay"] .listtop .head { --muted: #EBDACE; --ink: #FFF6EA; color: var(--ink); }
-  html[data-skin="clay"] .listtop .head .btn { background: rgba(255, 244, 228, .16); border-color: transparent; color: #FFF6EA; }
-  html[data-skin="clay"] #viewTitle .sun { color: #F9B66B; }
-}
-@media (min-width: 761px) { html[data-skin="clay"] #viewTitle .sun { color: #A4502F; } }
+/* ...and it runs across the top, edge to edge, pinned above the page. Wider than the page so it reaches both edges whatever
+   the window's width; the colors run from the page's left edge to its right */
+/* the same colors carry on behind the page, a little deeper toward the bottom, so the paper lies on the open cover */
+html[data-skin="clay"] main { overflow-x: hidden; background: linear-gradient(180deg, transparent 140px, rgba(38, 22, 26, .38)), linear-gradient(90deg, var(--cover), #664B4B 55%, var(--cover-lo)); }
+html[data-skin="clay"] main .dp.myday { box-shadow: 0 2px 4px rgba(30, 16, 18, .25), 0 22px 44px -18px rgba(20, 10, 12, .6); }
+html[data-skin="clay"] .listtop.stuck { border-bottom-color: transparent; } html[data-skin="clay"] .listtop.stuck::before { box-shadow: 0 8px 18px -8px rgba(20, 10, 12, .55); }
+html[data-skin="clay"] .listtop { background: none; box-shadow: none; isolation: isolate; margin-bottom: 16px; padding-bottom: 16px; }
+html[data-skin="clay"] .listtop::before { content: ""; position: absolute; z-index: -1; inset: 0 -100vmax; --half: 50vw;
+  background: linear-gradient(90deg, var(--cover) calc(50% - var(--half)), #664B4B calc(50% + var(--half) * .1), var(--cover-lo) calc(50% + var(--half))); }
+@media (min-width: 761px) { html[data-skin="clay"] .listtop::before { --half: calc(50vw - 116px); } }
+html[data-skin="clay"] .listtop .head { --muted: #EBDACE; --ink: #FFF6EA; color: var(--ink); }
+html[data-skin="clay"] .listtop .head .btn { background: rgba(255, 244, 228, .16); border-color: transparent; color: #FFF6EA; }
+html[data-skin="clay"] .listtop .head .btn:hover { background: rgba(255, 244, 228, .28); }
+html[data-skin="clay"] #viewTitle .sun { color: #F9B66B; }
