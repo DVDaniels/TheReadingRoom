@@ -1417,6 +1417,8 @@ body.talk-view #feedBar { display: none; }
 .nb-open .nb-faces { margin: 14px 0 0; padding: 5px 4px 4px; gap: 4px 14px; }
 .nb-news { display: flex; flex-wrap: wrap; gap: 2px 8px; margin: 12px 0 0; padding-top: 11px; border-top: 1px solid color-mix(in srgb, var(--muted) 22%, transparent); font-size: 13px; color: var(--muted); }
 .nb-news button { all: unset; cursor: pointer; }
+/* the unread post the top card took you to */
+.nb-post.found { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 12px; }
 .nb-news button:hover, .nb-news button[aria-expanded="true"] { color: var(--ink); }
 .nb-open .nb-fav { box-shadow: 0 0 0 2px var(--accent-soft), 0 0 0 3px var(--line); }
 .nb-open .nb-face.new .nb-fav { box-shadow: 0 0 0 2px var(--accent-soft), 0 0 0 4px var(--accent); }
