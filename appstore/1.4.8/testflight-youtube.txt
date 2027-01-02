@@ -1,9 +1,9 @@
 Version 1.4.8, YouTube test build. Everything in the regular beta, plus YouTube for The Reading Room Plus.
 
 NEW EVERYWHERE
+- Café: the round arrow works wherever you press it. It turns while it checks, then shows a tick.
 - WordPress tab: Recent comments beside your drafts. Reply, approve or mark as spam right there.
 - Journal, On this day: on the Mac, long entries scroll in their own tile.
-- Today: the search no longer runs into the quote or your streak.
 - Café: the card at the top counts only new replies to you, and opens them.
 - Café: the numbers on the sidebar and tabs match what you can see. Comments and likes from elsewhere get a button to the original, like See it on Bluesky.
 - Books: the Library of Congress search is on Home too, and the magnifier searches books.
@@ -41,12 +41,11 @@ GOOD TO KNOW
 - The app checks your channels when it opens and every 15 minutes.
 
 PLEASE TRY
-- Mac: do the window buttons sit well in the corner, with the sidebar wide and shrunk to icons?
+- Café: press the round arrow on each tab. Does it turn, then show a tick?
 - WordPress tab: are the recent comments right? Reply to one.
 - Café: does the sidebar's number equal the numbers on its two tabs?
 - Journal: open On this day. Do the pictures look right, and does looking leave every entry unchanged?
 - Books, Library: search for thoreau and open a scan. Does it open again with Wi-Fi off?
-- Pick Indigo. Is any heading still green in the Journal?
 - Mac: drag a note by its top past the edge of the app. Does it slide out without a stop, and can you type right away?
 - Café, You: open the profile of someone who replied while you're writing back. Is your reply still there after?
 - Connect your channel. Do your numbers and video cards show on Home?
