@@ -4607,7 +4607,7 @@ body.jn-focus .journal .jn-read h4 { font-size: 1.1em; }
    One set of sizes for every tab. They're measured on the bar itself (the story column, or the article),
    not the window, so a sidebar or a reading pane beside it counts:
      Wide    900px and up   title, tabs and buttons on one line
-     Medium  600 to 899px   tabs move to their own line under the title, and never wrap: if they don't fit
+     Medium  600 to 899px   tabs move to their own line under the title (Café's always are), and never wrap: if they don't fit
                             they scroll sideways, with a fade on the side that has more
      Narrow  under 600px    search gets its own line; less-used buttons (Mark all read, Email settings)
                             go in a ••• More menu; buttons that have an icon show just the icon
@@ -4633,14 +4633,13 @@ body.jn-focus .journal .jn-read h4 { font-size: 1.1em; }
 .fade-l { -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to left, #000 calc(100% - 36px), transparent); }
 .fade-l.fade-r { -webkit-mask-image: linear-gradient(to right, transparent, #000 36px, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, transparent, #000 36px, #000 calc(100% - 36px), transparent); }
 
-/* Medium: Conversations' tabs go under the title; New note and refresh stay up top */
-@container bar (max-width: 899px) {
-  body.talk-view .head { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
-  body.talk-view .head .titleblock { grid-row: 1; grid-column: 1; }
-  .talk-head { display: contents; }
-  .talk-head .th-acts { grid-row: 1; grid-column: 2; align-self: center; }
-  .talk-head .ttabs { grid-row: 2; grid-column: 1 / -1; gap: 6px; }
-}
+/* Café's tabs go under the title; New note and refresh stay up top. At every size: the bar stops growing at 960px,
+   where the title, four tabs and New note never fit on one line (Search faded out at the edge). */
+body.talk-view .head { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+body.talk-view .head .titleblock { grid-row: 1; grid-column: 1; }
+.talk-head { display: contents; }
+.talk-head .th-acts { grid-row: 1; grid-column: 2; align-self: center; }
+.talk-head .ttabs { grid-row: 2; grid-column: 1 / -1; gap: 6px; }
 
 /* Narrow: search on its own line; Mark all read and the like in •••; Refresh as an icon */
 @container bar (max-width: 599px) {
