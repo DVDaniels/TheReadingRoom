@@ -4621,7 +4621,8 @@ body.jn-focus .journal .jn-read h4 { font-size: 1.1em; }
 .reader { container: rbar / inline-size; }
 .btn, .seg button, .ttabs button { white-space: nowrap; }
 #refresh .lbl { display: none; }
-#refresh.spinning svg { animation: rr-spin 1s linear infinite; }
+#refresh.spinning svg, #talkRefresh.spinning svg { animation: rr-spin 1s linear infinite; }
+#talkRefresh.checked { color: var(--accent); }
 #toolsMore[hidden], [data-more="always"] { display: none !important; }
 #moreMenu { min-width: 190px; }
 
