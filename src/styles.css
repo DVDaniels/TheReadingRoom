@@ -7443,30 +7443,37 @@ html:not([data-skin="indigo"]) .brief h2 em { font-style: normal; }
 html:not([data-skin]) .typemenu #themeSeg button:nth-child(n+4) { border-top: 1px solid var(--line); }
 @media (max-width: 560px) { html:not([data-skin]) .set-theme #setThemeSeg button:nth-child(n+4) { border-top: 1px solid var(--line); } .set-theme #setThemeSeg button:nth-child(4) { border-left: 0; } }
 
-/* ---------------------------------------------------------------- Clay (David, Jan 1): My Day's own theme, from its TestFlight
-   header, kept light and paper-like ("didn't want it to be so dark, maybe closer to the sepia look"). Dusty rose fading
-   into terracotta across the top, cream pages, terracotta and the compass's gold for what's lit.
+/* ---------------------------------------------------------------- Clay (David, Jan 1): My Day's own theme, a paper planner in
+   its cover. The sidebar is the cover, in the darker colors of My Day's TestFlight header (plum into terracotta); the pages
+   are Sepia's paper, and the page you're on is a paper tab on the cover. An iPhone has no sidebar, so there the cover is the top.
    Sits on top of Sepia (data-theme="sepia" + data-skin="clay"). Only My Day offers it. */
 html[data-skin="clay"] {
-  --bg: #F6EBDF; --surface: #FFF9F1; --ink: #35272A; --muted: #75605C; --line: #E9D8C8;
-  --accent: #A4502F; --accent-soft: #F7DDCB; --on-accent: #FFFFFF; --saved: #B5761B; --danger: #B3321F; --mark: #F8D9A8; --mark-ink: #35272A;
-  --ag-done: #F3B65C;
+  --bg: #F4ECD8; --surface: #FFFBF2; --ink: #33261F; --muted: #756250; --line: #E6D9BC;
+  --accent: #A4502F; --accent-soft: #F5DFC6; --on-accent: #FFFFFF; --saved: #B5761B; --danger: #B3321F; --mark: #F8D9A8; --mark-ink: #33261F;
+  --ag-done: #F3B65C; --cover: #4B3D44; --cover-lo: #8A5A4B;
 }
-html[data-skin="clay"] .rail { background: #FBF2E7; }
 html[data-skin="clay"] .btn { border-radius: 999px; }
-html[data-skin="clay"] .dp.myday { --ag-bg: #FFFAF3; --ag-ink: #35272A; --ag-mute: #75605C; --ag-faint: #846F68; --ag-rule: #F0E1D2; --ag-tile: #FAEFE3; --ag-tile2: #F6E5D6; --ag-tile3: #F2D9C6; --ag-dash: #DFC6B3; --ag-box: #C9A994; --ag-hr: #F5E9DC; --ag-hrh: #FCF4EA; --ag-soft: #5B4644; --ag-gold: #A4502F; --ag-violet: #8A4F66; }
+html[data-skin="clay"] .dp.myday { --ag-bg: #FFFBF2; --ag-ink: #33261F; --ag-mute: #756250; --ag-faint: #86725B; --ag-rule: #EFE5D2; --ag-tile: #F8F0E0; --ag-tile2: #F3E8D4; --ag-tile3: #EEDFC6; --ag-dash: #DCCDB0; --ag-box: #C4AE8E; --ag-hr: #F3EBDB; --ag-hrh: #FBF5EA; --ag-soft: #54452F; --ag-gold: #A4502F; --ag-violet: #8A4F66; }
 /* this accent is deep enough to need white on it */
 html[data-skin="clay"] .dp.myday :is(.dp-today, .dp-weeks i.on, .ag-gview button.on) { color: #fff !important; }
 html[data-skin="clay"] .ag-how li::before { color: #fff; }
 html[data-skin="clay"] .dp-holc b { color: #A4502F !important; }
-/* the header's own band, edge to edge, pinned above the page. Wider than the page so it reaches both edges whatever the
-   window's width; the colors run from the page's left edge to its right */
-html[data-skin="clay"] main { overflow-x: hidden; }
-html[data-skin="clay"] .listtop { background: none; isolation: isolate; margin-bottom: 18px; padding-bottom: 16px; }
-html[data-skin="clay"] .listtop::before { content: ""; position: absolute; z-index: -1; inset: 0 -100vmax; --half: 50vw;
-  background: linear-gradient(180deg, transparent, rgba(226, 138, 100, .2)), linear-gradient(90deg, #DCC5BE calc(50% - var(--half)), #E5C0AE calc(50% - var(--half) * .3), #E8AE91 calc(50% + var(--half) * .4), #E29A78 calc(50% + var(--half))); }
-@media (min-width: 761px) { html[data-skin="clay"] .listtop::before { --half: calc(50vw - 116px); } }
-html[data-skin="clay"] .listtop .head { --muted: #553E3C; --ink: #35272A; }
-html[data-skin="clay"] .listtop .head .btn { background: rgba(255, 249, 241, .6); border-color: transparent; color: #35272A; }
-html[data-skin="clay"] .listtop .head .btn:hover { background: rgba(255, 249, 241, .85); }
-html[data-skin="clay"] #viewTitle .sun { color: #A4502F; }
+/* the cover */
+html[data-skin="clay"] .rail { background: linear-gradient(168deg, var(--cover), #664B4B 52%, var(--cover-lo)); border-right: 0; box-shadow: inset -14px 0 18px -14px rgba(30, 16, 18, .55);
+  --ink: #FBF1E4; --muted: #E6D3C6; --accent: #FFC98F; --accent-soft: rgba(255, 244, 228, .14); --line: rgba(255, 244, 228, .22); color: var(--ink); }
+html[data-skin="clay"] .rail .brand svg { color: #F9B66B; }
+@media (min-width: 761px) {
+  /* the page you're on: a paper tab that runs off the cover's edge onto the page */
+  html[data-skin="clay"] .md-nav > button[aria-current="true"] { background: var(--bg); color: #8E4226; width: calc(100% + 20px); border-radius: 10px 0 0 10px; box-shadow: -2px 2px 8px -3px rgba(30, 16, 18, .45); }
+  html[data-skin="clay"] .md-nav > button[aria-current="true"] svg { color: #A4502F; }
+  html[data-skin="clay"] .rail-slim .md-nav > button[aria-current="true"] { width: 100%; border-radius: 10px; }
+}
+@media (max-width: 760px) {
+  html[data-skin="clay"] main { overflow-x: hidden; }
+  html[data-skin="clay"] .listtop { background: none; box-shadow: none; isolation: isolate; margin-bottom: 14px; padding-bottom: 16px; }
+  html[data-skin="clay"] .listtop::before { content: ""; position: absolute; z-index: -1; inset: 0 -4vw; background: linear-gradient(100deg, var(--cover), #664B4B 45%, var(--cover-lo)); }
+  html[data-skin="clay"] .listtop .head { --muted: #EBDACE; --ink: #FFF6EA; color: var(--ink); }
+  html[data-skin="clay"] .listtop .head .btn { background: rgba(255, 244, 228, .16); border-color: transparent; color: #FFF6EA; }
+  html[data-skin="clay"] #viewTitle .sun { color: #F9B66B; }
+}
+@media (min-width: 761px) { html[data-skin="clay"] #viewTitle .sun { color: #A4502F; } }
