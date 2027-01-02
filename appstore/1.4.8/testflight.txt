@@ -7,7 +7,7 @@ NEW EVERYWHERE
 - Café: the card at the top counts only new replies to you, and opens them.
 - YouTube videos no longer say Liked or Reposted when you liked or reposted a different one.
 - Café: comments and likes from elsewhere get a button to the original, like See it on Bluesky.
-- Mac: in Videos, All channels has a ♪ Music switch that lists only the channels you marked as music. See their videos plays just those.
+- Mac: in Videos, All channels has a Music switch that lists only the channels you marked as music. See their videos plays just those.
 - Today has one search box instead of two.
 - Books: the Library of Congress search is on Home too, and the magnifier searches books.
 - Café, You: click anyone's name or picture to see them and your past conversations.
@@ -38,7 +38,7 @@ PLEASE TRY
 - Journal: open On this day. Do the pictures look right, and does looking leave every entry unchanged?
 - Café, You: click a few names. Is your history with each person right?
 - Books, Library: search for thoreau and open a scan. Does it open again with Wi-Fi off?
-- Mac: Videos, All channels, ♪ Music. Are your music channels all there?
+- Mac: Videos, All channels, Music. Are your music channels all there?
 - On a blogger's card, are your past conversations right? Before you send a private message, is the address under their name really theirs?
 - Mac: drag a note by its top past the edge of the app. Does it slide out without a stop, and can you type right away?
 - Videos: tap a channel in the line above your videos, then All channels. Is this easier to use?
