@@ -1,11 +1,11 @@
 Version 1.4.8, YouTube test build. Everything in the regular beta, plus YouTube for The Reading Room Plus.
 
 NEW EVERYWHERE
-- Café: the round arrow works wherever you press it. It turns while it checks, then shows a tick.
+- Café: the top card says how many posts are unread. Press it to go to each one. Mark all as read now clears them all.
+- Café: names, buttons and titles no longer overlap at in-between window sizes. The tabs sit under the title.
 - WordPress tab: Recent comments beside your drafts. Reply, approve or mark as spam right there.
-- Journal, On this day: on the Mac, long entries scroll in their own tile.
 - Café: the card at the top counts only new replies to you, and opens them.
-- Café: the numbers on the sidebar and tabs match what you can see. Comments and likes from elsewhere get a button to the original, like See it on Bluesky.
+- Café: comments and likes from elsewhere get a button to the original, like See it on Bluesky.
 - Books: the Library of Congress search is on Home too, and the magnifier searches books.
 - Café, You: click anyone's name or picture to see them and your past conversations.
 - Journal: click On this day for a collage of past years. The book and the numbers share one row.
@@ -41,9 +41,9 @@ GOOD TO KNOW
 - The app checks your channels when it opens and every 15 minutes.
 
 PLEASE TRY
-- Café: press the round arrow on each tab. Does it turn, then show a tick?
+- Café: press "unread posts" on the top card. Does it take you there? After Mark all as read, does the number stay at zero?
+- Mac: on Café, Following, drag the window wider and narrower. Does anything overlap?
 - WordPress tab: are the recent comments right? Reply to one.
-- Café: does the sidebar's number equal the numbers on its two tabs?
 - Journal: open On this day. Do the pictures look right, and does looking leave every entry unchanged?
 - Books, Library: search for thoreau and open a scan. Does it open again with Wi-Fi off?
 - Mac: drag a note by its top past the edge of the app. Does it slide out without a stop, and can you type right away?
