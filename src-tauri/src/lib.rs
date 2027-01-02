@@ -57,11 +57,15 @@ use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_icloud_folder::FolderExt;
 
 const REFRESH_EVERY: Duration = Duration::from_secs(30 * 60);
+/// When no feed answered (this device looks offline), try again this soon instead.
+const OFFLINE_RETRY: Duration = Duration::from_secs(3 * 60);
 const ITEM_LIMIT: i64 = 2000;
 
 pub struct AppState {
     db: Mutex<Connection>,
     refreshing: AtomicBool,
+    /// The last feed check stopped because nothing answered
+    offline: AtomicBool,
     finding_images: AtomicBool,
     discovering: AtomicBool,
     client: reqwest::Client,
@@ -100,6 +104,8 @@ struct RefreshProgress {
     running: bool,
     done: usize,
     total: usize,
+    /// The check stopped early because no feed answered: this device looks to be offline
+    offline: bool,
 }
 
 pub(crate) type Shared = Arc<AppState>;
@@ -118,6 +124,7 @@ struct Snapshot {
     prefs: serde_json::Value,
     lists: Vec<lists::ListView>,
     refreshing: bool,
+    offline: bool,
     last_refresh: Option<String>,
 }
 
@@ -139,13 +146,14 @@ fn err<E: std::fmt::Display>(e: E) -> String {
 
 // ------------------------------------------------------------------ refresh
 
-async fn refresh_feeds(app: AppHandle, only: Option<Vec<i64>>) {
+/// Check feeds (all of them, or just some). Says whether it gave up because nothing answered.
+async fn refresh_feeds(app: AppHandle, only: Option<Vec<i64>>) -> bool {
     let st: Shared = app.state::<Shared>().inner().clone();
     if st.refreshing.swap(true, Ordering::SeqCst) {
-        return; // already running
+        return false; // already running
     }
     // Just the progress, not a whole reload: the list stays as it is until stories arrive.
-    let _ = app.emit("refresh-progress", RefreshProgress { running: true, done: 0, total: 0 });
+    let _ = app.emit("refresh-progress", RefreshProgress { running: true, done: 0, total: 0, offline: false });
 
     // Followed lists first, so feeds that just joined one are fetched in this same round.
     if only.is_none() {
@@ -171,7 +179,7 @@ async fn refresh_feeds(app: AppHandle, only: Option<Vec<i64>>) {
     // Each feed is stored as soon as it answers (not after the slowest one), and the window hears about
     // new stories every few seconds, so they appear while the rest are still being checked.
     let total = list.len();
-    let _ = app.emit("refresh-progress", RefreshProgress { running: true, done: 0, total });
+    let _ = app.emit("refresh-progress", RefreshProgress { running: true, done: 0, total, offline: false });
     let now = feeds::now_iso();
     let mut fetches = stream::iter(list)
         .map(|feed| {
@@ -183,9 +191,23 @@ async fn refresh_feeds(app: AppHandle, only: Option<Vec<i64>>) {
         })
         .buffer_unordered(6);
     let (mut done, mut fresh) = (0usize, false);
+    // Feeds that gave no answer wait here until one does: when none does, the trouble is this device's connection, so
+    // the check stops and no feed is marked as unreachable for it.
+    let (mut answered, mut missed, mut offline) = (0usize, Vec::<(i64, String)>::new(), false);
     let mut told = std::time::Instant::now();
     let mut told_progress = std::time::Instant::now();
     while let Some((feed, r)) = fetches.next().await {
+        match &r {
+            Err(e) if feeds::never_answered(e) => {
+                missed.push((feed.id, e.clone()));
+                if feeds::seems_offline(missed.len(), answered, total) {
+                    offline = true;
+                    break;
+                }
+            }
+            _ if share::is_saved_feed(&feed.url) => {} // nothing was asked of the web
+            _ => answered += 1,
+        }
         // One feed at a time, letting go of the database between feeds, so opening or marking a story
         // never waits for hundreds of feeds to be stored.
         {
@@ -208,15 +230,21 @@ async fn refresh_feeds(app: AppHandle, only: Option<Vec<i64>>) {
                         }
                     }
                 }
-                Err(msg) => {
+                Err(msg) if !feeds::never_answered(&msg) => {
                     let _ = db::feed_error(&conn, feed.id, &msg, &now);
+                }
+                Err(_) => {} // in `missed`
+            }
+            if answered > 0 {
+                for (id, msg) in missed.drain(..) {
+                    let _ = db::feed_error(&conn, id, &msg, &now);
                 }
             }
         }
         done += 1;
         if told_progress.elapsed() >= Duration::from_millis(250) || done == total {
             told_progress = std::time::Instant::now();
-            let _ = app.emit("refresh-progress", RefreshProgress { running: true, done, total });
+            let _ = app.emit("refresh-progress", RefreshProgress { running: true, done, total, offline: false });
         }
         if fresh && told.elapsed() >= NEWS_EVERY && done < total {
             told = std::time::Instant::now();
@@ -224,13 +252,24 @@ async fn refresh_feeds(app: AppHandle, only: Option<Vec<i64>>) {
             let _ = app.emit("state-changed", ());
         }
     }
-    let _ = db::set_meta(&st.db.lock().unwrap(), "last_refresh", &now);
+    drop(fetches); // lets go of the ones still waiting
+    if !offline {
+        let conn = st.db.lock().unwrap();
+        for (id, msg) in &missed {
+            let _ = db::feed_error(&conn, *id, msg, &now);
+        }
+        let _ = db::set_meta(&conn, "last_refresh", &now);
+    }
+    st.offline.store(offline, Ordering::SeqCst);
     st.refreshing.store(false, Ordering::SeqCst);
     st.sync_now.notify_one(); // newly downloaded stories may have marks from another Mac
     update_badge(&app);
-    let _ = app.emit("refresh-progress", RefreshProgress { running: false, done: total, total });
+    let _ = app.emit("refresh-progress", RefreshProgress { running: false, done: total, total, offline });
     let _ = app.emit("state-changed", ());
-    tauri::async_runtime::spawn(find_images(app.clone()));
+    if !offline {
+        tauri::async_runtime::spawn(find_images(app.clone()));
+    }
+    offline
 }
 
 // ------------------------------------------------------------------ followed lists (dynamic OPML)
@@ -511,6 +550,7 @@ fn snapshot(conn: &Connection, state: &Shared) -> Result<Snapshot, String> {
         prefs: db::get_meta(&conn, "prefs").map_err(err)?.and_then(|m| serde_json::from_str(&m).ok()).unwrap_or_else(|| serde_json::json!({})),
         lists: lists::views(&conn).map_err(err)?,
         refreshing: state.refreshing.load(Ordering::SeqCst),
+        offline: state.offline.load(Ordering::SeqCst),
         last_refresh: db::get_meta(&conn, "last_refresh").map_err(err)?,
     })
 }
@@ -4898,6 +4938,7 @@ pub fn run() {
             app.manage::<Shared>(Arc::new(AppState {
                 db: Mutex::new(conn),
                 refreshing: AtomicBool::new(false),
+                offline: AtomicBool::new(false),
                 finding_images: AtomicBool::new(false),
                 discovering: AtomicBool::new(false),
                 client: feeds::client(),
@@ -4980,8 +5021,8 @@ pub fn run() {
             if !is_myday_app(&handle) { tauri::async_runtime::spawn(async move {
                 wait_for_window(&handle.state::<Shared>().inner().clone()).await;
                 loop {
-                    refresh_feeds(handle.clone(), None).await;
-                    tokio::time::sleep(REFRESH_EVERY).await;
+                    let offline = refresh_feeds(handle.clone(), None).await;
+                    tokio::time::sleep(if offline { OFFLINE_RETRY } else { REFRESH_EVERY }).await;
                 }
             }); }
             Ok(())
