@@ -2205,7 +2205,7 @@
   }
   // One reload at a time: a reload asked for while one is running runs once more after it (a refresh and a sync can
   // ask many times in a row, and each reload redraws the whole list)
-  let loading = null, loadAgain = false;
+  let loading = null, loadAgain = false, loadSeq = 0;
   function load() {
     if (loading) { loadAgain = true; return loading; }
     loading = (async () => {
@@ -2215,6 +2215,7 @@
     return loading;
   }
   async function loadOnce() {
+    loadSeq++;
     try {
       const p = firstState || invoke('get_state'); firstState = null;
       const s = await p;
@@ -2236,9 +2237,13 @@
     } catch (e) { status(msg(e), true); }
   }
 
+  // The same post from another of their feeds (Café shows one of them): read once is read everywhere, or the hidden
+  // copy can turn up later as unread (David, Jan 2: 1 was left after Mark all as read)
+  const sameCopies = id => { const k = CROSS.keptFor?.get('i:' + id)?.i?.id || id; return [k, ...(COPIES.get('i:' + k) || []).map(c => c.i?.id).filter(Boolean)]; };
   async function mark(ids, patch) {
+    const seq = loadSeq, busy = !!loading;
     ids = [].concat(ids);
-    if ('read' in patch) { const F = folds(); ids = [...new Set(ids.flatMap(id => [id, ...(F.on.get(id) || []).map(c => c.item.id)]))]; }
+    if ('read' in patch) { const F = folds(); ids = [...new Set(ids.flatMap(id => [id, ...(patch.read ? sameCopies(id) : [])]).flatMap(id => [id, ...(F.on.get(id) || []).map(c => c.item.id)]))]; }
     const now = new Date().toISOString();
     for (const it of S.items) if (ids.includes(it.id)) {
       Object.assign(it, patch);
@@ -2252,7 +2257,9 @@
       savePrefs();
     }
     render();
-    try { await invoke('mark', { ids, ...patch }); } catch (e) { status(msg(e), true); load(); }
+    try { await invoke('mark', { ids, ...patch }); } catch (e) { status(msg(e), true); load(); return; }
+    // a reload under way may have read the posts before this was saved, and would put the old marks back: read them again
+    if (busy || seq !== loadSeq) load();
   }
 
   async function refresh() {
@@ -11254,6 +11261,9 @@
   // "1 unread post" on the top card takes you to it, wherever it is in the list; again for the next one (David,
   // Jan 2: "I cannot seem to find where that 1 alert is coming from"). A short note is all there on its card, so
   // seeing it is reading it; a longer post stays unread until it's opened, or you press Mark as read.
+  const nbFiltered = () => !!(SOC.nbOnly || SOC.nbWho || SOC.nbGroup || SOC.nbTopic);
+  const nbMarkIds = () => nbFiltered() ? SOC.nbUnreadIds || [] : [...new Set([...(SOC.nbUnreadIds || []), ...nbUnread().map(i => i.id), ...unreadAnswers()])];
+  const nbMarkWords = n => n === 1 ? 'Mark 1 post as read' : nbFiltered() ? `Mark these ${n} as read` : `Mark all ${n} as read`;
   function nbFindUnread() {
     const ids = new Set(nbCounted().map(i => i.id)); if (!ids.size) return;
     Object.assign(SOC, { nbOnly: '', nbWho: '', nbGroup: '', nbTopic: '' });
@@ -12019,7 +12029,7 @@
       if (k === Math.min(4, shown.length - 1) && writers.length && !who) body += `<aside class="nb-wbox"><h3>Writers your writers link to</h3><p>Blogs the people you read keep linking to. Follow one to grow your neighborhood.</p>${writers.map(writerRow).join('')}</aside>`;
       if (k === Math.min(9, shown.length - 1) && elsewhere) body += elsewhere;
     });
-    const readAll = unreadHere.length ? `<button class="btn nb-readall" data-talk="nbreadall">${unreadHere.length === 1 ? 'Mark 1 post as read' : `Mark all ${unreadHere.length} as read`}</button>` : '';
+    const readAll = unreadHere.length ? `<button class="btn nb-readall" data-talk="nbreadall">${nbMarkWords(unreadHere.length)}</button>` : '';
     const end = readAll + (shown.length < list.length ? `<button class="btn nb-more" data-talk="nbmore">Show more</button>`
       : `<p class="nb-end">${list.length ? 'You’re caught up.' : SOC.nbOnly === 'talk' ? 'No conversations between blogs in the last two weeks yet.' : SOC.nbOnly === 'asks' ? 'No open questions right now.' : SOC.nbOnly === 'photos' ? 'No pictures in the last two weeks.' : 'Nothing here in the last two weeks.'}<small>${list.length ? `That’s everything ${who ? `from ${esc(who.title)} ` : ''}from the last two weeks.` : SOC.nbOnly === 'asks' ? 'When someone you read asks their readers something, like “What are you reading this winter?”, it shows up here.' : 'When one writer you read links to another’s post or blog, it shows up here.'}</small></p>`);
     return intro + nbBringHtml() + opener + bars + nbHintHtml() + friendsHtml + body + end;
@@ -12456,7 +12466,7 @@
     return `<section class="nb-open" aria-label="What’s new in the Café">
       <div class="nb-open-h"><h2>${head}</h2><span class="nb-tools">
         <button class="nb-tool${on ? ' on' : ''}" id="nbFilter" type="button" data-talk="nbfilter" aria-haspopup="menu" aria-expanded="false" title="Choose what to show" aria-label="Filter${on ? `: ${esc(on)}` : ''}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M7 12h10M10 17h4"/></svg><span>${esc(on || 'Filter')}</span></button>
-        ${unread ? `<button class="nb-tool ic" type="button" data-talk="nbreadask" title="${unread === 1 ? 'Mark 1 post as read' : `Mark all ${unread} as read`}" aria-label="${unread === 1 ? 'Mark 1 post as read' : `Mark all ${unread} as read`}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg></button>` : ''}</span></div>
+        ${unread ? `<button class="nb-tool ic" type="button" data-talk="nbreadask" title="${nbMarkWords(unread)}" aria-label="${nbMarkWords(unread)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg></button>` : ''}</span></div>
       ${cafePulseHtml(posts, soc)}
       ${facesHtml}
       ${news.length ? `<div class="nb-news">${news.join('<span aria-hidden="true">·</span>')}</div>${detail}` : ''}
@@ -14819,14 +14829,14 @@
       return; }
     if (k === 'nblike') { const it = item(b.dataset.id); if (it) likePost(b, it); return; }
     if (k === 'nbreadask') { // the check has no words on it, so it asks first, like the one in the header
-      const ids = SOC.nbUnreadIds || []; if (!ids.length) return;
+      const ids = nbMarkIds(); if (!ids.length) return;
       showBanner(`<span>Mark ${ids.length} ${ids.length === 1 ? 'post' : 'posts'} in the Café as read?</span><button class="btn primary" id="yesAll">Mark read</button><button class="btn" id="noAll">Cancel</button>`, false, 'confirm');
       $('noAll').onclick = hideBanner;
       $('yesAll').onclick = () => { hideBanner(); mark(ids, { read: true }); status(`Marked ${ids.length} as read.`); };
       return; }
     if (k === 'nbfind') { nbFindUnread(); return; }
     if (k === 'nbread1') { mark(b.dataset.id, { read: true }); return; }
-    if (k === 'nbreadall') { const ids = SOC.nbUnreadIds || []; if (ids.length) { mark(ids, { read: true }); status(`Marked ${ids.length} as read.`); } return; }
+    if (k === 'nbreadall') { const ids = nbMarkIds(); if (ids.length) { mark(ids, { read: true }); status(`Marked ${ids.length} as read.`); } return; }
     if (k === 'myrepmore') { SOC.myRepShown = (SOC.myRepShown || 20) + 20; renderList(); return; }
     if (k === 'mcadd') { mcAddSheet(''); return; }
     if (k === 'mcstop') { const p = b.dataset.url; mcSave(myComments().filter(c => c.post !== p)); status('Stopped following that comment.'); renderList(); renderHead(); return; }
