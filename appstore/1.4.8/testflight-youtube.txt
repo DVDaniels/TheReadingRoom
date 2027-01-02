@@ -5,7 +5,6 @@ NEW EVERYWHERE
 - Journal, On this day: on the Mac, long entries scroll in their own tile.
 - Today: the search no longer runs into the quote or your streak.
 - Café: the card at the top counts only new replies to you, and opens them.
-- YouTube videos no longer say Liked or Reposted when you liked or reposted a different one.
 - Café: the numbers on the sidebar and tabs match what you can see. Comments and likes from elsewhere get a button to the original, like See it on Bluesky.
 - Books: the Library of Congress search is on Home too, and the magnifier searches books.
 - Café, You: click anyone's name or picture to see them and your past conversations.
@@ -16,6 +15,7 @@ NEW EVERYWHERE
 - Click a blogger's name above a post: their card shows your past conversations, and Message privately writes to them by Bluesky (Plus) or email.
 
 ON THE MAC
+- The red, yellow and green window buttons have room around them, and the sidebar no longer slides under them.
 - A note slides straight out of the app with no stop at the edge, into its own window. Back in the app returns it.
 
 CONNECT YOUR CHANNEL
@@ -41,6 +41,7 @@ GOOD TO KNOW
 - The app checks your channels when it opens and every 15 minutes.
 
 PLEASE TRY
+- Mac: do the window buttons sit well in the corner, with the sidebar wide and shrunk to icons?
 - WordPress tab: are the recent comments right? Reply to one.
 - Café: does the sidebar's number equal the numbers on its two tabs?
 - Journal: open On this day. Do the pictures look right, and does looking leave every entry unchanged?
