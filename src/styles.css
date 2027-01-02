@@ -7462,6 +7462,10 @@ html[data-skin="clay"] .dp-holc b { color: #A4502F !important; }
 /* the cover */
 html[data-skin="clay"] .rail { background: var(--cover-g); border-right: 0; box-shadow: inset -14px 0 18px -14px rgba(30, 16, 18, .55);
   --ink: #FBF1E4; --muted: #E6D3C6; --accent: #FFC98F; --accent-soft: rgba(255, 244, 228, .14); --line: rgba(255, 244, 228, .22); color: var(--ink); }
+/* Hover on the dark cover: a light wash, so the light words stay readable. */
+html[data-skin="clay"] .rail button:not([aria-current="true"]):hover { background: rgba(255, 244, 228, .14); color: #FFF; }
+html[data-skin="clay"] .rail .md-nb:hover { background: rgba(255, 244, 228, .14) !important; color: #FFF; }
+html[data-skin="clay"] .rail button.grp:hover .grp-name { color: #FFF; }
 html[data-skin="clay"] .rail .brand svg { color: #F9B66B; }
 @media (min-width: 761px) {
   /* the page you're on: a paper label on the cover */
